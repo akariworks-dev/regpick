@@ -45,8 +45,8 @@ it("indexes all three identities with original storage keys across selective upd
   const resources = indexResources(fullProposal(previous, next));
   const file = resources.files.get("kit")!;
   expect(file.kind).toBe("file");
-  expect(file.previous[0].file.hash).toBe("old");
-  expect(file.next[0].file.hash).toBe("new");
+  expect(file.previous[0].hash).toBe("old");
+  expect(file.next[0].hash).toBe("new");
   expect(keys(file)).toEqual({ previous: ["button"], next: ["button"], affected: true });
   const css = resources.variables.get(cssKey(variable))!;
   expect(keys(css)).toEqual({

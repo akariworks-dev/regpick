@@ -1,7 +1,6 @@
 import { Effect } from "effect";
 import { ValidationError } from "@/core/errors.js";
 import type { Conflict, Decision } from "@/engine/review.js";
-import { validateUpdateSelection } from "@/domain/selection.js";
 import { fileDiff } from "@/workflows/diff.js";
 import { fingerprint } from "./approval.js";
 import { openReview, type InstallationInput } from "./installation.js";
@@ -63,10 +62,11 @@ export const replayInstallation = (
   resume?: Resume,
 ) =>
   Effect.gen(function* () {
+    const { kind } = request;
     const started = yield* startReview(request, input);
     if ("reason" in started) {
       if (resume || previousAnswers.length) return { status: "stale" } as const;
-      return { status: "unchanged", pending: started } as const;
+      return { status: "unchanged", kind, pending: started } as const;
     }
     const { review, draftId } = started;
     if (!review.restore(previousAnswers)) return { status: "stale" } as const;
@@ -86,44 +86,21 @@ export const replayInstallation = (
       );
       return {
         status: "needs_decision",
+        request,
         draftId: draftId(),
         answers: review.decisions,
         questions,
       } as const;
     }
     const pending = yield* review.finish();
-    if ("reason" in pending) return { status: "unchanged", pending } as const;
+    if ("reason" in pending) return { status: "unchanged", kind, pending } as const;
     if (pending.stage !== "reviewed")
       return yield* new ValidationError({ message: "Candidates are read-only." });
-    return { status: "ready", pending, answers: review.decisions } as const;
+    return {
+      status: "ready",
+      kind,
+      pending,
+      planId: pending.planId,
+      answers: review.decisions,
+    } as const;
   });
-
-export function installationInput(
-  context: { cwd: string; offline: boolean },
-  request: {
-    registry?: string;
-    components?: readonly string[];
-    exclude?: readonly string[];
-    merge?: boolean;
-    overwrite?: boolean;
-    portable?: boolean;
-    saveBase?: boolean;
-  },
-  diff = false,
-): InstallationInput {
-  const components = [...new Set(request.components)];
-  const exclude = [...new Set(request.exclude)];
-  validateUpdateSelection(components, exclude, request);
-  return {
-    cwd: context.cwd,
-    offline: context.offline,
-    registry: request.registry,
-    components,
-    exclude,
-    merge: request.merge,
-    overwrite: request.overwrite,
-    portable: request.portable,
-    saveBase: !!(request.saveBase || request.merge || request.portable),
-    diff,
-  };
-}

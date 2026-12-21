@@ -1,3 +1,4 @@
+import { savePrivateBases, validateUpdateSelection } from "@/domain/selection.js";
 import { ValidationError } from "@/core/errors.js";
 import { conflictGuidance, describeFile } from "@/workflows/merge.js";
 import { Effect } from "effect";
@@ -8,6 +9,7 @@ import { buildChangeSet, type ComponentChange } from "@/domain/changeSet.js";
 import { installationExecution } from "@/engine/executionPlan.js";
 import { beginReview, type Decision } from "@/engine/review.js";
 import { noChanges, planInstallation } from "@/workflows/changes.js";
+import type { UpdateRequest } from "@/sdk/project.js";
 import type { UpdateIntent } from "@/domain/models/intent.js";
 import type { ProjectState } from "@/domain/models/state.js";
 import type {
@@ -33,6 +35,28 @@ export type InstallationInput = Pick<
   | "offline"
   | "diff"
 >;
+
+export function installationFlags(
+  context: { cwd: string; offline: boolean },
+  request: Omit<UpdateRequest, "kind" | "candidate">,
+  diff = false,
+): InstallationInput {
+  const components = [...new Set(request.components)];
+  const exclude = [...new Set(request.exclude)];
+  validateUpdateSelection(components, exclude, request);
+  return {
+    cwd: context.cwd,
+    offline: context.offline,
+    registry: request.registry,
+    components,
+    exclude,
+    merge: request.merge,
+    overwrite: request.overwrite,
+    portable: request.portable,
+    saveBase: savePrivateBases(request),
+    diff,
+  };
+}
 
 type Session = {
   candidates: ComponentChange[];

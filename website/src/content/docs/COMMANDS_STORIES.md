@@ -791,6 +791,13 @@ Each row below is an independent example for a project with a configured `ui` re
 | Track | `{ kind: "track", registry: "ui", components: ["button"], from: "HEAD" }` | Store verified originals and tracking metadata. Preserve the working copy. |
 | Remove | `{ kind: "remove", components: ["button"] }` | Drop the lock records and delete files and CSS declarations marked `delete`. Package declarations remain in place. |
 
+With `project.plan()`, an update with `merge: true` reads verified originals
+and defaults to saving the next originals, just like `update --merge`.
+Pass `saveBase: false` to use existing originals without adding private copies.
+A future merge may then report a missing base. Portable components still
+store required originals in the project. Changing the storage decision
+requires a new approval.
+
 Add, track and remove require explicit component names. Pass an optional
 `registry` on removal to disambiguate a name. Removal checks dependents before
 issuing a reference. Review `keep_modified`, `keep_skipped` and other retained

@@ -1,5 +1,5 @@
 import type { ProjectState } from "@/domain/models/state.js";
-import { registryFilterIds, registryId } from "@/domain/registrySource.js";
+import { registryId } from "@/domain/registrySource.js";
 import path from "node:path";
 import { projectPath } from "@/execution/fs/projectPath.js";
 import { isProjectFile } from "@/domain/pathPolicy.js";
@@ -14,11 +14,11 @@ export function registryFilter<T extends { cwd: string; registry?: string }>(
   const { cwd, registry } = flags;
   if (!registry || !path.isAbsolute(registry) || isProjectFile(cwd, registry)) return flags;
   // Never redirect an explicit source already tracked under that spelling.
-  const ids = registryFilterIds(registry, cwd);
+  const id = registryId(registry, cwd);
   if (
     Object.hasOwn(sources, registry) ||
     Object.values(lockfile.components).some(
-      ({ source }) => source && ids.has(registryId(source, cwd)),
+      ({ source }) => source && registryId(source, cwd) === id,
     )
   )
     return flags;

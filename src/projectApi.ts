@@ -5,7 +5,7 @@ import { conflictsForProject, updateForProject } from "@/project/read.js";
 import { decode, planInput, previewRequest } from "@/project/contract.js";
 import { planOperation } from "@/project/operations.js";
 import { commandResult } from "@/interfaces/result.js";
-import { installationInput } from "@/project/replay.js";
+import { installationFlags } from "@/project/installation.js";
 import type { ProjectContext } from "./projectOptions.js";
 import type { RegpickFailure, RegpickResponse } from "./sdk/client.js";
 import type { ConflictReview, ProjectPlan } from "./sdk/project.js";
@@ -79,7 +79,7 @@ export function readUpdatePreview(
     const request = decode(previewRequest, input);
     if ((candidateRequired && !request.candidate) || (request.candidate && !request.registry))
       throw new ValidationError({ message: "A candidate and registry are required." });
-    const options = installationInput(context, request, request.diff);
+    const options = installationFlags(context, request, request.diff);
     return updateForProject({
       ...options,
       candidate: request.candidate,

@@ -1,3 +1,4 @@
+import { registryConcurrency } from "@/core/concurrency.js";
 import { Effect, Result } from "effect";
 import {
   buildInstallPlan,
@@ -105,7 +106,7 @@ export const validateRegistry = ({ source, flags: { cwd } }: ValidateIntent) =>
             }),
           }),
         ),
-      { concurrency: 8 },
+      { concurrency: registryConcurrency },
     );
     for (const failure of failures) if (failure) issues.push(failure);
     if (plan && Result.isSuccess(graph) && !graph.success.missingDependencies.length)

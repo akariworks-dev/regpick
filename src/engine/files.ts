@@ -38,7 +38,7 @@ export function decideFile(
       claim.owner !== owner
     )
       return invalid();
-    const status = fileStatus(claim.file.hash, evidence.localHash);
+    const status = fileStatus(claim.hash, evidence.localHash);
     if (status === "missing") return { action: "missing" };
     if (status === "unknown" || !evidence.localHash) return { action: "keep_unknown" };
     if (status === "modified") return { action: "keep_modified" };
@@ -55,7 +55,7 @@ export function decideFile(
     resource.previous.some((prior) => prior.owner !== owner) ||
     resource.next.length !== 1 ||
     claim.owner !== owner ||
-    claim.file.hash !== file.hash
+    claim.hash !== file.hash
   )
     return invalid();
   // A merge writes the reviewed bytes but retains the upstream comparison hash.

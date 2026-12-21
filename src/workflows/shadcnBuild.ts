@@ -1,3 +1,4 @@
+import { registryConcurrency } from "@/core/concurrency.js";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { Effect, Result } from "effect";
@@ -207,7 +208,7 @@ export const inspectBuild = ({
     const entries: BuildEntry[] = yield* Effect.forEach(
       [...byName.keys()].sort(),
       (name) => loadEntry(dir, registry, byName.get(name)!),
-      { concurrency: 8 },
+      { concurrency: registryConcurrency },
     );
     const { included, issues, build } = checkBuild(
       entries,

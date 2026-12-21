@@ -1,5 +1,5 @@
 import { affectsOwner, type InstalledComponent, type StateProposal } from "./models/state.js";
-import { registryId } from "./registrySource.js";
+import { groupBySource } from "./componentIndex.js";
 
 type Node = { name: string; registryDependencies?: readonly string[] };
 
@@ -50,31 +50,21 @@ export function registryGraph<T extends Node>(
 // though mixing their records via --exclude or a skipped file creates a cycle.
 // Traverse from selected storage keys, including retained transitive dependencies.
 export function installedGraph(cwd: string, proposal: StateProposal) {
-  const unknownOwners = new Set<string>();
-  const groups = new Map<
-    string,
-    { source: string; items: InstalledComponent[]; roots: InstalledComponent[] }
-  >();
-  for (const [key, record] of Object.entries(proposal.next.components)) {
-    if (!record.source) {
-      unknownOwners.add(record.name);
-      continue;
-    }
-    const id = registryId(record.source, cwd);
-    const group = groups.get(id) ?? { source: record.source, items: [], roots: [] };
-    groups.set(id, group);
-    group.items.push(record);
-    if (affectsOwner(proposal, key)) group.roots.push(record);
-  }
-
+  const { groups, unknownOwners } = groupBySource(Object.entries(proposal.next.components), cwd);
   const required: InstalledComponent[] = [];
   const unresolved = new Set<string>();
   const unverified: { name: string; source: string }[] = [];
   const cycles: { source: string; cycle: string[] }[] = [];
   const missing: { component: { name: string; source: string }; dependency: string }[] = [];
-  for (const { source, items, roots } of groups.values()) {
+  for (const { source, entries } of groups.values()) {
+    const roots = entries
+      .filter(([key]) => affectsOwner(proposal, key))
+      .map(([, record]) => record);
     if (!roots.length) continue;
-    const graph = registryGraph(roots, items);
+    const graph = registryGraph(
+      roots,
+      entries.map(([, record]) => record),
+    );
     if (graph.cycle) cycles.push({ source, cycle: graph.cycle });
     for (const { component, dependency } of graph.missing)
       missing.push({

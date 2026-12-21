@@ -3,6 +3,9 @@ import { cp, mkdir, mkdtemp, readdir, rename, rm, unlink } from "node:fs/promise
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { operationError, ValidationError } from "@/core/errors.js";
+import { failureResult } from "@/interfaces/result.js";
+import { validResult } from "@/__tests__/helpers/jsonResult.js";
 import { computeHash } from "@/core/hash.js";
 import { PROJECT_LOCK } from "@/domain/models/state.js";
 import { installPackages } from "@/execution/exec/service.js";
@@ -85,14 +88,40 @@ it.each(["target", "state", "base", "package manager"])(
   },
 );
 
+const replaceMarker = Effect.promise(async () => {
+  const directory = path.join(cwd, PROJECT_LOCK);
+  const [name] = await readdir(directory);
+  const marker = path.join(directory, name);
+  await unlink(marker);
+  await mkdir(marker);
+});
+
+it("keeps the operation code and validation details when unlocking also fails", async () => {
+  const details = { dependents: [{ name: "card", source: "ui.json", dependency: "button" }] };
+  const error = new ValidationError({
+    message: "Component in use.",
+    details,
+    cause: new Error("private diagnostic"),
+  });
+  const exit = await Effect.runPromiseExit(
+    withProjectLock(cwd, () => replaceMarker.pipe(Effect.andThen(Effect.fail(error)))),
+  );
+  if (Exit.isSuccess(exit)) throw new Error("Expected both failures");
+  expect(exit.cause.reasons).toHaveLength(2);
+  const result = failureResult(operationError(exit.cause));
+  expect(result.error).toMatchObject({
+    code: "ValidationError",
+    message: expect.stringMatching(/^Component in use[.] .*Cannot unlock project/),
+    details,
+  });
+  expect(validResult(result)).toBe(true);
+  expect(JSON.stringify(result)).not.toContain(cwd);
+  expect(JSON.stringify(result)).not.toContain("private diagnostic");
+  expect(error.message).toBe("Component in use.");
+});
+
 it("reports an unreleasable lock as a filesystem failure and preserves the replacement", async () => {
   const directory = path.join(cwd, PROJECT_LOCK);
-  const replaceMarker = Effect.promise(async () => {
-    const [name] = await readdir(directory);
-    const marker = path.join(directory, name);
-    await unlink(marker);
-    await mkdir(marker);
-  });
   const result = await Effect.runPromise(Effect.result(withProjectLock(cwd, () => replaceMarker)));
   expect(result).toMatchObject({
     _tag: "Failure",
@@ -121,4 +150,25 @@ it("leaves a replacement lock intact even if it contains a copy of the marker", 
   expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "FileSystemError" } });
   expect(await readdir(directory)).toEqual(await readdir(displaced));
   expect(await readdir(directory)).toHaveLength(1);
+});
+
+it.each(["interrupt", "defect"] as const)("reports a failed unlock after a %s", async (mode) => {
+  const stop = mode === "interrupt" ? Effect.interrupt : Effect.die(new Error("private defect"));
+  const exit = await Effect.runPromiseExit(
+    withProjectLock(cwd, () => replaceMarker.pipe(Effect.andThen(stop))),
+  );
+  if (Exit.isSuccess(exit)) throw new Error("Expected a failed unlock");
+  const result = failureResult(
+    operationError(exit.cause, mode === "interrupt" ? AbortSignal.abort() : undefined),
+  );
+  expect(result.error).toMatchObject({
+    code: "FileSystemError",
+    message: expect.stringMatching(
+      mode === "interrupt"
+        ? /Operation interrupted.*Cannot unlock project/
+        : /Operation failed unexpectedly.*Cannot unlock project/,
+    ),
+  });
+  expect(JSON.stringify(result)).not.toContain(cwd);
+  expect(JSON.stringify(result)).not.toContain("private defect");
 });

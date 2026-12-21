@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readdir, rename, rmdir, unlink, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
-import { FileSystemError } from "@/core/errors.js";
+import { FileSystemError, ProjectUnlockError } from "@/core/errors.js";
 import { PROJECT_LOCK } from "@/domain/models/state.js";
 import { isMissing } from "@/execution/fs/files.js";
 
@@ -95,8 +95,7 @@ export function withProjectLock<A, E, R>(
     ({ unlock }) =>
       Effect.tryPromise({
         try: unlock,
-        catch: (cause) =>
-          new FileSystemError({ message: `Cannot unlock project ${cwd}: ${String(cause)}`, cause }),
+        catch: (cause) => new ProjectUnlockError(cause),
       }),
   );
 }

@@ -1,3 +1,4 @@
+import { ConfigError } from "@/core/errors.js";
 import { projectPath } from "./fs/projectPath.js";
 import { mkdir, readFile, readdir, unlink } from "node:fs/promises";
 import { homedir, platform } from "node:os";
@@ -11,7 +12,7 @@ const managedName = /^(?:http|base)-[a-f0-9]{64}\.cache$/;
 function cacheHome() {
   const custom = process.env.REGPICK_CACHE_DIR;
   if (custom && !path.isAbsolute(custom))
-    throw new Error("REGPICK_CACHE_DIR must be an absolute path.");
+    throw new ConfigError({ message: "REGPICK_CACHE_DIR must be an absolute path." });
   const configured = custom || process.env.XDG_CACHE_HOME;
   if (configured && path.isAbsolute(configured)) return configured;
   if (platform() === "win32")

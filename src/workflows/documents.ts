@@ -8,6 +8,7 @@ import {
   cssKey,
   proposedOwners,
   propertyKey,
+  type MemberResource as Member,
   type PropertyResource,
   type VariableResource,
   type ResourceIndex,
@@ -50,15 +51,12 @@ type Group =
   | { resource: "stylesheet"; members: VariableResource[] }
   | { resource: "json"; members: PropertyResource[] };
 
-type Member = VariableResource | PropertyResource;
 type Local = LocalDeclaration | LocalProperty | undefined;
 
 function documentConflict(member: Member, local: Local, disagreement: boolean): DocumentConflict {
   const { kind, path } = member;
   const owners = proposedOwners(member);
-  const previous = member.previous[0];
-  const managed =
-    previous && ("variable" in previous ? previous.variable : previous.property).managed;
+  const managed = member.previous[0]?.managed;
   const reason = disagreement
     ? "differing_requirements"
     : !local

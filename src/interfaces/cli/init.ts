@@ -2,13 +2,12 @@ import { Effect } from "effect";
 import path from "node:path";
 import { decideInit } from "@/domain/initCore.js";
 import type { InitIntent } from "@/domain/models/intent.js";
-import { InitConfigPort } from "@/configuration/port.js";
+import { prepareInit } from "@/configuration/init.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 
 export const initWorkflow = Effect.fnUntraced(function* ({ flags }: InitIntent) {
-  const config = yield* InitConfigPort;
   const prompt = yield* PromptPort;
-  const target = yield* config.prepare(flags.cwd);
+  const target = yield* prepareInit(flags.cwd);
   const fileName = path.basename(target.filePath);
   const decision = decideInit(target.exists, flags);
   const approved =

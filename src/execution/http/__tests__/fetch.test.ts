@@ -48,3 +48,36 @@ it("forwards CLI cancellation before the request timeout", async () => {
   expect(Exit.isFailure(result) && Cause.hasInterruptsOnly(result.cause)).toBe(true);
   expect(request?.aborted).toBe(true);
 });
+
+it("shares slots between JSON and text, drops cancelled waiters and releases active slots", async () => {
+  const client = createFetchHttp();
+  const controller = new AbortController();
+  const active: AbortSignal[] = [];
+  const full = Promise.withResolvers<void>();
+  vi.stubGlobal("fetch", async (url: string, { signal }: { signal: AbortSignal }) => {
+    if (url === "https://other.test/") return new Response("independent");
+    active.push(signal);
+    if (active.length === 8) full.resolve();
+    return new Promise<Response>((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  });
+  const reads = Array.from({ length: 32 }, (_, i) =>
+    i % 2
+      ? client.getJson("https://registry.test/json")
+      : client.getText("https://registry.test/text"),
+  );
+  const pending = Effect.runPromiseExit(Effect.all(reads, { concurrency: "unbounded" }), {
+    signal: controller.signal,
+  });
+  await full.promise;
+  const other = createFetchHttp();
+  expect(await Effect.runPromise(other.getText("https://other.test/"))).toBe("independent");
+  controller.abort();
+  const exit = await pending;
+  expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+  expect(active).toHaveLength(8);
+  expect(active.every((signal) => signal.aborted)).toBe(true);
+  vi.stubGlobal("fetch", async () => new Response("ok"));
+  expect(await Effect.runPromise(client.getText("https://registry.test/next"))).toBe("ok");
+});

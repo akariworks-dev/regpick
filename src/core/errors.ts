@@ -18,6 +18,24 @@ export class JsonError extends Data.TaggedError("JsonError")<ErrorFields> {}
 export class NetworkError extends Data.TaggedError("NetworkError")<ErrorFields> {}
 export class PluginError extends Data.TaggedError("PluginError")<ErrorFields> {}
 
+// Internal distinctions retain the published error codes. A failed command
+// runs after commit, while a failed command builder has not written anything.
+export class PackageCommandError extends InstallError {
+  constructor(command: string, cause: unknown) {
+    super({ message: `Failed to execute ${command}`, cause });
+  }
+}
+
+export class ProjectUnlockError extends FileSystemError {
+  constructor(cause: unknown) {
+    super({
+      message:
+        "Cannot unlock project. Check for other writers and preserve any journal and backups before retrying.",
+      cause,
+    });
+  }
+}
+
 // Keep the order stable in the generated CLI schema and SDK declarations.
 const errors = {
   ConfigError,
@@ -66,7 +84,30 @@ export function toAppError(error: unknown, fallbackKind: AppErrorKind = "Runtime
 }
 
 export function operationError(cause: Cause.Cause<unknown>, signal?: AbortSignal): AppError {
-  return signal?.aborted && Cause.hasInterruptsOnly(cause)
-    ? new UserCancelled({ message: "Operation cancelled." })
-    : toAppError(Cause.squash(cause));
+  if (signal?.aborted && Cause.hasInterruptsOnly(cause))
+    return new UserCancelled({ message: "Operation cancelled." });
+
+  const primary = toAppError(Cause.squash(cause));
+  // acquireUseRelease appends a failed finalizer to the operation's cause.
+  // Never concatenate arbitrary sibling errors or raw filesystem diagnostics.
+  for (const reason of cause.reasons) {
+    // Effect promotes finalizer failures to defects when use dies.
+    const unlock = Cause.isFailReason(reason)
+      ? reason.error
+      : Cause.isDieReason(reason)
+        ? reason.defect
+        : undefined;
+    if (!(unlock instanceof ProjectUnlockError)) continue;
+    if (Cause.hasDies(cause))
+      return new FileSystemError({ message: "Operation failed unexpectedly. " + unlock.message });
+    if (primary === unlock)
+      return Cause.hasInterrupts(cause)
+        ? new FileSystemError({ message: "Operation interrupted. " + unlock.message })
+        : unlock;
+    const message = primary.message + " " + unlock.message;
+    return primary instanceof ValidationError
+      ? new ValidationError({ message, details: primary.details, cause: primary.cause })
+      : appError(primary._tag, message, primary.cause);
+  }
+  return primary;
 }

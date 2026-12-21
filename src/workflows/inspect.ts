@@ -7,7 +7,7 @@ import { planPackageResources } from "@/engine/resourcePlan.js";
 import type { InspectionResult } from "@/domain/models/inspection.js";
 import { fullProposal, JOURNAL_NAME, PROJECT_LOCK } from "@/domain/models/state.js";
 import { baseHistory } from "@/execution/history.js";
-import { inspectBases, summarizeBases, unreferencedBases } from "./bases.js";
+import { makeBaseReader, inspectBases, summarizeBases, unreferencedBases } from "./bases.js";
 import { FileSystemPort } from "@/execution/fs/port.js";
 import { readProjectState } from "@/execution/lockfile/reader.js";
 import { readPackageManifest } from "./dependencies.js";
@@ -22,6 +22,7 @@ export const inspectProject = (
 ) =>
   Effect.gen(function* () {
     // A project-local inspection needs no executable configuration or plugin modules.
+    const readBase = yield* makeBaseReader(cwd);
     const allowOutside = yield* Effect.cached(readExternalAccess);
     const fs = yield* FileSystemPort;
     const { value: state, hash } = yield* readProjectState(cwd);
@@ -67,7 +68,7 @@ export const inspectProject = (
       const files: InspectionResult["components"][number]["files"] = [];
       const report =
         command === "doctor" && (revision || record.portableBases)
-          ? yield* inspectBases(cwd, record, true, revision)
+          ? yield* inspectBases(readBase, record, true, revision)
           : undefined;
       for (const [index, file] of record.files.entries()) {
         const current = snapshots.get(file.path)!.hash;

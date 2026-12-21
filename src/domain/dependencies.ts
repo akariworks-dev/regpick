@@ -103,13 +103,21 @@ export function decidePackage(
   if (source && sources.has(source)) return { action: "keep" };
   const requirements = next.map(({ component, source, version }) => ({
     component,
-    source,
-    version,
+    ...(source !== undefined && { source }),
+    ...(version !== undefined && { version }),
   }));
   const current = declared.get(name);
   const { version, reason } = resolveVersion(requirements, current);
   if (reason)
-    return { action: "issue", issue: { package: name, declared: current, requirements, reason } };
+    return {
+      action: "issue",
+      issue: {
+        package: name,
+        ...(current !== undefined && { declared: current }),
+        requirements,
+        reason,
+      },
+    };
   if (current !== undefined || (selection && !selection.requested.has(name)))
     return { action: "keep" };
   return {

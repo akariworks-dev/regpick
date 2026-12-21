@@ -1,4 +1,4 @@
-import type { VariableResource } from "@/domain/resources.js";
+import { proposedOwners, type VariableResource } from "@/domain/resources.js";
 import { decideMember, type MemberDecision } from "./members.js";
 import { ValidationError } from "@/core/errors.js";
 
@@ -18,24 +18,20 @@ export function decideCss(
     resource,
     local && {
       raw: local.raw,
-      matchesOld: !local.important && local.value === previous[0]?.variable.value,
-      matchesNext: !local.important && local.value === next[0]?.variable.value,
+      matchesOld: !local.important && local.value === previous[0]?.value,
+      matchesNext: !local.important && local.value === next[0]?.value,
     },
-    (value) => name + ": " + value + ";",
   );
   if (decision) return decision;
   const location = local?.position
     ? `${path}:${local.position.line}:${local.position.column}`
     : path;
-  const owners = next
-    .map((c) => c.owner)
-    .sort()
-    .join(", ");
+  const owners = proposedOwners(resource).join(", ");
   const hint = !local
     ? "The tracked declaration is missing. Check its history before restoring it."
     : local.important
       ? "An !important declaration takes precedence. Review the local override."
-      : previous[0]?.variable.managed
+      : previous[0]?.managed
         ? "The managed declaration was edited locally. Compare it with the recorded original."
         : "This declaration belongs to the project. Reconcile its value with the requested token.";
   return new ValidationError({

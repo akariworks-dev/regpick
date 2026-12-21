@@ -4,7 +4,12 @@ import { computeHash } from "@/core/hash.js";
 import { ValidationError } from "@/core/errors.js";
 import { packageContext } from "@/domain/dependencies.js";
 import type { InstalledComponent, ProjectState } from "@/domain/models/state.js";
-import { indexResources, type Resource, type ResourceIndex } from "@/domain/resources.js";
+import {
+  indexResources,
+  proposedOwners,
+  type Resource,
+  type ResourceIndex,
+} from "@/domain/resources.js";
 import { resourceHandlers } from "../handlers.js";
 
 const owner = "button#2";
@@ -179,3 +184,72 @@ const suites = {
   }),
 } satisfies Record<Resource["kind"], (name: string) => void>;
 for (const [kind, suite] of Object.entries(suites)) suite(kind);
+
+it("does not grant deletion when source records change after indexing", () => {
+  const stored = { path: file.path, hash: computeHash("different original") };
+  const variable = {
+    path: "ui.css",
+    selector: ":root" as const,
+    name: "--gap",
+    value: "8px",
+    managed: false,
+  };
+  const property = { path: "tokens.json", pointer: "/gap", value: 8, managed: false };
+  const before = state({
+    [owner]: { ...item, files: [stored], cssVariables: [variable], jsonProperties: [property] },
+  });
+  const release = indexResources(fullProposal(before, empty));
+  stored.hash = file.hash;
+  variable.managed = true;
+  property.managed = true;
+  expect
+    .soft(resourceHandlers.file(release.files.get(file.path)!, sameFile))
+    .toMatchObject({ action: "keep_modified" });
+  expect
+    .soft(resourceHandlers["css-variable"](release.variables.values().next().value!, css))
+    .toMatchObject({ action: "keep_existing" });
+  expect
+    .soft(resourceHandlers["json-property"](release.properties.values().next().value!, json))
+    .toMatchObject({ action: "keep_existing" });
+});
+
+it("keeps shared claims and package requirements of a same-named owner in another registry", () => {
+  const first = { ...item, source: "one.json", files: [] };
+  const second = { ...item, source: "two.json", files: [], devDependencies: ["tokens@^2"] };
+  const before = state({ button: first, [owner]: second });
+  const after = state({ [owner]: second });
+  const index = indexResources({
+    previous: before,
+    next: after,
+    changedOwners: new Map([["button", first]]),
+  });
+  for (const resource of [
+    ...index.variables.values(),
+    ...index.properties.values(),
+    ...index.packages.values(),
+  ]) {
+    expect(proposedOwners(resource)).toEqual([owner]);
+    expect(resource.affected).toBe(true);
+  }
+  expect(
+    resourceHandlers["css-variable"](index.variables.values().next().value!, css),
+  ).toMatchObject({ action: "release", managed: true, owners: [owner] });
+  expect(
+    resourceHandlers["json-property"](index.properties.values().next().value!, json),
+  ).toMatchObject({ action: "release", managed: true, owners: [owner] });
+  expect(resourceHandlers.package(index.packages.get("tokens")!, missing)).toMatchObject({
+    action: "install",
+    section: "dependencies",
+    spec: "tokens@^2",
+  });
+});
+
+it("requires both the recorded spelling and matching local evidence before deleting a member", () => {
+  const { variables, properties } = transitions.release;
+  expect(
+    resourceHandlers["css-variable"](variables.values().next().value!, { ...css, important: true }),
+  ).toMatchObject({ action: "keep_modified" });
+  expect(
+    resourceHandlers["json-property"](properties.values().next().value!, { ...json, value: 9 }),
+  ).toMatchObject({ action: "keep_modified" });
+});

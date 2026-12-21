@@ -9,16 +9,10 @@ import { NodeFileSystemLive } from "@/execution/fs/node.js";
 import { DEFAULT_CONFIG } from "@/domain/configModel.js";
 import { generateConfigCode } from "../generator.js";
 import { readConfig } from "../loader.js";
-import { InitConfigLive } from "../init.js";
-import { InitConfigPort } from "../port.js";
+import { prepareInit } from "../init.js";
 
 const prepare = (cwd: string) =>
-  Effect.runPromise(
-    Effect.flatMap(InitConfigPort, (service) => service.prepare(cwd)).pipe(
-      Effect.provide(InitConfigLive),
-      Effect.provide(NodeFileSystemLive),
-    ),
-  );
+  Effect.runPromise(prepareInit(cwd).pipe(Effect.provide(NodeFileSystemLive)));
 
 describe("readConfig", () => {
   it("returns defaults and null path when no config exists", async () => {

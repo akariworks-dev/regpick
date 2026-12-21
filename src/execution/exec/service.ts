@@ -1,6 +1,6 @@
 import { projectMutation } from "@/execution/mutation.js";
 import { Effect } from "effect";
-import { InstallError } from "@/core/errors.js";
+import { PackageCommandError } from "@/core/errors.js";
 import type { PlannedCommands } from "@/domain/models/plan.js";
 
 export const installPackages = (cwd: string, commands: PlannedCommands) =>
@@ -18,7 +18,7 @@ export const installPackages = (cwd: string, commands: PlannedCommands) =>
             cancelSignal: signal,
           });
         },
-        catch: (cause) => new InstallError({ message: `Failed to execute ${command}`, cause }),
+        catch: (cause) => new PackageCommandError(command, cause),
       }),
     { discard: true, concurrency: 1 },
   );

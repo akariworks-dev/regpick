@@ -8,8 +8,24 @@ import {
   type InstalledComponent,
 } from "@/domain/models/state.js";
 import type { InstallationHistory } from "@/execution/history.js";
-import { portableBaseNames } from "@/execution/portableBases.js";
-import { readMergeBase } from "./merge.js";
+import { readPortableBase, portableBaseNames } from "@/execution/portableBases.js";
+import { computeHash } from "@/core/hash.js";
+import { openProjectCache, useCache } from "@/execution/cacheEffect.js";
+
+// Share only the private cache location within this operation. Every read
+// still checks the current bytes, including concurrent reads of the same hash.
+export const makeBaseReader = Effect.fnUntraced(function* (cwd: string) {
+  const cache = yield* Effect.cached(openProjectCache(cwd));
+  return Effect.fnUntraced(function* (hash: string | undefined, portable = false) {
+    if (!hash) return;
+    if (portable) return yield* readPortableBase(cwd, hash);
+    const store = yield* cache;
+    const base = yield* useCache(() => store.read("base", hash));
+    return base !== undefined && computeHash(base) === hash ? base : undefined;
+  });
+});
+
+export type BaseReader = Effect.Success<ReturnType<typeof makeBaseReader>>;
 
 function compareHead(history: InstallationHistory | undefined, path: string, hash: string | null) {
   if (!history) return Effect.succeed("unavailable" as const);
@@ -25,7 +41,7 @@ function compareHead(history: InstallationHistory | undefined, path: string, has
 // Use the same storage and verification as --merge. Never fall back to a
 // private copy for portable records or treat the working tree as an original.
 export const inspectBases = (
-  cwd: string,
+  readMergeBase: BaseReader,
   record: InstalledComponent,
   details = false,
   revision?: { history?: InstallationHistory },
@@ -37,7 +53,7 @@ export const inspectBases = (
       ({ path, hash }) =>
         Effect.gen(function* () {
           if (!hash || !isSha256(hash)) return { path, status: "unknown_hash" as const };
-          const status = yield* readMergeBase(cwd, hash, record.portableBases).pipe(
+          const status = yield* readMergeBase(hash, record.portableBases).pipe(
             Effect.match({
               onSuccess: (base) =>
                 base === undefined ? ("missing" as const) : ("verified" as const),

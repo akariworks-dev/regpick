@@ -22,7 +22,7 @@ import type { CommandResult } from "@/domain/models/results.js";
 import { previewAdd } from "./add.js";
 import { previewUpdate } from "./update.js";
 import { collectConflicts } from "./conflicts.js";
-import { installationInput } from "./replay.js";
+import { installationFlags } from "./installation.js";
 import { decode, install } from "./contract.js";
 import { listRegistry } from "./list.js";
 import type { ChooseItems } from "./selection.js";
@@ -53,7 +53,7 @@ function inspectForProject(intent: Extract<CommandIntent, { command: "status" | 
 
 export const conflictsForProject = (flags: RegistryFlags, input: unknown) => {
   const request = decode(install, input);
-  const options = installationInput({ cwd: flags.cwd, offline: !!flags.offline }, request);
+  const options = installationFlags({ cwd: flags.cwd, offline: !!flags.offline }, request);
   return collectConflicts(request, options).pipe(Effect.provide(registryLayer(flags)));
 };
 
@@ -118,7 +118,7 @@ export const reviewCheckout = Effect.fnUntraced(function* (
   const preview = yield* evidence({
     command: "update",
     flags: {
-      ...installationInput({ cwd, offline }, { registry, merge: true }),
+      ...installationFlags({ cwd, offline }, { registry, merge: true }),
       candidate,
       explain: true,
       typecheck: true,

@@ -1,3 +1,4 @@
+import * as cacheStore from "@/execution/cache.js";
 import * as executor from "@/execution/exec/service.js";
 import { Cause, Effect, Exit } from "effect";
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
@@ -7,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commandProgram } from "@/bootstrap.js";
 import { computeHash } from "@/core/hash.js";
 import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "@/domain/models/state.js";
-import { createProjectCache } from "@/execution/cache.js";
+import { makeBaseReader } from "@/workflows/bases.js";
 import * as writer from "@/execution/fileWriter.js";
 import { LockfileReader } from "@/execution/lockfile/reader.js";
 import { NodeFileSystemLive } from "@/execution/fs/node.js";
@@ -47,7 +48,7 @@ it("saves an interactive installation's verified original without opting into HT
   vi.stubEnv("REGPICK_CACHE_DIR", path.join(cwd, "cache"));
   const prompt = createMockPrompt();
   await install(prompt);
-  const cache = createProjectCache(cwd);
+  const cache = cacheStore.createProjectCache(cwd);
   expect(await cache.read("base", computeHash("demo"))).toBe("demo");
   expect(await cache.list()).toHaveLength(1);
   expect(prompt.info).toHaveBeenCalledWith(expect.stringContaining("Saved 1 private original"));
@@ -58,7 +59,7 @@ it.each(["--no-save-base", "--yes", "--diff", "--portable"])(
   async (flag) => {
     vi.stubEnv("REGPICK_CACHE_DIR", path.join(cwd, "cache"));
     await install(createMockPrompt(), flag);
-    expect(await createProjectCache(cwd).list()).toEqual([]);
+    expect(await cacheStore.createProjectCache(cwd).list()).toEqual([]);
   },
 );
 
@@ -360,3 +361,71 @@ it.each(["decline", "approve", "optional", "package.json", "pnpm-lock.yaml"] as 
     expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
   },
 );
+
+it.each([
+  { args: ["cache", "list"] },
+  { args: ["list", "registry.json", "--offline"] },
+  { args: ["add", "registry.json", "demo", "--yes", "--save-base"] },
+])("reports invalid cache configuration as a typed failure for $args", async ({ args }) => {
+  vi.stubEnv("REGPICK_CACHE_DIR", "relative");
+  const intent = parseCliArgs([...args, "--cwd", cwd])!;
+  const result = await Effect.runPromise(
+    Effect.result(
+      commandProgram(intent).pipe(
+        Effect.provideService(PromptPort, createMockPrompt()),
+        Effect.provide(ProjectLive),
+      ),
+    ),
+  );
+  expect(result).toMatchObject({
+    _tag: "Failure",
+    failure: { _tag: "ConfigError", message: expect.stringContaining("absolute path") },
+  });
+  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await readFile(path.join(cwd, "demo.ts"), "utf8")).toBe("export const demo = 1;");
+});
+
+it("rechecks private base bytes and never falls back to them for a portable read", async () => {
+  vi.stubEnv("REGPICK_CACHE_DIR", path.join(cwd, "cache"));
+  const hash = computeHash("original");
+  const store = cacheStore.createProjectCache(cwd);
+  await store.write("base", hash, "original");
+  const read = await Effect.runPromise(makeBaseReader(cwd));
+  const open = vi.spyOn(cacheStore, "createProjectCache");
+  expect(await Effect.runPromise(read(hash, true))).toBeUndefined();
+  expect(open).not.toHaveBeenCalled();
+  expect(await Effect.runPromise(read(hash))).toBe("original");
+  await store.write("base", hash, "other");
+  expect(await Effect.runPromise(read(hash))).toBeUndefined();
+  expect(open).toHaveBeenCalledTimes(1);
+});
+
+it("opens the private cache once per inspection across files and components", async () => {
+  vi.stubEnv("REGPICK_CACHE_DIR", path.join(cwd, "cache"));
+  const items = ["alpha", "beta"].map((name) => ({
+    name,
+    files: Array.from({ length: 8 }, (_, i) => ({ path: name + i + ".ts", content: name + i })),
+  }));
+  await writeFile(path.join(cwd, "registry.json"), JSON.stringify({ items }));
+  const run = (...args: string[]) =>
+    Effect.runPromise(
+      commandProgram(parseCliArgs([...args, "--cwd", cwd])!).pipe(
+        Effect.provideService(PromptPort, createMockPrompt()),
+        Effect.provide(ProjectLive),
+      ),
+    );
+  await run("add", "registry.json", "--all", "--yes", "--save-base");
+  const open = vi.spyOn(cacheStore, "createProjectCache");
+  await run("status");
+  expect(open).not.toHaveBeenCalled();
+  const report = await run("doctor", "--bases");
+  expect(report).toMatchObject({
+    components: [{ mergeBases: { verified: 8 } }, { mergeBases: { verified: 8 } }],
+  });
+  expect(open).toHaveBeenCalledTimes(1);
+  vi.stubEnv("REGPICK_CACHE_DIR", path.join(cwd, "empty"));
+  expect(await run("doctor", "--bases")).toMatchObject({
+    components: [{ mergeBases: { verified: 0 } }, { mergeBases: { verified: 0 } }],
+  });
+  expect(open).toHaveBeenCalledTimes(2);
+});

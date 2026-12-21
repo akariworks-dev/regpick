@@ -288,3 +288,36 @@ it("keeps local edits and recovery evidence when files change before lockfile pu
   expect(await readdir(cwd)).not.toContain("two.ts");
   expect(await backups()).toEqual([]);
 }, 15000);
+
+it("reports both the original CLI error and a failed lock release", async () => {
+  await write(
+    "fail-unlock.mjs",
+    `
+    import fs from "node:fs/promises";
+    import path from "node:path";
+    import { syncBuiltinESMExports } from "node:module";
+    const unlink = fs.unlink;
+    fs.unlink = async (file) => {
+      if (path.basename(path.dirname(file)) === "${PROJECT_LOCK}")
+        throw new Error("private unlock diagnostic");
+      return unlink(file);
+    };
+    syncBuiltinESMExports();
+  `,
+  );
+  const result = await invoke(
+    "--import",
+    "./fail-unlock.mjs",
+    cli,
+    "add",
+    "registry.json",
+    "unknown",
+    "--yes",
+  );
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr).toMatch(/Unknown components: unknown/);
+  expect(result.stderr).toContain("Cannot unlock project");
+  expect(result.stderr).not.toContain("private unlock diagnostic");
+  expect(await read("one.ts")).toBe("original");
+  expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
+});

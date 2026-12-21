@@ -1,11 +1,10 @@
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import path from "node:path";
 import { ConfigError } from "@/core/errors.js";
 import { DEFAULT_CONFIG } from "@/domain/configModel.js";
 import { readProjectJson } from "@/execution/fs/project.js";
 import { FileSystemPort } from "@/execution/fs/port.js";
 import { generateConfigCode, type ConfigFormat } from "./generator.js";
-import { InitConfigPort } from "./port.js";
 import { computeHash } from "@/core/hash.js";
 import { localConfigFile } from "./sources.js";
 
@@ -32,48 +31,39 @@ function formatOf(filePath: string): ConfigFormat {
   return "mjs";
 }
 
-function createInitConfig(fs: FileSystem) {
-  return InitConfigPort.of({
-    prepare: (cwd) =>
-      Effect.gen(function* () {
-        // Only discover the local file. Init must work even when loading it would fail.
-        const directory = path.resolve(cwd);
-        const existing = yield* localConfigFile(directory);
-        const filePath =
-          existing ?? path.join(directory, `regpick.config.${yield* defaultFormat(fs, directory)}`);
-        const exists = Boolean(existing);
-        const content = generateConfigCode(DEFAULT_CONFIG, formatOf(filePath));
-        const root = (yield* fs.inspectPath(directory)).resolved;
-        const target = path.join(root, path.basename(filePath));
-        if ((yield* fs.inspectPath(target)).resolved !== target)
-          return yield* new ConfigError({
-            message: "Use a regular local config without symlinks.",
-          });
-        const expectedHash = existing ? computeHash(yield* fs.readFile(target)) : null;
-        const write = Effect.gen(function* () {
-          if (
-            (yield* fs.inspectPath(directory)).resolved !== root ||
-            (yield* localConfigFile(directory)) !== existing
-          )
-            return yield* new ConfigError({
-              message: "Config files changed during review. Retry the command.",
-            });
-          yield* fs.writeFile(target, content, { expectedHash }).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ConfigError({
-                  message: `Failed to write config to ${filePath}. Check for changes and retry.`,
-                  cause,
-                }),
-            ),
-          );
-        });
-        return { filePath, exists, write };
-      }),
+export const prepareInit = Effect.fnUntraced(function* (cwd: string) {
+  const fs = yield* FileSystemPort;
+  // Only discover the local file. Init must work even when loading it would fail.
+  const directory = path.resolve(cwd);
+  const existing = yield* localConfigFile(directory);
+  const filePath =
+    existing ?? path.join(directory, `regpick.config.${yield* defaultFormat(fs, directory)}`);
+  const exists = Boolean(existing);
+  const content = generateConfigCode(DEFAULT_CONFIG, formatOf(filePath));
+  const root = (yield* fs.inspectPath(directory)).resolved;
+  const target = path.join(root, path.basename(filePath));
+  if ((yield* fs.inspectPath(target)).resolved !== target)
+    return yield* new ConfigError({
+      message: "Use a regular local config without symlinks.",
+    });
+  const expectedHash = existing ? computeHash(yield* fs.readFile(target)) : null;
+  const write = Effect.gen(function* () {
+    if (
+      (yield* fs.inspectPath(directory)).resolved !== root ||
+      (yield* localConfigFile(directory)) !== existing
+    )
+      return yield* new ConfigError({
+        message: "Config files changed during review. Retry the command.",
+      });
+    yield* fs.writeFile(target, content, { expectedHash }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ConfigError({
+            message: `Failed to write config to ${filePath}. Check for changes and retry.`,
+            cause,
+          }),
+      ),
+    );
   });
-}
-
-export const InitConfigLive = Layer.effect(
-  InitConfigPort,
-  Effect.map(FileSystemPort, createInitConfig),
-);
+  return { filePath, exists, write };
+});

@@ -9,12 +9,10 @@ import {
   conflictsForProject,
   type ReadIntent,
 } from "@/project/read.js";
-import { createProjectCache } from "@/execution/cache.js";
 import type { ProjectServices } from "@/execution/projectLayer.js";
 import { presentCommand } from "@/interfaces/cli/output.js";
 import { showExtraBases } from "@/interfaces/cli/checks.js";
 import { showNoChanges } from "@/interfaces/cli/preview.js";
-import { InitConfigLive } from "@/configuration/init.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 import { registryLayer } from "./registryLayer.js";
 import { settings } from "@/interfaces/cli/settings.js";
@@ -50,7 +48,6 @@ function writeCommand<R>(intent: WriteIntent, program: Effect.Effect<void, AppEr
 export function commandProgram(
   intent: CommandIntent,
 ): Effect.Effect<CliResult, AppError, ProjectServices | PromptPort> {
-  const { cwd } = intent.flags;
   switch (intent.command) {
     case "completion":
       return Effect.gen(function* () {
@@ -82,7 +79,7 @@ export function commandProgram(
       );
     }
     case "cache":
-      return manageCache(intent, createProjectCache(cwd));
+      return manageCache(intent);
     case "status":
     case "doctor":
     case "list":
@@ -104,7 +101,7 @@ export function commandProgram(
         return settings(intent);
       return writeCommand(intent, settings(intent));
     case "init":
-      return writeCommand(intent, initWorkflow(intent).pipe(Effect.provide(InitConfigLive)));
+      return writeCommand(intent, initWorkflow(intent));
     case "pack":
       return writeCommand(intent, pack(intent));
     case "track": {

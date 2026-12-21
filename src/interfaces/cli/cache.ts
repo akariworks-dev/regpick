@@ -2,14 +2,11 @@ import { Effect } from "effect";
 import { UserCancelled, ValidationError } from "@/core/errors.js";
 import type { CacheIntent } from "@/domain/models/intent.js";
 import type { CacheResult } from "@/domain/models/results.js";
-import type { ProjectCache } from "@/execution/cache.js";
-import { useCache, writeCache } from "@/execution/cacheEffect.js";
+import { openProjectCache, useCache, writeCache } from "@/execution/cacheEffect.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 
-export const manageCache = Effect.fnUntraced(function* (
-  { operation, flags }: CacheIntent,
-  cache: ProjectCache,
-) {
+export const manageCache = Effect.fnUntraced(function* ({ operation, flags }: CacheIntent) {
+  const cache = yield* openProjectCache(flags.cwd);
   const all = yield* useCache(cache.list);
   const entries = flags.httpOnly ? all.filter((entry) => entry.name.startsWith("http-")) : all;
   if (operation === "list")
