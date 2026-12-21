@@ -1,13 +1,20 @@
 ---
 title: Changelog
-description: Review the changes in Regpick 0.92.2, check lockfile compatibility and browse previous releases.
+description: Review the changes in Regpick 0.93.0, check lockfile compatibility and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
-## Regpick 0.92.2
+## Regpick 0.93.0
 
-[Install 0.92.2](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.92.2) · [Compare with 0.89.0](https://github.com/akariworks-dev/regpick/compare/v0.89.0...v0.92.2)
+[Install 0.93.0](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.93.0) · [Compare with 0.92.2](https://github.com/akariworks-dev/regpick/compare/v0.92.2...v0.93.0)
+
+- Regpick stops before writing if package inputs change during approval. When a plan includes new dependencies, review any edits to `package.json` or the package manager lockfiles and run the preview again.
+- Regpick rechecks the project lock during a transaction. If the lock changes, stop other writers and preserve the journal and backups in the original checkout. Follow the [recovery guide](/how_to/#recover-after-an-interrupted-write).
+- Cancelling a review stops subsequent project checks. If a Git read fails during tracking, Regpick cancels other reads in the same batch.
+- Projects on 0.92.2 keep lockfile v5 and the same public API. Finish pending writes with the original CLI before upgrading.
+
+## Regpick 0.92.2
 
 - Regpick checks written files against the reviewed plan before saving the lockfile. If a target changes unexpectedly, preserve the project, journal and backups before [investigating recovery](/architecture/#unsupported-recovery-journal).
 - Recovery checks deletion records against the saved v5 ownership and file hashes. It rejects duplicate or overlapping targets. Recreate approvals after upgrading.
@@ -524,7 +531,7 @@ With the default policy, `add --yes` now stops before writing any file if it fin
 Regpick 0.22.0 can ignore unknown flags. A command with `--dry-run` or `--diff` can still write files in that version.
 :::
 
-Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.92.2. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
+Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.93.0. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
 
 ## Development build
 
