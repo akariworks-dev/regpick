@@ -35,29 +35,31 @@ describe("CLI recovery", () => {
     write(
       JOURNAL_NAME,
       JSON.stringify({
-        id: "interrupted",
-        command: "add",
-        status: "pending",
-        currentStep: "transaction",
-        lastCompletedStep: "write_journal",
-        lockfilePath: path.join(cwd, LOCKFILE_NAME),
-        plannedFiles: [],
-        plannedHashes: {},
-        backups: [],
-        installDependencies: false,
-        hasExternalFiles: false,
-        lockfileAfterHash: computeHash("planned"),
-        ...(changes.lastCompletedStep === "commit_files" || changes.lockfileWasAbsent === false
-          ? {
-              lockfileBeforeHash: computeHash(
-                JSON.stringify({ lockfileVersion: 5, components: {} }),
-              ),
-              lockfileWasAbsent: false,
-              lockfileBackup: { lockfileVersion: 5 as const, components: {} },
-            }
-          : { lockfileWasAbsent: true }),
+        ...({
+          id: "interrupted",
+          command: "add",
+          status: "pending",
+          currentStep: "transaction",
+          lastCompletedStep: "write_journal",
+          lockfilePath: path.join(cwd, LOCKFILE_NAME),
+          plannedFiles: [],
+          plannedHashes: {},
+          backups: [],
+          installDependencies: false,
+          hasExternalFiles: false,
+          lockfileAfterHash: computeHash("planned"),
+          ...(changes.lastCompletedStep === "commit_files" || changes.lockfileWasAbsent === false
+            ? {
+                lockfileBeforeHash: computeHash(
+                  JSON.stringify({ lockfileVersion: 5, components: {} }),
+                ),
+                lockfileWasAbsent: false,
+                lockfileBackup: { lockfileVersion: 5 as const, components: {} },
+              }
+            : { lockfileWasAbsent: true }),
+        } satisfies JournalEntry),
         ...changes,
-      } satisfies JournalEntry),
+      }),
     );
 
   beforeEach(async () => {
@@ -302,7 +304,7 @@ describe("CLI recovery", () => {
       expect(failed.stderr).toContain(
         {
           "changed lockfile": "lockfile changed",
-          "overlapping targets": "Overlapping recovery targets",
+          "overlapping targets": `${JOURNAL_NAME}. Preserve the journal and backups`,
           "edited file": "File has changed",
           "damaged backup": "Backup checksum mismatch",
         }[problem],

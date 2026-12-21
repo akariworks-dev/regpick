@@ -44,7 +44,7 @@ const removed = indexResources(installed, empty);
 
 it("uses the reviewed merge bytes while keeping the upstream hash and exact owner", () => {
   const mutations = planFileResources(added.files, [candidate]);
-  expect(mutations).toEqual(new Map([[file, { id: file.id, content: "upstream + local" }]]));
+  expect(mutations).toEqual(new Map([[file.id, { file, content: "upstream + local" }]]));
   expect(added.files.get(path)!.next[0].file.hash).toBe(computeHash("upstream"));
   for (const invalid of [
     { ...candidate, owner: "card" },
@@ -156,8 +156,25 @@ it("distinguishes JSON null from deletion and preserves matching pre-existing pr
 
 it("never authorizes two writes for one physical target", () => {
   expect(
-    planFileResources(added.files, [candidate, { ...candidate, file: { ...file } }]),
+    planFileResources(added.files, [
+      candidate,
+      { ...candidate, file: { ...file, id: "/alias/card.ts" } },
+    ]),
   ).toMatchObject({
     message: expect.stringContaining("Duplicate write"),
   });
 });
+
+it.each(["preserve", "sync", "conflict"] as const)(
+  "rejects an id shared by a write and a %s decision in either order",
+  (action) => {
+    const other = { ...candidate, file: { ...file, action } };
+    for (const pair of [
+      [candidate, other],
+      [other, candidate],
+    ])
+      expect(planFileResources(added.files, pair)).toMatchObject({
+        message: expect.stringContaining("Duplicate file target"),
+      });
+  },
+);

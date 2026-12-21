@@ -33,6 +33,23 @@ export const LockfileReaderLive = Layer.succeed(LockfileReader, {
     ),
 });
 
+// Compare exact bytes, including formatting. A missing file is a distinct snapshot.
+export const readExpectedLockfile = Effect.fnUntraced(function* (
+  cwd: string,
+  expected: string | null,
+  phase: "planning" | "writing" = "planning",
+) {
+  const snapshot = yield* (yield* LockfileReader).read(cwd);
+  if (snapshot.hash !== expected)
+    return yield* new ValidationError({
+      message:
+        phase === "planning"
+          ? "Project lockfile changed while planning. Retry the command."
+          : "Project lockfile changed while writing. Review the change before retrying.",
+    });
+  return snapshot;
+});
+
 function projectState(value: RegpickLockfile | null): ProjectState {
   if (!value) return { components: {} };
   const { lockfileVersion: _version, ...state } = value;

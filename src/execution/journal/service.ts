@@ -5,7 +5,7 @@ import path from "node:path";
 import { FileSystemError } from "@/core/errors.js";
 import { computeHash } from "@/core/hash.js";
 import { JOURNAL_NAME } from "@/domain/models/state.js";
-import { JournalSchema } from "@/execution/journal/schema.js";
+import { JournalSchema, nextTransactionStep } from "@/execution/journal/schema.js";
 import { checkedBytes, readState, writeState } from "../stateFile.js";
 import { discardLinkedTemp } from "../fs/files.js";
 import {
@@ -100,13 +100,10 @@ export const JournalService = JournalPort.of({
   updateStep: (revision, completedStep, cwd) =>
     Effect.gen(function* () {
       const entry = yield* current(cwd, revision);
-      const expected = {
-        write_journal: "commit_files",
-        commit_files: "commit_lockfile",
-        commit_lockfile: "reconcile_deps",
-      } as const;
-      const step = entry.lastCompletedStep;
-      if (step === "reconcile_deps" || expected[step] !== completedStep)
+      if (
+        nextTransactionStep(entry.lastCompletedStep) !== completedStep ||
+        (completedStep === "reconcile_deps" && !entry.installDependencies)
+      )
         return yield* new FileSystemError({ message: "Invalid journal transition." });
       return yield* publish(cwd, { ...entry, lastCompletedStep: completedStep }, revision.hash);
     }),

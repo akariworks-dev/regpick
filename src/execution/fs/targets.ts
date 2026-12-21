@@ -147,3 +147,17 @@ export const resolveLocations = (cwd: string, paths: ReadonlySet<string>) =>
     }
     return locations;
   });
+
+// Check the physical destination before reading through a logical path.
+export const readSnapshot = (id: string, expected: Snapshot, message: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystemPort;
+    const target = yield* fs.inspectPath(id);
+    if (target.resolved !== expected.resolved || target.exists !== (expected.hash !== null))
+      return yield* new ValidationError({ message });
+    if (!target.exists) return "";
+    if (!target.regular) return yield* new ValidationError({ message });
+    const bytes = yield* fs.readFile(target.resolved);
+    if (computeHash(bytes) !== expected.hash) return yield* new ValidationError({ message });
+    return bytes;
+  });

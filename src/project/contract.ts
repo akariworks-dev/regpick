@@ -1,7 +1,7 @@
 import { Result, Schema as S } from "effect";
 import { ValidationError } from "@/core/errors.js";
+import { sha256 } from "../core/digest.js";
 
-const digest = S.String.check(S.isPattern(/^[a-f0-9]{64}$/));
 const name = S.NonEmptyString.check(S.isTrimmed());
 const fields = {
   registry: S.optionalKey(name),
@@ -25,7 +25,7 @@ export const previewRequest = S.Struct({
   ...display.fields,
 });
 const answer = S.Struct({
-  id: digest,
+  id: sha256,
   choice: S.Literals(["local", "registry", "skip-component"]),
 });
 const required = { registry: name, components: S.NonEmptyArray(name) };
@@ -51,19 +51,19 @@ export const install = S.Union([add, update]);
 const request = S.Union([install, track, remove]);
 export type Operation = typeof request.Type;
 const replay = S.Struct({ version: S.Literal(1), request: install, answers: S.Array(answer) });
-export const reference = S.Struct({ ...replay.fields, request, planId: digest });
+export const reference = S.Struct({ ...replay.fields, request, planId: sha256 });
 export const planInput = S.Union([
   S.Struct({ request, display }),
   S.Struct({
     draft: S.Struct({
       status: S.Literal("needs_decision"),
-      draftId: digest,
+      draftId: sha256,
       replay,
       // Presentation is never trusted or replayed.
       questions: S.Array(S.Unknown),
     }),
     answers: S.NonEmptyArray(
-      S.Union([answer, S.Struct({ ids: S.NonEmptyArray(digest), choice: answer.fields.choice })]),
+      S.Union([answer, S.Struct({ ids: S.NonEmptyArray(sha256), choice: answer.fields.choice })]),
     ),
     display,
   }),

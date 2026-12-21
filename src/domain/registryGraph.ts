@@ -1,4 +1,4 @@
-import type { InstalledComponent, ProjectState } from "./models/state.js";
+import type { InstalledComponent, ProjectState, StateProposal } from "./models/state.js";
 import { registryId } from "./registrySource.js";
 
 type Node = { name: string; registryDependencies?: readonly string[] };
@@ -48,8 +48,12 @@ export function registryGraph<T extends Node>(
 
 // The incoming manifest and the installed version can both be acyclic even
 // though mixing their records via --exclude or a skipped file creates a cycle.
-// The proposed lockfile shares unchanged records with the previous one.
-export function installedGraph(cwd: string, state: ProjectState, previous?: ProjectState) {
+// Traverse from selected storage keys, including retained transitive dependencies.
+export function installedGraph(
+  cwd: string,
+  state: ProjectState,
+  changedKeys: StateProposal["changedKeys"] = "all",
+) {
   const unknownOwners = new Set<string>();
   const groups = new Map<
     string,
@@ -64,7 +68,7 @@ export function installedGraph(cwd: string, state: ProjectState, previous?: Proj
     const group = groups.get(id) ?? { source: record.source, items: [], roots: [] };
     groups.set(id, group);
     group.items.push(record);
-    if (previous?.components[key] !== record) group.roots.push(record);
+    if (changedKeys === "all" || changedKeys.has(key)) group.roots.push(record);
   }
 
   const required: InstalledComponent[] = [];

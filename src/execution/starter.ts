@@ -45,7 +45,10 @@ export const prepareStarter = (cwd: string, name: string, files: Record<string, 
             // Only roll back our own unchanged files. Never recursively delete a project.
             for (const [file, hash] of created)
               yield* fs
-                .removeProjectFile(directory, file, hash, { expectedPath: file })
+                .removeProjectFile(directory, file, hash, {
+                  expectedPath: file,
+                  expectedMode: null,
+                })
                 .pipe(Effect.ignore);
             yield* Effect.tryPromise({
               try: () => rmdir(directory),

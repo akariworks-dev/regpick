@@ -102,8 +102,9 @@ export const planTracking = (intent: TrackIntent, history?: InstallationHistory)
     const executionPlan = trackingExecution(candidates, documents);
     if (executionPlan instanceof ValidationError) return yield* executionPlan;
     return {
+      cwd,
       result: { ...result, ...documentView(documents) },
-      previous,
+      lockHash: previous.hash,
       next: installation?.plan.next,
       changes,
       candidates,

@@ -1,14 +1,11 @@
 import { Effect } from "effect";
 import { ValidationError } from "@/core/errors.js";
-import type { ComponentChange } from "@/domain/changeSet.js";
-import type { InstallationExecution } from "@/engine/executionPlan.js";
+import { readExpectedLockfile } from "@/execution/lockfile/reader.js";
 import { installPackages } from "@/execution/exec/service.js";
-import { FileWriter, createFileWriter } from "@/execution/fileWriter.js";
-import { FileSystemPort } from "@/execution/fs/port.js";
 import type { Removal } from "@/project/remove.js";
 import type { TrackingPlan } from "@/project/track.js";
 import { assertNoPendingOperation, WriteSession } from "@/transactions/session.js";
-import type { Installation } from "@/workflows/changes.js";
+import type { Installation, PreparedInstallation, noChanges } from "@/workflows/changes.js";
 import { saveBases } from "@/writer/bases.js";
 import { writeInstallation } from "@/writer/installation.js";
 import { writeRemoval } from "@/writer/remove.js";
@@ -19,55 +16,60 @@ type ApprovedOperation =
   | { kind: "remove"; pending: Removal }
   | {
       kind: "add" | "update";
-      allowOutside: boolean;
-      pending: Installation & { executionPlan: InstallationExecution };
-      saveBase: boolean;
+      pending: PreparedInstallation;
       packages: "allow" | "skip" | "deny";
     };
+
+const checkWriteSession = Effect.fnUntraced(function* (plannedCwd: string) {
+  const { cwd } = yield* WriteSession;
+  if (plannedCwd !== cwd)
+    return yield* new ValidationError({ message: "The plan belongs to a different project." });
+  // Review can run project code. Recheck before saving originals or writing files.
+  yield* assertNoPendingOperation(cwd);
+  return cwd;
+});
 
 // Only internal plans rebuilt under the lock reach the writers. A declined
 // optional CLI install differs from refusing a required package command.
 export const applyOperation = Effect.fnUntraced(function* (operation: ApprovedOperation) {
-  const { cwd } = yield* WriteSession;
-  if (operation.kind === "track") return yield* writeTracking(cwd, operation.pending);
-  // Review may involve user interaction or executable plugins. Check again
-  // before saving any originals. Tracking rechecks after reading its targets.
-  yield* assertNoPendingOperation(cwd);
-  const writer = createFileWriter(yield* FileSystemPort);
-  if (operation.kind === "remove")
-    return yield* writeRemoval(cwd, operation.pending).pipe(
-      Effect.provideService(FileWriter, writer),
-    );
-  if (operation.pending.plan.cwd !== cwd)
-    return yield* new ValidationError({ message: "The plan belongs to a different project." });
+  const plannedCwd =
+    operation.kind === "track" || operation.kind === "remove"
+      ? operation.pending.cwd
+      : operation.pending.plan.cwd;
+  const cwd = yield* checkWriteSession(plannedCwd);
+  if (operation.kind === "track") return yield* writeTracking(operation.pending);
+  if (operation.kind === "remove") return yield* writeRemoval(operation.pending);
   const { packages } = operation.pending.executionPlan;
   if (packages.kind === "install" && operation.packages === "deny")
     return yield* new ValidationError({
       message: "Package installation was not approved. Nothing was applied.",
     });
-  yield* writeInstallation(operation.kind, operation.pending, {
-    saveBase: operation.saveBase,
-    installDependencies:
-      operation.packages === "allow" && packages.kind === "install"
-        ? installPackages(cwd, packages.commands)
-        : undefined,
-    allowOutside: operation.allowOutside,
-  }).pipe(Effect.provideService(FileWriter, writer));
+  yield* writeInstallation(
+    operation.kind,
+    operation.pending,
+    operation.packages === "allow" && packages.kind === "install"
+      ? installPackages(cwd, packages.commands)
+      : undefined,
+  );
 });
 
-export const saveOriginals = (changes: readonly ComponentChange[]) =>
-  Effect.flatMap(WriteSession, ({ cwd }) =>
-    Effect.andThen(assertNoPendingOperation(cwd), saveBases(cwd, changes)),
-  );
+export const saveOriginals = Effect.fnUntraced(function* (pending: ReturnType<typeof noChanges>) {
+  const cwd = yield* checkWriteSession(pending.cwd);
+  yield* readExpectedLockfile(cwd, pending.lockHash);
+  return yield* saveBases(cwd, pending.bases);
+});
 
 // Optional caching happens only after a successful installation. Required
 // portable and explicit originals are saved by the writer before commit.
-export const cachePrivateOriginals = (pending: Installation) =>
-  saveOriginals(
+export const cachePrivateOriginals = Effect.fnUntraced(function* (pending: Installation) {
+  const cwd = yield* checkWriteSession(pending.plan.cwd);
+  return yield* saveBases(
+    cwd,
     pending.plan.changes
       .filter((change) => !change.record.portableBases)
       .map((change) => ({
         ...change,
-        files: change.files.filter((file) => pending.plan.mutations.has(file)),
+        files: change.files.filter((file) => pending.plan.mutations.has(file.id)),
       })),
   );
+});

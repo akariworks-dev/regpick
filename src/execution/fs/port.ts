@@ -1,7 +1,9 @@
 import type { FileSystemError, JsonError } from "@/core/errors.js";
 import { Context, Effect } from "effect";
 
-export type RemovalGuard = { expectedPath: string } | { journalId: string };
+export type RemovalGuard =
+  | { expectedPath: string; expectedMode: number | null }
+  | { journalId: string };
 
 export class FileSystemPort extends Context.Service<
   FileSystemPort,

@@ -44,10 +44,10 @@ export const collectConflicts = (
 
     const { cwd } = input;
     const { previous } = session;
-    const { next } = buildChangeSet(cwd, previous, changes, new Date().toISOString());
-    const resources = yield* checkedResources(cwd, previous, next, (yield* ConfigTag).install);
+    const proposal = buildChangeSet(cwd, previous, changes, new Date().toISOString());
+    const resources = yield* checkedResources(cwd, previous, proposal, (yield* ConfigTag).install);
     conflicts.push(...(yield* reviewDocuments(cwd, resources)));
-    const graph = yield* installationGraph(cwd, next, previous);
+    const graph = yield* installationGraph(cwd, proposal);
     const packages = yield* installationPackages(cwd, graph, resources, changes);
     for (const { package: name, reason } of packages.conflicts)
       if (reason !== "unverified")

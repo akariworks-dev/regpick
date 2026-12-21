@@ -1,7 +1,6 @@
 import { Effect } from "effect";
 import { ValidationError } from "@/core/errors.js";
 import type { Decision } from "@/engine/review.js";
-import { ConfigTag } from "@/configuration/port.js";
 import type { ProjectContext } from "@/projectOptions.js";
 import { registryLayer } from "@/registryLayer.js";
 import { removalPlanId, trackingPlanId } from "./approval.js";
@@ -64,8 +63,6 @@ export const planOperation = (
       return {
         ...result,
         kind: request.kind,
-        allowOutside: (yield* ConfigTag).install.allowOutsideProject,
-        saveBase: !!input.saveBase,
         planId: result.pending.planId,
         execution: result.pending.executionPlan.packages,
       };

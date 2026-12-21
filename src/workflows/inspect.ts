@@ -40,7 +40,12 @@ export const inspectProject = (
       if (yield* fs.pathExists(path.join(cwd, file)))
         issues.push({ code: "pending_operation", path: file });
     }
-    const { resources, documents } = yield* prepareResources(cwd, state, state, "inspect");
+    const { resources, documents } = yield* prepareResources(
+      cwd,
+      state,
+      { next: state, changedKeys: "all" },
+      "inspect",
+    );
     for (const doc of documents)
       for (const change of doc.changes) {
         const { path, owners, action } = change;

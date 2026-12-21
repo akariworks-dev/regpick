@@ -26,7 +26,8 @@ export const selectRemoval = (
       ...previous,
       components: { ...previous.components },
     };
-    for (const [key] of selected) delete next.components[key];
+    const changedKeys = new Set(selected.map(([key]) => key));
+    for (const key of changedKeys) delete next.components[key];
 
     const dependents = [];
     const unverified = [];
@@ -62,5 +63,5 @@ export const selectRemoval = (
         details: { unverifiedComponents: unverified } satisfies ValidationDetails,
       });
     }
-    return { selected, next };
+    return { selected, next, changedKeys };
   });

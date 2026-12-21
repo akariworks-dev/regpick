@@ -60,6 +60,49 @@ describe("installation state files", () => {
     expect(await readdir(cwd)).toEqual([]);
   });
 
+  it.each([
+    { name: "   " },
+    { source: "" },
+    { source: "  " },
+    { registryDependencies: ["card", ""] },
+    { registryDependencies: ["  "] },
+    ...["", "a".repeat(63), "A".repeat(64), "z".repeat(64), "b".repeat(65)].map((hash) => ({
+      files: [{ path: "card.ts", hash }],
+    })),
+  ])("rejects malformed v5 evidence without changing state: %j", async (invalid) => {
+    const file = path.join(cwd, LOCKFILE_NAME);
+    const components = { card: { name: "card", installedAt: "now", files: [], ...invalid } };
+    const raw = JSON.stringify({ lockfileVersion: 5, components });
+    await expect(
+      Effect.runPromise(LockfileWriterService.write(cwd, { components }, null)),
+    ).rejects.toThrow(/Invalid proposed lockfile/);
+    expect(await readdir(cwd)).toEqual([]);
+    await writeFile(file, raw);
+    await expect(Effect.runPromise(reader.read(cwd))).rejects.toThrow(/Cannot read/);
+    expect(await readFile(file, "utf8")).toBe(raw);
+    const journal = JSON.stringify({
+      id: "interrupted",
+      command: "update",
+      status: "pending",
+      currentStep: "transaction",
+      lastCompletedStep: "commit_files",
+      backups: [],
+      plannedFiles: [],
+      plannedHashes: {},
+      lockfileBackup: JSON.parse(raw),
+      lockfileWasAbsent: false,
+      lockfileBeforeHash: computeHash(raw),
+      lockfileAfterHash: computeHash("after"),
+      lockfilePath: file,
+      hasExternalFiles: false,
+      installDependencies: false,
+    });
+    const marker = path.join(cwd, JOURNAL_NAME);
+    await writeFile(marker, journal);
+    await expect(Effect.runPromise(JournalService.read(cwd))).rejects.toThrow(/Cannot read/);
+    expect(await readFile(marker, "utf8")).toBe(journal);
+  });
+
   it("only starts empty when no state exists", async () => {
     expect(await Effect.runPromise(JournalService.read(cwd))).toBeNull();
     expect(await Effect.runPromise(reader.read(cwd))).toEqual({
@@ -189,6 +232,90 @@ describe("installation state files", () => {
       await writeFile(file, JSON.stringify({ ...base, ...change }));
       await expect(Effect.runPromise(JournalService.read(cwd))).rejects.toThrow(/Cannot read/);
     }
+  });
+
+  it("checks deletion evidence against the original component before recovery", async () => {
+    const file = path.join(cwd, JOURNAL_NAME);
+    const before = computeHash("original");
+    const backup = { path: "a.ts", before, after: null, mode: 0o644 };
+    const component = { name: "a", installedAt: "then", files: [{ path: "./a.ts", hash: before }] };
+    const lockfileBackup = { lockfileVersion: 5, components: { a: component } };
+    const entry = {
+      id: "interrupted",
+      command: "remove",
+      status: "pending",
+      currentStep: "transaction",
+      lastCompletedStep: "commit_files",
+      backups: [backup],
+      plannedHashes: {},
+      plannedFiles: [],
+      hasExternalFiles: false,
+      installDependencies: false,
+      lockfileWasAbsent: false,
+      lockfileBackup,
+      lockfileBeforeHash: computeHash(JSON.stringify(lockfileBackup)),
+      lockfileAfterHash: computeHash("next"),
+      lockfilePath: path.join(cwd, LOCKFILE_NAME),
+      extension: { retained: true },
+    };
+    await writeFile(file, JSON.stringify(entry));
+    expect((await Effect.runPromise(JournalService.read(cwd)))?.entry).toEqual(entry);
+    for (const change of [
+      { backups: [{ ...backup, path: "unknown.ts" }] },
+      { backups: [{ ...backup, before: computeHash("modified") }] },
+      { backups: [backup, { ...backup, path: "./a.ts" }] },
+      {
+        lockfileBackup: {
+          ...lockfileBackup,
+          components: { a: { ...component, skippedPaths: ["a.ts"] } },
+        },
+      },
+      {
+        lockfileBackup: {
+          ...lockfileBackup,
+          components: { a: component, b: { ...component, name: "b" } },
+        },
+      },
+      {
+        lockfileBackup: {
+          ...lockfileBackup,
+          components: { a: { ...component, files: [{ path: "a.ts" }] } },
+        },
+      },
+      { hasExternalFiles: true },
+      { lockfileBackup: undefined },
+      { lockfileBeforeHash: undefined },
+    ]) {
+      const bytes = JSON.stringify({ ...entry, ...change });
+      await writeFile(file, bytes);
+      await expect(Effect.runPromise(JournalService.read(cwd))).rejects.toThrow(/Cannot read/);
+      expect(await readFile(file, "utf8")).toBe(bytes);
+    }
+  });
+
+  it("refuses to publish a target as both new and backed up", async () => {
+    const after = computeHash("new");
+    const target = path.join(cwd, "a.ts");
+    const write = JournalService.write(
+      {
+        id: "overlap",
+        command: "add",
+        status: "pending",
+        currentStep: "transaction",
+        lastCompletedStep: "write_journal",
+        plannedFiles: [target],
+        plannedHashes: { [target]: after },
+        backups: [{ path: "./a.ts", before: computeHash("old"), after }],
+        hasExternalFiles: false,
+        installDependencies: false,
+        lockfileWasAbsent: true,
+        lockfileAfterHash: computeHash("after"),
+        lockfilePath: path.join(cwd, LOCKFILE_NAME),
+      },
+      cwd,
+    );
+    await expect(Effect.runPromise(write)).rejects.toThrow(/Invalid recovery journal/);
+    expect(await readdir(cwd)).toEqual([]);
   });
 
   it("keeps the existing journal if updating a different operation", async () => {

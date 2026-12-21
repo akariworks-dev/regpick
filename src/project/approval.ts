@@ -11,12 +11,8 @@ import { componentsSource } from "@/domain/namespaces.js";
 import type { UpdateIntent } from "@/domain/models/intent.js";
 import { FileSystemPort } from "@/execution/fs/port.js";
 import { ConfigTag } from "@/configuration/port.js";
-import {
-  deletionBackups,
-  documentInputs,
-  type InstallationExecution,
-} from "@/engine/executionPlan.js";
-import type { Installation } from "@/workflows/changes.js";
+import { deletionBackups, documentInputs } from "@/engine/executionPlan.js";
+import type { PreparedInstallation } from "@/workflows/changes.js";
 import type { Decision } from "@/engine/review.js";
 
 // Preserve operation and dependency order but ignore object property order.
@@ -45,13 +41,12 @@ export type ApprovalScope =
 
 export const installationPlanId = (
   flags: UpdateIntent["flags"],
-  pending: Installation,
-  executionPlan: InstallationExecution,
+  pending: PreparedInstallation,
   decisions: readonly Decision[],
   operation: ApprovalScope,
 ) =>
   Effect.gen(function* () {
-    const { bases, packages, declarations, warnings } = pending;
+    const { bases, packages, declarations, warnings, executionPlan } = pending;
     const { cwd } = flags;
     const config = yield* ConfigTag;
     const fs = yield* FileSystemPort;
@@ -120,7 +115,7 @@ export const installationPlanId = (
       options: {
         merge: !!flags.merge,
         overwrite: !!flags.overwrite,
-        saveBase: !!(flags.merge || flags.portable || flags.saveBase),
+        saveBase: executionPlan.saveBase,
         portable: !!flags.portable,
         skipPackages: !!flags.offline && hasPackages,
         registry: flags.registry ?? null,
@@ -153,14 +148,14 @@ export function trackingPlanId(
   request: Extract<Operation, { kind: "track" }>,
   pending: TrackingPlan,
 ) {
-  const { result, previous, config, candidates } = pending;
+  const { result, lockHash, config, candidates } = pending;
   // The resolved Git object ID and local hashes are binding, even when a
   // different working copy would also qualify for metadata-only tracking.
   return fingerprint({
     format: "regpick.track.v1",
     request,
     config,
-    previous: previous.hash,
+    previous: lockHash,
     commit: result.commit,
     ...documentInputs(pending.executionPlan),
     components: result.components.map(({ files, ...component }) => ({

@@ -52,3 +52,18 @@ it("keeps v5 outside planning and preserves extension fields and missing evidenc
   const encoded = await Effect.runPromise(lockfileBytes(snapshot.value));
   expect(JSON.parse(encoded.toString())).toStrictEqual({ ...state, lockfileVersion: 5 });
 });
+
+it("preserves the difference between unknown and verified empty registry dependencies", async () => {
+  const unknown = { name: "unresolved", installedAt: "today", files: [{ path: "other.ts" }] };
+  const verified = {
+    name: "card",
+    source: "./registry",
+    installedAt: "today",
+    files: [{ path: "card.ts", hash: computeHash("") }],
+    registryDependencies: [],
+  };
+  const components = { unknown, verified };
+  const bytes = await Effect.runPromise(lockfileBytes({ components }));
+  const decoded = decodeState(LockfileSchema, bytes);
+  expect(decoded.components).toStrictEqual(components);
+});

@@ -1,3 +1,4 @@
+import { isSha256 } from "@/core/digest.js";
 import { Effect } from "effect";
 import type { BaseReport, InspectionResult, RevisionState } from "@/domain/models/inspection.js";
 import {
@@ -35,8 +36,7 @@ export const inspectBases = (
       record.files,
       ({ path, hash }) =>
         Effect.gen(function* () {
-          if (!hash || !/^[a-f0-9]{64}$/.test(hash))
-            return { path, status: "unknown_hash" as const };
+          if (!hash || !isSha256(hash)) return { path, status: "unknown_hash" as const };
           const status = yield* readMergeBase(cwd, hash, record.portableBases).pipe(
             Effect.match({
               onSuccess: (base) =>

@@ -110,7 +110,7 @@ export const inspectRemoval = (
 export const planRemoval = ({ flags }: RemoveIntent, sources: Record<string, string>) =>
   Effect.gen(function* () {
     const { value: previous, hash: lockHash } = yield* readProjectState(flags.cwd);
-    const { selected, next: proposed } = yield* selectRemoval(
+    const proposal = yield* selectRemoval(
       previous,
       registryFilter(flags, previous, sources),
       sources,
@@ -118,12 +118,22 @@ export const planRemoval = ({ flags }: RemoveIntent, sources: Record<string, str
     const { resources, documents, next } = yield* prepareResources(
       flags.cwd,
       previous,
-      proposed,
+      proposal,
       "remove",
     );
+    const { selected } = proposal;
     const inspection = yield* inspectRemoval(flags.cwd, selected, documents, resources.files);
     const executionPlan = removalExecution(documents, inspection.deletions);
-    return { previous, next, selected, inspection, lockHash, documents, resources, executionPlan };
+    return {
+      cwd: flags.cwd,
+      next,
+      selected,
+      inspection,
+      lockHash,
+      documents,
+      resources,
+      executionPlan,
+    };
   });
 
 export type Removal = Effect.Success<ReturnType<typeof planRemoval>>;

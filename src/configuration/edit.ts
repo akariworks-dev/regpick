@@ -1,10 +1,10 @@
 import path from "node:path";
-import { Effect, Schema as S } from "effect";
+import { Effect } from "effect";
 import { applyEdits, findNodeAtLocation, modify } from "jsonc-parser";
 import { ConfigError, ValidationError } from "@/core/errors.js";
 import { computeHash } from "@/core/hash.js";
 import { decodeUtf8 } from "@/core/text.js";
-import { RegpickConfigSchema, configOptions } from "@/domain/configModel.js";
+import { decodeConfigInput } from "@/domain/configModel.js";
 import { itemPattern } from "@/domain/namespaces.js";
 import type { SettingsIntent } from "@/domain/models/intent.js";
 import { FileSystemPort } from "@/execution/fs/port.js";
@@ -12,8 +12,6 @@ import { editableSettings, settingChoices } from "./settings.js";
 import { localConfigFile } from "./sources.js";
 import { configJson } from "./json.js";
 import { readConfig } from "./loader.js";
-
-const validate = S.decodeUnknownSync(S.toEncoded(RegpickConfigSchema), configOptions);
 
 type EditIntent = Extract<SettingsIntent, { operation: "add" | "set" | "remove" | "unset" }>;
 
@@ -27,7 +25,7 @@ function literal(file: string, bytes: Uint8Array | string) {
   if (!source.startsWith(prefix) || !source.endsWith(suffix)) throw new Error();
   const text = source.slice(prefix.length, source.length - suffix.length);
   const { value, root } = configJson(text);
-  validate(value);
+  decodeConfigInput(value);
   return { text, root, prefix, suffix };
 }
 
@@ -120,7 +118,7 @@ export const prepareEdit = (intent: EditIntent) =>
             },
           }),
         );
-        validate(JSON.parse(next));
+        decodeConfigInput(configJson(next).value);
         return prefix + next + suffix;
       },
       catch: () =>

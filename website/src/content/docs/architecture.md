@@ -22,6 +22,12 @@ package test checks both use cases outside the development checkout.
 configuration for a project. It gives the service HTTP access and a read-only
 view of project files. Tracking a Git revision substitutes historical file
 contents in that view. Remote endpoints still come from the current project.
+When a revision contains `regpick.config.json`, Regpick checks it for duplicate
+keys, forbidden `__proto__` keys and unknown settings before using its
+`resolve` section. A leading UTF-8 BOM is accepted in the historical file.
+An invalid file stops both preview and tracking. Plugin modules are selected
+only by the current project.
+
 The tracking guide and the installer share the same checks for inherited
 compiler settings.
 
@@ -65,6 +71,17 @@ cancellation can take time. A cancelled call can leave changed files and a
 journal to recover. Abrupt process termination still relies on the journal.
 
 ## Plugin validation and approval
+
+Regpick loads plugin entries in configuration order. It checks each entry's
+contract, name and source scheme before evaluating the next module. If an
+entry fails, later modules do not run. Inline plugins are already part of
+the evaluated configuration.
+
+Cancellation stops pending module reads. Once configuration or plugin code
+starts evaluating, the write session waits for that evaluation to settle
+before releasing the project lock. A module that never settles can delay
+cancellation indefinitely. Regpick cannot wait for background work that
+the module starts without awaiting it.
 
 A configured source provides inline data. Regpick parses the manifest, looks up each declared kind in the project's resource definitions and checks returned CSS and JSON claims. Transforms operate on file content in configuration order before hashing. The engine groups claims by target, checks ownership and builds the proposed operations. Approval covers the ordered plugin configuration as well as the plan.
 
@@ -274,15 +291,34 @@ previously approved answer no longer applies, the writer returns `stale`.
 
 The CLI asks for selections and decisions during a command. The SDK supplies
 a reviewed reference and explicit consent. Both paths acquire the same
-project lock before rebuilding the operation. Only `src/application/apply.ts`
+project lock before rebuilding the operation. Before any writer runs, the
+application checks that the plan belongs to the locked directory and that no
+pending journal appeared during review. Only `src/application/apply.ts`
 calls the component writers. A plan ID establishes equality with a previous
 review. It cannot grant permission to run a package manager.
 
-Project planning passes the resolved outside-project write policy to the
-application. The writer needs no access to the configuration service.
+The prepared installation records whether to save originals and whether
+writes outside the project are allowed. The CLI and SDK use those decisions
+from the plan. Neither the application nor the writer reads the configuration
+service again.
+
+Before saving required originals, Regpick compares the current lockfile bytes
+with the snapshot used for planning. This includes an update that only saves
+merge bases. A new lockfile or even a formatting change stops the operation.
+For an installation, Regpick repeats the check before opening the journal.
+Immutable originals can remain if another process changes the lockfile
+after the first check.
+
 Only `src/application/apply.ts` imports the package executor. With consent,
 it binds the project directory and planned arguments to a lazy Effect.
 The transaction runs it after committing and verifying the lockfile.
+
+Before publishing the lockfile, Regpick rechecks each planned target's
+physical path and expected content hash, including files left unchanged.
+Removed files must still be absent. A mismatch after `commit_files` stops
+publication and leaves the journal and backups for recovery. Tracking runs
+the same checks after saving bases, without opening a journal. These checks
+cannot prevent an editor from changing a file after its last read.
 
 | Decision when the plan requires packages | Result |
 | --- | --- |
@@ -310,14 +346,26 @@ the application, transaction, planning, writing and release review modules.
 
 ### Project state and persistence
 
-The planner uses `ProjectState` and `InstalledComponent` in
-`src/domain/models/state.ts`. The lockfile adapter decodes v5,
-retains extension fields and supplies the hash of the original bytes separately.
-An absent lockfile has a null hash. An absent dependency list means there
-is no evidence, while an empty list records that there are no dependencies.
-The writer validates the v5 serialization before committing. The journal
-has a separate schema and can restore the original lockfile bytes during
-rollback. See [lockfile migration](/roadmap/#review-the-lockfile-diff).
+The planner uses `ProjectState`. The Effect schema in
+`src/domain/models/installed.ts` defines the component, CSS variable and
+JSON property types. The lockfile adapter adds the v5 version, retains
+extension fields and supplies the hash of the original bytes separately.
+An absent lockfile has a null hash.
+
+| Field | When absent | When present |
+| --- | --- | --- |
+| `name` | Invalid component | Must contain a non-whitespace character. |
+| `source` | Registry ownership is unknown. | Must contain a non-whitespace character. |
+| `files[].hash` | The file cannot be verified for removal. | SHA-256 encoded as 64 lowercase hexadecimal characters. |
+| `registryDependencies` | Dependencies are unknown. | Every name must contain a non-whitespace character. An empty list records that there are no registry dependencies. |
+
+The reader, writer and journal backup validator apply these rules to v5.
+Older builds could accept blank identities and malformed hashes. If a
+record fails validation, preserve the project and any pending journal.
+Compare the original record with a verified checkpoint. Do not invent
+a hash from a customized working copy or replace missing dependencies
+with an empty list. Use the CLI that started a pending operation for
+recovery. See [lockfile migration](/roadmap/#review-the-lockfile-diff).
 
 ## Resource ownership
 
@@ -580,6 +628,19 @@ which combines the Node.js filesystem adapter and `LockfileReader`. Only
 `withWriteSession` supplies `LockfileWriter` and the journal service under
 the project lock. Both services use the v5 schema.
 
+For installations, the prepared plan carries the exact file targets and
+package commands used for approval and execution. The planner indexes
+writes by logical target ID so copying a file description preserves the
+reviewed bytes. It rejects duplicate IDs and checks separately for writes
+that resolve to the same physical file. Merged bytes are kept separate from
+the registry original used as the next merge base.
+
+Tracking and removal
+retain the previous lockfile hash for comparison. The transaction reads
+the current state under the lock before preparing the recovery journal.
+Only the transaction invokes `writeCheckedFiles`, which uses the same
+filesystem service as target inspection.
+
 `src/bootstrap.ts` connects the terminal to the project operations.
 `src/project/read.ts` handles inspection, registry queries and previews for
 both the CLI and the Node.js client. The CLI can pass callbacks to choose a
@@ -616,7 +677,9 @@ In `src/domain/models`, `preview.ts` defines add and update results,
 `inspection.ts` defines status and doctor results and `resultFields.ts`
 holds shared fields. `results.ts` assembles the command union.
 `src/interfaces/cli/resultSchema.ts` adds the version field, help
-response and application error codes. End-to-end tests check real stdout
+response and application error codes. The constructor map in `src/core/errors.ts`
+defines the application error union, the codes recognized at runtime and
+the codes included in the public schema. End-to-end tests check real stdout
 against the published `regpick.result.schema.json` with Ajv. Effect Codegen
 also generates the standalone `RegpickResult` union in `src/sdk/results.generated.ts`.
 The consumer type tests compile this union without installing Effect. Formatting
@@ -673,7 +736,7 @@ loads its own registry and configuration services when it needs them.
 | `remove` | Read the lockfile and inspect ownership and file hashes. Resolve configured aliases only with `--registry`. The write path also uses the project lock and journal. |
 | `init`, `pack` | Lock the project and check for pending recovery. Only `init` needs the configuration writer. |
 | `add`, `update` with a preview flag | Load the registry and lockfile, then show the proposed changes. Patches and eligible three-way merges load the diff library on demand. |
-| `add`, `update` with writes | Hold the project lock, check for recovery, plan changes and provide the file writer for a pending installation. The process runner loads Execa when it has a command to run. |
+| `add`, `update` with writes | Hold the project lock, check for recovery, plan changes and write checked targets through the filesystem service after opening the journal. The process runner loads Execa when it has a command to run. |
 
 The tests in `src/__tests__/bootstrap.test.ts` exercise these branches.
 `src/__tests__/architecture.test.ts` checks internal imports for cycles and
@@ -799,8 +862,11 @@ The four steps are `write_journal`, `commit_files`, `commit_lockfile` and,
 when installing packages, `reconcile_deps`. Finish pending operations with
 the CLI that started them. Older CLIs cannot read the new transaction marker.
 
-Journals record the planned lockfile hash and either the original hash or an
-explicit indication that the lockfile was absent.
+Every journal records the planned lockfile hash. Only an initial `add` can
+declare the lockfile absent. In that case the journal must omit both the
+original hash and the lockfile backup. All other transactions require both.
+A target can appear only once across new files and backups, even when two
+paths such as `a.ts` and `./a.ts` resolve to the same location.
 Before a full rollback, Regpick checks the current lockfile against both hashes.
 If the original is already in place, recovery skips the rewrite. If the planned
 replacement is in place, Regpick verifies the backup checksum and compares its
@@ -816,7 +882,16 @@ only if its bytes still match the interrupted write.
 Regpick refuses to delete files without checksums. External files and package manager operations require manual review.
 
 Removal records the original file hash and permissions, with `after: null`
-for a planned deletion. Recovery restores a missing file by creating a hard
+for a planned deletion. Before deleting the file, Regpick rechecks its path,
+permissions and content hash. A permissions change after the backup stops
+removal and leaves the journal for recovery. Recovery rejects a deletion
+record with missing permissions. On write and recovery, each deletion must
+match one file and its checksum in the embedded lockfile. A missing checksum,
+multiple claims on the same path or a path skipped by its owner stops the
+operation. These checks detect inconsistent records. They cannot authenticate
+a journal whose contents and embedded lockfile were both replaced.
+
+Recovery restores a missing file by creating a hard
 link to a complete temporary copy in the same directory. It cannot replace a
 file recreated while recovery was running. If a process stops between creating
 the link and removing its temporary name, recovery derives that one name from
@@ -1000,6 +1075,13 @@ on the filesystem and file sizes. They do not measure network or write speed.
 The planner indexes installed components by normalized registry source and
 name. It keeps the original storage key for updates and the previous record
 for previews, avoiding repeated scans of the full lockfile.
+
+The planner records the storage keys of the components it changes, including
+components without files. Dependency validation starts at these keys and
+follows dependencies within each registry. The resource index uses the same
+keys to identify affected claims while retaining all owners for conflict
+checks. Copying a snapshot preserves this scope. Inspection checks all
+components. The set of keys stays in memory and is never written to the lockfile.
 
 ## Verifying a change
 

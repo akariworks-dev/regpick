@@ -23,11 +23,11 @@ export function checkTypes(
   if (documents.some((doc) => doc.resource === "json" && doc.content !== undefined))
     return incomplete("A JSON document would change. Check this plan in a separate project.");
   const sources = new Map<string, string>();
-  for (const [file, write] of plan.mutations) {
+  for (const { file, content } of plan.mutations.values()) {
     if (/\.css$/i.test(file.path)) continue;
     if (!/\.(?:[cm]?ts|tsx)$/i.test(file.path))
       return incomplete("Only TypeScript plans with optional CSS files are supported.");
-    sources.set(file.id, write.content);
+    sources.set(file.id, content);
   }
   if (!sources.size) return incomplete("No TypeScript writes to check.");
   return checkProjectTypes(plan.cwd, option === true ? "tsconfig.json" : option, sources);

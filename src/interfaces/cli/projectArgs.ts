@@ -1,3 +1,4 @@
+import { isSha256 } from "@/core/digest.js";
 import { ValidationError } from "@/core/errors.js";
 import type { CommandIntent } from "@/domain/models/intent.js";
 import { isQualified } from "@/domain/namespaces.js";
@@ -174,7 +175,7 @@ export function projectArgs(
         });
       const expectPlan = values["expect-plan"];
       if (expectPlan !== undefined) {
-        if (!/^[a-f0-9]{64}$/.test(expectPlan))
+        if (!isSha256(expectPlan))
           throw new ValidationError({
             message: "Expected a 64-character lowercase SHA-256 identifier for --expect-plan.",
           });

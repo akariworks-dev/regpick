@@ -1,6 +1,5 @@
-import type { JsonProperty } from "../jsonProperties.js";
-import type { cssSelector } from "../cssVariables.js";
-import type { ShadcnImports, ShadcnTransform } from "../namespaces.js";
+import type { InstalledComponent } from "./installed.js";
+export type { CssVariable, OwnedJsonProperty, InstalledComponent } from "./installed.js";
 
 export const LOCKFILE_NAME = "regpick.lock.json";
 export const JOURNAL_NAME = ".regpick-journal.json";
@@ -15,47 +14,22 @@ export function isStatePath(relative: string) {
   return [JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK].includes(first.toLowerCase());
 }
 
-export type CssVariable = {
-  readonly path: string;
-  readonly selector: typeof cssSelector.Type;
-  readonly name: string;
-  readonly value: string;
-  readonly managed: boolean;
-};
-export type OwnedJsonProperty = JsonProperty & { readonly managed: boolean };
-
-// Unknown fields belong to the owner that supplied them. Carry them through
-// updates. Missing dependency evidence is different from a verified empty list.
-export type InstalledComponent = {
-  readonly [key: string]: unknown;
-  readonly name: string;
-  readonly source?: string;
-  readonly version?: string;
-  readonly installedAt: string;
-  readonly portableBases?: boolean;
-  readonly shadcnImports?: ShadcnImports;
-  readonly skippedPaths?: string[];
-  readonly dependencies?: string[];
-  readonly devDependencies?: string[];
-  readonly registryDependencies?: string[];
-  readonly jsonProperties?: readonly OwnedJsonProperty[];
-  readonly cssVariables?: readonly CssVariable[];
-  readonly files: {
-    readonly [key: string]: unknown;
-    readonly path: string;
-    readonly hash?: string;
-    readonly shadcnTransform?: ShadcnTransform;
-  }[];
-};
-
 export type ProjectState = {
   readonly components: Record<string, InstalledComponent>;
   readonly [key: string]: unknown;
 };
 
+// Only planning and inspection use this scope. Storage keys distinguish
+// same-named components from different registries.
+export type StateProposal = {
+  readonly next: ProjectState;
+  readonly changedKeys: ReadonlySet<string> | "all";
+};
+
 export type FileBackup = {
   readonly path: string;
   readonly before: string;
-  readonly after: string | null;
-  readonly mode?: number;
-};
+} & (
+  | { readonly after: string; readonly mode?: number }
+  | { readonly after: null; readonly mode: number }
+);

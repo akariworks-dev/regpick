@@ -15,7 +15,7 @@ export async function inspectRemoval(cwd: string, file: string, guard: RemovalGu
   const relative = path.relative(base, target);
   if (!isProjectFile(base, target) || isStatePath(relative) || isGitMetadata(relative))
     throw new Error(`Refusing to remove a protected path: ${file}`);
-  const { exists, regular, resolved } = await inspectPath(target);
+  const { exists, regular, resolved, mode } = await inspectPath(target);
   const expected = "expectedPath" in guard ? guard.expectedPath : path.resolve(root, relative);
   const physical = path.relative(root, resolved);
   if (
@@ -26,6 +26,13 @@ export async function inspectRemoval(cwd: string, file: string, guard: RemovalGu
   )
     throw new Error(`Refusing to remove a protected path: ${file}`);
   if (exists && !regular) throw new Error(`Expected a regular file: ${file}`);
+  if (
+    exists &&
+    "expectedMode" in guard &&
+    guard.expectedMode !== null &&
+    guard.expectedMode !== mode
+  )
+    throw new Error(`Permissions changed while removing: ${file}`);
   return { target: resolved, exists };
 }
 

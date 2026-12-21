@@ -103,7 +103,6 @@ it("keeps the SDK independent and the domain free of adapters", () => {
     "write.ts": ["application", "interfaces", "project", "projectOptions.ts", "sdk"],
     application: [
       "application",
-      "configuration",
       "core",
       "domain",
       "engine",
@@ -290,6 +289,7 @@ it("routes writes through the application and one locked transaction session", (
       if (target.startsWith("writer/") && !file.startsWith("writer/"))
         expect(file, target).toBe("application/apply.ts");
       if (target.startsWith("execution/exec/")) expect(file, target).toBe("application/apply.ts");
+      if (target === "execution/fileWriter.ts") expect(file).toBe("transactions/commit.ts");
       if (target === "execution/projectLock.ts") expect(file).toBe("transactions/session.ts");
       if (target === "transactions/commit.ts") expect(file).toMatch(/^writer\//);
       if (file === "bootstrap.ts" || file.startsWith("interfaces/cli/") || file === "write.ts")

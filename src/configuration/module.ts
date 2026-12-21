@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 // A second plan in the same process must see changes to config and plugin
 // entry files. Native ESM imports cache by URL even with moduleCache disabled.
 // Evaluate the current bytes without touching the application's module cache.
-export async function readProjectModule(cwd: string, specifier: string) {
+export async function readProjectModule(cwd: string, specifier: string, signal: AbortSignal) {
+  signal.throwIfAborted();
   const { createJiti } = await import("jiti");
   const loader = createJiti(path.join(cwd, "package.json"), {
     alias: {
@@ -19,7 +20,9 @@ export async function readProjectModule(cwd: string, specifier: string) {
   const filename = path.isAbsolute(specifier)
     ? specifier
     : fileURLToPath(loader.esmResolve(specifier));
-  const module = await loader.evalModule(await readFile(filename, "utf8"), {
+  const source = await readFile(filename, { encoding: "utf8", signal });
+  signal.throwIfAborted();
+  const module = await loader.evalModule(source, {
     filename,
     async: true,
     forceTranspile: true,

@@ -67,7 +67,8 @@ export const loadAdd = (intent: AddIntent, choices?: AddChoices) =>
     const plan = yield* buildInstallPlan(selection.items, flags.cwd, config);
     const approved = yield* approveInstallation(plan, flags, selection, choices?.review);
     const skipped = approved.skipped.map((file) => file.relativeTarget);
-    if (!approved.selectedItems.length) return noChanges("no_selection", skipped);
+    if (!approved.selectedItems.length)
+      return noChanges("no_selection", { cwd: flags.cwd, lockHash: previous.hash, skipped });
     const candidates = yield* prepareChanges(
       "add",
       { ...flags, overwrite: approved.overwrite },

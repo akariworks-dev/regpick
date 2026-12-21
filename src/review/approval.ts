@@ -1,15 +1,15 @@
 import { Schema as S } from "effect";
 import type { SharedRevision } from "./external.js";
+import { sha256 } from "../core/digest.js";
 
-const digest = S.String.check(S.isPattern(/^[a-f0-9]{64}$/));
 const name = S.NonEmptyString.check(S.isTrimmed());
 const approval = S.Struct({
-  candidateId: digest,
+  candidateId: sha256,
   projects: S.Array(
     S.Struct({
       project: name,
       profile: S.optionalKey(name),
-      entries: S.Array(S.Struct({ id: digest, revision: digest })),
+      entries: S.Array(S.Struct({ id: sha256, revision: sha256 })),
     }),
   ),
 });

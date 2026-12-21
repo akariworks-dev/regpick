@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import type { ProjectState } from "@/domain/models/state.js";
+import type { ProjectState, StateProposal } from "@/domain/models/state.js";
 import {
   ownershipConflict,
   resourcePaths,
@@ -25,12 +25,12 @@ export const checkOwnership = (cwd: string, resources: ResourceIndex) =>
 export const checkedResources = (
   cwd: string,
   previous: ProjectState,
-  proposed: ProjectState,
+  proposal: StateProposal,
   access: ResourceAccess,
 ) =>
   Effect.gen(function* () {
-    const resources = indexResources(previous, proposed);
-    const error = checkResourceAccess(resources, previous, proposed, access);
+    const resources = indexResources(previous, proposal.next, proposal.changedKeys);
+    const error = checkResourceAccess(resources, previous, proposal.next, access);
     if (error) return yield* error;
     yield* checkOwnership(cwd, resources);
     return resources;
@@ -39,12 +39,12 @@ export const checkedResources = (
 export const prepareResources = (
   cwd: string,
   previous: ProjectState,
-  proposed: ProjectState,
+  proposal: StateProposal,
   access: ResourceAccess,
   answers?: DocumentAnswers,
 ) =>
   Effect.gen(function* () {
-    const resources = yield* checkedResources(cwd, previous, proposed, access);
+    const resources = yield* checkedResources(cwd, previous, proposal, access);
     const { ownership, documents } = yield* planDocuments(cwd, resources, answers);
-    return { resources, documents, next: reconcileMembers(proposed, ownership) };
+    return { resources, documents, next: reconcileMembers(proposal.next, ownership) };
   });

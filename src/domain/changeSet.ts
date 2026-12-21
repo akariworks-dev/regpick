@@ -6,7 +6,7 @@ import type { JsxSuggestion, PluginUse } from "./models/preview.js";
 import type { MergeIssue } from "./merge.js";
 import type { InstalledComponent, ProjectState } from "./models/state.js";
 import type { RegistryItem } from "./models/registry.js";
-import type { DependencyPlan, Write } from "./models/plan.js";
+import type { DependencyPlan } from "./models/plan.js";
 
 export type Snapshot = {
   resolved: string;
@@ -206,6 +206,7 @@ export function buildChangeSet(
     components: { ...previous.components },
   };
   const candidates: FileCandidate[] = [];
+  const changedKeys = new Set<string>();
   const bySource = indexComponents(previous, cwd);
   for (const change of changes) {
     const name = change.item.name;
@@ -215,6 +216,7 @@ export function buildChangeSet(
     if (!existing) {
       for (let i = 2; Object.hasOwn(next.components, key); i++) key = `${name}#${i}`;
     }
+    changedKeys.add(key);
     const record = { ...change.record, installedAt };
     entries.set(name, { key, record });
     Object.defineProperty(next.components, key, {
@@ -225,13 +227,18 @@ export function buildChangeSet(
     });
     for (const file of change.files) candidates.push({ operation: "install", owner: key, file });
   }
-  return { cwd, previous, next, changes, candidates };
+  return { next, changedKeys, candidates };
 }
 export type FileCandidate = {
   readonly operation: "install";
   readonly owner: string;
   readonly file: FileChange;
 };
-export type ChangeSet = Omit<ReturnType<typeof buildChangeSet>, "candidates"> & {
-  mutations: ReadonlyMap<FileChange, Write>;
+// Keep the reviewed bytes distinct from the original registry content used for merge bases.
+export type FileMutation = { readonly file: FileChange; readonly content: string };
+export type ChangeSet = {
+  cwd: string;
+  next: ProjectState;
+  changes: ComponentChange[];
+  mutations: ReadonlyMap<string, FileMutation>;
 };

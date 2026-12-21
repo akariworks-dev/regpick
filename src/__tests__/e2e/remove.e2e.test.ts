@@ -484,3 +484,58 @@ it.skipIf(process.platform === "win32")(
     await clean();
   },
 );
+
+it.skipIf(process.platform === "win32")(
+  "keeps a file whose permissions change after the removal backup",
+  async () => {
+    const other = path.join(cwd, "other.ts");
+    await chmod(other, 0o640);
+    const lock = await read(LOCKFILE_NAME);
+    await write(
+      "permissions.mjs",
+      `
+    import fs from "node:fs/promises";
+    import path from "node:path";
+    import { syncBuiltinESMExports } from "node:module";
+    const unlink = fs.unlink;
+    fs.unlink = async file => {
+      await unlink(file);
+      if (path.basename(file) === "button.ts") await fs.chmod("other.ts", 0o600);
+    };
+    syncBuiltinESMExports();
+  `,
+    );
+    const result = await execa(
+      process.execPath,
+      ["--import", "./permissions.mjs", bin, "remove", "button", "other", "--yes"],
+      { cwd, reject: false },
+    );
+    expect(result.exitCode, result.stderr).toBe(1);
+    expect(result.stderr).toContain("Permissions changed");
+    await missing("button.ts");
+    expect(await read("other.ts")).toBe("original");
+    expect(await read(LOCKFILE_NAME)).toBe(lock);
+    expect(JSON.parse(await read(JOURNAL_NAME)).lastCompletedStep).toBe("write_journal");
+    await run("init", "--yes");
+    expect(await read("button.ts")).toBe("original");
+    expect((await stat(other)).mode & 0o777).toBe(0o600);
+    await clean();
+  },
+  15000,
+);
+
+it("does not restore a deleted file without its recorded permissions", async () => {
+  await interrupt("button.ts");
+  const original = await read(JOURNAL_NAME);
+  const journal = JSON.parse(original);
+  delete journal.backups[0].mode;
+  const incomplete = JSON.stringify(journal);
+  await write(JOURNAL_NAME, incomplete);
+  await expect(run("init", "--yes")).rejects.toThrow(/journal/i);
+  await missing("button.ts");
+  expect(await read(JOURNAL_NAME)).toBe(incomplete);
+  await write(JOURNAL_NAME, original);
+  await run("init", "--yes");
+  expect(await read("button.ts")).toBe("original");
+  await clean();
+}, 15000);

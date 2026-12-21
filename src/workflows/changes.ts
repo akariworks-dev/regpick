@@ -1,3 +1,4 @@
+import type { StateProposal } from "@/domain/models/state.js";
 import type { InstallationExecution } from "@/engine/executionPlan.js";
 import { Effect } from "effect";
 import { ConfigTag } from "@/configuration/port.js";
@@ -130,12 +131,17 @@ export type CandidateReview = {
   externalDependencies: readonly ExternalDependency[];
 };
 
+type PreparedExecution = InstallationExecution & {
+  readonly saveBase: boolean;
+  readonly allowOutside: boolean;
+};
+
 export type Installation = {
   lockHash: string | null;
   plan: ChangeSet;
   documents: DocumentPlan[];
   planId?: string;
-  executionPlan?: InstallationExecution;
+  executionPlan?: PreparedExecution;
   candidate?: CandidateReview;
   bases: ComponentChange[];
   declarations: ReadonlyMap<string, string>;
@@ -144,20 +150,32 @@ export type Installation = {
   skipped: string[];
 };
 
+export type PreparedInstallation = Installation & { executionPlan: PreparedExecution };
+
 export function noChanges(
   reason: NonNullable<PreviewResult["reason"]>,
-  skipped: string[] = [],
-  bases: ComponentChange[] = [],
-  candidate?: CandidateReview,
+  {
+    cwd,
+    lockHash,
+    skipped = [],
+    bases = [],
+    candidate,
+  }: {
+    cwd: string;
+    lockHash: string | null;
+    skipped?: string[];
+    bases?: ComponentChange[];
+    candidate?: CandidateReview;
+  },
 ) {
-  return { reason, skipped, bases, candidate };
+  return { reason, cwd, lockHash, skipped, bases, candidate };
 }
 
-export const installationGraph = (cwd: string, proposed: ProjectState, previous: ProjectState) =>
+export const installationGraph = (cwd: string, proposal: StateProposal) =>
   Effect.gen(function* () {
     // Reconciled document evidence may change on a retained owner. It does not
     // make that owner a new root of the requested package operation.
-    const graph = installedGraph(cwd, proposed, previous);
+    const graph = installedGraph(cwd, proposal.next, proposal.changedKeys);
     const [cyclic] = graph.cycles;
     if (cyclic)
       return yield* new ValidationError({
@@ -210,23 +228,18 @@ export const planInstallation = (
 ) =>
   Effect.gen(function* () {
     const changes = scope.filter((change) => change.changed);
-    const { candidates, ...files } = buildChangeSet(
-      cwd,
-      previous,
-      changes,
-      new Date().toISOString(),
-    );
+    const proposal = buildChangeSet(cwd, previous, changes, new Date().toISOString());
     const { resources, next, documents } = yield* prepareResources(
       cwd,
       previous,
-      files.next,
+      proposal,
       (yield* ConfigTag).install,
       answers,
     );
-    const mutations = planFileResources(resources.files, candidates);
+    const mutations = planFileResources(resources.files, proposal.candidates);
     if (mutations instanceof ValidationError) return yield* mutations;
-    const plan: ChangeSet = { ...files, next, mutations };
-    const graph = yield* installationGraph(cwd, files.next, previous);
+    const plan: ChangeSet = { cwd, changes, next, mutations };
+    const graph = yield* installationGraph(cwd, proposal);
     yield* verifyImports(plan);
     const { declarations, packages, conflicts, unverified } = yield* installationPackages(
       cwd,

@@ -19,7 +19,7 @@ function location(root: string, id: string, file: FileBackup) {
 }
 
 function lockfileRecord(entry: JournalEntry): FileBackup | undefined {
-  if (!entry.lockfileBeforeHash) return;
+  if (entry.lockfileWasAbsent) return;
   return { path: LOCKFILE_NAME, before: entry.lockfileBeforeHash, after: entry.lockfileAfterHash };
 }
 
@@ -127,7 +127,7 @@ export async function restoreBackups(cwd: string, entry: JournalEntry) {
     }
     if (file.after === null)
       await writeAtomic(target, data, {
-        mode: file.mode ?? 0o600,
+        mode: file.mode,
         expectedHash: null,
         journalId: entry.id,
       });

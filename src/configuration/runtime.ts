@@ -2,8 +2,9 @@ import { Effect, Layer, Schema as S } from "effect";
 import type { InstallationHistory } from "@/execution/history.js";
 import { ConfigTag } from "./port.js";
 import { ConfigError } from "@/core/errors.js";
-import { decodeUtf8, parseJsonText } from "@/core/text.js";
-import { JsonConfigSchema } from "@/domain/configModel.js";
+import { decodeUtf8 } from "@/core/text.js";
+import { configJson } from "./json.js";
+import { configOptions, JsonConfigSchema } from "@/domain/configModel.js";
 import { readConfig } from "./loader.js";
 import { loadPlugins } from "./plugins.js";
 
@@ -16,19 +17,23 @@ export const configurationLayer = (cwd: string, history?: InstallationHistory) =
           message:
             "Unsupported historical regpick.json. Select a commit with regpick.config.json or use a compatible CLI.",
         });
+      // Validate Git data before evaluating project modules. Only layout comes from Git.
+      const layout = history?.has("regpick.config.json")
+        ? yield* Effect.tryPromise({
+            try: async () => {
+              const text = decodeUtf8(await history.read("regpick.config.json"));
+              const { value } = configJson(text.replace(/^\uFEFF/, ""));
+              return S.decodeUnknownSync(JsonConfigSchema, configOptions)(value).resolve;
+            },
+            catch: () =>
+              new ConfigError({
+                message:
+                  "Cannot read historical regpick.config.json. Check the JSON keys and settings in the selected commit.",
+              }),
+          })
+        : undefined;
       const { config } = yield* readConfig(cwd);
       const plugins = yield* loadPlugins(config.plugins, cwd);
-      if (history?.has("regpick.config.json")) {
-        // Only data affecting the original file layout may come from Git.
-        const { resolve } = yield* Effect.tryPromise({
-          try: async () =>
-            S.decodeUnknownSync(JsonConfigSchema)(
-              parseJsonText(decodeUtf8(await history.read("regpick.config.json"))),
-            ),
-          catch: () => new ConfigError({ message: "Cannot read historical regpick.config.json." }),
-        });
-        return { ...config, resolve, plugins };
-      }
-      return { ...config, plugins };
+      return { ...config, resolve: layout ?? config.resolve, plugins };
     }),
   );

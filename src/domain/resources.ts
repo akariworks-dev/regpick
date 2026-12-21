@@ -3,6 +3,7 @@ import type {
   CssVariable,
   OwnedJsonProperty,
   ProjectState,
+  StateProposal,
 } from "./models/state.js";
 import type { JsonProperty } from "./jsonProperties.js";
 import type { DependencyPlan } from "./models/plan.js";
@@ -204,16 +205,18 @@ export function registryMembers(
   return { properties, variables };
 }
 
-export function indexResources(previous: ProjectState, next: ProjectState): ResourceIndex {
+export function indexResources(
+  previous: ProjectState,
+  next: ProjectState,
+  changedKeys: StateProposal["changedKeys"] = "all",
+): ResourceIndex {
   const files = new Map<string, Building<FileResource>>();
   const properties = new Map<string, Building<PropertyResource>>();
   const variables = new Map<string, Building<VariableResource>>();
   const packages = new Map<string, Building<PackageResource>>();
   const before = Object.entries(previous.components);
   const after = previous === next ? before : Object.entries(next.components);
-  // Inspection checks all owners. Planning reuses untouched component records.
-  const affected = (key: string) =>
-    previous === next || previous.components[key] !== next.components[key];
+  const affected = (key: string) => changedKeys === "all" || changedKeys.has(key);
 
   function collect(entries: [string, InstalledComponent][], side: Side) {
     for (const [owner, record] of entries) {

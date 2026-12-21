@@ -50,15 +50,15 @@ function changes(): ChangeSet {
     before: { resolved: "/app/local.ts", hash: computeHash("original") },
     action: "preserve",
   };
-  const { candidates, ...plan } = buildChangeSet(
-    "/app",
-    { components: {} },
-    [{ ...change, files: [merged, kept] }],
-    "now",
+  const previous = { components: {} };
+  const changes = [{ ...change, files: [merged, kept] }];
+  const { next, candidates, changedKeys } = buildChangeSet("/app", previous, changes, "now");
+  const mutations = planFileResources(
+    indexResources(previous, next, changedKeys).files,
+    candidates,
   );
-  const mutations = planFileResources(indexResources(plan.previous, plan.next).files, candidates);
   if (mutations instanceof ValidationError) throw mutations;
-  return { ...plan, mutations };
+  return { cwd: "/app", changes, next, mutations };
 }
 
 it("plans reviewed bytes and retained inputs in order, and hashes the entire stylesheet once", () => {
@@ -162,4 +162,22 @@ it("binds JSON and CSS documents independently without exposing unrelated values
   ]);
   expect(JSON.stringify(inputs)).not.toContain("private");
   expect(trackingExecution([], [json])).toBeInstanceOf(ValidationError);
+});
+
+it("retains reviewed merge bytes when the component list is copied", () => {
+  const plan = changes();
+  const copied = plan.changes.map((change) => ({
+    ...change,
+    files: change.files.map((file) => ({ ...file })),
+  }));
+  const result = installationExecution({ ...plan, changes: copied }, [], {
+    kind: "none",
+    commands: [],
+  });
+  expect(result.targets[0]).toMatchObject({
+    kind: "write",
+    content: "upstream + local",
+    after: computeHash("upstream + local"),
+  });
+  expect(result.targets[1].kind).toBe("check");
 });

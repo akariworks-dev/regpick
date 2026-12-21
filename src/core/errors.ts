@@ -1,108 +1,44 @@
 import { Cause, Data } from "effect";
 
-export class ConfigError extends Data.TaggedError("ConfigError")<{
+type ErrorFields = {
   readonly message: string;
   readonly cause?: unknown;
-}> {}
+};
 
-export class RegistryError extends Data.TaggedError("RegistryError")<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
+export class ConfigError extends Data.TaggedError("ConfigError")<ErrorFields> {}
+export class RegistryError extends Data.TaggedError("RegistryError")<ErrorFields> {}
+export class InstallError extends Data.TaggedError("InstallError")<ErrorFields> {}
+export class UserCancelled extends Data.TaggedError("UserCancelled")<ErrorFields> {}
+export class ValidationError extends Data.TaggedError("ValidationError")<
+  ErrorFields & { readonly details?: Record<string, unknown> }
+> {}
+class RuntimeError extends Data.TaggedError("RuntimeError")<ErrorFields> {}
+export class FileSystemError extends Data.TaggedError("FileSystemError")<ErrorFields> {}
+export class JsonError extends Data.TaggedError("JsonError")<ErrorFields> {}
+export class NetworkError extends Data.TaggedError("NetworkError")<ErrorFields> {}
+export class PluginError extends Data.TaggedError("PluginError")<ErrorFields> {}
 
-export class InstallError extends Data.TaggedError("InstallError")<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
+// Keep the order stable in the generated CLI schema and SDK declarations.
+const errors = {
+  ConfigError,
+  RegistryError,
+  InstallError,
+  UserCancelled,
+  ValidationError,
+  RuntimeError,
+  FileSystemError,
+  JsonError,
+  NetworkError,
+  PluginError,
+};
 
-export class UserCancelled extends Data.TaggedError("UserCancelled")<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
-
-export class ValidationError extends Data.TaggedError("ValidationError")<{
-  readonly message: string;
-  readonly details?: Record<string, unknown>;
-  readonly cause?: unknown;
-}> {}
-
-class RuntimeError extends Data.TaggedError("RuntimeError")<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
-
-export class FileSystemError extends Data.TaggedError("FileSystemError")<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
-
-export class JsonError extends Data.TaggedError("JsonError")<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
-
-export class NetworkError extends Data.TaggedError("NetworkError")<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
-
-export class PluginError extends Data.TaggedError("PluginError")<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
-
-export type AppError =
-  | ConfigError
-  | RegistryError
-  | InstallError
-  | UserCancelled
-  | ValidationError
-  | RuntimeError
-  | FileSystemError
-  | JsonError
-  | NetworkError
-  | PluginError;
-
+export type AppError = InstanceType<(typeof errors)[keyof typeof errors]>;
 export type AppErrorKind = AppError["_tag"];
+export const appErrorKinds = Object.keys(errors) as readonly AppErrorKind[];
 
 export function appError(kind: AppErrorKind, message: string, cause?: unknown): AppError {
-  switch (kind) {
-    case "ConfigError":
-      return new ConfigError({ message, cause });
-    case "RegistryError":
-      return new RegistryError({ message, cause });
-    case "InstallError":
-      return new InstallError({ message, cause });
-    case "UserCancelled":
-      return new UserCancelled({ message, cause });
-    case "ValidationError":
-      return new ValidationError({ message, cause });
-    case "RuntimeError":
-      return new RuntimeError({ message, cause });
-    case "FileSystemError":
-      return new FileSystemError({ message, cause });
-    case "JsonError":
-      return new JsonError({ message, cause });
-    case "NetworkError":
-      return new NetworkError({ message, cause });
-    case "PluginError":
-      return new PluginError({ message, cause });
-  }
+  return new errors[kind]({ message, cause });
 }
-
-export const appErrorKinds = [
-  "ConfigError",
-  "RegistryError",
-  "InstallError",
-  "UserCancelled",
-  "ValidationError",
-  "RuntimeError",
-  "FileSystemError",
-  "JsonError",
-  "NetworkError",
-  "PluginError",
-] as const satisfies readonly AppErrorKind[];
-const appErrorTags = new Set<AppErrorKind>(appErrorKinds);
 
 export function toAppError(error: unknown, fallbackKind: AppErrorKind = "RuntimeError"): AppError {
   if (
@@ -112,7 +48,7 @@ export function toAppError(error: unknown, fallbackKind: AppErrorKind = "Runtime
     typeof error._tag === "string" &&
     "message" in error &&
     typeof error.message === "string" &&
-    appErrorTags.has(error._tag as AppErrorKind)
+    Object.hasOwn(errors, error._tag)
   ) {
     return error as AppError;
   }

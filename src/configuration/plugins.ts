@@ -1,6 +1,7 @@
 import { Effect, Schema as S } from "effect";
 import { readProjectModule } from "./module.js";
-import { appError } from "@/core/errors.js";
+import { projectMutation } from "@/execution/mutation.js";
+import { PluginError } from "@/core/errors.js";
 import {
   configOptions,
   RegpickPluginSchema,
@@ -28,48 +29,42 @@ export function pluginMigration(value: unknown) {
 
 const decodePlugin = S.decodeUnknownEffect(RegpickPluginSchema, configOptions);
 
-export function loadPlugins(configured: readonly (string | RegpickPlugin)[], cwd: string) {
-  return Effect.forEach(
-    configured,
-    (plugin) => {
-      // Inline plugins have already been checked when decoding the config.
-      if (typeof plugin !== "string") return Effect.succeed(plugin);
-
-      return Effect.tryPromise({
-        try: () => readProjectModule(cwd, plugin),
-        catch: (cause) => appError("PluginError", `Failed to load plugin module: ${plugin}`, cause),
-      }).pipe(
-        Effect.flatMap((value) =>
-          decodePlugin(value).pipe(
-            Effect.mapError((cause) =>
-              appError(
-                "PluginError",
-                `Invalid plugin provided from module: ${plugin}. ${pluginMigration(value) ?? "Export the plugin directly with export default or module.exports. Check its type, version and methods."}`,
-                cause,
-              ),
-            ),
-          ),
-        ),
-      );
-    },
-    { concurrency: "unbounded" },
-  ).pipe(
-    Effect.flatMap((plugins) =>
-      Effect.gen(function* () {
-        const schemes = new Set<string>();
-        const names = new Set<string>();
-        for (const plugin of plugins) {
-          if (plugin.type === "source") {
-            if (schemes.has(plugin.scheme))
-              return yield* appError("PluginError", `Duplicate source scheme: ${plugin.scheme}`);
-            schemes.add(plugin.scheme);
-          }
-          if (names.has(plugin.name))
-            return yield* appError("PluginError", `Duplicate extension: ${plugin.name}`);
-          names.add(plugin.name);
-        }
-        return plugins;
-      }),
+const loadPlugin = Effect.fnUntraced(function* (cwd: string, specifier: string) {
+  const value = yield* projectMutation({
+    try: (signal) => readProjectModule(cwd, specifier, signal),
+    catch: (cause) =>
+      new PluginError({ message: `Failed to load plugin module: ${specifier}`, cause }),
+  });
+  return yield* decodePlugin(value).pipe(
+    Effect.mapError(
+      (cause) =>
+        new PluginError({
+          message: `Invalid plugin provided from module: ${specifier}. ${pluginMigration(value) ?? "Export the plugin directly with export default or module.exports. Check its type, version and methods."}`,
+          cause,
+        }),
     ),
   );
-}
+});
+
+export const loadPlugins = Effect.fnUntraced(function* (
+  configured: readonly (string | RegpickPlugin)[],
+  cwd: string,
+) {
+  const schemes = new Set<string>();
+  const names = new Set<string>();
+  const plugins: RegpickPlugin[] = [];
+  // Evaluating a module runs project code. Validate each entry before starting the next.
+  for (const entry of configured) {
+    const plugin = typeof entry === "string" ? yield* loadPlugin(cwd, entry) : entry;
+    if (plugin.type === "source") {
+      if (schemes.has(plugin.scheme))
+        return yield* new PluginError({ message: `Duplicate source scheme: ${plugin.scheme}` });
+      schemes.add(plugin.scheme);
+    }
+    if (names.has(plugin.name))
+      return yield* new PluginError({ message: `Duplicate extension: ${plugin.name}` });
+    names.add(plugin.name);
+    plugins.push(plugin);
+  }
+  return plugins;
+});

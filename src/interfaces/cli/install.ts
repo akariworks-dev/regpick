@@ -7,7 +7,7 @@ import type { DependencyPlan, UpdateIntent } from "@/domain/models/index.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 import { countLabel, terminalLabel } from "@/interfaces/terminal.js";
 import { checkInstallation, prepareExecution } from "@/project/installation.js";
-import type { Installation } from "@/workflows/changes.js";
+import type { Installation, PreparedInstallation } from "@/workflows/changes.js";
 import { describeDependency } from "@/workflows/dependencies.js";
 import { fileDiff } from "@/workflows/diff.js";
 
@@ -49,12 +49,14 @@ const reviewUpdate = (pending: Installation) =>
     const prompt = yield* PromptPort;
     const { changes, mutations } = pending.plan;
     const privateWrites = changes.some(
-      (change) => !change.record.portableBases && change.files.some((file) => mutations.has(file)),
+      (change) =>
+        !change.record.portableBases && change.files.some((file) => mutations.has(file.id)),
     );
     for (const change of changes) {
       yield* prompt.info(terminalLabel(`${change.item.name} (${change.source})`));
       for (const file of change.files)
-        if (mutations.has(file)) yield* prompt.log(terminalLabel(`  ${file.action} ${file.path}`));
+        if (mutations.has(file.id))
+          yield* prompt.log(terminalLabel(`  ${file.action} ${file.path}`));
     }
     while (true) {
       const answer = yield* prompt.select({
@@ -74,7 +76,7 @@ const reviewUpdate = (pending: Installation) =>
       if (answer === "apply" || (privateWrites && answer === "save")) return answer === "save";
       if (answer !== "diff" || !mutations.size)
         return yield* new UserCancelled({ message: "Update cancelled." });
-      for (const file of mutations.keys())
+      for (const { file } of mutations.values())
         yield* prompt.log(
           (yield* fileDiff(file)) ??
             `Diff too large for ${terminalLabel(file.path)}. Review separately.`,
@@ -119,18 +121,21 @@ export const reviewInstallation = (
       if (change.detached.length)
         yield* prompt.warn(`No longer tracked, left on disk: ${change.detached.join(", ")}`);
     }
-    const executionPlan = yield* prepareExecution(pending, flags);
+    const prepared = yield* prepareExecution(pending, flags);
     const autoBase =
       command === "update" && flags.guidedUpdate ? yield* reviewUpdate(pending) : flags.autoBase;
-    const approvePackages = yield* approveDependencies(packages, flags, executionPlan.packages);
-    return { executionPlan, autoBase, approvePackages };
+    const approvePackages = yield* approveDependencies(
+      packages,
+      flags,
+      prepared.executionPlan.packages,
+    );
+    return { pending: prepared, autoBase, approvePackages };
   });
 
 export const reportInstallation = (
   command: "add" | "update",
   flags: UpdateIntent["flags"],
-  pending: Installation,
-  { executionPlan }: Effect.Success<ReturnType<typeof reviewInstallation>>,
+  pending: PreparedInstallation,
   cached: number | "failed",
 ) =>
   Effect.gen(function* () {
@@ -143,7 +148,7 @@ export const reportInstallation = (
     else if (cached)
       yield* prompt.info(`Saved ${countLabel(cached, "private original")} for future merges.`);
     if (command === "add" && prompt.interactive && !flags.yes) {
-      const written = executionPlan.targets.filter(
+      const written = pending.executionPlan.targets.filter(
         (target) => target.resource === "file" && target.kind === "write",
       );
       yield* prompt.success(
