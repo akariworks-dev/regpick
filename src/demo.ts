@@ -7,7 +7,7 @@ import { defaultsOnly } from "./configuration/loader.js";
 import { parseCliArgs } from "./interfaces/cli/parser.js";
 
 // Use the same CLI plans, approvals and writer as a real local project.
-export const demo = (signal: AbortSignal) =>
+export const demo = () =>
   Effect.acquireUseRelease(
     Effect.sync(() => mkdtempSync(path.join(realpathSync(tmpdir()), "regpick-demo-"))),
     Effect.fnUntraced(function* (cwd: string) {
@@ -15,7 +15,7 @@ export const demo = (signal: AbortSignal) =>
         console.log("\nregpick " + args.join(" "));
         const intent = parseCliArgs(["--cwd", cwd, ...args], false);
         if (!intent) throw new Error("Missing demo command");
-        return runCommand(intent, signal).pipe(Effect.provideService(defaultsOnly, true));
+        return runCommand(intent).pipe(Effect.provideService(defaultsOnly, true));
       };
       const file = path.join(cwd, "src", "greeting.ts");
       const code = (name: string, mark: string) =>

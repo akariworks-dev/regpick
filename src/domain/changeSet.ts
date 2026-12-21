@@ -206,7 +206,7 @@ export function buildChangeSet(
     components: { ...previous.components },
   };
   const candidates: FileCandidate[] = [];
-  const changedKeys = new Set<string>();
+  const changedOwners = new Map<string, ComponentChange>();
   const bySource = indexComponents(previous, cwd);
   for (const change of changes) {
     const name = change.item.name;
@@ -216,7 +216,7 @@ export function buildChangeSet(
     if (!existing) {
       for (let i = 2; Object.hasOwn(next.components, key); i++) key = `${name}#${i}`;
     }
-    changedKeys.add(key);
+    changedOwners.set(key, change);
     const record = { ...change.record, installedAt };
     entries.set(name, { key, record });
     Object.defineProperty(next.components, key, {
@@ -227,7 +227,7 @@ export function buildChangeSet(
     });
     for (const file of change.files) candidates.push({ operation: "install", owner: key, file });
   }
-  return { next, changedKeys, candidates };
+  return { previous, next, changedOwners, candidates };
 }
 export type FileCandidate = {
   readonly operation: "install";

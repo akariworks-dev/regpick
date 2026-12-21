@@ -1,41 +1,37 @@
-import { PluginError } from "@/core/errors.js";
-import type { RegpickConfig } from "@/domain/models/index.js";
 import { Effect } from "effect";
-import { getAllPackageManagerPlugins } from "./strategy.js";
+import { InstallError, PluginError } from "@/core/errors.js";
+import type { RegpickPlugin } from "@/sdk/index.js";
+import { builtIns, defaultManager, type Manager } from "./strategy.js";
 
-type MinimalRuntime = {
-  fs: { existsSync(path: string): boolean };
-};
-
-export function resolvePackageManager(
+// Return the selected implementation. No later lookup can select a different builder.
+export const resolvePackageManager = Effect.fnUntraced(function* (
   cwd: string,
-  configured: string | undefined,
-  runtime: MinimalRuntime,
-  config?: RegpickConfig,
-): Effect.Effect<string, PluginError> {
-  return Effect.gen(function* () {
-    if (configured && configured !== "auto") {
-      return configured;
-    }
-
-    const plugins = getAllPackageManagerPlugins(config);
-
-    for (const plugin of plugins) {
-      const isDetected = yield* Effect.tryPromise({
-        try: async () => {
-          const result = await plugin.detect(cwd, runtime.fs);
-          if (typeof result !== "boolean") throw new Error("Expected a boolean detection result.");
-          return result;
-        },
-        catch: (cause) =>
-          new PluginError({ message: `Failed to detect package manager ${plugin.name}`, cause }),
+  configured: string,
+  fs: Parameters<Manager["detect"]>[1],
+  plugins: readonly RegpickPlugin[],
+) {
+  const managers = [...plugins.filter((plugin) => plugin.type === "package-manager"), ...builtIns];
+  if (configured !== "auto") {
+    const manager = managers.find(({ name }) => name === configured);
+    if (!manager)
+      return yield* new InstallError({
+        message: `Package manager plugin not found for ${configured}`,
       });
+    return manager;
+  }
 
-      if (isDetected) {
-        return plugin.name;
-      }
-    }
-
-    return "npm";
-  });
-}
+  // Detection is ordered. Give plugins only the synchronous lookup promised by their API.
+  for (const manager of managers) {
+    const detected = yield* Effect.tryPromise({
+      try: async () => {
+        const result = await manager.detect(cwd, { existsSync: fs.existsSync });
+        if (typeof result !== "boolean") throw new Error("Expected a boolean detection result.");
+        return result;
+      },
+      catch: (cause) =>
+        new PluginError({ message: `Failed to detect package manager ${manager.name}`, cause }),
+    });
+    if (detected) return manager;
+  }
+  return defaultManager;
+});

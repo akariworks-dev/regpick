@@ -10,17 +10,14 @@ export const readSource = (
   locator: string,
   http: RegistryContext["http"],
   offline: boolean,
-  signal?: AbortSignal,
 ) =>
   Effect.tryPromise({
-    try: (interrupted) => {
-      const abort = signal ? AbortSignal.any([signal, interrupted]) : interrupted;
-      return loadSource(plugin, locator, {
+    try: (signal) =>
+      loadSource(plugin, locator, {
         offline,
-        signal: abort,
-        getText: (url) => Effect.runPromise(http.getText(url), { signal: abort }),
-      });
-    },
+        signal,
+        getText: (url) => Effect.runPromise(http.getText(url), { signal }),
+      }),
     catch: (cause) => (cause instanceof Error ? cause.message : "Cannot load registry."),
   });
 

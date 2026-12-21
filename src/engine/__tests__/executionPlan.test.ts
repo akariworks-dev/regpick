@@ -52,13 +52,10 @@ function changes(): ChangeSet {
   };
   const previous = { components: {} };
   const changes = [{ ...change, files: [merged, kept] }];
-  const { next, candidates, changedKeys } = buildChangeSet("/app", previous, changes, "now");
-  const mutations = planFileResources(
-    indexResources(previous, next, changedKeys).files,
-    candidates,
-  );
+  const proposal = buildChangeSet("/app", previous, changes, "now");
+  const mutations = planFileResources(indexResources(proposal).files, proposal.candidates);
   if (mutations instanceof ValidationError) throw mutations;
-  return { cwd: "/app", changes, next, mutations };
+  return { cwd: "/app", changes, next: proposal.next, mutations };
 }
 
 it("plans reviewed bytes and retained inputs in order, and hashes the entire stylesheet once", () => {
@@ -92,14 +89,15 @@ it("plans reviewed bytes and retained inputs in order, and hashes the entire sty
 
 it("keeps its own snapshots and package arguments when the inputs are reused", () => {
   const target = sheet();
-  const commands = [{ command: "pm", args: ["add", "kit"] }];
+  const command = { command: "pm", args: ["add", "kit"] };
   const result = installationExecution(changes(), [target], {
     kind: "install",
     manager: "pm",
-    commands,
+    commands: [command],
   });
   target.before.hash = "changed";
-  commands[0].args[1] = "different";
+  command.args[1] = "different";
+  if (result.packages.kind !== "install") throw new Error("Missing installation commands");
   expect(result.packages.commands[0].args).toEqual(["add", "kit"]);
   expect(result.targets.at(-1)).toMatchObject({
     kind: "check",

@@ -67,8 +67,10 @@ export type PackageSelection = {
 export type PackageContext = {
   readonly declared: ReadonlyMap<string, string>;
   readonly sources: ReadonlySet<string>;
-  readonly checked?: ReadonlySet<string>;
-  readonly requested?: ReadonlySet<string>;
+  readonly selection?: {
+    readonly checked: ReadonlySet<string>;
+    readonly requested: ReadonlySet<string>;
+  };
 };
 
 // Resolve the selection and source aliases once, even for large dependency graphs.
@@ -79,8 +81,10 @@ export function packageContext(
   return {
     declared,
     sources: new Set(Array.from(declared.values(), sourceKey).filter((key) => key !== undefined)),
-    checked: selection && packageNames(selection.check),
-    requested: selection && packageNames(selection.install),
+    selection: selection && {
+      checked: packageNames(selection.check),
+      requested: packageNames(selection.install),
+    },
   };
 }
 
@@ -91,10 +95,10 @@ export type PackageDecision =
 
 export function decidePackage(
   { name, next }: PackageResource,
-  { checked, requested, sources, declared }: PackageContext,
+  { selection, sources, declared }: PackageContext,
 ): PackageDecision {
   // Releasing the last requirement never grants permission to uninstall.
-  if (!next.length || (checked && !checked.has(name))) return { action: "keep" };
+  if (!next.length || (selection && !selection.checked.has(name))) return { action: "keep" };
   const source = next[0].version === undefined && sourceKey(name);
   if (source && sources.has(source)) return { action: "keep" };
   const requirements = next.map(({ component, source, version }) => ({
@@ -106,7 +110,8 @@ export function decidePackage(
   const { version, reason } = resolveVersion(requirements, current);
   if (reason)
     return { action: "issue", issue: { package: name, declared: current, requirements, reason } };
-  if (current !== undefined || (requested && !requested.has(name))) return { action: "keep" };
+  if (current !== undefined || (selection && !selection.requested.has(name)))
+    return { action: "keep" };
   return {
     action: "install",
     section: next[0].section,

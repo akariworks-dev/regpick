@@ -1,9 +1,9 @@
 import { projectMutation } from "@/execution/mutation.js";
 import { Effect } from "effect";
 import { InstallError } from "@/core/errors.js";
-import type { PackageExecution } from "@/sdk/project.js";
+import type { PlannedCommands } from "@/domain/models/plan.js";
 
-export const installPackages = (cwd: string, commands: PackageExecution["commands"]) =>
+export const installPackages = (cwd: string, commands: PlannedCommands) =>
   Effect.forEach(
     commands,
     ({ command, args }) =>

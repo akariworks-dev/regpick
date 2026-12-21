@@ -22,7 +22,7 @@ export const confirmRemoval = ({ flags: { yes } }: RemoveIntent, pending: Remova
       });
       if (!confirmed) return yield* new UserCancelled({ message: "Removal cancelled." });
     }
-    return () => prompt.success(`Removed ${countLabel(pending.selected.length, "component")}.`);
+    return () => prompt.success(`Removed ${countLabel(pending.selected.size, "component")}.`);
   });
 
 export const showRemovalPlan = Effect.fnUntraced(function* (result: RemovalResult) {

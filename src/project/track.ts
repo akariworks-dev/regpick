@@ -25,7 +25,7 @@ export const planTracking = (intent: TrackIntent, history?: InstallationHistory)
     const config = yield* ConfigTag;
     const { items, source, installed, previous } = yield* loadSelection(intent);
     const plan = yield* buildInstallPlan(items, cwd, config);
-    const { snapshots } = yield* inspectTargets(
+    const { snapshots, root } = yield* inspectTargets(
       cwd,
       plan.plannedWrites.map((write) => write.absoluteTarget),
       Effect.succeed(false),
@@ -48,10 +48,11 @@ export const planTracking = (intent: TrackIntent, history?: InstallationHistory)
       [],
       snapshots,
     );
+    // Registry plugins may have changed a project alias during preparation.
+    if ((yield* (yield* FileSystemPort).inspectPath(cwd)).resolved !== root)
+      return yield* new ValidationError({ message: "Project directory changed while planning." });
     const changes: ComponentChange[] = [];
     const components: TrackingResult["components"] = [];
-    const fs = yield* FileSystemPort;
-    const { resolved: root } = yield* fs.inspectPath(cwd);
     for (const change of candidates) {
       const { item, previous: existing } = change;
       const files: TrackingFile[] = [];
@@ -82,30 +83,31 @@ export const planTracking = (intent: TrackIntent, history?: InstallationHistory)
       });
       if (review.action === "track") changes.push(review.verified);
     }
-    const status = components.some((component) => component.action === "blocked")
-      ? "unverified"
-      : changes.length
-        ? "ready"
-        : "already_tracked";
-    const result: TrackingResult = {
+    const view = {
       command: "track",
-      status,
       commit: history?.commit ?? null,
       components,
       bases: flags.portable ? "portable" : "private",
-    };
-    const installation =
-      status === "ready"
-        ? yield* planInstallation(cwd, previous.value, previous.hash, changes)
-        : undefined;
-    const documents = installation?.documents ?? [];
+    } as const;
+    // Incomplete verification is terminal. A partial selection never gets
+    // execution targets, originals to cache or a proposed lockfile.
+    if (components.some((component) => component.action === "blocked"))
+      return { result: { ...view, status: "unverified" } satisfies TrackingResult };
+    if (!changes.length)
+      return { result: { ...view, status: "already_tracked" } satisfies TrackingResult };
+    const { plan: installation, documents } = yield* planInstallation(
+      cwd,
+      previous.value,
+      previous.hash,
+      changes,
+    );
     const executionPlan = trackingExecution(candidates, documents);
     if (executionPlan instanceof ValidationError) return yield* executionPlan;
     return {
       cwd,
-      result: { ...result, ...documentView(documents) },
+      result: { ...view, status: "ready", ...documentView(documents) } satisfies TrackingResult,
       lockHash: previous.hash,
-      next: installation?.plan.next,
+      next: installation.next,
       changes,
       candidates,
       executionPlan,
@@ -114,3 +116,4 @@ export const planTracking = (intent: TrackIntent, history?: InstallationHistory)
   });
 
 export type TrackingPlan = Effect.Success<ReturnType<typeof planTracking>>;
+export type ReadyTracking = Extract<TrackingPlan, { result: { status: "ready" } }>;

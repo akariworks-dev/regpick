@@ -128,7 +128,7 @@ export const inspectTargets = <R>(
           });
       }
     }
-    return { backups, snapshots, checked, plannedHashes, hasExternalFiles };
+    return { root, backups, snapshots, checked, plannedHashes, hasExternalFiles };
   });
 
 // Preserve both the logical target and its current physical destination.

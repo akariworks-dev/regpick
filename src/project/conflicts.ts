@@ -45,7 +45,7 @@ export const collectConflicts = (
     const { cwd } = input;
     const { previous } = session;
     const proposal = buildChangeSet(cwd, previous, changes, new Date().toISOString());
-    const resources = yield* checkedResources(cwd, previous, proposal, (yield* ConfigTag).install);
+    const resources = yield* checkedResources(cwd, proposal, (yield* ConfigTag).install);
     conflicts.push(...(yield* reviewDocuments(cwd, resources)));
     const graph = yield* installationGraph(cwd, proposal);
     const packages = yield* installationPackages(cwd, graph, resources, changes);

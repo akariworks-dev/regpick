@@ -38,6 +38,11 @@ async function acquire(cwd: string) {
   await mkdir(candidate, { mode: 0o700 });
   try {
     await writeFile(path.join(candidate, marker), "", { flag: "wx" });
+    const identity = await lstat(candidate, { bigint: true });
+    const stillOwned = async () => {
+      const current = await lstat(lock, { bigint: true });
+      return current.isDirectory() && current.dev === identity.dev && current.ino === identity.ino;
+    };
     // Publishing a non-empty directory makes ownership visible atomically.
     try {
       await rename(candidate, lock);
@@ -49,22 +54,45 @@ async function acquire(cwd: string) {
         throw new Error("Another regpick operation is active. Retry when it finishes.");
       await rename(candidate, lock);
     }
-    return () => release(lock, marker);
+    return {
+      verify: Effect.tryPromise({
+        try: async () => {
+          if (!(await stillOwned()) || !(await lstat(path.join(lock, marker))).isFile())
+            throw new Error("Lock replaced");
+        },
+        catch: (cause) =>
+          new FileSystemError({
+            message: "Cannot verify the project lock. Check for another writer before retrying.",
+            cause,
+          }),
+      }),
+      unlock: async () => {
+        // Never follow a replacement directory or symlink to remove a marker.
+        try {
+          if (await stillOwned()) await release(lock, marker);
+        } catch (error) {
+          if (!isMissing(error)) throw error;
+        }
+      },
+    };
   } catch (cause) {
     await release(candidate, marker);
     throw cause;
   }
 }
 
-export function withProjectLock<A, E, R>(cwd: string, operation: Effect.Effect<A, E, R>) {
+export function withProjectLock<A, E, R>(
+  cwd: string,
+  use: (verify: Effect.Effect<void, FileSystemError>) => Effect.Effect<A, E, R>,
+) {
   return Effect.acquireUseRelease(
     Effect.tryPromise({
       try: () => acquire(cwd),
       catch: (cause) =>
         new FileSystemError({ message: `Cannot lock project ${cwd}: ${String(cause)}`, cause }),
     }),
-    () => operation,
-    (unlock) =>
+    ({ verify }) => use(verify),
+    ({ unlock }) =>
       Effect.tryPromise({
         try: unlock,
         catch: (cause) =>

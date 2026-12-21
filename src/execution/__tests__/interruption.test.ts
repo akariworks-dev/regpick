@@ -1,5 +1,5 @@
 import { Cause, Effect, Exit } from "effect";
-import { mkdir, mkdtemp, readdir, rm, unlink } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, rename, rm, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -10,7 +10,7 @@ import { writePortableBase } from "@/execution/portableBases.js";
 import { withProjectLock } from "@/execution/projectLock.js";
 import { writeState } from "@/execution/stateFile.js";
 import * as files from "../fs/files.js";
-import { createNodeFileSystemLive } from "../fs/node.js";
+import { NodeFileSystemLive } from "../fs/node.js";
 import { FileSystemPort } from "../fs/port.js";
 
 const execute = vi.hoisted(() => vi.fn());
@@ -67,7 +67,7 @@ it.each(["target", "state", "base", "package manager"])(
       ),
     );
     const result = Effect.runPromiseExit(
-      withProjectLock(cwd, change).pipe(Effect.provide(createNodeFileSystemLive())),
+      withProjectLock(cwd, () => change).pipe(Effect.provide(NodeFileSystemLive)),
       { signal: cancel.signal },
     );
     await started.promise;
@@ -93,10 +93,32 @@ it("reports an unreleasable lock as a filesystem failure and preserves the repla
     await unlink(marker);
     await mkdir(marker);
   });
-  const result = await Effect.runPromise(Effect.result(withProjectLock(cwd, replaceMarker)));
+  const result = await Effect.runPromise(Effect.result(withProjectLock(cwd, () => replaceMarker)));
   expect(result).toMatchObject({
     _tag: "Failure",
     failure: { _tag: "FileSystemError", message: expect.stringContaining("Cannot unlock project") },
   });
+  expect(await readdir(directory)).toHaveLength(1);
+});
+
+it("leaves a replacement lock intact even if it contains a copy of the marker", async () => {
+  const directory = path.join(cwd, PROJECT_LOCK);
+  const displaced = path.join(cwd, "displaced");
+  const result = await Effect.runPromise(
+    Effect.result(
+      withProjectLock(cwd, (verify) =>
+        Effect.gen(function* () {
+          yield* verify;
+          yield* Effect.promise(async () => {
+            await rename(directory, displaced);
+            await cp(displaced, directory, { recursive: true });
+          });
+          yield* verify;
+        }),
+      ),
+    ),
+  );
+  expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "FileSystemError" } });
+  expect(await readdir(directory)).toEqual(await readdir(displaced));
   expect(await readdir(directory)).toHaveLength(1);
 });

@@ -1,17 +1,12 @@
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { NetworkError } from "@/core/errors.js";
 import { parseJsonText } from "@/core/text.js";
 import { readRegistryBody } from "./body.js";
 import type { ProjectCache } from "@/execution/cache.js";
 import { readCached } from "./cache.js";
-import { HttpPort } from "./port.js";
+import type { HttpPort } from "./port.js";
 
-type Options = { signal?: AbortSignal } & (
-  | { cache: ProjectCache; offline?: boolean }
-  | { cache?: undefined; offline?: false }
-);
-
-export function createFetchHttpLive(options?: Options) {
+export function createFetchHttp(options?: { cache: ProjectCache; offline?: boolean }): HttpPort {
   function request<T>(
     url: string,
     timeoutMs: number,
@@ -20,11 +15,8 @@ export function createFetchHttpLive(options?: Options) {
   ) {
     return Effect.tryPromise({
       try: async (interrupted) => {
-        const signals = [interrupted, AbortSignal.timeout(timeoutMs)];
-        if (options?.signal) signals.push(options.signal);
-        const signal = AbortSignal.any(signals);
-        if (options?.cache)
-          return readCached(options.cache, url, signal, !!options.offline, decode);
+        const signal = AbortSignal.any([interrupted, AbortSignal.timeout(timeoutMs)]);
+        if (options) return readCached(options.cache, url, signal, !!options.offline, decode);
         const response = await fetch(url, { signal });
         return decode(await readRegistryBody(response));
       },
@@ -36,9 +28,9 @@ export function createFetchHttpLive(options?: Options) {
     });
   }
 
-  return Layer.succeed(HttpPort, {
+  return {
     getJson: <T>(url: string, timeoutMs = 15000) =>
       request(url, timeoutMs, "JSON", (body) => parseJsonText(body) as T),
     getText: (url, timeoutMs = 15000) => request(url, timeoutMs, "text", (body) => body),
-  });
+  };
 }

@@ -1,3 +1,4 @@
+import { fullProposal } from "@/domain/models/state.js";
 import { expect, it } from "vitest";
 import { cssKey, indexResources, type Resource } from "../resources.js";
 import type { InstalledComponent, CssVariable, ProjectState } from "../models/state.js";
@@ -41,7 +42,7 @@ it("indexes all three identities with original storage keys across selective upd
   const changed = component({ files: [{ path: "kit", hash: "new" }], devDependencies: ["kit@^2"] });
   const previous = state({ button: old, "button#2": retained });
   const next = state({ button: changed, "button#2": retained });
-  const resources = indexResources(previous, next);
+  const resources = indexResources(fullProposal(previous, next));
   const file = resources.files.get("kit")!;
   expect(file.kind).toBe("file");
   expect(file.previous[0].file.hash).toBe("old");
@@ -74,7 +75,11 @@ it("retains untouched owners for conflicts without scheduling CSS reads", () => 
     button: stable,
     other: component({ name: "other", dependencies: ["new@2"] }),
   });
-  const resources = indexResources(before, structuredClone(next), new Set(["other"]));
+  const resources = indexResources({
+    previous: before,
+    next: structuredClone(next),
+    changedOwners: new Map([["other", next.components.other]]),
+  });
   expect(groupMembers(resources.variables.values()).size).toBe(0);
   expect(resources.packages.get("unchanged")!.affected).toBe(false);
   expect(
@@ -83,7 +88,7 @@ it("retains untouched owners for conflicts without scheduling CSS reads", () => 
       install: [{ dependencies: ["new@2"], devDependencies: [] }],
     }),
   ).toMatchObject({ packages: { dependencies: ["new@2"] }, conflicts: [] });
-  expect(groupMembers(indexResources(next, next).variables.values()).size).toBe(1);
+  expect(groupMembers(indexResources(fullProposal(next)).variables.values()).size).toBe(1);
 });
 
 it("preserves package order, constraints and scope changes without prescribing removals", () => {
@@ -96,7 +101,7 @@ it("preserves package order, constraints and scope changes without prescribing r
       devDependencies: ["moved@1", "second@^2"],
     }),
   });
-  const { packages } = indexResources(previous, next);
+  const { packages } = indexResources(fullProposal(previous, next));
   expect(keys(packages.get("retired")!)).toEqual({
     previous: ["button"],
     next: [],
@@ -111,7 +116,8 @@ it("preserves package order, constraints and scope changes without prescribing r
     devDependencies: ["moved@1"],
   });
   expect(
-    planPackageResources(indexResources(previous, state({})).packages, new Map()).packages,
+    planPackageResources(indexResources(fullProposal(previous, state({}))).packages, new Map())
+      .packages,
   ).toEqual({ dependencies: [], devDependencies: [] });
 });
 
@@ -119,11 +125,11 @@ it("distinguishes selectors and files and rejects duplicate claims within a comp
   const dark = { ...variable, selector: ".dark" as const };
   const elsewhere = { ...variable, path: "nested/theme.css" };
   const snapshot = state({ button: component({ cssVariables: [variable, dark, elsewhere] }) });
-  const resources = indexResources(snapshot, snapshot);
+  const resources = indexResources(fullProposal(snapshot));
   expect(resources.variables.size).toBe(3);
   expect(groupMembers(resources.variables.values()).get("theme.css")).toHaveLength(2);
   const duplicate = state({ button: component({ cssVariables: [variable, variable] }) });
-  expect(() => groupMembers(indexResources(snapshot, duplicate).variables.values())).toThrow(
-    /Duplicate cssVars/,
-  );
+  expect(() =>
+    groupMembers(indexResources(fullProposal(snapshot, duplicate)).variables.values()),
+  ).toThrow(/Duplicate cssVars/);
 });

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { Context, Effect } from "effect";
-import { ValidationError } from "@/core/errors.js";
+import { type FileSystemError, ValidationError } from "@/core/errors.js";
 import { JOURNAL_NAME } from "@/domain/models/state.js";
 import { FileSystemPort } from "@/execution/fs/port.js";
 import { JournalPort } from "@/execution/journal/port.js";
@@ -9,9 +9,17 @@ import { LockfileWriter, LockfileWriterService } from "@/execution/lockfile/serv
 import { withProjectLock } from "@/execution/projectLock.js";
 import { recoverPending, type RecoveryReporter } from "./recover.js";
 
-export class WriteSession extends Context.Service<WriteSession, { cwd: string }>()(
-  "WriteSession",
-) {}
+export class WriteSession extends Context.Service<
+  WriteSession,
+  { cwd: string; verify: Effect.Effect<void, FileSystemError> }
+>()("WriteSession") {}
+
+export const verifyWriteSession = Effect.fnUntraced(function* (cwd: string) {
+  const session = yield* WriteSession;
+  if (session.cwd !== cwd)
+    return yield* new ValidationError({ message: "The plan belongs to a different project." });
+  yield* session.verify;
+});
 
 const hasJournal = (cwd: string) =>
   Effect.flatMap(FileSystemPort, (fs) => fs.pathExists(path.join(cwd, JOURNAL_NAME)));
@@ -35,14 +43,13 @@ export function withWriteSession<A, E, R, B = never>(
   policy: Policy<B>,
   operation: Effect.Effect<A, E, R>,
 ) {
-  return withProjectLock(
-    cwd,
+  return withProjectLock(cwd, (verify) =>
     Effect.gen(function* () {
-      if ("recover" in policy) yield* recoverPending(cwd, policy.recover);
+      if ("recover" in policy) yield* recoverPending(cwd, policy.recover, verify);
       else if (yield* hasJournal(cwd)) return yield* policy.pending;
       return yield* operation;
     }).pipe(
-      Effect.provideService(WriteSession, { cwd }),
+      Effect.provideService(WriteSession, { cwd, verify }),
       Effect.provideService(JournalPort, JournalService),
       Effect.provideService(LockfileWriter, LockfileWriterService),
     ),

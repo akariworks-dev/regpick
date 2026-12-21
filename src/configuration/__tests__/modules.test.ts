@@ -68,8 +68,7 @@ it.each(["config", "plugin"])(
         ? Effect.asVoid(readConfig(cwd))
         : Effect.asVoid(loadPlugins(["./one.js", "./two.js"], cwd));
     const result = Effect.runPromiseExit(
-      withProjectLock(
-        cwd,
+      withProjectLock(cwd, () =>
         operation.pipe(
           Effect.ensuring(
             Effect.sync(() => {

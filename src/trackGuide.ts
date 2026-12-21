@@ -82,7 +82,7 @@ const chooseUI = (cwd: string) =>
 
 // All paths, including a hand-entered source, go through the normal track planner.
 // Only a fresh plan under the project lock can reach the final confirmation.
-export const guideTracking = (args: string[], signal?: AbortSignal) =>
+export const guideTracking = (args: string[]) =>
   Effect.gen(function* () {
     const prompt = yield* PromptPort;
     const input = args[0] === "track" ? yield* chooseUI(process.cwd()) : args;
@@ -93,7 +93,7 @@ export const guideTracking = (args: string[], signal?: AbortSignal) =>
     let from: string | undefined;
     while (true) {
       const preview = { ...intent, flags: { ...intent.flags, from, dryRun: true } };
-      const { result } = yield* trackingForProject(preview, signal);
+      const { result } = yield* trackingForProject(preview);
       yield* showTrackingPlan(result);
       if (result.status === "already_tracked") return;
       if (result.status === "ready") {
@@ -134,7 +134,7 @@ export const guideTracking = (args: string[], signal?: AbortSignal) =>
         return yield* new ValidationError({
           message: "Resolve the blocked files before tracking. Nothing was saved.",
         });
-      const candidates = yield* Effect.tryPromise(() =>
+      const candidates = yield* Effect.tryPromise((signal) =>
         installationCandidates(cwd, paths, signal),
       ).pipe(Effect.orElseSucceed(() => []));
       const choice = yield* prompt.select({

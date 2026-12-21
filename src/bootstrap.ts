@@ -27,16 +27,12 @@ import { pack } from "@/interfaces/cli/pack.js";
 import { confirmRemoval, showRemovalPlan } from "@/interfaces/cli/remove.js";
 import { confirmTracking, showTrackingPlan } from "@/interfaces/cli/track.js";
 import { planCliUpdate } from "@/interfaces/cli/update.js";
-import { applyOperation, saveOriginals } from "@/application/apply.js";
-import {
-  runWriteCommand,
-  applyCommandInstallation,
-  type WriteIntent,
-} from "@/application/command.js";
+import { applyOperation, applyCommandInstallation, saveOriginals } from "@/application/apply.js";
+import { runWriteCommand, type WriteIntent } from "@/application/command.js";
 
-const readCommand = (intent: ReadIntent, signal?: AbortSignal) =>
+const readCommand = (intent: ReadIntent) =>
   Effect.flatMap(PromptPort, (prompt) =>
-    readProject(intent, signal, {
+    readProject(intent, {
       chooseSource:
         prompt.interactive && !intent.flags.json
           ? () => prompt.text({ message: "Enter registry URL to list components from:" })
@@ -53,7 +49,6 @@ function writeCommand<R>(intent: WriteIntent, program: Effect.Effect<void, AppEr
 
 export function commandProgram(
   intent: CommandIntent,
-  signal?: AbortSignal,
 ): Effect.Effect<CliResult, AppError, ProjectServices | PromptPort> {
   const { cwd } = intent.flags;
   switch (intent.command) {
@@ -68,10 +63,10 @@ export function commandProgram(
     case "review":
       return Effect.gen(function* () {
         const { reviewProjects } = yield* Effect.promise(() => import("./reviewProjects.js"));
-        return yield* reviewProjects(intent, signal);
+        return yield* reviewProjects(intent);
       });
     case "conflicts": {
-      return conflictsForProject(intent.flags, intent.request, signal).pipe(
+      return conflictsForProject(intent.flags, intent.request).pipe(
         Effect.map(
           ({ total, counts, conflicts, unverifiedPackages }) =>
             ({
@@ -92,7 +87,7 @@ export function commandProgram(
     case "doctor":
     case "list":
     case "validate":
-      return readCommand(intent, signal);
+      return readCommand(intent);
     case "create":
       return Effect.gen(function* () {
         const { createProject } = yield* Effect.promise(() => import("./interfaces/cli/create.js"));
@@ -113,21 +108,21 @@ export function commandProgram(
     case "pack":
       return writeCommand(intent, pack(intent));
     case "track": {
-      if (intent.flags.dryRun) return readCommand(intent, signal);
+      if (intent.flags.dryRun) return readCommand(intent);
       return writeCommand(
         intent,
         Effect.gen(function* () {
-          const pending = yield* trackingForProject(intent, signal);
+          const pending = yield* trackingForProject(intent);
           yield* showTrackingPlan(pending.result);
-          const success = yield* confirmTracking(intent, pending);
-          if (!success) return;
-          yield* applyOperation({ kind: "track", pending });
-          yield* success();
+          const confirmed = yield* confirmTracking(intent, pending);
+          if (!confirmed) return;
+          yield* applyOperation({ kind: "track", pending: confirmed.pending });
+          yield* confirmed.success();
         }),
       );
     }
     case "remove": {
-      if (intent.flags.dryRun) return readCommand(intent, signal);
+      if (intent.flags.dryRun) return readCommand(intent);
       return writeCommand(
         intent,
         Effect.gen(function* () {
@@ -141,8 +136,8 @@ export function commandProgram(
     }
     case "add":
     case "update": {
-      if (intent.flags.dryRun) return readCommand(intent, signal);
-      const registry = registryLayer(intent.flags, signal);
+      if (intent.flags.dryRun) return readCommand(intent);
+      const registry = registryLayer(intent.flags);
       const install = Effect.gen(function* () {
         const pending =
           intent.command === "add" ? yield* planCliAdd(intent) : yield* planCliUpdate(intent);
@@ -154,7 +149,7 @@ export function commandProgram(
           return yield* showNoChanges(pending.reason, checkedScope(pending.bases));
         }
         const review = yield* reviewInstallation(intent.command, intent.flags, pending);
-        const cached = yield* applyCommandInstallation(intent, review);
+        const cached = yield* applyCommandInstallation(review);
         yield* reportInstallation(intent.command, intent.flags, review.pending, cached);
       });
       return writeCommand(intent, install.pipe(Effect.provide(registry)));
@@ -162,8 +157,8 @@ export function commandProgram(
   }
 }
 
-export function runCommand(intent: CommandIntent, signal: AbortSignal) {
-  return commandProgram(intent, signal).pipe(
+export function runCommand(intent: CommandIntent) {
+  return commandProgram(intent).pipe(
     Effect.flatMap((result) => {
       const outcome = commandOutcome(intent, result);
       if (result && (result.command === "completion" || result.command === "review"))

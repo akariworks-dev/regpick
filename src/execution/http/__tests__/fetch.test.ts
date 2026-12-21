@@ -1,7 +1,6 @@
-import { Effect } from "effect";
+import { Cause, Effect, Exit } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
-import { createFetchHttpLive } from "../fetch.js";
-import { HttpPort } from "../port.js";
+import { createFetchHttp } from "../fetch.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -21,10 +20,8 @@ it.each(["getJson", "getText"] as const)(
     });
 
     const result = await Effect.runPromise(
-      Effect.gen(function* () {
-        const http = yield* HttpPort;
-        return yield* http[method]("https://registry.test/item.json", 50);
-      }).pipe(Effect.provide(createFetchHttpLive({ signal: cli.signal })), Effect.result),
+      Effect.result(createFetchHttp()[method]("https://registry.test/item.json", 50)),
+      { signal: cli.signal },
     );
     expect(result).toMatchObject({
       _tag: "Failure",
@@ -37,19 +34,17 @@ it.each(["getJson", "getText"] as const)(
 
 it("forwards CLI cancellation before the request timeout", async () => {
   const cli = new AbortController();
-  vi.stubGlobal("fetch", async (_url: string, { signal }: RequestInit) => {
-    cli.abort();
-    signal?.throwIfAborted();
-    return new Response("late");
+  let request: AbortSignal | undefined;
+  vi.stubGlobal("fetch", (_url: string, { signal }: { signal: AbortSignal }) => {
+    request = signal;
+    queueMicrotask(() => cli.abort());
+    return new Promise<Response>((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
   });
-  const result = await Effect.runPromise(
-    Effect.flatMap(HttpPort, (http) => http.getText("https://registry.test/")).pipe(
-      Effect.provide(createFetchHttpLive({ signal: cli.signal })),
-      Effect.result,
-    ),
-  );
-  expect(result).toMatchObject({
-    _tag: "Failure",
-    failure: { _tag: "NetworkError", cause: { name: "AbortError" } },
+  const result = await Effect.runPromiseExit(createFetchHttp().getText("https://registry.test/"), {
+    signal: cli.signal,
   });
+  expect(Exit.isFailure(result) && Cause.hasInterruptsOnly(result.cause)).toBe(true);
+  expect(request?.aborted).toBe(true);
 });

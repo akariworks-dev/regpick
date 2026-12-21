@@ -1,7 +1,9 @@
+import { fullProposal } from "@/domain/models/state.js";
 import { expect, it } from "vitest";
 import { indexResources } from "@/domain/resources.js";
 import type { InstalledComponent, ProjectState } from "@/domain/models/state.js";
-import { ownershipConflict, resourcePaths } from "../ownership.js";
+import { componentsSource } from "@/domain/namespaces.js";
+import { checkResourceAccess, ownershipConflict, resourcePaths } from "../ownership.js";
 
 const state = (components: ProjectState["components"]): ProjectState => ({
   components,
@@ -24,7 +26,7 @@ const tokens: InstalledComponent = {
 
 it("checks each stylesheet once and keeps package names out of file ownership", () => {
   const snapshot = state({ a: tokens, b: tokens });
-  const index = indexResources(snapshot, snapshot);
+  const index = indexResources(fullProposal(snapshot));
   expect([...resourcePaths(index)]).toEqual(["globals.css"]);
   expect(ownershipConflict(index, new Map())).toMatchObject({
     message: expect.stringContaining("Missing physical destination"),
@@ -39,11 +41,14 @@ it("checks physical aliases and refuses a transfer from an owner leaving in the 
   ]);
   const before = state({ button: file("first") });
   const next = state({ card: file("alias") });
-  expect(ownershipConflict(indexResources(before, next), locations)?.message).toContain(
-    "already owned by button",
-  );
   expect(
-    ownershipConflict(indexResources(before, state({ button: file("first") })), locations),
+    ownershipConflict(indexResources(fullProposal(before, next)), locations)?.message,
+  ).toContain("already owned by button");
+  expect(
+    ownershipConflict(
+      indexResources(fullProposal(before, state({ button: file("first") }))),
+      locations,
+    ),
   ).toBeUndefined();
 });
 
@@ -54,7 +59,10 @@ it("checks both directions of whole-file and fragment collisions", () => {
   ]);
   const full = state({ theme: file("alias") });
   const parts = state({ theme: tokens });
-  for (const index of [indexResources(full, parts), indexResources(parts, full)])
+  for (const index of [
+    indexResources(fullProposal(full, parts)),
+    indexResources(fullProposal(parts, full)),
+  ])
     expect(ownershipConflict(index, locations)?.message).toContain("entire file is owned by theme");
 });
 
@@ -66,10 +74,12 @@ it("rejects duplicated claims from one file owner and aliases across snapshots",
   const duplicate = state({
     card: { name: "card", installedAt: "", files: [{ path: "first" }, { path: "first" }] },
   });
-  expect(ownershipConflict(indexResources(duplicate, duplicate), locations)?.message).toContain(
+  expect(ownershipConflict(indexResources(fullProposal(duplicate)), locations)?.message).toContain(
     "Multiple registry files",
   );
-  const index = indexResources(state({ card: file("first") }), state({ card: file("alias") }));
+  const index = indexResources(
+    fullProposal(state({ card: file("first") }), state({ card: file("alias") })),
+  );
   expect(ownershipConflict(index, locations)?.message).toContain("Multiple resource paths");
 });
 
@@ -86,7 +96,18 @@ it("rejects shared documents reached under two logical names", () => {
     [state({ a: tokens }), state({ a: alias })],
     [state({}), state({ a: tokens, b: alias })],
   ])
-    expect(ownershipConflict(indexResources(before, after), locations)?.message).toContain(
-      "Multiple resource paths",
-    );
+    expect(
+      ownershipConflict(indexResources(fullProposal(before, after)), locations)?.message,
+    ).toContain("Multiple resource paths");
+});
+
+it("checks stylesheet consent using each claim's own source on both sides", () => {
+  const shadcn = state({ button: { ...tokens, source: componentsSource } });
+  const mixed = state({ ...shadcn.components, "button#2": { ...tokens, source: "native.json" } });
+  expect(checkResourceAccess(indexResources(fullProposal(shadcn)), {})).toBeUndefined();
+  for (const proposal of [fullProposal(shadcn, mixed), fullProposal(mixed, shadcn)]) {
+    const resources = indexResources(proposal);
+    expect(checkResourceAccess(resources, {})?.message).toContain("install.cssTargets");
+    expect(checkResourceAccess(resources, { cssTargets: ["globals.css"] })).toBeUndefined();
+  }
 });

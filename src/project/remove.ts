@@ -16,7 +16,7 @@ import { readProjectState } from "@/execution/lockfile/reader.js";
 import { documentView, type DocumentPlan } from "@/workflows/documents.js";
 import { prepareResources } from "@/workflows/resources.js";
 
-type Selected = [string, InstalledComponent][];
+type Selected = ReadonlyMap<string, InstalledComponent>;
 
 export const inspectRemoval = (
   cwd: string,
@@ -115,13 +115,8 @@ export const planRemoval = ({ flags }: RemoveIntent, sources: Record<string, str
       registryFilter(flags, previous, sources),
       sources,
     );
-    const { resources, documents, next } = yield* prepareResources(
-      flags.cwd,
-      previous,
-      proposal,
-      "remove",
-    );
-    const { selected } = proposal;
+    const { resources, documents, next } = yield* prepareResources(flags.cwd, proposal, "remove");
+    const { changedOwners: selected } = proposal;
     const inspection = yield* inspectRemoval(flags.cwd, selected, documents, resources.files);
     const executionPlan = removalExecution(documents, inspection.deletions);
     return {

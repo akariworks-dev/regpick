@@ -29,7 +29,7 @@ import type { DocumentPlan, DocumentAnswers } from "./documents.js";
 import { prepareResources } from "./resources.js";
 import { verifyImports } from "./verifyImports.js";
 import { prepareFiles } from "./files.js";
-import { describeDependency, readDeclaredPackages } from "./dependencies.js";
+import { describeDependency, readPackageManifest, type PackageManifest } from "./dependencies.js";
 import { inspectTargets } from "@/execution/fs/targets.js";
 
 // Validate the entire batch before opening the journal or creating directories.
@@ -136,21 +136,44 @@ type PreparedExecution = InstallationExecution & {
   readonly allowOutside: boolean;
 };
 
-export type Installation = {
+type InstallationData = {
   lockHash: string | null;
   plan: ChangeSet;
   documents: DocumentPlan[];
-  planId?: string;
-  executionPlan?: PreparedExecution;
-  candidate?: CandidateReview;
   bases: ComponentChange[];
-  declarations: ReadonlyMap<string, string>;
+  manifest: PackageManifest;
   packages: DependencyPlan;
   warnings: DependencyIssue[];
   skipped: string[];
 };
 
-export type PreparedInstallation = Installation & { executionPlan: PreparedExecution };
+// Candidates terminate at preview. Only CLI adds may defer preparation.
+// A digest identifies a reviewable snapshot, never permission to write.
+export type UnpreparedInstallation = InstallationData & {
+  readonly stage: "unprepared";
+  readonly candidate?: never;
+  readonly executionPlan?: never;
+  readonly planId?: never;
+};
+
+export type PreparedInstallation = InstallationData & {
+  readonly candidate?: never;
+  readonly configFiles: Readonly<Record<string, string | null>>;
+  readonly executionPlan: PreparedExecution;
+} & (
+    | { readonly stage: "prepared"; readonly planId?: never }
+    | { readonly stage: "reviewed"; readonly planId: string }
+  );
+
+export type Installation =
+  | UnpreparedInstallation
+  | PreparedInstallation
+  | (InstallationData & {
+      readonly stage: "candidate";
+      readonly candidate: CandidateReview;
+      readonly executionPlan?: never;
+      readonly planId?: never;
+    });
 
 export function noChanges(
   reason: NonNullable<PreviewResult["reason"]>,
@@ -175,7 +198,7 @@ export const installationGraph = (cwd: string, proposal: StateProposal) =>
   Effect.gen(function* () {
     // Reconciled document evidence may change on a retained owner. It does not
     // make that owner a new root of the requested package operation.
-    const graph = installedGraph(cwd, proposal.next, proposal.changedKeys);
+    const graph = installedGraph(cwd, proposal);
     const [cyclic] = graph.cycles;
     if (cyclic)
       return yield* new ValidationError({
@@ -210,12 +233,12 @@ export const installationPackages = (
   changes: readonly ComponentChange[],
 ) =>
   Effect.gen(function* () {
-    const declarations = yield* readDeclaredPackages(cwd);
-    const result = planPackageResources(resources.packages, declarations, {
+    const manifest = yield* readPackageManifest(cwd);
+    const result = planPackageResources(resources.packages, manifest.declarations, {
       check: graph.required,
       install: changes.map((change) => change.packages),
     });
-    return { declarations, ...result };
+    return { manifest, ...result };
   });
 
 export const planInstallation = (
@@ -231,7 +254,6 @@ export const planInstallation = (
     const proposal = buildChangeSet(cwd, previous, changes, new Date().toISOString());
     const { resources, next, documents } = yield* prepareResources(
       cwd,
-      previous,
       proposal,
       (yield* ConfigTag).install,
       answers,
@@ -241,7 +263,7 @@ export const planInstallation = (
     const plan: ChangeSet = { cwd, changes, next, mutations };
     const graph = yield* installationGraph(cwd, proposal);
     yield* verifyImports(plan);
-    const { declarations, packages, conflicts, unverified } = yield* installationPackages(
+    const { manifest, packages, conflicts, unverified } = yield* installationPackages(
       cwd,
       graph,
       resources,
@@ -253,13 +275,14 @@ export const planInstallation = (
         details: { conflicts } satisfies ValidationDetails,
       });
     return {
+      stage: "unprepared",
       plan,
       lockHash,
       documents,
       bases: scope,
-      declarations,
+      manifest,
       packages,
       warnings: unverified,
       skipped,
-    };
+    } satisfies UnpreparedInstallation;
   });

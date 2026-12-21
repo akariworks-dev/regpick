@@ -109,7 +109,7 @@ export async function runQuery<C extends ReadCommand>(
 ): Promise<RegpickResponse<C>> {
   return runProject(project, () => {
     const intent = query(project, command, input);
-    return readProject(intent, project.signal).pipe(
+    return readProject(intent).pipe(
       Effect.map((result) => {
         if (result.command !== command) throw new Error("Unexpected result from Regpick.");
         return commandResult(result) as RegpickResponse<C>;

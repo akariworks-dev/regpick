@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import type { PackageExecution } from "@/engine/executionPlan.js";
+import type { PlannedPackages } from "@/domain/models/plan.js";
 import { documentView } from "@/workflows/documents.js";
 import { showDocumentChanges } from "./preview.js";
 import { UserCancelled, ValidationError } from "@/core/errors.js";
@@ -14,7 +14,7 @@ import { fileDiff } from "@/workflows/diff.js";
 export const approveDependencies = (
   plan: DependencyPlan,
   flags: UpdateIntent["flags"],
-  execution: PackageExecution,
+  execution: PlannedPackages,
 ) =>
   Effect.gen(function* () {
     const prompt = yield* PromptPort;
@@ -22,26 +22,26 @@ export const approveDependencies = (
       yield* prompt.warn(
         "Offline mode skipped package installation. Run regpick doctor to review undeclared dependencies.",
       );
-    if (execution.kind !== "install") return false;
+    if (execution.kind !== "install") return "deny" as const;
     if (!flags.yes && !prompt.interactive)
       return yield* new ValidationError({
         message:
           "New packages require approval. Review the plan with --dry-run, then pass --yes to install them in a non-interactive terminal.",
       });
     if (
-      flags.yes ||
+      flags.yes === true ||
       (yield* prompt.confirmDependencyInstall(
         plan.dependencies,
         plan.devDependencies,
         execution.manager,
-      ))
+      )) === true
     )
-      return true;
-    if (flags.expectPlan) return false;
+      return "allow" as const;
+    if (flags.expectPlan) return "deny" as const;
     yield* prompt.warn(
       "Package installation skipped. Run regpick doctor to review undeclared dependencies.",
     );
-    return false;
+    return "skip" as const;
   });
 
 const reviewUpdate = (pending: Installation) =>
@@ -97,7 +97,7 @@ export const reviewInstallation = (
       warnings,
     } = pending;
     for (const issue of warnings) yield* prompt.warn(describeDependency(issue));
-    yield* checkInstallation(pending);
+    const checked = yield* checkInstallation(pending);
     yield* showDocumentChanges(documentView(pending.documents, prompt.interactive && !flags.yes));
     if (
       pending.documents.some((doc) => doc.content !== undefined) &&
@@ -121,15 +121,12 @@ export const reviewInstallation = (
       if (change.detached.length)
         yield* prompt.warn(`No longer tracked, left on disk: ${change.detached.join(", ")}`);
     }
-    const prepared = yield* prepareExecution(pending, flags);
+    const prepared =
+      checked.stage === "unprepared" ? yield* prepareExecution(checked, flags) : checked;
     const autoBase =
       command === "update" && flags.guidedUpdate ? yield* reviewUpdate(pending) : flags.autoBase;
-    const approvePackages = yield* approveDependencies(
-      packages,
-      flags,
-      prepared.executionPlan.packages,
-    );
-    return { pending: prepared, autoBase, approvePackages };
+    const consent = yield* approveDependencies(packages, flags, prepared.executionPlan.packages);
+    return { kind: command, pending: prepared, autoBase, packages: consent };
   });
 
 export const reportInstallation = (

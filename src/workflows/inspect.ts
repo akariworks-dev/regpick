@@ -5,12 +5,12 @@ import { installedGraph } from "@/domain/registryGraph.js";
 import { fileStatus } from "@/engine/files.js";
 import { planPackageResources } from "@/engine/resourcePlan.js";
 import type { InspectionResult } from "@/domain/models/inspection.js";
-import { JOURNAL_NAME, PROJECT_LOCK } from "@/domain/models/state.js";
+import { fullProposal, JOURNAL_NAME, PROJECT_LOCK } from "@/domain/models/state.js";
 import { baseHistory } from "@/execution/history.js";
 import { inspectBases, summarizeBases, unreferencedBases } from "./bases.js";
 import { FileSystemPort } from "@/execution/fs/port.js";
 import { readProjectState } from "@/execution/lockfile/reader.js";
-import { readDeclaredPackages } from "./dependencies.js";
+import { readPackageManifest } from "./dependencies.js";
 import { prepareResources } from "./resources.js";
 import { inspectTargets } from "@/execution/fs/targets.js";
 
@@ -19,7 +19,6 @@ export const inspectProject = (
   command: "status" | "doctor",
   readExternalAccess: Effect.Effect<boolean, AppError>,
   bases = false,
-  signal?: AbortSignal,
 ) =>
   Effect.gen(function* () {
     // A project-local inspection needs no executable configuration or plugin modules.
@@ -27,7 +26,7 @@ export const inspectProject = (
     const fs = yield* FileSystemPort;
     const { value: state, hash } = yield* readProjectState(cwd);
     const revision =
-      command === "doctor" && bases ? { history: yield* baseHistory(cwd, signal) } : undefined;
+      command === "doctor" && bases ? { history: yield* baseHistory(cwd) } : undefined;
     const result: InspectionResult = {
       command,
       status: "ok",
@@ -40,12 +39,8 @@ export const inspectProject = (
       if (yield* fs.pathExists(path.join(cwd, file)))
         issues.push({ code: "pending_operation", path: file });
     }
-    const { resources, documents } = yield* prepareResources(
-      cwd,
-      state,
-      { next: state, changedKeys: "all" },
-      "inspect",
-    );
+    const proposal = fullProposal(state);
+    const { resources, documents } = yield* prepareResources(cwd, proposal, "inspect");
     for (const doc of documents)
       for (const change of doc.changes) {
         const { path, owners, action } = change;
@@ -103,13 +98,13 @@ export const inspectProject = (
       });
     }
     if (command === "doctor") {
-      const graph = installedGraph(cwd, state);
+      const graph = installedGraph(cwd, proposal);
       for (const issue of graph.missing)
         issues.push({ code: "missing_registry_dependency", ...issue });
       for (const issue of graph.cycles) issues.push({ code: "dependency_cycle", ...issue });
       const { packages, conflicts, unverified } = planPackageResources(
         resources.packages,
-        yield* readDeclaredPackages(cwd),
+        (yield* readPackageManifest(cwd)).declarations,
       );
       for (const issue of conflicts) issues.push({ code: "dependency_conflict", ...issue });
       result.warnings.push(...unverified);

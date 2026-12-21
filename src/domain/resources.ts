@@ -2,9 +2,9 @@ import type {
   InstalledComponent,
   CssVariable,
   OwnedJsonProperty,
-  ProjectState,
   StateProposal,
 } from "./models/state.js";
+import { affectsOwner } from "./models/state.js";
 import type { JsonProperty } from "./jsonProperties.js";
 import type { DependencyPlan } from "./models/plan.js";
 
@@ -26,7 +26,7 @@ type Building<R extends Resource> = Omit<R, "previous" | "next" | "affected"> & 
 };
 
 type FileClaim = Claim & { file: InstalledComponent["files"][number] };
-type VariableClaim = Claim & { variable: CssVariable };
+type VariableClaim = Claim & { variable: CssVariable; source: string | undefined };
 type PropertyIdentity = Pick<OwnedJsonProperty, "path" | "pointer">;
 export type PropertyResource = ResourceState<
   { kind: "json-property" } & PropertyIdentity,
@@ -167,6 +167,7 @@ function collectVariables(
   variables: Map<string, Building<VariableResource>>,
   entries: readonly CssVariable[],
   owner: string,
+  source: string | undefined,
   side: Side,
   changed: boolean,
 ) {
@@ -177,7 +178,7 @@ function collectVariables(
       cssKey(variable),
       { kind: "css-variable", path, selector, name },
       side,
-      { owner, variable },
+      { owner, variable, source },
       changed,
     );
   }
@@ -200,23 +201,20 @@ export function registryMembers(
     }));
     const tokens = (item.cssVariables ?? []).map((variable) => ({ ...variable, managed: false }));
     collectProperties(properties, declarations, item.name, "next", true);
-    collectVariables(variables, tokens, item.name, "next", true);
+    collectVariables(variables, tokens, item.name, undefined, "next", true);
   }
   return { properties, variables };
 }
 
-export function indexResources(
-  previous: ProjectState,
-  next: ProjectState,
-  changedKeys: StateProposal["changedKeys"] = "all",
-): ResourceIndex {
+export function indexResources(proposal: StateProposal): ResourceIndex {
+  const { previous, next } = proposal;
   const files = new Map<string, Building<FileResource>>();
   const properties = new Map<string, Building<PropertyResource>>();
   const variables = new Map<string, Building<VariableResource>>();
   const packages = new Map<string, Building<PackageResource>>();
   const before = Object.entries(previous.components);
   const after = previous === next ? before : Object.entries(next.components);
-  const affected = (key: string) => changedKeys === "all" || changedKeys.has(key);
+  const affected = (key: string) => affectsOwner(proposal, key);
 
   function collect(entries: [string, InstalledComponent][], side: Side) {
     for (const [owner, record] of entries) {
@@ -232,7 +230,7 @@ export function indexResources(
         );
       }
       collectProperties(properties, record.jsonProperties ?? [], owner, side, changed);
-      collectVariables(variables, record.cssVariables ?? [], owner, side, changed);
+      collectVariables(variables, record.cssVariables ?? [], owner, record.source, side, changed);
     }
   }
   collect(before, "previous");

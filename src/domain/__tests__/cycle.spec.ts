@@ -1,3 +1,4 @@
+import { fullProposal } from "../models/state.js";
 import { Effect } from "effect";
 import { expect, test } from "vitest";
 import { resolveRegistryDependencies } from "../addPlan.js";
@@ -45,13 +46,16 @@ test("resolves long chains without overflowing the call stack", () => {
 
 test("resolves normalized sources independently even when names and lockfile keys differ", () => {
   const item = { files: [], installedAt: "" };
-  const graph = installedGraph(process.cwd(), {
-    components: {
-      button: { ...item, name: "button", source: "./ui.json", registryDependencies: ["label"] },
-      label: { ...item, name: "label", source: "other.json", registryDependencies: ["button"] },
-      "label#2": { ...item, source: "ui.json", name: "label" },
-    },
-  });
+  const graph = installedGraph(
+    process.cwd(),
+    fullProposal({
+      components: {
+        button: { ...item, name: "button", source: "./ui.json", registryDependencies: ["label"] },
+        label: { ...item, name: "label", source: "other.json", registryDependencies: ["button"] },
+        "label#2": { ...item, source: "ui.json", name: "label" },
+      },
+    }),
+  );
   expect(graph.cycles).toEqual([]);
   expect(graph.missing).toEqual([
     { component: { name: "label", source: "other.json" }, dependency: "button" },
@@ -75,7 +79,11 @@ test("isolates unknown dependency lists by registry and by reachability", () => 
       button: { ...stored, name: "button", source: "ui.json", registryDependencies: ["label"] },
     },
   };
-  const graph = installedGraph(process.cwd(), structuredClone(proposed), new Set(["button"]));
+  const graph = installedGraph(process.cwd(), {
+    previous,
+    next: structuredClone(proposed),
+    changedOwners: new Map([["button", proposed.components.button]]),
+  });
   expect(graph.unverified).toEqual([{ name: "label", source: "./ui.json" }]);
   expect(graph.unresolved).toEqual(["label"]);
   expect(graph.missing).toEqual([]);

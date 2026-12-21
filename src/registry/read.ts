@@ -12,7 +12,6 @@ import { readSource } from "./source.js";
 
 export type SourceOptions = {
   sources?: readonly SourcePlugin[];
-  signal?: AbortSignal;
   offline?: boolean;
 };
 
@@ -46,14 +45,14 @@ const attempt = <A>(read: () => A) => Effect.try({ try: read, catch: message });
 
 export function registryReader(
   { fs, http, cwd }: RegistryContext,
-  { sources = [], signal, offline = false }: SourceOptions,
+  { sources = [], offline = false }: SourceOptions,
 ) {
   const read = Effect.fnUntraced(function* (source: string) {
     const selected = reader(source, sources);
     if (!selected) return yield* Effect.fail("No registry adapter found for: " + source);
     const { type, plugin } = selected;
     if (plugin) {
-      const raw = yield* readSource(plugin, source, http, offline, signal);
+      const raw = yield* readSource(plugin, source, http, offline);
       return { raw, type };
     }
     if (type === "http" || type === "shadcn-v4") {

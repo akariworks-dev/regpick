@@ -32,7 +32,11 @@ export type RecoveryReporter = {
   success: (message: string) => Effect.Effect<void>;
 };
 
-export const recoverPending = (cwd: string, report: RecoveryReporter) =>
+export const recoverPending = (
+  cwd: string,
+  report: RecoveryReporter,
+  verify: Effect.Effect<void, FileSystemError>,
+) =>
   Effect.gen(function* () {
     const journal = yield* JournalPort;
     const pending = yield* journal.read(cwd);
@@ -55,6 +59,7 @@ export const recoverPending = (cwd: string, report: RecoveryReporter) =>
     const checkLock = (hash: string | null) =>
       Effect.gen(function* () {
         if ((yield* reader.read(cwd)).hash !== hash) return yield* changed();
+        yield* verify;
       });
 
     // Only commit_files can straddle the lockfile replacement. A retry may

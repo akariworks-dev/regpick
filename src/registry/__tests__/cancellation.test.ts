@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createNodeFileSystemLive } from "@/execution/fs/node.js";
+import { NodeFileSystemLive } from "@/execution/fs/node.js";
 import { registryLayer } from "@/registryLayer.js";
 import { RegistryPort } from "../port.js";
 
@@ -19,7 +19,7 @@ function load(source: string, signal?: AbortSignal) {
   return Effect.runPromiseExit(
     Effect.flatMap(RegistryPort, (registry) =>
       registry.loadManifest(source, { indexOnly: true }),
-    ).pipe(Effect.provide(registryLayer({ cwd })), Effect.provide(createNodeFileSystemLive())),
+    ).pipe(Effect.provide(registryLayer({ cwd })), Effect.provide(NodeFileSystemLive)),
     { signal },
   );
 }
@@ -86,7 +86,7 @@ it.each(["native", "shadcn"])("cancels sibling reads after a %s item fails", asy
         names: ["slow", "failed"],
         indexOnly: true,
       }),
-    ).pipe(Effect.provide(registryLayer({ cwd })), Effect.provide(createNodeFileSystemLive())),
+    ).pipe(Effect.provide(registryLayer({ cwd })), Effect.provide(NodeFileSystemLive)),
   );
   expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({
     _tag: "RegistryError",

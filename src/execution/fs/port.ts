@@ -1,4 +1,4 @@
-import type { FileSystemError, JsonError } from "@/core/errors.js";
+import type { FileSystemError } from "@/core/errors.js";
 import { Context, Effect } from "effect";
 
 export type RemovalGuard =
@@ -32,7 +32,6 @@ export class FileSystemPort extends Context.Service<
       options: { expectedHash: string | null; journalId?: string },
     ): Effect.Effect<void, FileSystemError>;
     readFile(path: string): Effect.Effect<string | Uint8Array, FileSystemError>;
-    readJsonSync<T = unknown>(path: string): Effect.Effect<T, JsonError>;
     stat(
       path: string,
     ): Effect.Effect<{ isDirectory(): boolean; isFile(): boolean }, FileSystemError>;
