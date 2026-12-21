@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.93.0](https://github.com/akariworks-dev/regpick/compare/v0.92.2...v0.93.0) (2026-12-21)
+
+### Features
+
+* **planning:** verify project inputs and lock ownership across installation stages ([0825e9a](https://github.com/akariworks-dev/regpick/commit/0825e9aad816cb41ad21a01ddf12d1ff4acc1ee2))
+
+### Documentation
+
+* align installation and recovery guides with Regpick 0.92.2 ([7346bbc](https://github.com/akariworks-dev/regpick/commit/7346bbcb64cdc5e4585b3d9f76b231777091c04b))
+
 ## [0.92.2](https://github.com/akariworks-dev/regpick/compare/v0.92.1...v0.92.2) (2026-12-21)
 
 ### Bug Fixes
