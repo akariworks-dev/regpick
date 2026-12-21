@@ -75,7 +75,7 @@ test("isolates unknown dependency lists by registry and by reachability", () => 
       button: { ...stored, name: "button", source: "ui.json", registryDependencies: ["label"] },
     },
   };
-  const graph = installedGraph(process.cwd(), proposed, previous);
+  const graph = installedGraph(process.cwd(), structuredClone(proposed), new Set(["button"]));
   expect(graph.unverified).toEqual([{ name: "label", source: "./ui.json" }]);
   expect(graph.unresolved).toEqual(["label"]);
   expect(graph.missing).toEqual([]);

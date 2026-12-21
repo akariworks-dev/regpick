@@ -143,25 +143,20 @@ export function commandProgram(
     case "update": {
       if (intent.flags.dryRun) return readCommand(intent, signal);
       const registry = registryLayer(intent.flags, signal);
-      const planning = intent.command === "add" ? planCliAdd(intent) : planCliUpdate(intent);
-      const install = planning.pipe(
-        Effect.flatMap((pending) => {
-          if ("reason" in pending) {
-            const summary = showNoChanges(pending.reason, checkedScope(pending.bases));
-            if (!intent.flags.saveBase || !pending.bases.length) return summary;
-            return Effect.gen(function* () {
-              const count = yield* saveOriginals(pending.bases);
-              yield* (yield* PromptPort).info(`Saved merge bases: ${count}`);
-              yield* summary;
-            });
+      const install = Effect.gen(function* () {
+        const pending =
+          intent.command === "add" ? yield* planCliAdd(intent) : yield* planCliUpdate(intent);
+        if ("reason" in pending) {
+          if (intent.flags.saveBase && pending.bases.length) {
+            const count = yield* saveOriginals(pending);
+            yield* (yield* PromptPort).info(`Saved merge bases: ${count}`);
           }
-          return Effect.gen(function* () {
-            const review = yield* reviewInstallation(intent.command, intent.flags, pending);
-            const cached = yield* applyCommandInstallation(intent, pending, review);
-            yield* reportInstallation(intent.command, intent.flags, pending, review, cached);
-          });
-        }),
-      );
+          return yield* showNoChanges(pending.reason, checkedScope(pending.bases));
+        }
+        const review = yield* reviewInstallation(intent.command, intent.flags, pending);
+        const cached = yield* applyCommandInstallation(intent, review);
+        yield* reportInstallation(intent.command, intent.flags, review.pending, cached);
+      });
       return writeCommand(intent, install.pipe(Effect.provide(registry)));
     }
   }

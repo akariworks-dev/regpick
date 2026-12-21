@@ -12,8 +12,9 @@ import { FileSystemPort } from "@/execution/fs/port.js";
 export const verifyImports = (plan: ChangeSet) =>
   Effect.gen(function* () {
     const { cwd, mutations } = plan;
-    const files = [...mutations].filter(
-      ([file, write]) => isModule(file.path) && /\b(import|from|require)\b/.test(write.content),
+    const writes = [...mutations.values()];
+    const files = writes.filter(
+      ({ file, content }) => isModule(file.path) && /\b(import|from|require)\b/.test(content),
     );
     if (!files.length) return;
     const { moduleSpecifiers } = yield* Effect.promise(
@@ -21,11 +22,11 @@ export const verifyImports = (plan: ChangeSet) =>
     );
     const fs = yield* FileSystemPort;
     const { resolved: root } = yield* fs.inspectPath(cwd);
-    const available = new Set([...mutations.keys()].map((file) => file.path));
-    for (const [file, write] of files) {
+    const available = new Set(writes.map(({ file }) => file.path));
+    for (const { file, content } of files) {
       const imports = yield* Effect.try({
         try: () =>
-          moduleSpecifiers(write.content, file.path).map(({ value }) => ({
+          moduleSpecifiers(content, file.path).map(({ value }) => ({
             value,
             target: relativeModule(file.path, value) ?? file.resolveAlias?.(value),
           })),

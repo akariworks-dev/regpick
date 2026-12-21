@@ -18,7 +18,7 @@ import type { JournalEntry } from "@/execution/journal/schema.js";
 import type { RegistryItem, ProjectState, ResolvedRegpickConfig } from "@/domain/models/index.js";
 import { JournalPort } from "@/execution/journal/port.js";
 import { LockfileWriterService, LockfileWriter } from "@/execution/lockfile/service.js";
-import { FileWriter } from "@/execution/fileWriter.js";
+import { FileSystemPort } from "@/execution/fs/port.js";
 import { ProjectLive } from "@/execution/projectLayer.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 import { approveDependencies } from "@/interfaces/cli/install.js";
@@ -126,7 +126,8 @@ describe("installation steps", () => {
     "success",
     "packages declined",
     "journal failure",
-    "flush failure",
+    "old.ts failure",
+    "new.ts failure",
     "lockfile failure",
     "deps failure",
   ] as const)("commits in order on %s", async (scenario) => {
@@ -194,10 +195,16 @@ describe("installation steps", () => {
           updateStep: ({ id }, step) => record(step).pipe(Effect.as({ id, hash: step })),
           clear: () => record("clear"),
         }),
-        Effect.provideService(FileWriter, {
-          write: () =>
-            record("flush").pipe(Effect.andThen(scenario === "flush failure" ? fail : Effect.void)),
-        }),
+        Effect.updateService(FileSystemPort, (fs) => ({
+          ...fs,
+          writeFile: (file, content, options) =>
+            Effect.gen(function* () {
+              yield* record(path.basename(file));
+              expect(options.journalId).toBe(entries[0].id);
+              if (scenario === path.basename(file) + " failure") return yield* fail;
+              yield* fs.writeFile(file, content, options);
+            }),
+        })),
         Effect.provideService(LockfileWriter, {
           removeCreated: () => record("remove-created-lockfile"),
           write: (...args) =>
@@ -222,7 +229,8 @@ describe("installation steps", () => {
     expect(entries[0].lockfileWasAbsent).toBe(true);
     const steps = [
       "journal",
-      "flush",
+      "old.ts",
+      "new.ts",
       "commit_files",
       "lockfile",
       "commit_lockfile",

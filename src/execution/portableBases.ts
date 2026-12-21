@@ -1,3 +1,4 @@
+import { isSha256 } from "@/core/digest.js";
 import path from "node:path";
 import { mkdir, readdir, readFile, realpath } from "node:fs/promises";
 import { projectMutation } from "./mutation.js";
@@ -7,8 +8,6 @@ import { computeHash } from "@/core/hash.js";
 import { decodeUtf8 } from "@/core/text.js";
 import { BASE_DIRECTORY } from "@/domain/models/state.js";
 import { statIfPresent, writeAtomic } from "./fs/files.js";
-
-const baseName = /^[a-f0-9]{64}$/;
 
 async function baseDirectory(cwd: string, create: boolean) {
   let folder = await realpath(cwd);
@@ -30,7 +29,7 @@ async function baseDirectory(cwd: string, create: boolean) {
 }
 
 async function basePath(cwd: string, hash: string, create: boolean) {
-  if (!baseName.test(hash)) throw new Error("Invalid base hash.");
+  if (!isSha256(hash)) throw new Error("Invalid base hash.");
   const folder = await baseDirectory(cwd, create);
   return folder && path.join(folder, hash);
 }
@@ -43,7 +42,7 @@ export const portableBaseNames = (cwd: string) =>
     if (!folder) return [];
     const entries = await readdir(folder, { withFileTypes: true });
     return entries
-      .filter((entry) => entry.isFile() && baseName.test(entry.name))
+      .filter((entry) => entry.isFile() && isSha256(entry.name))
       .map((entry) => entry.name);
   }).pipe(Effect.orElseSucceed(() => undefined));
 
@@ -65,7 +64,7 @@ function access<A>(hash: string, operation: () => Promise<A>) {
       new FileSystemError({
         message:
           "Cannot verify portable base " +
-          (hash.match(/^[a-f0-9]{64}$/)?.[0] ?? "hash") +
+          (isSha256(hash) ? hash : "hash") +
           ". " +
           (cause instanceof Error ? cause.message : "Check the project directory."),
         cause,

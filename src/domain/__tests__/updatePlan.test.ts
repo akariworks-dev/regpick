@@ -52,7 +52,8 @@ describe("update plan core", () => {
       false,
     );
     const additional = planComponent("c.json", item, undefined, [], [], "add", false);
-    const { next } = buildChangeSet(cwd, previous, [change, additional], "now");
+    const { next, changedKeys } = buildChangeSet(cwd, previous, [change, additional], "now");
+    expect([...changedKeys]).toEqual(["button#2", "button#3"]);
     expect(next.components.button).toBe(previous.components.button);
     expect(next.components["button#2"].version).toBe("3");
     expect(next.components["button#3"].source).toBe("c.json");

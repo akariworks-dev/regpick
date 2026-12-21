@@ -11,7 +11,7 @@ import { LockfileWriter } from "@/execution/lockfile/service.js";
 import { recoverPending } from "../recover.js";
 import type { JournalEntry } from "@/execution/journal/schema.js";
 
-const entry: JournalEntry = {
+const entry: Extract<JournalEntry, { lockfileWasAbsent: true }> = {
   id: "test-recovery-1",
   command: "add",
   status: "pending",
@@ -27,7 +27,7 @@ const entry: JournalEntry = {
   lockfilePath: "/test/regpick.lock.json",
 };
 const failure = (message: string) => Effect.fail(new FileSystemError({ message }));
-function scenario(change: Partial<JournalEntry> = {}) {
+function scenario(change: Partial<typeof entry> = {}) {
   const pending = { ...entry, lastCompletedStep: "commit_files" as const, ...change };
   let hash: string | null =
     pending.lastCompletedStep === "write_journal" ? null : pending.lockfileAfterHash;

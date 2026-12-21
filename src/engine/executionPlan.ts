@@ -55,7 +55,7 @@ type TrackingExecution = {
   readonly kind: "tracking";
   readonly targets: readonly Extract<ResourceOperation, { kind: "check" }>[];
 };
-type ExecutionPlan = InstallationExecution | RemovalExecution | TrackingExecution;
+export type ExecutionPlan = InstallationExecution | RemovalExecution | TrackingExecution;
 
 function check({ id, path, before }: Target, resource: TargetOperation["resource"]) {
   return { kind: "check", resource, id, path, before: { ...before }, after: before.hash } as const;
@@ -88,7 +88,10 @@ export function installationExecution(
   packages: PackageExecution,
 ): InstallationExecution {
   const targets = plan.changes.flatMap(({ files }) =>
-    files.map((file) => target(file, "file", plan.mutations.get(file)?.content)),
+    files.map((file) => {
+      const write = plan.mutations.get(file.id);
+      return write ? target(write.file, "file", write.content) : check(file, "file");
+    }),
   );
   return {
     kind: "installation",

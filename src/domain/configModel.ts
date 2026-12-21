@@ -163,6 +163,12 @@ export const RegpickConfigSchema = S.Struct({
   ),
 );
 
+// Validate each partial source without filling in defaults before merging.
+export const decodeConfigInput = S.decodeUnknownSync(
+  S.toEncoded(RegpickConfigSchema),
+  configOptions,
+);
+
 export type RegpickConfigInput = typeof RegpickConfigSchema.Encoded;
 export type RegpickConfig = typeof RegpickConfigSchema.Type;
 export type ResolvedRegpickConfig = Omit<RegpickConfig, "plugins"> & { plugins: RegpickPlugin[] };

@@ -1,6 +1,5 @@
 import { ValidationError } from "@/core/errors.js";
-import { plannedContent, type FileCandidate } from "@/domain/changeSet.js";
-import type { Write } from "@/domain/models/plan.js";
+import { plannedContent, type FileCandidate, type FileMutation } from "@/domain/changeSet.js";
 import type { FileResource } from "@/domain/resources.js";
 
 export type FileEvidence =
@@ -8,7 +7,7 @@ export type FileEvidence =
   | { operation: "remove"; owner: string; localHash: string | null | undefined };
 
 export type FileDecision =
-  | { action: "write"; write: Write }
+  | { action: "write"; write: FileMutation }
   | { action: "preserve" }
   | { action: "missing" | "keep_unknown" | "keep_modified" }
   | { action: "delete"; before: string };
@@ -60,5 +59,5 @@ export function decideFile(
   )
     return invalid();
   // A merge writes the reviewed bytes but retains the upstream comparison hash.
-  return { action: "write", write: { id: file.id, content: plannedContent(file) } };
+  return { action: "write", write: { file, content: plannedContent(file) } };
 }

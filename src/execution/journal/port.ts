@@ -4,19 +4,7 @@ import { Context, Effect } from "effect";
 
 export type NewTransaction = JournalEntry & {
   lastCompletedStep: "write_journal";
-} & (
-    | {
-        command: "add";
-        lockfileWasAbsent: true;
-        lockfileBackup?: never;
-        lockfileBeforeHash?: never;
-      }
-    | {
-        lockfileWasAbsent: false;
-        lockfileBackup: NonNullable<JournalEntry["lockfileBackup"]>;
-        lockfileBeforeHash: string;
-      }
-  );
+};
 
 export type JournalRevision = { readonly id: string; readonly hash: string };
 

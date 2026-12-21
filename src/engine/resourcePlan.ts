@@ -1,7 +1,7 @@
 import { ValidationError } from "@/core/errors.js";
-import type { FileCandidate, FileChange } from "@/domain/changeSet.js";
+import type { FileCandidate, FileMutation } from "@/domain/changeSet.js";
 import { packageContext, type PackageSelection } from "@/domain/dependencies.js";
-import type { DependencyPlan, Write } from "@/domain/models/plan.js";
+import type { DependencyPlan } from "@/domain/models/plan.js";
 import type { DependencyIssue } from "@/domain/models/resultFields.js";
 import {
   registryPackages,
@@ -16,10 +16,14 @@ export function planFileResources(
   resources: ResourceIndex["files"],
   candidates: readonly FileCandidate[],
 ) {
-  const mutations = new Map<FileChange, Write>();
+  const mutations = new Map<string, FileMutation>();
+  const ids = new Set<string>();
   const targets = new Set<string>();
   for (const candidate of candidates) {
     const { file } = candidate;
+    if (ids.has(file.id))
+      return new ValidationError({ message: "Duplicate file target: " + file.path + "." });
+    ids.add(file.id);
     const resource = resources.get(file.path);
     // Keeping an untracked local file explicitly drops its proposed claim.
     if (!resource && file.action === "preserve") continue;
@@ -31,7 +35,7 @@ export function planFileResources(
       if (targets.has(file.before.resolved))
         return new ValidationError({ message: "Duplicate write for " + file.path + "." });
       targets.add(file.before.resolved);
-      mutations.set(file, decision.write);
+      mutations.set(file.id, decision.write);
     }
   }
   return mutations;

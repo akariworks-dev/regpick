@@ -44,7 +44,7 @@ export const recoverPending = (cwd: string, report: RecoveryReporter) =>
     const lockfile = yield* LockfileWriter;
     const action = determineRecoveryAction(entry);
     yield* report.warn(`Previous incomplete operation detected. Recovering (${action})...`);
-    const before = entry.lockfileBeforeHash ?? null;
+    const before = entry.lockfileWasAbsent ? null : entry.lockfileBeforeHash;
     const rollback = action === "rollback_files" || action === "rollback_full";
     const expected = rollback ? before : entry.lockfileAfterHash;
     const changed = () =>

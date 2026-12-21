@@ -3,12 +3,29 @@ import { expect, expectTypeOf, it } from "vitest";
 import type { RegpickResult } from "@/config.js";
 import type { CommandResult } from "@/domain/models/results.js";
 import { resultSchema, validResult } from "@/__tests__/helpers/jsonResult.js";
-import { appErrorKinds, type AppErrorKind } from "@/core/errors.js";
+import { appError, appErrorKinds, toAppError, type AppErrorKind } from "@/core/errors.js";
 import { createResultJsonSchema, createResultTypes } from "../resultSchema.js";
 
 it("publishes the schema generated from every result model and known error code", () => {
   expectTypeOf<(typeof appErrorKinds)[number]>().toEqualTypeOf<AppErrorKind>();
   expect(resultSchema).toEqual(createResultJsonSchema());
+});
+
+it("constructs and recognizes each published error without losing its cause", () => {
+  const cause = new Error("original");
+  for (const kind of appErrorKinds) {
+    const error = appError(kind, "diagnostic", cause);
+    expect(error._tag).toBe(kind);
+    expect(error.message).toBe("diagnostic");
+    expect(error.cause).toBe(cause);
+    expect(toAppError(error)).toBe(error);
+  }
+  for (const tag of ["constructor", "__proto__", "toString"]) {
+    const unexpected = { _tag: tag, message: "unexpected" };
+    const error = toAppError(unexpected);
+    expect(error._tag).toBe("RuntimeError");
+    expect(error.cause).toBe(unexpected);
+  }
 });
 
 it("keeps the public result types in sync without exposing Effect", async () => {

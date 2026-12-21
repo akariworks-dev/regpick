@@ -252,3 +252,39 @@ it.skipIf(process.platform === "win32")(
     });
   },
 );
+
+it("keeps local edits and recovery evidence when files change before lockfile publication", async () => {
+  await write(
+    "edit.mjs",
+    `
+    import fs from "node:fs/promises";
+    import path from "node:path";
+    import { syncBuiltinESMExports } from "node:module";
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      await rename(from, to);
+      if (path.basename(to) === "${JOURNAL_NAME}" &&
+          JSON.parse(await fs.readFile(to, "utf8")).lastCompletedStep === "commit_files")
+        await fs.writeFile("one.ts", "editor");
+    };
+    syncBuiltinESMExports();
+  `,
+  );
+  const failed = await invoke("--import", "./edit.mjs", ...add);
+  expect(failed.exitCode, failed.stderr).toBe(1);
+  expect(failed.stderr).toContain("Target changed while writing: one.ts");
+  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  const pending = await read(JOURNAL_NAME);
+  expect(JSON.parse(pending).lastCompletedStep).toBe("commit_files");
+  expect((await invoke(...retry)).exitCode).toBe(1);
+  expect(await read("one.ts")).toBe("editor");
+  expect(await read("two.ts")).toBe("two.ts");
+  expect(await read(JOURNAL_NAME)).toBe(pending);
+  expect(await backups()).toHaveLength(1);
+  await write("one.ts", "one.ts");
+  const recovered = await invoke(...retry);
+  expect(recovered.exitCode, recovered.stderr).toBe(0);
+  expect(await read("one.ts")).toBe("original");
+  expect(await readdir(cwd)).not.toContain("two.ts");
+  expect(await backups()).toEqual([]);
+}, 15000);

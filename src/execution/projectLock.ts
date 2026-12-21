@@ -64,6 +64,11 @@ export function withProjectLock<A, E, R>(cwd: string, operation: Effect.Effect<A
         new FileSystemError({ message: `Cannot lock project ${cwd}: ${String(cause)}`, cause }),
     }),
     () => operation,
-    (unlock) => Effect.promise(unlock),
+    (unlock) =>
+      Effect.tryPromise({
+        try: unlock,
+        catch: (cause) =>
+          new FileSystemError({ message: `Cannot unlock project ${cwd}: ${String(cause)}`, cause }),
+      }),
   );
 }

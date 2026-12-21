@@ -1,6 +1,8 @@
-import { appError, ConfigError, type AppError } from "@/core/errors.js";
+import { projectMutation } from "@/execution/mutation.js";
+import { ConfigError } from "@/core/errors.js";
 import {
   DEFAULT_CONFIG,
+  decodeConfigInput,
   RegpickConfigSchema,
   configOptions,
   type RegpickConfig,
@@ -14,12 +16,9 @@ import fs from "node:fs/promises";
 import { readProjectModule } from "./module.js";
 import path from "node:path";
 
-// Validate each partial file before merging. unconfig otherwise drops invalid null fields.
-const decodeInput = S.decodeUnknownSync(S.toEncoded(RegpickConfigSchema), configOptions);
-
 function validateSource(input: unknown, file: string) {
   try {
-    return decodeInput(input);
+    return decodeConfigInput(input);
   } catch (cause) {
     if (input && typeof input === "object" && "plugins" in input && Array.isArray(input.plugins)) {
       for (const [index, plugin] of input.plugins.entries()) {
@@ -48,16 +47,16 @@ async function readJsonSource(file: string, fromPackage = false) {
   return input === undefined ? undefined : validateSource(input, file);
 }
 
-const configFiles = {
+const configFiles = (signal: AbortSignal) => ({
   async parser(file: string) {
     const ext = path.extname(file);
     if (ext === ".json") {
       return readJsonSource(file);
     }
-    return validateSource(await readProjectModule(path.dirname(file), file), file);
+    return validateSource(await readProjectModule(path.dirname(file), file, signal), file);
   },
   ...configSources,
-};
+});
 
 // Scope isolated runs to built-in defaults even if TMPDIR is inside another project.
 export const defaultsOnly = Context.Reference<boolean>("regpick/config/defaultsOnly", {
@@ -66,15 +65,15 @@ export const defaultsOnly = Context.Reference<boolean>("regpick/config/defaultsO
 
 export function readConfig(
   cwd: string,
-): Effect.Effect<{ config: RegpickConfig; configPath: string | null }, AppError> {
+): Effect.Effect<{ config: RegpickConfig; configPath: string | null }, ConfigError> {
   return Effect.gen(function* () {
     if (yield* defaultsOnly) return { config: DEFAULT_CONFIG, configPath: null };
-    const { config: loadedConfig, sources } = yield* Effect.tryPromise({
-      try: async () => {
+    const { config: loadedConfig, sources } = yield* projectMutation({
+      try: async (signal) => {
         const { createConfigLoader } = await import("unconfig");
         const loader = createConfigLoader<unknown>({
           sources: [
-            configFiles,
+            configFiles(signal),
             {
               files: "package.json",
               extensions: [],
@@ -87,17 +86,22 @@ export function readConfig(
         });
         // Check the entire discovery list before evaluating any project module.
         checkConfigFiles(await loader.findConfigs());
+        signal.throwIfAborted();
         return loader.load();
       },
       catch: (e) =>
-        e instanceof ConfigError ? e : appError("ConfigError", "Failed to load config", e),
+        e instanceof ConfigError
+          ? e
+          : new ConfigError({ message: "Failed to load config", cause: e }),
     });
 
     const validConfig = yield* S.decodeUnknownEffect(
       RegpickConfigSchema,
       configOptions,
     )(loadedConfig).pipe(
-      Effect.mapError((e) => appError("ConfigError", `Config validation failed: ${e.message}`)),
+      Effect.mapError(
+        (e) => new ConfigError({ message: `Config validation failed: ${e.message}` }),
+      ),
     );
 
     return {

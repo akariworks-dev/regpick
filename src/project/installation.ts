@@ -1,6 +1,6 @@
 import { ValidationError } from "@/core/errors.js";
 import { conflictGuidance, describeFile } from "@/workflows/merge.js";
-import type { Installation } from "@/workflows/changes.js";
+import type { Installation, PreparedInstallation } from "@/workflows/changes.js";
 import { Effect } from "effect";
 import { ConfigTag } from "@/configuration/port.js";
 import { checkedResources } from "@/workflows/resources.js";
@@ -45,8 +45,8 @@ const reviewUpdateDocuments = (cwd: string, previous: ProjectState, scope: Compo
     const changes = scope.filter((c) => c.changed);
     if (!changes.some((c) => c.record.cssVariables?.length || c.record.jsonProperties?.length))
       return [];
-    const { next } = buildChangeSet(cwd, previous, changes, "");
-    const resources = yield* checkedResources(cwd, previous, next, (yield* ConfigTag).install);
+    const proposal = buildChangeSet(cwd, previous, changes, "");
+    const resources = yield* checkedResources(cwd, previous, proposal, (yield* ConfigTag).install);
     const questions = yield* documentQuestions(cwd, resources);
     const selected = new Map(changes.map((c) => [JSON.stringify([c.source, c.item.name]), c]));
     return questions.map((question) => ({
@@ -54,7 +54,7 @@ const reviewUpdateDocuments = (cwd: string, previous: ProjectState, scope: Compo
       allowLocal: question.conflict.reason !== "differing_requirements",
       allowRegistry: question.incoming !== undefined,
       owners: question.conflict.owners.flatMap((owner) => {
-        const record = next.components[owner];
+        const record = proposal.next.components[owner];
         const change = selected.get(JSON.stringify([record.source, record.name]));
         return change ? [{ owner, change }] : [];
       }),
@@ -70,7 +70,8 @@ export const planScope = (
 ) =>
   Effect.gen(function* () {
     const skipped = session.kind === "add" ? session.skipped : [];
-    if (!scope.some((change) => change.changed)) return noChanges(emptyReason, skipped, scope);
+    if (!scope.some((change) => change.changed))
+      return noChanges(emptyReason, { cwd, lockHash: session.lockHash, skipped, bases: scope });
     return yield* planInstallation(
       cwd,
       session.previous,
@@ -110,15 +111,14 @@ export function openReview(
       if ("reason" in pending) return pending;
       if (session.kind === "update" && session.candidate)
         return { ...pending, candidate: session.candidate };
-      const executionPlan = yield* prepareExecution(pending, flags);
+      const prepared = yield* prepareExecution(pending, flags);
       const planId = yield* installationPlanId(
         flags,
-        pending,
-        executionPlan,
+        prepared,
         [...review.decisions, ...Array.from(answers ?? [], ([id, choice]) => ({ id, choice }))],
         session,
       );
-      return { ...pending, executionPlan, planId };
+      return { ...prepared, planId };
     });
   return {
     questions: review.questions,
@@ -149,9 +149,19 @@ export function checkInstallation(pending: Installation) {
 
 // Reviewed updates already carry the exact commands covered by their digest.
 // A CLI add builds them only after the user has reviewed document edits.
-export const prepareExecution = (pending: Installation, flags: InstallationInput) =>
-  pending.executionPlan
-    ? Effect.succeed(pending.executionPlan)
-    : Effect.map(preparePackages(pending.packages, flags), (packages) =>
-        installationExecution(pending.plan, pending.documents, packages),
-      );
+export const prepareExecution = Effect.fnUntraced(function* (
+  pending: Installation,
+  flags: InstallationInput,
+) {
+  const executionPlan = pending.executionPlan ?? {
+    ...installationExecution(
+      pending.plan,
+      pending.documents,
+      yield* preparePackages(pending.packages, flags),
+    ),
+    allowOutside: (yield* ConfigTag).install.allowOutsideProject,
+    // Guided merge asks separately whether to cache private originals.
+    saveBase: !!flags.saveBase,
+  };
+  return { ...pending, executionPlan } satisfies PreparedInstallation;
+});

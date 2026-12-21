@@ -218,7 +218,7 @@ it.each([
 ])("scopes services for $args", async ({ args, registry, recovery, writes }) => {
   const request = vi.spyOn(http, "createFetchHttpLive");
   const journal = vi.spyOn(JournalService, "read");
-  const fileWriter = vi.spyOn(writer, "createFileWriter");
+  const fileWriter = vi.spyOn(writer, "writeCheckedFiles");
   const intent = parseCliArgs([...args, "--cwd", cwd])!;
   await Effect.runPromise(
     commandProgram(intent).pipe(

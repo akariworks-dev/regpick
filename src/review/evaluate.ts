@@ -1,3 +1,4 @@
+import { isSha256 } from "../core/digest.js";
 import { approvedRevisions, type RevisionApproval } from "./approval.js";
 import { checked, compared, type Outcome, type Summary } from "./artifacts.js";
 import { compareRevisions, type SharedRevision } from "./external.js";
@@ -45,7 +46,7 @@ export function evaluateSummaries(
 ) {
   if (
     expectedCandidate !== undefined &&
-    (typeof expectedCandidate !== "string" || !/^[a-f0-9]{64}$/.test(expectedCandidate))
+    (typeof expectedCandidate !== "string" || !isSha256(expectedCandidate))
   )
     throw new Error("Invalid expected candidate SHA-256.");
   const checkApproval =

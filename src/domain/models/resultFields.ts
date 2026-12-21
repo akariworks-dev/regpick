@@ -4,7 +4,7 @@ import { Schema as S } from "effect";
 // npm run schema:generate derives the wire contract from the same shapes.
 export const text = S.String;
 export const nullable = S.NullOr(text);
-export const sha256 = S.String.check(S.isPattern(/^[a-f0-9]{64}$/));
+export { sha256 } from "../../core/digest.js";
 export const count = S.Int.check(S.isGreaterThanOrEqualTo(0));
 export const component = { name: text, source: nullable };
 export const componentId = S.Struct(component).annotate({ identifier: "ComponentId" });

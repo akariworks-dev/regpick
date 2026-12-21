@@ -74,7 +74,7 @@ it("retains untouched owners for conflicts without scheduling CSS reads", () => 
     button: stable,
     other: component({ name: "other", dependencies: ["new@2"] }),
   });
-  const resources = indexResources(before, next);
+  const resources = indexResources(before, structuredClone(next), new Set(["other"]));
   expect(groupMembers(resources.variables.values()).size).toBe(0);
   expect(resources.packages.get("unchanged")!.affected).toBe(false);
   expect(

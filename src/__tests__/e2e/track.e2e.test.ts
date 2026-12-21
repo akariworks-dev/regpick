@@ -92,6 +92,43 @@ beforeEach(async () => {
   return () => rm(root, { recursive: true, force: true });
 });
 
+it.each([
+  String.raw`{"resolve":{"targets":{},"\u0074argets":{}}}`,
+  '{"resolve":{"aliases":{"__proto__":"ignored"}}}',
+  '{"resolve":{"targtes":{}}}',
+])("rejects ambiguous historical configuration before tracking (%s)", async (source) => {
+  await write("regpick.config.json", source);
+  await saveCommit();
+  await write("regpick.config.json", {});
+  const result = await json("track", "@team/button", "--from", "HEAD", "--dry-run");
+  expect(result).toMatchObject({
+    status: "error",
+    error: {
+      code: "ConfigError",
+      message: expect.stringContaining("historical regpick.config.json"),
+    },
+  });
+  await expect(cli("track", "@team/button", "--from", "HEAD", "--yes")).rejects.toThrow(
+    /Cannot read historical regpick.config.json/,
+  );
+  expect(await read(button)).toBe(installed);
+  for (const file of [LOCKFILE_NAME, JOURNAL_NAME])
+    await expect(read(file)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("accepts a historical JSON BOM without loading plugins from Git", async () => {
+  await write(
+    "regpick.config.json",
+    '\uFEFF{"plugins":["./historical-only.mjs"],"resolve":{"aliases":{}}}',
+  );
+  await saveCommit();
+  await write("regpick.config.json", {});
+  expect(await json("track", "@team/button", "--from", "HEAD", "--dry-run")).toMatchObject({
+    code: 0,
+    status: "ready",
+  });
+});
+
 it("does not silently substitute live settings for a retired historical config", async () => {
   await write("regpick.json", await read("regpick.config.json"));
   await rm(path.join(cwd, "regpick.config.json"));

@@ -1,5 +1,5 @@
 import { Cause, Effect, Exit } from "effect";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -84,3 +84,19 @@ it.each(["target", "state", "base", "package manager"])(
     expect(await readdir(cwd)).not.toContain(PROJECT_LOCK);
   },
 );
+
+it("reports an unreleasable lock as a filesystem failure and preserves the replacement", async () => {
+  const directory = path.join(cwd, PROJECT_LOCK);
+  const replaceMarker = Effect.promise(async () => {
+    const [name] = await readdir(directory);
+    const marker = path.join(directory, name);
+    await unlink(marker);
+    await mkdir(marker);
+  });
+  const result = await Effect.runPromise(Effect.result(withProjectLock(cwd, replaceMarker)));
+  expect(result).toMatchObject({
+    _tag: "Failure",
+    failure: { _tag: "FileSystemError", message: expect.stringContaining("Cannot unlock project") },
+  });
+  expect(await readdir(directory)).toHaveLength(1);
+});

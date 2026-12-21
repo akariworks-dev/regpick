@@ -96,16 +96,17 @@ export const loadUpdate = (flags: UpdateInput) =>
   Effect.gen(function* () {
     const snapshot = yield* readProjectState(flags.cwd);
     const { value: previous, hash: lockHash } = snapshot;
+    const origin = { cwd: flags.cwd, lockHash };
     const filtered = flags.components?.length || flags.registry || flags.exclude?.length;
     if ((!filtered || flags.candidate) && !Object.keys(previous.components).length) {
-      return noChanges("no_components");
+      return noChanges("no_components", origin);
     }
 
     const { candidates, selectedRoots, candidate } = yield* detectUpdates(snapshot, flags);
     const updates = candidates.filter((change) => change.changed);
     if (!updates.length) {
-      if (!selectedRoots.length) return noChanges("no_selection");
-      return noChanges("no_updates", [], candidates, candidate);
+      if (!selectedRoots.length) return noChanges("no_selection", origin);
+      return noChanges("no_updates", { ...origin, bases: candidates, candidate });
     }
 
     return {
