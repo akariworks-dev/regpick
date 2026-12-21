@@ -1,6 +1,7 @@
 import { Effect, Result, Schema as S } from "effect";
 import path from "node:path";
-import { createRegpick } from "./client.js";
+import { reviewCheckout } from "./project/read.js";
+import { projectPath } from "./execution/fs/projectPath.js";
 import { ValidationError } from "./core/errors.js";
 import { decodeUtf8, parseJsonText } from "./core/text.js";
 import type { ReviewIntent } from "./domain/models/intent.js";
@@ -51,7 +52,7 @@ function readJson(file: string) {
   });
 }
 
-export function reviewProjects({ roster, flags }: ReviewIntent, signal?: AbortSignal) {
+export function reviewProjects({ roster, flags }: ReviewIntent) {
   return Effect.gen(function* () {
     const file = path.resolve(flags.cwd, roster);
     const base = path.dirname(file);
@@ -94,21 +95,13 @@ export function reviewProjects({ roster, flags }: ReviewIntent, signal?: AbortSi
                 }),
               ),
             )
-          : yield* Effect.tryPromise({
-              try: async () => {
-                const client = createRegpick({
-                  cwd: path.resolve(base, row.cwd),
-                  offline: flags.offline,
-                  signal,
-                });
-                const preview = await client.planUpdate({
-                  registry: row.registry,
-                  candidate,
-                  merge: true,
-                  explain: true,
-                  typecheck: true,
-                });
-                const doctor = await client.doctor({ bases: true });
+          : yield* reviewCheckout(
+              projectPath(path.resolve(base, row.cwd)),
+              row.registry,
+              candidate,
+              !!flags.offline,
+            ).pipe(
+              Effect.map(({ preview, doctor }) => {
                 if (preview.status === "error")
                   warn(
                     "Preview failed. Check the installed registry and run regpick help update in the checkout.",
@@ -116,15 +109,7 @@ export function reviewProjects({ roster, flags }: ReviewIntent, signal?: AbortSi
                 if (doctor.status === "error")
                   warn("Project inspection failed. Run regpick doctor --bases in the checkout.");
                 return readSummary(summarizeReadiness(preview, doctor));
-              },
-              catch: () => new ValidationError({ message: "Project review failed." }),
-            }).pipe(
-              Effect.catch(() =>
-                Effect.sync(() => {
-                  warn("Project review failed. Check the checkout and its configuration.");
-                  return undefined;
-                }),
-              ),
+              }),
             );
       rows.push({ project, owner, profile, summary });
     }

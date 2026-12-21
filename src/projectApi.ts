@@ -15,7 +15,7 @@ export function readConflicts(
   context: ProjectContext,
   input: unknown,
 ): Promise<ConflictReview | RegpickFailure> {
-  return runProject(context, () => conflictsForProject(context, input, context.signal));
+  return runProject(context, () => conflictsForProject(context, input));
 }
 
 export function readPlan(context: ProjectContext, input: unknown): Promise<ProjectPlan> {
@@ -58,7 +58,10 @@ export function readPlan(context: ProjectContext, input: unknown): Promise<Proje
       return {
         status: result.status,
         view,
-        execution: result.execution,
+        execution:
+          result.kind === "track" || result.kind === "remove"
+            ? { kind: "none", commands: [] }
+            : result.pending.executionPlan.packages,
         ref: { version: 1, request, answers: result.answers, planId: result.planId },
       } as const;
     });
@@ -77,15 +80,12 @@ export function readUpdatePreview(
     if ((candidateRequired && !request.candidate) || (request.candidate && !request.registry))
       throw new ValidationError({ message: "A candidate and registry are required." });
     const options = installationInput(context, request, request.diff);
-    return updateForProject(
-      {
-        ...options,
-        candidate: request.candidate,
-        explain: request.explain,
-        typecheck: request.typecheck,
-      },
-      context.signal,
-    ).pipe(
+    return updateForProject({
+      ...options,
+      candidate: request.candidate,
+      explain: request.explain,
+      typecheck: request.typecheck,
+    }).pipe(
       Effect.map((preview) => {
         const view = commandResult(preview);
         if (view.command !== "update") throw new Error("Expected an update preview.");

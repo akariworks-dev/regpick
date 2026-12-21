@@ -90,15 +90,7 @@ it("keeps the SDK independent and the domain free of adapters", () => {
       "registry",
     ],
     "review.ts": ["review"],
-    "reviewProjects.ts": [
-      "client.ts",
-      "core",
-      "domain",
-      "execution",
-      "review",
-      "project",
-      "review.ts",
-    ],
+    "reviewProjects.ts": ["core", "domain", "execution", "review", "project", "review.ts"],
     "trackGuide.ts": ["core", "domain", "execution", "integrations", "interfaces", "project"],
     "write.ts": ["application", "interfaces", "project", "projectOptions.ts", "sdk"],
     application: [

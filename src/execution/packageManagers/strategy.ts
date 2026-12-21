@@ -2,14 +2,19 @@ import { Effect, Schema as S } from "effect";
 import path from "node:path";
 import { InstallError } from "@/core/errors.js";
 import { isPackageSpec } from "@/domain/dependencies.js";
-import type { DependencyPlan, RegpickConfig } from "@/domain/models/index.js";
+import { installCommands, type DependencyPlan } from "@/domain/models/plan.js";
 import type { InstallCommand, PackageManagerPlugin } from "@/sdk/index.js";
 
-type Manager = Pick<PackageManagerPlugin, "name" | "detect" | "buildInstallCommands">;
+export type Manager = Pick<PackageManagerPlugin, "name" | "detect" | "buildInstallCommands">;
 
-function builtIn(name: string, verb: "add" | "install", lockfiles: string[]): Manager {
+function builtIn(
+  name: string,
+  verb: "add" | "install",
+  lockfiles: readonly string[],
+): Manager & { readonly lockfiles: readonly string[] } {
   return {
     name,
+    lockfiles,
     detect: (cwd, fs) => lockfiles.some((file) => fs.existsSync(path.join(cwd, file))),
     buildInstallCommands: (deps, devDeps) => {
       const commands: InstallCommand[] = [];
@@ -20,48 +25,20 @@ function builtIn(name: string, verb: "add" | "install", lockfiles: string[]): Ma
   };
 }
 
-const builtIns = [
-  builtIn("npm", "install", ["package-lock.json"]),
+export const defaultManager = builtIn("npm", "install", ["package-lock.json"]);
+export const builtIns = [
+  defaultManager,
   builtIn("yarn", "add", ["yarn.lock"]),
   builtIn("pnpm", "add", ["pnpm-lock.yaml"]),
   builtIn("bun", "add", ["bun.lockb", "bun.lock"]),
-];
+] as const;
 
-export function getAllPackageManagerPlugins(config?: RegpickConfig): Manager[] {
-  const custom = (config?.plugins ?? []).filter(
-    (plugin): plugin is PackageManagerPlugin =>
-      typeof plugin !== "string" && plugin.type === "package-manager",
-  );
-  return [...custom, ...builtIns];
-}
-
-export function getPackageManagerPlugin(name: string, config?: RegpickConfig) {
-  return getAllPackageManagerPlugins(config).find((plugin) => plugin.name === name);
-}
-
-const argument = S.String.check(S.makeFilter((value) => !value.includes("\0")));
-const decodeCommands = S.decodeUnknownSync(
-  S.mutable(
-    S.Array(
-      S.Struct({
-        command: argument.check(S.isNonEmpty(), S.isTrimmed()),
-        args: S.mutable(S.Array(argument)),
-      }),
-    ),
-  ),
-);
+const decodeCommands = S.decodeUnknownSync(installCommands);
 
 export function planInstallCommands(
-  manager: string,
+  manager: Manager,
   { dependencies, devDependencies }: DependencyPlan,
-  config: RegpickConfig,
-): Effect.Effect<InstallCommand[], InstallError> {
-  const plugin = getPackageManagerPlugin(manager, config);
-  if (!plugin) {
-    return Effect.fail(
-      new InstallError({ message: `Package manager plugin not found for ${manager}` }),
-    );
-  }
+) {
   // Registry entries supply package specs. Flags belong to the selected manager.
   for (const spec of [...dependencies, ...devDependencies]) {
     if (!isPackageSpec(spec)) {
@@ -71,10 +48,11 @@ export function planInstallCommands(
     }
   }
   return Effect.try({
-    try: () => decodeCommands(plugin.buildInstallCommands([...dependencies], [...devDependencies])),
+    try: () =>
+      decodeCommands(manager.buildInstallCommands([...dependencies], [...devDependencies])),
     catch: (cause) =>
       new InstallError({
-        message: `Cannot prepare installation commands for ${manager}`,
+        message: `Cannot prepare installation commands for ${manager.name}`,
         cause,
       }),
   });

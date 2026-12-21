@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { createNodeFileSystemLive } from "@/execution/fs/node.js";
+import { NodeFileSystemLive } from "@/execution/fs/node.js";
 import { DEFAULT_CONFIG } from "@/domain/configModel.js";
 import { generateConfigCode } from "../generator.js";
 import { readConfig } from "../loader.js";
@@ -16,7 +16,7 @@ const prepare = (cwd: string) =>
   Effect.runPromise(
     Effect.flatMap(InitConfigPort, (service) => service.prepare(cwd)).pipe(
       Effect.provide(InitConfigLive),
-      Effect.provide(createNodeFileSystemLive()),
+      Effect.provide(NodeFileSystemLive),
     ),
   );
 

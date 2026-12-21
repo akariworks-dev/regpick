@@ -18,8 +18,7 @@ export const planOperation = (
   diff = false,
 ) =>
   Effect.gen(function* () {
-    const { cwd, offline, signal } = context;
-    const metadata = { answers: [], execution: { kind: "none", commands: [] } } as const;
+    const { cwd, offline } = context;
     if ((request.kind === "track" || request.kind === "remove") && (answers.length || resume))
       return yield* new ValidationError({
         message: "Tracking and removal cannot accept file answers.",
@@ -29,30 +28,26 @@ export const planOperation = (
         flags: { cwd, registry: request.registry, components: [...new Set(request.components)] },
       });
       const planId = removalPlanId(request, pending);
-      return { kind: "remove", status: "ready", planId, pending, ...metadata } as const;
+      return { kind: "remove", status: "ready", planId, pending, answers } as const;
     }
     if (request.kind === "track") {
-      const pending = yield* trackingForProject(
-        {
-          source: request.registry,
-          flags: {
-            cwd,
-            offline,
-            diff,
-            components: [...new Set(request.components)],
-            portable: request.portable,
-            from: request.from,
-          },
+      const pending = yield* trackingForProject({
+        source: request.registry,
+        flags: {
+          cwd,
+          offline,
+          diff,
+          components: [...new Set(request.components)],
+          portable: request.portable,
+          from: request.from,
         },
-        signal,
-      );
-      const { result } = pending;
-      if (result.status === "unverified")
-        return { kind: "track", status: "blocked", pending } as const;
-      if (result.status === "already_tracked")
-        return { kind: "track", status: "unchanged", pending } as const;
+      });
+      if (!pending.next)
+        return pending.result.status === "unverified"
+          ? ({ kind: "track", status: "blocked", pending } as const)
+          : ({ kind: "track", status: "unchanged", pending } as const);
       const planId = trackingPlanId(request, pending);
-      return { kind: "track", status: "ready", planId, pending, ...metadata } as const;
+      return { kind: "track", status: "ready", planId, pending, answers } as const;
     }
     const input = installationInput(context, request, diff);
     return yield* Effect.gen(function* () {
@@ -64,7 +59,6 @@ export const planOperation = (
         ...result,
         kind: request.kind,
         planId: result.pending.planId,
-        execution: result.pending.executionPlan.packages,
       };
-    }).pipe(Effect.provide(registryLayer(context, signal)));
+    }).pipe(Effect.provide(registryLayer(context)));
   });

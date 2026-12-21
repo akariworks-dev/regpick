@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Cause, Effect, Exit } from "effect";
 import { execa } from "execa";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -146,6 +146,35 @@ it.each([true, false])(
     else expect(await readdir(cwd)).toEqual([]);
   },
 );
+
+it("tracks a starter file published during interruption before rolling back", async () => {
+  const fs = await Effect.runPromise(FileSystemPort.pipe(Effect.provide(ProjectLive)));
+  const published = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const controller = new AbortController();
+  const writes: string[] = [];
+  const program = prepareStarter(cwd, "fresh", { first: "ours", second: "ours" }).pipe(
+    Effect.flatMap((plan) => plan.write),
+    Effect.provideService(FileSystemPort, {
+      ...fs,
+      writeFile: (...args) =>
+        Effect.gen(function* () {
+          writes.push(path.basename(args[0]));
+          yield* fs.writeFile(...args);
+          published.resolve();
+          yield* Effect.promise(() => finish.promise);
+        }),
+    }),
+  );
+  const result = Effect.runPromiseExit(program, { signal: controller.signal });
+  await published.promise;
+  controller.abort();
+  finish.resolve();
+  const exit = await result;
+  expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+  expect(writes).toEqual(["first"]);
+  expect(await readdir(cwd)).toEqual([]);
+});
 
 it("rejects a missing parent directory even for a preview", async () => {
   await expect(

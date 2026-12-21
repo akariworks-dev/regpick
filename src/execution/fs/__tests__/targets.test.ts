@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { expect, it } from "vitest";
 import { FileSystemError } from "@/core/errors.js";
 import { computeHash } from "@/core/hash.js";
-import { createNodeFileSystemLive } from "@/execution/fs/node.js";
+import { NodeFileSystemLive } from "@/execution/fs/node.js";
 import { FileSystemPort } from "@/execution/fs/port.js";
 import { inspectTargets } from "../targets.js";
 
@@ -23,7 +23,7 @@ function inspect(targets: string[], overrides: Partial<typeof FileSystemPort.Ser
         Effect.succeed(false),
         targets.map((id) => ({ id, content: "new" })),
       ).pipe(Effect.provideService(FileSystemPort, { ...fs, inspectPath: info, ...overrides }));
-    }).pipe(Effect.provide(createNodeFileSystemLive())),
+    }).pipe(Effect.provide(NodeFileSystemLive)),
   );
 }
 

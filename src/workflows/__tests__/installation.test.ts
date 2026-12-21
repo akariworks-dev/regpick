@@ -1,3 +1,7 @@
+import { applyOperation } from "@/application/apply.js";
+import { WriteSession, withWriteSession, rejectPending } from "@/transactions/session.js";
+import { openReview, prepareExecution } from "@/project/installation.js";
+import type { Installation, PreparedInstallation } from "../changes.js";
 import { Effect } from "effect";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -43,6 +47,87 @@ describe("installation steps", () => {
     cwd = await mkdtemp(path.join(tmpdir(), "regpick-steps-"));
     await writeFile(path.join(cwd, "old.ts"), "original");
     return () => rm(cwd, { force: true, recursive: true });
+  });
+
+  it("keeps candidate previews separate from reviewed updates and deferred adds", async () => {
+    const change = planComponent("registry.json", item, undefined, [], [], "add", false);
+    const session = {
+      kind: "update" as const,
+      previous: { components: {} },
+      candidates: [change],
+      selectedRoots: [change],
+      lockHash: null,
+    };
+    const flags = { cwd, merge: true, offline: true };
+    const candidate = { candidateId: "preview", externalDependencies: [] };
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const preview = yield* openReview(flags, { ...session, candidate }).finish();
+        expect(preview).toMatchObject({ stage: "candidate", candidate });
+        expect(preview).not.toHaveProperty("executionPlan");
+        expect(preview).not.toHaveProperty("planId");
+        const reviewed = yield* openReview(flags, session).finish();
+        expect(reviewed).toMatchObject({
+          stage: "reviewed",
+          planId: expect.stringMatching(/^[a-f0-9]{64}$/),
+          executionPlan: { saveBase: false, packages: { kind: "offline" } },
+        });
+        const draft = yield* planInstallation(cwd, session.previous, null, [change]);
+        expect(draft.stage).toBe("unprepared");
+        expect(draft).not.toHaveProperty("executionPlan");
+        const prepared = yield* prepareExecution(draft, { ...flags, saveBase: true });
+        expect(prepared.stage).toBe("prepared");
+        expect(prepared.executionPlan.saveBase).toBe(true);
+        expect(prepared).not.toHaveProperty("planId");
+      }).pipe(Effect.provideService(ConfigTag, cwdConfig), Effect.provide(ProjectLive)),
+    );
+  });
+
+  it("rejects malformed installation states before writing even without TypeScript", async () => {
+    const draft = await Effect.runPromise(
+      planInstallation(cwd, { components: {} }, null, []).pipe(
+        Effect.provideService(ConfigTag, cwdConfig),
+        Effect.provide(ProjectLive),
+      ),
+    );
+    const executionPlan = {
+      ...installationExecution(draft.plan, [], { kind: "none", commands: [] }),
+      saveBase: false,
+      allowOutside: false,
+    };
+    const prepared = {
+      ...draft,
+      stage: "prepared",
+      configFiles: {},
+      executionPlan,
+    } satisfies PreparedInstallation;
+    const candidate = { candidateId: "preview", externalDependencies: [] };
+    // @ts-expect-error A candidate cannot be combined with a prepared execution.
+    const mixed: Installation = { ...prepared, candidate };
+    for (const pending of [
+      draft,
+      mixed,
+      { ...prepared, stage: "candidate" },
+      { ...prepared, stage: "reviewed" },
+      { ...prepared, planId: computeHash("unreviewed") },
+      { ...prepared, executionPlan: { ...executionPlan, saveBase: undefined } },
+      ...[
+        { kind: "install", manager: "npm", commands: [] },
+        { kind: "offline", commands: [{ command: "npm", args: [] }] },
+        { kind: "install", manager: "npm", commands: [{ command: "npm", args: [null] }] },
+      ].map((packages) => ({ ...prepared, executionPlan: { ...executionPlan, packages } })),
+    ]) {
+      const operation = applyOperation({
+        kind: "add",
+        packages: "skip",
+        pending: pending as PreparedInstallation,
+      });
+      await expect(
+        Effect.runPromise(
+          withWriteSession(cwd, rejectPending, operation).pipe(Effect.provide(ProjectLive)),
+        ),
+      ).rejects.toThrow("Invalid installation plan");
+    }
   });
 
   it("checks the planned targets once and confirms only the remaining writes", async () => {
@@ -104,7 +189,7 @@ describe("installation steps", () => {
     expect(detect).toHaveBeenCalledOnce();
     expect(prompt.confirmDependencyInstall).toHaveBeenCalledWith(["react"], [], "custom");
     expect(buildInstallCommands).toHaveBeenCalledWith(["react"], []);
-    expect(result).toEqual({ allowed: true, commands });
+    expect(result).toEqual({ allowed: "allow", commands });
   });
 
   it("stops on cancellation before asking to install dependencies", async () => {
@@ -130,6 +215,10 @@ describe("installation steps", () => {
     "new.ts failure",
     "lockfile failure",
     "deps failure",
+    "journal lock lost",
+    "verify commit_files lock lost",
+    "verify commit_lockfile lock lost",
+    "deps lock lost",
   ] as const)("commits in order on %s", async (scenario) => {
     const calls: string[] = [];
     const previous: ProjectState = { components: {} };
@@ -173,12 +262,18 @@ describe("installation steps", () => {
           scenario === "packages declined"
             ? undefined
             : Effect.gen(function* () {
-                expect(calls.at(-1)).toBe("commit_lockfile");
+                expect(calls.at(-1)).toBe("verify commit_lockfile");
                 yield* record("deps");
                 if (scenario === "deps failure")
                   return yield* new InstallError({ message: "install failed" });
               }),
       }).pipe(
+        Effect.provideService(WriteSession, {
+          cwd,
+          verify: Effect.suspend(() =>
+            scenario === calls.at(-1) + " lock lost" ? fail : Effect.void,
+          ),
+        }),
         Effect.provideService(JournalPort, {
           read: () => Effect.succeed(null),
           write: (entry) => {
@@ -189,7 +284,7 @@ describe("installation steps", () => {
             );
           },
           readLockfileBackup: () => Effect.die("Unexpected recovery"),
-          verify: () => Effect.die("Unexpected recovery"),
+          verify: (revision) => record("verify " + revision.hash),
           checkRollback: () => Effect.die("Unexpected recovery"),
           restore: () => Effect.void,
           updateStep: ({ id }, step) => record(step).pipe(Effect.as({ id, hash: step })),
@@ -232,13 +327,16 @@ describe("installation steps", () => {
       "old.ts",
       "new.ts",
       "commit_files",
+      "verify commit_files",
       "lockfile",
       "commit_lockfile",
-      ...(scenario === "packages declined" ? [] : ["deps", "reconcile_deps"]),
+      ...(scenario === "packages declined"
+        ? []
+        : ["verify commit_lockfile", "deps", "reconcile_deps"]),
       "clear",
     ];
     const success = scenario === "success" || scenario === "packages declined";
-    const lastStep = success ? "clear" : scenario.split(" ")[0];
+    const lastStep = success ? "clear" : scenario.replace(/ (failure|lock lost)$/, "");
     expect(result._tag).toBe(success ? "Success" : "Failure");
     expect(calls).toEqual(steps.slice(0, steps.indexOf(lastStep) + 1));
   });

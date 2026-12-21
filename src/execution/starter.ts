@@ -1,6 +1,6 @@
 import { mkdir, rmdir } from "node:fs/promises";
 import path from "node:path";
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
 import { FileSystemError, ValidationError } from "@/core/errors.js";
 import { computeHash } from "@/core/hash.js";
 import { FileSystemPort } from "./fs/port.js";
@@ -22,41 +22,45 @@ export const prepareStarter = (cwd: string, name: string, files: Record<string, 
       return yield* new ValidationError({ message: "Invalid starter path." });
     if (yield* fs.pathExists(directory))
       return yield* new ValidationError({ message: "Destination already exists: " + directory });
-    const write = Effect.gen(function* () {
-      // Exclusive mkdir also rejects a directory or link created during confirmation.
-      yield* Effect.tryPromise({
-        try: () => mkdir(directory),
+    // Exclusive mkdir rejects destinations created during confirmation. Once it
+    // succeeds, interruption must run cleanup even before the first write.
+    const write = Effect.acquireUseRelease(
+      Effect.tryPromise({
+        try: async () => {
+          await mkdir(directory);
+          return new Map<string, string>();
+        },
         catch: () =>
           new FileSystemError({
             message: "Cannot create " + directory + ". Choose a new directory.",
           }),
-      });
-      const created = new Map<string, string>();
-      const publish = Effect.gen(function* () {
-        for (const [key, content] of Object.entries(files)) {
-          const file = path.join(directory, key);
-          yield* fs.writeFile(file, content, { expectedHash: null });
-          created.set(file, computeHash(content));
-        }
-      });
-      yield* publish.pipe(
-        Effect.onError(() =>
-          Effect.gen(function* () {
-            // Only roll back our own unchanged files. Never recursively delete a project.
-            for (const [file, hash] of created)
-              yield* fs
-                .removeProjectFile(directory, file, hash, {
-                  expectedPath: file,
-                  expectedMode: null,
-                })
-                .pipe(Effect.ignore);
-            yield* Effect.tryPromise({
-              try: () => rmdir(directory),
-              catch: () => undefined,
-            }).pipe(Effect.ignore);
-          }),
-        ),
-      );
-    });
+      }),
+      (created) =>
+        Effect.gen(function* () {
+          for (const [key, content] of Object.entries(files)) {
+            const file = path.join(directory, key);
+            // Defer cancellation only until this file has rollback evidence.
+            yield* Effect.uninterruptible(
+              Effect.gen(function* () {
+                yield* fs.writeFile(file, content, { expectedHash: null });
+                created.set(file, computeHash(content));
+              }),
+            );
+          }
+        }),
+      (created, exit) =>
+        Effect.gen(function* () {
+          if (Exit.isSuccess(exit)) return;
+          // Only roll back our own unchanged files. Never recursively delete a project.
+          for (const [file, hash] of created)
+            yield* fs
+              .removeProjectFile(directory, file, hash, {
+                expectedPath: file,
+                expectedMode: null,
+              })
+              .pipe(Effect.ignore);
+          yield* Effect.tryPromise(() => rmdir(directory)).pipe(Effect.ignore);
+        }),
+    );
     return { directory, write };
   });

@@ -336,7 +336,19 @@ it("binds exact manager arguments, executes once and handles separate package co
   ).rejects.toThrow(/no longer matches/);
   const allow = { ...consent, packages: "allow" } as const;
   expect(await writer.apply(first.ref, allow)).toEqual({ status: "stale" });
+  // A builder failure during replay precedes the commit and needs no recovery.
+  await rm(path.join(cwd, "mode"));
+  expect(await writer.apply(second.ref, allow)).toMatchObject({
+    status: "error",
+    error: { code: "InstallError" },
+  });
+  expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
+  await write("mode", "second");
   expect(await writer.apply(second.ref, consent)).toMatchObject({ status: "error" });
+  // @ts-expect-error Skipping a planned command is only available to the interactive CLI.
+  expect(await writer.apply(second.ref, { ...consent, packages: "skip" })).toMatchObject({
+    status: "error",
+  });
   expect(await read("card.ts")).toBe("base");
   expect(await readdir(cwd)).not.toContain("calls");
   expect(await writer.apply(second.ref, allow)).toMatchObject({

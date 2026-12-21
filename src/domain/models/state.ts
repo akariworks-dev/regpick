@@ -22,9 +22,18 @@ export type ProjectState = {
 // Only planning and inspection use this scope. Storage keys distinguish
 // same-named components from different registries.
 export type StateProposal = {
+  readonly previous: ProjectState;
   readonly next: ProjectState;
-  readonly changedKeys: ReadonlySet<string> | "all";
+  readonly changedOwners: ReadonlyMap<string, unknown> | "all";
 };
+
+export function fullProposal(previous: ProjectState, next = previous): StateProposal {
+  return { previous, next, changedOwners: "all" };
+}
+
+export function affectsOwner({ changedOwners }: StateProposal, key: string) {
+  return changedOwners === "all" || changedOwners.has(key);
+}
 
 export type FileBackup = {
   readonly path: string;

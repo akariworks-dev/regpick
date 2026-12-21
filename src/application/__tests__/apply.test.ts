@@ -149,3 +149,51 @@ it("checks the original lockfile even when only merge bases would be saved", asy
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it("keeps blocked and unchanged tracking results free of execution data", async () => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "regpick-track-state-"));
+  try {
+    const registry = "registry.json";
+    const components = ["first", "second"] as const;
+    const items = components.map((name) => ({
+      name,
+      files: [{ path: name + ".ts", target: name + ".ts", content: name }],
+    }));
+    await writeFile(path.join(cwd, registry), JSON.stringify(items));
+    await writeFile(path.join(cwd, "first.ts"), "first");
+    await writeFile(path.join(cwd, "second.ts"), "local edit");
+    const plan = () =>
+      Effect.runPromise(
+        planOperation(
+          projectOptions({ cwd }),
+          { kind: "track", registry, components, portable: true },
+          [],
+        ).pipe(Effect.provide(ProjectLive)),
+      );
+    const blocked = await plan();
+    if (blocked.status !== "blocked") throw new Error("Expected blocked tracking");
+    expect(Object.keys(blocked.pending)).toEqual(["result"]);
+    expect(blocked.pending.result.components.map(({ action }) => action)).toEqual([
+      "track",
+      "blocked",
+    ]);
+    expect((await readdir(cwd)).sort()).toEqual(["first.ts", registry, "second.ts"]);
+
+    await writeFile(path.join(cwd, "second.ts"), "second");
+    const ready = await plan();
+    if (ready.status !== "ready" || ready.kind !== "track")
+      throw new Error("Expected verified tracking");
+    await Effect.runPromise(
+      withWriteSession(ready.pending.cwd, rejectPending, applyOperation(ready)).pipe(
+        Effect.provide(ProjectLive),
+      ),
+    );
+    const unchanged = await plan();
+    if (unchanged.status !== "unchanged" || unchanged.kind !== "track")
+      throw new Error("Expected unchanged tracking");
+    expect(Object.keys(unchanged.pending)).toEqual(["result"]);
+    expect(unchanged.pending.result.status).toBe("already_tracked");
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});

@@ -15,7 +15,8 @@ import { validateRegistryFormat } from "@/workflows/validateFormat.js";
 import { planRemoval } from "./remove.js";
 import { planTracking } from "./track.js";
 
-import type { AppError, UserCancelled } from "@/core/errors.js";
+import { toAppError, type AppError, type UserCancelled } from "@/core/errors.js";
+import { commandResult, failureResult } from "@/interfaces/result.js";
 import type { ProjectServices } from "@/execution/projectLayer.js";
 import type { CommandResult } from "@/domain/models/results.js";
 import { previewAdd } from "./add.js";
@@ -35,35 +36,29 @@ export const removalForProject = Effect.fnUntraced(function* (intent: RemoveInte
   return yield* planRemoval(intent, sources);
 });
 
-export const trackingForProject = Effect.fnUntraced(function* (
-  intent: TrackIntent,
-  signal?: AbortSignal,
-) {
-  const history = yield* installationHistory(intent.flags.cwd, intent.flags.from, signal);
+export const trackingForProject = Effect.fnUntraced(function* (intent: TrackIntent) {
+  const history = yield* installationHistory(intent.flags.cwd, intent.flags.from);
   return yield* planTracking(intent, history).pipe(
-    Effect.provide(registryLayer(intent.flags, signal, history)),
+    Effect.provide(registryLayer(intent.flags, history)),
   );
 });
 
-function inspectForProject(
-  intent: Extract<CommandIntent, { command: "status" | "doctor" }>,
-  signal?: AbortSignal,
-) {
+function inspectForProject(intent: Extract<CommandIntent, { command: "status" | "doctor" }>) {
   const { cwd } = intent.flags;
   const access = readConfig(cwd).pipe(
     Effect.map(({ config }) => config.install.allowOutsideProject),
   );
-  return inspectProject(cwd, intent.command, access, intent.flags.bases, signal);
+  return inspectProject(cwd, intent.command, access, intent.flags.bases);
 }
 
-export const conflictsForProject = (flags: RegistryFlags, input: unknown, signal?: AbortSignal) => {
+export const conflictsForProject = (flags: RegistryFlags, input: unknown) => {
   const request = decode(install, input);
   const options = installationInput({ cwd: flags.cwd, offline: !!flags.offline }, request);
-  return collectConflicts(request, options).pipe(Effect.provide(registryLayer(flags, signal)));
+  return collectConflicts(request, options).pipe(Effect.provide(registryLayer(flags)));
 };
 
-export const updateForProject = (flags: UpdateIntent["flags"], signal?: AbortSignal) =>
-  previewUpdate(flags).pipe(Effect.provide(registryLayer(flags, signal)));
+export const updateForProject = (flags: UpdateIntent["flags"]) =>
+  previewUpdate(flags).pipe(Effect.provide(registryLayer(flags)));
 
 export type ReadIntent = Extract<
   CommandIntent,
@@ -79,13 +74,12 @@ type ReadOptions = {
 // Installation intents here always return previews, without a write session.
 export function readProject(
   intent: ReadIntent,
-  signal?: AbortSignal,
   { chooseSource, chooseItems, reportBases }: ReadOptions = {},
 ): Effect.Effect<CommandResult, AppError, ProjectServices> {
   switch (intent.command) {
     case "status":
     case "doctor":
-      return inspectForProject(intent, signal).pipe(
+      return inspectForProject(intent).pipe(
         Effect.tap(({ inventory }) =>
           reportBases ? Effect.flatMap(inventory, reportBases) : Effect.void,
         ),
@@ -94,20 +88,42 @@ export function readProject(
     case "validate":
       return intent.flags.format === "shadcn"
         ? validateRegistryFormat(intent)
-        : validateRegistry(intent).pipe(Effect.provide(registryLayer(intent.flags, signal)));
+        : validateRegistry(intent).pipe(Effect.provide(registryLayer(intent.flags)));
     case "list":
-      return listRegistry(intent, chooseSource).pipe(
-        Effect.provide(registryLayer(intent.flags, signal)),
-      );
+      return listRegistry(intent, chooseSource).pipe(Effect.provide(registryLayer(intent.flags)));
     case "remove":
       return removalForProject(intent).pipe(Effect.map(({ inspection }) => inspection.result));
     case "track":
-      return trackingForProject(intent, signal).pipe(Effect.map(({ result }) => result));
+      return trackingForProject(intent).pipe(Effect.map(({ result }) => result));
     case "add":
-      return previewAdd(intent, chooseItems).pipe(
-        Effect.provide(registryLayer(intent.flags, signal)),
-      );
+      return previewAdd(intent, chooseItems).pipe(Effect.provide(registryLayer(intent.flags)));
     case "update":
-      return updateForProject(intent.flags, signal);
+      return updateForProject(intent.flags);
   }
 }
+
+// A roster is one read-only operation. Keep both checks on its fiber and
+// preserve the versioned evidence format used by independent CI artifacts.
+export const reviewCheckout = Effect.fnUntraced(function* (
+  cwd: string,
+  registry: string,
+  candidate: string,
+  offline: boolean,
+) {
+  const evidence = (intent: ReadIntent) =>
+    readProject(intent).pipe(
+      Effect.match({ onSuccess: commandResult, onFailure: failureResult }),
+      Effect.catchDefect((error) => Effect.succeed(failureResult(toAppError(error)))),
+    );
+  const preview = yield* evidence({
+    command: "update",
+    flags: {
+      ...installationInput({ cwd, offline }, { registry, merge: true }),
+      candidate,
+      explain: true,
+      typecheck: true,
+    },
+  });
+  const doctor = yield* evidence({ command: "doctor", flags: { cwd, json: true, bases: true } });
+  return { preview, doctor };
+});

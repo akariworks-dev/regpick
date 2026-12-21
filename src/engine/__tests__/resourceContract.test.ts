@@ -1,3 +1,4 @@
+import { fullProposal } from "@/domain/models/state.js";
 import { describe, expect, it } from "vitest";
 import { computeHash } from "@/core/hash.js";
 import { ValidationError } from "@/core/errors.js";
@@ -40,25 +41,27 @@ const proposal = state({
 // can still require an absent package.
 const incoming = { ...file, content: "updated", hash: computeHash("updated") };
 const update = indexResources(
-  installed,
-  state({
-    [owner]: {
-      ...item,
-      files: [{ path: file.path, hash: incoming.hash }],
-      cssVariables: item.cssVariables?.map((v) => ({ ...v, value: "12px" })),
-      jsonProperties: item.jsonProperties?.map((v) => ({ ...v, value: 12 })),
-      dependencies: ["tokens@^3"],
-    },
-  }),
+  fullProposal(
+    installed,
+    state({
+      [owner]: {
+        ...item,
+        files: [{ path: file.path, hash: incoming.hash }],
+        cssVariables: item.cssVariables?.map((v) => ({ ...v, value: "12px" })),
+        jsonProperties: item.jsonProperties?.map((v) => ({ ...v, value: 12 })),
+        dependencies: ["tokens@^3"],
+      },
+    }),
+  ),
 );
 const transitions = {
   update,
   conflictingUpdate: update,
-  add: indexResources(empty, proposal),
-  unchanged: indexResources(installed, installed),
-  release: indexResources(installed, empty),
-  editedRelease: indexResources(installed, empty),
-  otherOwner: indexResources(installed, another),
+  add: indexResources(fullProposal(empty, proposal)),
+  unchanged: indexResources(fullProposal(installed)),
+  release: indexResources(fullProposal(installed, empty)),
+  editedRelease: indexResources(fullProposal(installed, empty)),
+  otherOwner: indexResources(fullProposal(installed, another)),
 };
 
 type Transition = keyof typeof transitions;

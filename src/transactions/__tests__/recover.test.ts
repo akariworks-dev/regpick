@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { computeHash } from "@/core/hash.js";
 import { FileSystemError } from "@/core/errors.js";
 import { FileSystemPort } from "@/execution/fs/port.js";
-import { createNodeFileSystemLive } from "@/execution/fs/node.js";
+import { NodeFileSystemLive } from "@/execution/fs/node.js";
 import { JournalService } from "@/execution/journal/service.js";
 import { JournalPort } from "@/execution/journal/port.js";
 import { LockfileReader } from "@/execution/lockfile/reader.js";
@@ -32,6 +32,8 @@ function scenario(change: Partial<typeof entry> = {}) {
   let hash: string | null =
     pending.lastCompletedStep === "write_journal" ? null : pending.lockfileAfterHash;
   let replaced = false;
+  let locked = true;
+  const verify = Effect.suspend(() => (locked ? Effect.void : failure("changed project lock")));
   const revision = { id: pending.id, hash: computeHash("journal") };
   const warn = vi.fn(() => Effect.void);
   const success = vi.fn(() => Effect.void);
@@ -56,7 +58,7 @@ function scenario(change: Partial<typeof entry> = {}) {
   };
   const run = () =>
     Effect.runPromise(
-      recoverPending("/test", { warn, success }).pipe(
+      recoverPending("/test", { warn, success }, verify).pipe(
         Effect.provideService(JournalPort, journal),
         Effect.provideService(LockfileReader, {
           read: () =>
@@ -71,7 +73,7 @@ function scenario(change: Partial<typeof entry> = {}) {
           removeCreated,
         }),
         Effect.updateService(FileSystemPort, (fs) => ({ ...fs, removeProjectFile: remove })),
-        Effect.provide(createNodeFileSystemLive()),
+        Effect.provide(NodeFileSystemLive),
       ),
     );
   return {
@@ -83,6 +85,9 @@ function scenario(change: Partial<typeof entry> = {}) {
     remove,
     clear,
     removeCreated,
+    loseLock: () => {
+      locked = false;
+    },
     replaceJournal: () => {
       replaced = true;
     },
@@ -96,7 +101,7 @@ function scenario(change: Partial<typeof entry> = {}) {
 }
 const backups = [{ path: "old.ts", before: computeHash("old"), after: computeHash("new") }];
 describe("transaction recovery", () => {
-  it.each(["replaceJournal", "editLock"] as const)(
+  it.each(["replaceJournal", "editLock", "loseLock"] as const)(
     "stops before deletion after %s during restore",
     async (change) => {
       const s = scenario({ backups });

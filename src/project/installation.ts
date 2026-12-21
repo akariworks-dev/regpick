@@ -1,6 +1,5 @@
 import { ValidationError } from "@/core/errors.js";
 import { conflictGuidance, describeFile } from "@/workflows/merge.js";
-import type { Installation, PreparedInstallation } from "@/workflows/changes.js";
 import { Effect } from "effect";
 import { ConfigTag } from "@/configuration/port.js";
 import { checkedResources } from "@/workflows/resources.js";
@@ -11,8 +10,13 @@ import { beginReview, type Decision } from "@/engine/review.js";
 import { noChanges, planInstallation } from "@/workflows/changes.js";
 import type { UpdateIntent } from "@/domain/models/intent.js";
 import type { ProjectState } from "@/domain/models/state.js";
-import type { CandidateReview } from "@/workflows/changes.js";
-import { installationPlanId, type ApprovalScope } from "./approval.js";
+import type {
+  CandidateReview,
+  Installation,
+  PreparedInstallation,
+  UnpreparedInstallation,
+} from "@/workflows/changes.js";
+import { installationInputs, installationPlanId, type ApprovalScope } from "./approval.js";
 import { preparePackages } from "./packages.js";
 
 export type InstallationInput = Pick<
@@ -46,16 +50,14 @@ const reviewUpdateDocuments = (cwd: string, previous: ProjectState, scope: Compo
     if (!changes.some((c) => c.record.cssVariables?.length || c.record.jsonProperties?.length))
       return [];
     const proposal = buildChangeSet(cwd, previous, changes, "");
-    const resources = yield* checkedResources(cwd, previous, proposal, (yield* ConfigTag).install);
+    const resources = yield* checkedResources(cwd, proposal, (yield* ConfigTag).install);
     const questions = yield* documentQuestions(cwd, resources);
-    const selected = new Map(changes.map((c) => [JSON.stringify([c.source, c.item.name]), c]));
     return questions.map((question) => ({
       ...question,
       allowLocal: question.conflict.reason !== "differing_requirements",
       allowRegistry: question.incoming !== undefined,
       owners: question.conflict.owners.flatMap((owner) => {
-        const record = proposal.next.components[owner];
-        const change = selected.get(JSON.stringify([record.source, record.name]));
+        const change = proposal.changedOwners.get(owner);
         return change ? [{ owner, change }] : [];
       }),
     }));
@@ -110,7 +112,11 @@ export function openReview(
       );
       if ("reason" in pending) return pending;
       if (session.kind === "update" && session.candidate)
-        return { ...pending, candidate: session.candidate };
+        return {
+          ...pending,
+          stage: "candidate",
+          candidate: session.candidate,
+        } satisfies Installation;
       const prepared = yield* prepareExecution(pending, flags);
       const planId = yield* installationPlanId(
         flags,
@@ -118,7 +124,7 @@ export function openReview(
         [...review.decisions, ...Array.from(answers ?? [], ([id, choice]) => ({ id, choice }))],
         session,
       );
-      return { ...prepared, planId };
+      return { ...prepared, stage: "reviewed", planId } satisfies PreparedInstallation;
     });
   return {
     questions: review.questions,
@@ -132,28 +138,27 @@ export function openReview(
   };
 }
 
-export function checkInstallation(pending: Installation) {
-  if (pending.candidate)
-    return Effect.fail(new ValidationError({ message: "Candidates are read-only." }));
+export const checkInstallation = Effect.fnUntraced(function* (pending: Installation) {
+  if (pending.stage === "candidate" || pending.candidate)
+    return yield* new ValidationError({ message: "Candidates are read-only." });
   const conflicts = pending.plan.changes.flatMap((change) =>
     change.files.filter((file) => file.action === "conflict"),
   );
-  return conflicts.length
-    ? Effect.fail(
-        new ValidationError({
-          message: `Local changes or untracked files conflict with registry files: ${conflicts.map(describeFile).join(", ")}. ${conflictGuidance(conflicts)} Use --overwrite only to discard the conflicting local versions.`,
-        }),
-      )
-    : Effect.void;
-}
+  if (conflicts.length)
+    return yield* new ValidationError({
+      message: `Local changes or untracked files conflict with registry files: ${conflicts.map(describeFile).join(", ")}. ${conflictGuidance(conflicts)} Use --overwrite only to discard the conflicting local versions.`,
+    });
+  return pending;
+});
 
 // Reviewed updates already carry the exact commands covered by their digest.
 // A CLI add builds them only after the user has reviewed document edits.
 export const prepareExecution = Effect.fnUntraced(function* (
-  pending: Installation,
+  pending: UnpreparedInstallation,
   flags: InstallationInput,
 ) {
-  const executionPlan = pending.executionPlan ?? {
+  const configFiles = yield* installationInputs(pending);
+  const executionPlan = {
     ...installationExecution(
       pending.plan,
       pending.documents,
@@ -163,5 +168,10 @@ export const prepareExecution = Effect.fnUntraced(function* (
     // Guided merge asks separately whether to cache private originals.
     saveBase: !!flags.saveBase,
   };
-  return { ...pending, executionPlan } satisfies PreparedInstallation;
+  return {
+    ...pending,
+    stage: "prepared",
+    configFiles,
+    executionPlan,
+  } satisfies PreparedInstallation;
 });

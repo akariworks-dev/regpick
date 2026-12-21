@@ -93,7 +93,7 @@ export const replayInstallation = (
     }
     const pending = yield* review.finish();
     if ("reason" in pending) return { status: "unchanged", pending } as const;
-    if (!("planId" in pending))
+    if (pending.stage !== "reviewed")
       return yield* new ValidationError({ message: "Candidates are read-only." });
     return { status: "ready", pending, answers: review.decisions } as const;
   });

@@ -1,3 +1,5 @@
+import { Array as Arr } from "effect";
+import type { PlannedPackages } from "@/domain/models/plan.js";
 import { ValidationError } from "@/core/errors.js";
 import { computeHash } from "@/core/hash.js";
 import type { ChangeSet, ComponentChange, Snapshot } from "@/domain/changeSet.js";
@@ -12,7 +14,7 @@ export type DocumentTarget = Target & {
   readonly resource: "stylesheet" | "json";
   readonly content?: string;
 };
-type FileOperation = Target & {
+type TargetOperation = Target & {
   readonly resource: "file" | DocumentTarget["resource"];
 } & (
     | { readonly kind: "check"; readonly after: string | null }
@@ -27,24 +29,12 @@ export type Deletion = {
   readonly mode: number;
 };
 
-type InstallPackages = {
-  readonly kind: "install";
-  readonly manager: string;
-  readonly commands: readonly { readonly command: string; readonly args: readonly string[] }[];
-};
-export type PackageExecution =
-  | { readonly kind: "none" | "offline"; readonly commands: readonly [] }
-  | InstallPackages;
-
-type ResourceOperation = FileOperation | Deletion | InstallPackages;
-type TargetOperation = Extract<ResourceOperation, { kind: "check" | "write" }>;
-
 // The host keeps these operations private and rebuilds them under the project
 // lock. Metadata-only tracking cannot carry writes or package commands.
 export type InstallationExecution = {
   readonly kind: "installation";
   readonly targets: readonly TargetOperation[];
-  readonly packages: PackageExecution;
+  readonly packages: PlannedPackages;
 };
 export type RemovalExecution = {
   readonly kind: "removal";
@@ -53,7 +43,7 @@ export type RemovalExecution = {
 };
 type TrackingExecution = {
   readonly kind: "tracking";
-  readonly targets: readonly Extract<ResourceOperation, { kind: "check" }>[];
+  readonly targets: readonly Extract<TargetOperation, { kind: "check" }>[];
 };
 export type ExecutionPlan = InstallationExecution | RemovalExecution | TrackingExecution;
 
@@ -85,7 +75,7 @@ const documentTarget = (doc: DocumentTarget) => target(doc, doc.resource, doc.co
 export function installationExecution(
   plan: ChangeSet,
   documents: readonly DocumentTarget[],
-  packages: PackageExecution,
+  packages: PlannedPackages,
 ): InstallationExecution {
   const targets = plan.changes.flatMap(({ files }) =>
     files.map((file) => {
@@ -100,7 +90,10 @@ export function installationExecution(
       packages.kind === "install"
         ? {
             ...packages,
-            commands: packages.commands.map(({ command, args }) => ({ command, args: [...args] })),
+            commands: Arr.map(packages.commands, ({ command, args }) => ({
+              command,
+              args: [...args],
+            })),
           }
         : packages,
   };

@@ -4,8 +4,7 @@ import type { RegistryContext } from "../port.js";
 import path from "path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createRegistryService } from "../service.js";
-import { createFetchHttpLive } from "@/execution/http/fetch.js";
-import { HttpPort } from "@/execution/http/port.js";
+import { createFetchHttp } from "@/execution/http/fetch.js";
 
 vi.stubGlobal("fetch", vi.fn());
 
@@ -20,7 +19,7 @@ describe("RegistryService", () => {
     vi.clearAllMocks();
   });
 
-  const http = Effect.runSync(Effect.service(HttpPort).pipe(Effect.provide(createFetchHttpLive())));
+  const http = createFetchHttp();
   const RegistryService = createRegistryService({ cwd: "/", fs: mockFs, http });
 
   const loadManifest = (src: string) =>

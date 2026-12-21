@@ -15,9 +15,9 @@ export const selectRemoval = (
     // An empty update filter means everything. Removal always needs explicit names.
     if (!flags.components.length)
       return yield* new ValidationError({ message: "Specify components to remove." });
-    const selected = yield* selectInstalled(previous, flags, sources);
+    const changedOwners = new Map(yield* selectInstalled(previous, flags, sources));
     const removed = new Map<string, string>();
-    for (const [, record] of selected) {
+    for (const record of changedOwners.values()) {
       const name = record.name;
       if (record.source) removed.set(name, registryId(record.source, flags.cwd));
     }
@@ -26,8 +26,7 @@ export const selectRemoval = (
       ...previous,
       components: { ...previous.components },
     };
-    const changedKeys = new Set(selected.map(([key]) => key));
-    for (const key of changedKeys) delete next.components[key];
+    for (const key of changedOwners.keys()) delete next.components[key];
 
     const dependents = [];
     const unverified = [];
@@ -63,5 +62,5 @@ export const selectRemoval = (
         details: { unverifiedComponents: unverified } satisfies ValidationDetails,
       });
     }
-    return { selected, next, changedKeys };
+    return { previous, next, changedOwners };
   });

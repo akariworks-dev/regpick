@@ -1,16 +1,16 @@
 import * as executor from "@/execution/exec/service.js";
-import { Effect } from "effect";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { Cause, Effect, Exit } from "effect";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commandProgram } from "@/bootstrap.js";
 import { computeHash } from "@/core/hash.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "@/domain/models/state.js";
 import { createProjectCache } from "@/execution/cache.js";
 import * as writer from "@/execution/fileWriter.js";
 import { LockfileReader } from "@/execution/lockfile/reader.js";
-import { createNodeFileSystemLive } from "@/execution/fs/node.js";
+import { NodeFileSystemLive } from "@/execution/fs/node.js";
 import { ProjectLive } from "@/execution/projectLayer.js";
 import * as http from "@/execution/http/fetch.js";
 import { JournalService } from "@/execution/journal/service.js";
@@ -159,6 +159,26 @@ it("picks from the shadcn index before fetching built files and dependencies", a
   expect(await readdir(cwd)).not.toContain("src");
 });
 
+it("stops before saving originals when another writer takes the lock during confirmation", async () => {
+  const prompt = createMockPrompt();
+  const lock = path.join(cwd, PROJECT_LOCK);
+  prompt.confirmInstall.mockReturnValueOnce(
+    Effect.promise(async () => {
+      await rename(lock, path.join(cwd, "displaced"));
+      await mkdir(lock);
+      await writeFile(path.join(lock, "other"), "active");
+    }),
+  );
+  await expect(install(prompt, "--portable")).rejects.toThrow(/project lock/i);
+  expect(await readFile(path.join(lock, "other"), "utf8")).toBe("active");
+  expect((await readdir(cwd)).sort()).toEqual([
+    PROJECT_LOCK,
+    "demo.ts",
+    "displaced",
+    "registry.json",
+  ]);
+});
+
 it("refuses a journal created during confirmation before saving portable originals", async () => {
   const prompt = createMockPrompt();
   const journal = path.join(cwd, JOURNAL_NAME);
@@ -216,7 +236,7 @@ it.each([
   { args: ["update", "--check"], registry: true, recovery: false, writes: false },
   { args: ["add", "registry.json", "demo", "--yes"], registry: true, recovery: true, writes: true },
 ])("scopes services for $args", async ({ args, registry, recovery, writes }) => {
-  const request = vi.spyOn(http, "createFetchHttpLive");
+  const request = vi.spyOn(http, "createFetchHttp");
   const journal = vi.spyOn(JournalService, "read");
   const fileWriter = vi.spyOn(writer, "writeCheckedFiles");
   const intent = parseCliArgs([...args, "--cwd", cwd])!;
@@ -231,6 +251,34 @@ it.each([
   expect(fileWriter).toHaveBeenCalledTimes(Number(writes));
 });
 
+it("interrupts a local roster preview before starting the doctor or another checkout", async () => {
+  const controller = new AbortController();
+  const projects = ["shop", "docs"].map((project) => ({
+    project,
+    owner: "team",
+    cwd: ".",
+    registry: "registry.json",
+  }));
+  await writeFile(path.join(cwd, "projects.json"), JSON.stringify(projects));
+  const read = vi.fn(() =>
+    Effect.sync(() => controller.abort()).pipe(Effect.andThen(Effect.never)),
+  );
+  const result = await Effect.runPromiseExit(
+    commandProgram({
+      command: "review",
+      roster: "projects.json",
+      flags: { cwd, candidate: "registry.json", format: "json", offline: true },
+    }).pipe(
+      Effect.provideService(PromptPort, createMockPrompt()),
+      Effect.provideService(LockfileReader, { read }),
+      Effect.provide(NodeFileSystemLive),
+    ),
+    { signal: controller.signal },
+  );
+  expect(Exit.isFailure(result) && Cause.hasInterruptsOnly(result.cause)).toBe(true);
+  expect(read).toHaveBeenCalledOnce();
+});
+
 it("uses the supplied lockfile reader for status without a write session", async () => {
   await writeFile(path.join(cwd, LOCKFILE_NAME), "invalid");
   const read = vi.fn(() => Effect.succeed({ value: null, hash: null }));
@@ -239,14 +287,14 @@ it("uses the supplied lockfile reader for status without a write session", async
     commandProgram(intent).pipe(
       Effect.provideService(PromptPort, createMockPrompt()),
       Effect.provideService(LockfileReader, { read }),
-      Effect.provide(createNodeFileSystemLive()),
+      Effect.provide(NodeFileSystemLive),
     ),
   );
   expect(result).toMatchObject({ command: "status", components: [] });
   expect(read).toHaveBeenCalledExactlyOnceWith(intent.flags.cwd);
 });
 
-it.each(["decline", "approve", "optional"] as const)(
+it.each(["decline", "approve", "optional", "package.json", "pnpm-lock.yaml"] as const)(
   "handles %s package consent on an update",
   async (mode) => {
     const prompt = createMockPrompt();
@@ -272,15 +320,25 @@ it.each(["decline", "approve", "optional"] as const)(
     const preview = await run("update", "demo", "--diff");
     if (!preview || preview.command !== "update" || !preview.planId)
       throw new Error("Missing plan");
-    const execute = vi.spyOn(executor, "installPackages").mockReturnValue(Effect.void);
+    const executed = vi.fn();
+    const execute = vi.spyOn(executor, "installPackages").mockReturnValue(Effect.sync(executed));
     const journal = vi.spyOn(JournalService, "write");
-    prompt.confirmDependencyInstall.mockReturnValueOnce(Effect.succeed(mode === "approve"));
+    const edit = mode === "package.json" || mode === "pnpm-lock.yaml";
+    prompt.confirmDependencyInstall.mockReturnValueOnce(
+      Effect.promise(async () => {
+        if (edit) await writeFile(path.join(cwd, mode), '{"name":"changed"}');
+        return edit || mode === "approve";
+      }),
+    );
     const apply =
       mode === "optional"
         ? run("update", "--all")
         : run("update", "demo", "--expect-plan", preview.planId);
-    if (mode === "decline") {
-      await expect(apply).rejects.toThrow(/Package installation was not approved/);
+    if (edit || mode === "decline") {
+      await expect(apply).rejects.toThrow(
+        edit ? /inputs changed while planning/ : /Package installation was not approved/,
+      );
+      if (edit) expect(await readFile(path.join(cwd, mode), "utf8")).toBe('{"name":"changed"}');
       expect(journal).not.toHaveBeenCalled();
       expect(await readFile(lock, "utf8")).toBe(before);
       expect(prompt.warn).not.toHaveBeenCalledWith(expect.stringContaining("installation skipped"));
@@ -291,13 +349,13 @@ it.each(["decline", "approve", "optional"] as const)(
         expect(prompt.warn).toHaveBeenCalledWith(expect.stringContaining("installation skipped"));
     }
     expect(prompt.confirmDependencyInstall).toHaveBeenCalledOnce();
-    expect(execute).toHaveBeenCalledTimes(mode === "approve" ? 1 : 0);
+    expect(executed).toHaveBeenCalledTimes(mode === "approve" ? 1 : 0);
     if (mode === "approve")
       expect(execute).toHaveBeenCalledWith(cwd, [
         { command: "npm", args: ["install", "react@18"] },
       ]);
     expect(await readFile(path.join(cwd, "card.ts"), "utf8")).toBe(
-      mode === "decline" ? "old" : "new",
+      edit || mode === "decline" ? "old" : "new",
     );
     expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
   },

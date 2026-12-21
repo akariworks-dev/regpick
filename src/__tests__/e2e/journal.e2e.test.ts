@@ -646,6 +646,76 @@ describe("CLI recovery", () => {
     expect(await read(LOCKFILE_NAME)).toBe(planned);
   });
 
+  it("rejects a journal from another project even when rollback targets match", async () => {
+    const other = path.join(root, "other");
+    await mkdir(other);
+    await write("button.ts", "generated");
+    await writeFile(path.join(other, "button.ts"), "generated");
+    await journal({
+      lockfilePath: path.join(other, LOCKFILE_NAME),
+      plannedFiles: ["button.ts"],
+      plannedHashes: { "button.ts": computeHash("generated") },
+    });
+    const pending = await read(JOURNAL_NAME);
+    await expect(run("init", "--yes")).rejects.toThrow(/different project/);
+    expect(await read("button.ts")).toBe("generated");
+    expect(await readFile(path.join(other, "button.ts"), "utf8")).toBe("generated");
+    expect(await read(JOURNAL_NAME)).toBe(pending);
+  });
+
+  it.each(["commit_files", "commit_lockfile"])(
+    "stops before the next mutation when the journal changes after %s",
+    async (step) => {
+      await write(
+        "edit.mjs",
+        String.raw`
+        import fs from "node:fs/promises";
+        import path from "node:path";
+        import { syncBuiltinESMExports } from "node:module";
+        const rename = fs.rename;
+        fs.rename = async (from, to) => {
+          await rename(from, to);
+          if (path.basename(to) === "${JOURNAL_NAME}" &&
+              JSON.parse(await fs.readFile(to, "utf8")).lastCompletedStep === "${step}")
+            await fs.appendFile(to, "\n");
+        };
+        syncBuiltinESMExports();
+      `,
+      );
+      await write(
+        "regpick.config.mjs",
+        `export default {plugins: [{
+        type: "package-manager", apiVersion: 1, version: "1", name: "test", detect: () => true,
+        buildInstallCommands: () => [{ command: process.execPath, args: ["manager.cjs"] }]
+      }]}`,
+      );
+      await write("manager.cjs", 'require("node:fs").writeFileSync("ran", "yes")');
+      await write(
+        "registry.json",
+        JSON.stringify({
+          items: [
+            {
+              name: "button",
+              dependencies: ["react"],
+              files: [{ path: "button.ts", target: "button.ts", content: "generated" }],
+            },
+          ],
+        }),
+      );
+      await expect(
+        execa(
+          process.execPath,
+          ["--import", "./edit.mjs", cli, "add", "registry.json", "button", "--yes"],
+          { cwd },
+        ),
+      ).rejects.toThrow(/Journal changed/);
+      expect(JSON.parse(await read(JOURNAL_NAME)).lastCompletedStep).toBe(step);
+      if (step === "commit_files") await missing(LOCKFILE_NAME);
+      else expect(JSON.parse(await read(LOCKFILE_NAME)).lockfileVersion).toBe(5);
+      await missing("ran");
+    },
+  );
+
   it("leaves an interrupted transaction and unrelated lockfile untouched", async () => {
     const other = path.join(root, LOCKFILE_NAME);
     await writeFile(other, "unrelated");
@@ -657,7 +727,7 @@ describe("CLI recovery", () => {
       plannedHashes: { [path.join(cwd, "button.ts")]: computeHash("generated") },
     });
     const pending = await read(JOURNAL_NAME);
-    await expect(run("update")).rejects.toThrow(/lockfile changed/);
+    await expect(run("update")).rejects.toThrow(/different project/);
     await missing(LOCKFILE_NAME);
     expect(await readFile(other, "utf8")).toBe("unrelated");
     expect(await read("button.ts")).toBe("generated");

@@ -19,18 +19,22 @@ export const configurationLayer = (cwd: string, history?: InstallationHistory) =
         });
       // Validate Git data before evaluating project modules. Only layout comes from Git.
       const layout = history?.has("regpick.config.json")
-        ? yield* Effect.tryPromise({
-            try: async () => {
-              const text = decodeUtf8(await history.read("regpick.config.json"));
-              const { value } = configJson(text.replace(/^\uFEFF/, ""));
-              return S.decodeUnknownSync(JsonConfigSchema, configOptions)(value).resolve;
-            },
-            catch: () =>
-              new ConfigError({
-                message:
-                  "Cannot read historical regpick.config.json. Check the JSON keys and settings in the selected commit.",
+        ? yield* history.read("regpick.config.json").pipe(
+            Effect.flatMap((bytes) =>
+              Effect.try(() => {
+                const text = decodeUtf8(bytes);
+                const { value } = configJson(text.replace(/^\uFEFF/, ""));
+                return S.decodeUnknownSync(JsonConfigSchema, configOptions)(value).resolve;
               }),
-          })
+            ),
+            Effect.mapError(
+              () =>
+                new ConfigError({
+                  message:
+                    "Cannot read historical regpick.config.json. Check the JSON keys and settings in the selected commit.",
+                }),
+            ),
+          )
         : undefined;
       const { config } = yield* readConfig(cwd);
       const plugins = yield* loadPlugins(config.plugins, cwd);

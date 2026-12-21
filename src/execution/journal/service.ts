@@ -1,10 +1,10 @@
 import { projectMutation } from "@/execution/mutation.js";
 import { Effect } from "effect";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, realpath, rm } from "node:fs/promises";
 import path from "node:path";
 import { FileSystemError } from "@/core/errors.js";
 import { computeHash } from "@/core/hash.js";
-import { JOURNAL_NAME } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
 import { JournalSchema, nextTransactionStep } from "@/execution/journal/schema.js";
 import { checkedBytes, readState, writeState } from "../stateFile.js";
 import { discardLinkedTemp } from "../fs/files.js";
@@ -18,8 +18,31 @@ import {
 import { JournalPort, type JournalRevision } from "./port.js";
 
 const journalPath = (cwd: string) => path.join(cwd, JOURNAL_NAME);
-const snapshot = (cwd: string) =>
-  readState(
+
+// Compare directory identities only. The recorded path never selects a write target.
+const checkProject = Effect.fnUntraced(function* (cwd: string, recorded: string) {
+  const mismatch = (cause?: unknown) =>
+    new FileSystemError({
+      message:
+        "Recovery journal belongs to a different project or its original directory is unavailable. Preserve the journal and backups for review.",
+      cause,
+    });
+  if (typeof recorded !== "string" || !path.isAbsolute(recorded)) return yield* mismatch();
+  const parent = path.dirname(recorded);
+  if (recorded !== path.resolve(parent, LOCKFILE_NAME)) return yield* mismatch();
+  if (parent === cwd) return;
+  const root = yield* Effect.tryPromise({ try: () => realpath(cwd), catch: mismatch });
+  if (parent === root) return;
+  // A journal created through another alias can still belong to this checkout.
+  if (
+    path.parse(parent).root !== path.parse(root).root ||
+    (yield* Effect.tryPromise({ try: () => realpath(parent), catch: mismatch })) !== root
+  )
+    return yield* mismatch();
+});
+
+const snapshot = Effect.fnUntraced(function* (cwd: string) {
+  const state = yield* readState(
     journalPath(cwd),
     JournalSchema,
     "Preserve the journal and backups. Check permissions and recover with the Regpick version that started the operation.",
@@ -28,6 +51,9 @@ const snapshot = (cwd: string) =>
         ? "Unsupported recovery journal. Preserve the journal and backups and recover with the Regpick version that started the operation."
         : undefined,
   );
+  if (state.value) yield* checkProject(cwd, state.value.lockfilePath);
+  return state;
+});
 const read = (cwd: string) =>
   Effect.map(snapshot(cwd), ({ value: entry, hash }) =>
     entry ? { entry, revision: { id: entry.id, hash } } : null,
@@ -62,7 +88,8 @@ const publish = (cwd: string, entry: typeof JournalSchema.Type, hash: string | n
 export const JournalService = JournalPort.of({
   read,
   write: (entry, cwd) =>
-    publish(cwd, entry, null).pipe(
+    checkProject(cwd, entry.lockfilePath).pipe(
+      Effect.andThen(publish(cwd, entry, null)),
       Effect.tap(
         projectMutation({
           try: () => saveBackups(cwd, entry),

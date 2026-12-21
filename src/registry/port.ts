@@ -9,7 +9,7 @@ import { Context, Effect } from "effect";
 export type RegistryContext = {
   cwd: string;
   fs: ProjectFiles;
-  http: typeof HttpPort.Service;
+  http: HttpPort;
 };
 
 export type ManifestRequest = {

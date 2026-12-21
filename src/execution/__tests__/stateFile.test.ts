@@ -338,6 +338,15 @@ describe("installation state files", () => {
       Effect.runPromise(JournalService.write({ ...entry, plannedFiles: ["unhashed"] }, cwd)),
     ).rejects.toThrow(/Invalid recovery journal/);
     expect(await readdir(cwd)).toEqual([]);
+    for (const lockfilePath of [
+      path.join(cwd, "other.json"),
+      path.join(path.dirname(cwd), LOCKFILE_NAME),
+    ]) {
+      await expect(
+        Effect.runPromise(JournalService.write({ ...entry, lockfilePath }, cwd)),
+      ).rejects.toThrow(/different project/);
+      expect(await readdir(cwd)).toEqual([]);
+    }
     const revision = await Effect.runPromise(JournalService.write(entry, cwd));
     await expect(
       Effect.runPromise(JournalService.updateStep(revision, "commit_lockfile", cwd)),

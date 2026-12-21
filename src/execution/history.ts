@@ -64,7 +64,7 @@ export async function installationCandidates(cwd: string, files: string[], signa
 
 // Resolve the revision once. All subsequent requests use immutable object IDs.
 // No checkout, filters, shell interpolation, submodules or historical plugins.
-async function openTree(cwd: string, revision: string, signal?: AbortSignal, paths = ["."]) {
+async function openTree(cwd: string, revision: string, signal: AbortSignal, paths = ["."]) {
   const git = gitReader(cwd, signal);
   if (!revision.trim() || revision.startsWith("-") || /[\0\n\r]/.test(revision)) throw new Error();
   const commit = (await git("rev-parse", "--verify", "--end-of-options", revision + "^{commit}"))
@@ -86,27 +86,28 @@ async function openTree(cwd: string, revision: string, signal?: AbortSignal, pat
   const key = (file: string) =>
     path.relative(cwd, path.resolve(cwd, file)).split(path.sep).join("/");
   const has = (file: string) => entries.has(key(file));
-  async function read(file: string) {
-    const object = entries.get(key(file));
-    if (!object) throw new Error("Missing file in the installation commit.");
-    return git("cat-file", "blob", object);
-  }
+  // The lookup fiber has already finished. Each blob belongs to its own
+  // reader, which may be interrupted independently of other project work.
+  const read = (file: string) =>
+    Effect.tryPromise({
+      try: (interrupted) => {
+        const object = entries.get(key(file));
+        if (!object) throw new Error("Missing file in the installation commit.");
+        return gitReader(cwd, interrupted)("cat-file", "blob", object);
+      },
+      catch: (cause) =>
+        new FileSystemError({
+          message: cause instanceof Error ? cause.message : "Cannot read historical file.",
+          cause,
+        }),
+    });
   function overlay(live: ProjectFiles): ProjectFiles {
-    const originalFile = (file: string) =>
-      Effect.tryPromise({
-        try: () => read(file),
-        catch: (cause) =>
-          new FileSystemError({
-            message: cause instanceof Error ? cause.message : "Cannot read historical file.",
-            cause,
-          }),
-      });
     return {
-      readConfig: originalFile,
+      readConfig: read,
       existsSync: (file) => has(file) || live.existsSync(file),
       readFile: Effect.fnUntraced(function* (file: string) {
         if (!has(file)) return yield* live.readFile(file);
-        const bytes = yield* originalFile(file);
+        const bytes = yield* read(file);
         if (key(file) !== "components.json") return bytes;
         // Historical settings can affect layout, but only today's project can select hosts.
         const currentBytes = yield* live.readFile(file);
@@ -136,12 +137,18 @@ async function openTree(cwd: string, revision: string, signal?: AbortSignal, pat
     overlay,
     has,
     read,
-    hash: (file: string) =>
-      Effect.tryPromise({
-        try: async () => (has(file) ? computeHash(await read(file)) : null),
-        catch: () =>
-          new ValidationError({ message: "Cannot read the original Git blob for " + file + "." }),
-      }),
+    hash: (file: string): Effect.Effect<string | null, ValidationError> =>
+      has(file)
+        ? read(file).pipe(
+            Effect.map(computeHash),
+            Effect.mapError(
+              () =>
+                new ValidationError({
+                  message: "Cannot read the original Git blob for " + file + ".",
+                }),
+            ),
+          )
+        : Effect.succeed(null),
   };
 }
 
@@ -149,16 +156,16 @@ export type InstallationHistory = Awaited<ReturnType<typeof openTree>>;
 
 // Inspect only the two paths a teammate needs for the base report. A missing
 // repository or unavailable history must never imply that the files match.
-export const baseHistory = (cwd: string, signal?: AbortSignal) =>
-  Effect.tryPromise(() => openTree(cwd, "HEAD", signal, [LOCKFILE_NAME, BASE_DIRECTORY])).pipe(
-    Effect.orElseSucceed(() => undefined),
-  );
+export const baseHistory = (cwd: string) =>
+  Effect.tryPromise((signal) =>
+    openTree(cwd, "HEAD", signal, [LOCKFILE_NAME, BASE_DIRECTORY]),
+  ).pipe(Effect.orElseSucceed(() => undefined));
 
-export const installationHistory = (cwd: string, revision?: string, signal?: AbortSignal) =>
+export const installationHistory = (cwd: string, revision?: string) =>
   revision === undefined
     ? Effect.succeed(undefined)
     : Effect.tryPromise({
-        try: () => openTree(cwd, revision, signal),
+        try: (signal) => openTree(cwd, revision, signal),
         catch: () =>
           new ValidationError({
             message:

@@ -10,14 +10,14 @@ import { PromptPort } from "@/interfaces/prompt/port.js";
 import { countLabel, terminalField } from "@/interfaces/terminal.js";
 export const confirmTracking = ({ flags: { yes } }: TrackIntent, pending: TrackingPlan) =>
   Effect.gen(function* () {
-    const { result, next, changes } = pending;
+    const { result } = pending;
     const prompt = yield* PromptPort;
     if (result.status === "unverified")
       return yield* new ValidationError({
         message:
           "Could not verify every original. Supply the installation commit and matching registry files. Nothing was tracked.",
       });
-    if (!next) {
+    if (!pending.next) {
       yield* prompt.info("The selected files are already tracked.");
       return;
     }
@@ -29,7 +29,11 @@ export const confirmTracking = ({ flags: { yes } }: TrackIntent, pending: Tracki
       }))
     )
       return yield* new UserCancelled({ message: "Tracking cancelled." });
-    return () => prompt.success("Tracking " + countLabel(changes.length, "component") + ".");
+    return {
+      pending,
+      success: () =>
+        prompt.success("Tracking " + countLabel(pending.changes.length, "component") + "."),
+    };
   });
 
 export const showTrackingPlan = Effect.fnUntraced(function* (result: TrackingResult) {

@@ -19,7 +19,7 @@ import {
   type ResolvedRegpickConfig,
   type RegpickConfigSchema,
 } from "@/domain/configModel.js";
-import type { PackageExecution as EngineExecution } from "@/engine/executionPlan.js";
+import type { PlannedPackages } from "@/domain/models/plan.js";
 
 import type { ResourceTestCase, testResources } from "@/plugin.js";
 import type { Resource } from "@/domain/resources.js";
@@ -29,9 +29,13 @@ it("keeps all engine kinds represented in the shared conflict report", () => {
   expectTypeOf<ConflictReport["counts"]>().toEqualTypeOf<Readonly<Record<ResourceKind, number>>>();
 });
 
-it("keeps the public and planned package commands mutually assignable", () => {
-  expectTypeOf<PackageExecution>().toExtend<EngineExecution>();
-  expectTypeOf<EngineExecution>().toExtend<PackageExecution>();
+it("exposes validated commands but disallows empty install plans internally", () => {
+  expectTypeOf<PlannedPackages>().toExtend<PackageExecution>();
+  expectTypeOf<{
+    kind: "install";
+    manager: string;
+    commands: [];
+  }>().not.toExtend<PlannedPackages>();
 });
 
 it("matches the public config types to the runtime decoder", () => {

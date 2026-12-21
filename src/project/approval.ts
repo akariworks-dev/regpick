@@ -1,6 +1,6 @@
 import { configIdentity } from "@/configuration/identity.js";
 import type { Removal } from "./remove.js";
-import type { TrackingPlan } from "./track.js";
+import type { ReadyTracking } from "./track.js";
 import type { Operation } from "./contract.js";
 import path from "node:path";
 import { Effect } from "effect";
@@ -9,6 +9,7 @@ import { computeHash } from "@/core/hash.js";
 import type { Snapshot } from "@/domain/changeSet.js";
 import { componentsSource } from "@/domain/namespaces.js";
 import type { UpdateIntent } from "@/domain/models/intent.js";
+import { builtIns } from "@/execution/packageManagers/strategy.js";
 import { FileSystemPort } from "@/execution/fs/port.js";
 import { ConfigTag } from "@/configuration/port.js";
 import { deletionBackups, documentInputs } from "@/engine/executionPlan.js";
@@ -39,6 +40,29 @@ export type ApprovalScope =
   | { kind: "update" }
   | { kind: "add"; skippedInputs: readonly { path: string; before: Snapshot }[] };
 
+export const installationInputs = Effect.fnUntraced(function* ({
+  bases,
+  packages,
+  plan: { cwd },
+  manifest,
+}: Pick<PreparedInstallation, "bases" | "packages" | "plan" | "manifest">) {
+  const fs = yield* FileSystemPort;
+  const hasPackages = packages.dependencies.length + packages.devDependencies.length > 0;
+  const inputs: string[] = [];
+  if (bases.some((change) => change.source === componentsSource))
+    inputs.push("components.json", "tsconfig.json", "tsconfig.app.json", "jsconfig.json");
+  const configFiles: Record<string, string | null> = {};
+  if (hasPackages) {
+    configFiles["package.json"] = manifest.hash;
+    for (const manager of builtIns) inputs.push(...manager.lockfiles);
+  }
+  for (const name of inputs) {
+    const file = path.join(cwd, name);
+    configFiles[name] = (yield* fs.pathExists(file)) ? computeHash(yield* fs.readFile(file)) : null;
+  }
+  return configFiles;
+});
+
 export const installationPlanId = (
   flags: UpdateIntent["flags"],
   pending: PreparedInstallation,
@@ -46,31 +70,11 @@ export const installationPlanId = (
   operation: ApprovalScope,
 ) =>
   Effect.gen(function* () {
-    const { bases, packages, declarations, warnings, executionPlan } = pending;
+    const { bases, packages, manifest, configFiles, warnings, executionPlan } = pending;
     const { cwd } = flags;
     const config = yield* ConfigTag;
     const fs = yield* FileSystemPort;
     const { resolved: root } = yield* fs.inspectPath(cwd);
-    const hasPackages = packages.dependencies.length + packages.devDependencies.length > 0;
-    const inputs: string[] = [];
-    if (bases.some((change) => change.source === componentsSource))
-      inputs.push("components.json", "tsconfig.json", "tsconfig.app.json", "jsconfig.json");
-    if (hasPackages)
-      inputs.push(
-        "package.json",
-        "package-lock.json",
-        "pnpm-lock.yaml",
-        "yarn.lock",
-        "bun.lock",
-        "bun.lockb",
-      );
-    const configFiles: Record<string, string | null> = {};
-    for (const name of inputs) {
-      const file = path.join(cwd, name);
-      configFiles[name] = (yield* fs.pathExists(file))
-        ? computeHash(yield* fs.readFile(file))
-        : null;
-    }
     const files = new Map(
       executionPlan.targets.filter((op) => op.resource === "file").map((op) => [op.id, op]),
     );
@@ -117,7 +121,7 @@ export const installationPlanId = (
         overwrite: !!flags.overwrite,
         saveBase: executionPlan.saveBase,
         portable: !!flags.portable,
-        skipPackages: !!flags.offline && hasPackages,
+        skipPackages: executionPlan.packages.kind === "offline",
         registry: flags.registry ?? null,
         components: [...(flags.components ?? [])].sort(),
         exclude: [...(flags.exclude ?? [])].sort(),
@@ -128,7 +132,7 @@ export const installationPlanId = (
       scope,
       packages,
       warnings,
-      declarations: Object.fromEntries(declarations),
+      declarations: Object.fromEntries(manifest.declarations),
     });
   });
 
@@ -146,7 +150,7 @@ export function removalPlanId(request: Extract<Operation, { kind: "remove" }>, p
 
 export function trackingPlanId(
   request: Extract<Operation, { kind: "track" }>,
-  pending: TrackingPlan,
+  pending: ReadyTracking,
 ) {
   const { result, lockHash, config, candidates } = pending;
   // The resolved Git object ID and local hashes are binding, even when a
@@ -167,8 +171,4 @@ export function trackingPlanId(
       files: files.map(({ path, before, hash }) => ({ path, before, hash })),
     })),
   });
-}
-
-export function matchesPlan(expected: string, planned: object): planned is { planId: string } {
-  return "planId" in planned && planned.planId === expected;
 }

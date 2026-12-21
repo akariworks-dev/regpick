@@ -88,8 +88,8 @@ export const previewInstallation = (
       }),
       ...pending.candidate,
       ...((!typecheck || typecheck.status === "passed") &&
-        "planId" in pending &&
-        pending.planId && { planId: pending.planId }),
+        "stage" in pending &&
+        pending.stage === "reviewed" && { planId: pending.planId }),
       status: changes.length ? "updates_available" : "up_to_date",
       ...data,
     } satisfies PreviewResult;

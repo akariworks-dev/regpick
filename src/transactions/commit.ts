@@ -1,3 +1,4 @@
+import { verifyWriteSession } from "./session.js";
 import { readExpectedLockfile } from "@/execution/lockfile/reader.js";
 import { Effect } from "effect";
 import { randomUUID } from "node:crypto";
@@ -61,12 +62,13 @@ const prepareCommit = Effect.fnUntraced(function* (input: Commit) {
   const { command, cwd, executionPlan } = input;
   const { targets } = executionPlan;
   const deletions = executionPlan.kind === "removal" ? executionPlan.deletions : [];
-  const { backups, snapshots, checked, plannedHashes, hasExternalFiles } = yield* inspectTargets(
-    cwd,
-    targets.map((op) => op.id),
-    Effect.succeed(input.command !== "remove" && input.allowOutside),
-    targets.filter((op) => op.kind === "write"),
-  );
+  const { root, backups, snapshots, checked, plannedHashes, hasExternalFiles } =
+    yield* inspectTargets(
+      cwd,
+      targets.map((op) => op.id),
+      Effect.succeed(input.command !== "remove" && input.allowOutside),
+      targets.filter((op) => op.kind === "write"),
+    );
   for (const target of targets) {
     if (!isDeepStrictEqual(target.before, snapshots.get(target.id)))
       return yield* new ValidationError({
@@ -77,13 +79,21 @@ const prepareCommit = Effect.fnUntraced(function* (input: Commit) {
       });
   }
   const deleted = executionPlan.kind === "removal" ? deletionBackups(executionPlan) : [];
-  return { checked, deletions, backups: [...deleted, ...backups], plannedHashes, hasExternalFiles };
+  return {
+    root,
+    checked,
+    deletions,
+    backups: [...deleted, ...backups],
+    plannedHashes,
+    hasExternalFiles,
+  };
 });
 
 export const commitChanges = Effect.fnUntraced(function* (input: Commit) {
   const { command, cwd, lockHash, next, executionPlan } = input;
+  const verify = verifyWriteSession(cwd);
   const installDependencies = input.command === "remove" ? undefined : input.installDependencies;
-  const { checked, deletions, backups, plannedHashes, hasExternalFiles } =
+  const { root, checked, deletions, backups, plannedHashes, hasExternalFiles } =
     yield* prepareCommit(input);
   const journal = yield* JournalPort;
   const lockfile = yield* LockfileWriter;
@@ -94,6 +104,7 @@ export const commitChanges = Effect.fnUntraced(function* (input: Commit) {
   const afterHash = computeHash(bytes);
   const id = randomUUID();
   // No disk mutations until the journal is durable. A failed operation leaves it for recovery.
+  yield* verify;
   let revision = yield* journal.write(
     {
       id,
@@ -114,10 +125,11 @@ export const commitChanges = Effect.fnUntraced(function* (input: Commit) {
             lockfileBeforeHash: before.hash,
           }),
       lockfileAfterHash: afterHash,
-      lockfilePath: path.join(cwd, LOCKFILE_NAME),
+      lockfilePath: path.join(root, LOCKFILE_NAME),
     },
     cwd,
   );
+  yield* verify;
   yield* writeCheckedFiles(checked, id);
   if (deletions.length) {
     const fs = yield* FileSystemPort;
@@ -128,17 +140,26 @@ export const commitChanges = Effect.fnUntraced(function* (input: Commit) {
       });
   }
   yield* readExpectedLockfile(cwd, before.hash, "writing");
+  yield* verify;
   revision = yield* journal.updateStep(revision, "commit_files", cwd);
   yield* verifyExecutionFiles(cwd, executionPlan);
+  // File verification can outlive the journal revision that authorized publication.
+  yield* journal.verify(revision, cwd);
+  yield* verify;
   yield* lockfile.write(cwd, bytes, before.hash, id);
+  yield* verify;
   revision = yield* journal.updateStep(revision, "commit_lockfile", cwd);
   // An editor or package manager can replace the lockfile after publication.
   // Keep recovery evidence if the published state is no longer present.
   yield* readExpectedLockfile(cwd, afterHash, "writing");
   if (installDependencies) {
+    yield* journal.verify(revision, cwd);
+    yield* verify;
     yield* installDependencies;
+    yield* verify;
     revision = yield* journal.updateStep(revision, "reconcile_deps", cwd);
     yield* readExpectedLockfile(cwd, afterHash, "writing");
   }
+  yield* verify;
   yield* journal.clear(cwd, revision);
 });

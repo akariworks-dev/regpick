@@ -24,7 +24,7 @@ const separator = args.indexOf("--");
 const json = args.slice(0, separator < 0 ? args.length : separator).includes("--json");
 if (json) globalThis.console = new Console(process.stderr);
 
-const run = Effect.fnUntraced(function* (signal: AbortSignal) {
+const run = Effect.fnUntraced(function* () {
   // Read the installed manifest, including after a release-time version bump.
   // This must not depend on the caller's cwd or evaluate project configuration.
   const options = args.filter((arg) => arg !== "--json");
@@ -41,15 +41,15 @@ const run = Effect.fnUntraced(function* (signal: AbortSignal) {
     : args;
   if (selected.length === 1 && selected[0] === "demo") {
     const { demo } = yield* Effect.promise(() => import("./demo.js"));
-    return yield* demo(signal);
+    return yield* demo();
   }
   if (
     guided &&
     (selected[0] === "track" || (selected[0] === "preview" && selected[1] === "track"))
   ) {
     const { guideTracking } = yield* Effect.promise(() => import("./trackGuide.js"));
-    const track = yield* guideTracking(selected, signal);
-    if (track) process.exitCode = yield* runCommand(track, signal);
+    const track = yield* guideTracking(selected);
+    if (track) process.exitCode = yield* runCommand(track);
     return;
   }
   const intent = parseCliArgs(selected, interactive);
@@ -61,7 +61,7 @@ const run = Effect.fnUntraced(function* (signal: AbortSignal) {
   }
   if (intent.command === "review") globalThis.console = new Console(process.stderr);
   else if (!json && intent.command !== "completion") console.log(styleText("cyan", "regpick"));
-  process.exitCode = yield* runCommand(intent, signal);
+  process.exitCode = yield* runCommand(intent);
 });
 
 const controller = new AbortController();
@@ -82,7 +82,7 @@ try {
   const prompts = json ? Layer.succeed(PromptPort, nonInteractive) : createClackPromptLive();
   const { signal } = controller;
   const exit = await Effect.runPromiseExit(
-    run(signal).pipe(Effect.provide(Layer.merge(ProjectLive, prompts))),
+    run().pipe(Effect.provide(Layer.merge(ProjectLive, prompts))),
     { signal },
   );
   if (Exit.isFailure(exit)) {

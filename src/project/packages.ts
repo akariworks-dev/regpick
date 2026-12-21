@@ -1,5 +1,4 @@
 import { Effect } from "effect";
-import { ValidationError } from "@/core/errors.js";
 import type { DependencyPlan } from "@/domain/models/plan.js";
 import { FileSystemPort } from "@/execution/fs/port.js";
 import { resolvePackageManager } from "@/execution/packageManagers/resolver.js";
@@ -21,13 +20,9 @@ export const preparePackages = (
     const manager = yield* resolvePackageManager(
       options.cwd,
       config.install.packageManager,
-      { fs },
-      config,
+      fs,
+      config.plugins,
     );
-    const planned = yield* planInstallCommands(manager, plan, config);
-    if (!planned.length)
-      return yield* new ValidationError({
-        message: "The package manager returned no commands for required packages.",
-      });
-    return { kind: "install", manager, commands: planned } as const;
+    const commands = yield* planInstallCommands(manager, plan);
+    return { kind: "install", manager: manager.name, commands } as const;
   });

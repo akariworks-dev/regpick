@@ -1,3 +1,4 @@
+import { fullProposal } from "@/domain/models/state.js";
 import { expect, it } from "vitest";
 import { ValidationError } from "@/core/errors.js";
 import { computeHash } from "@/core/hash.js";
@@ -39,8 +40,8 @@ const card = {
 };
 const empty = state({});
 const installed = state({ "card#2": card });
-const added = indexResources(empty, installed);
-const removed = indexResources(installed, empty);
+const added = indexResources(fullProposal(empty, installed));
+const removed = indexResources(fullProposal(installed, empty));
 
 it("uses the reviewed merge bytes while keeping the upstream hash and exact owner", () => {
   const mutations = planFileResources(added.files, [candidate]);
@@ -51,7 +52,7 @@ it("uses the reviewed merge bytes while keeping the upstream hash and exact owne
     { ...candidate, file: { ...file, hash: computeHash("different") } },
   ])
     expect(planFileResources(added.files, [invalid])).toBeInstanceOf(ValidationError);
-  const transfer = indexResources(state({ card }), installed);
+  const transfer = indexResources(fullProposal(state({ card }), installed));
   expect(planFileResources(transfer.files, [candidate])).toBeInstanceOf(ValidationError);
 });
 
@@ -76,7 +77,7 @@ it("requires a matching previous owner, no next owner and intact contents for de
   expect(planFileRemoval(added.files, path, candidate.owner, file.hash)).toBeInstanceOf(
     ValidationError,
   );
-  const retained = indexResources(installed, installed);
+  const retained = indexResources(fullProposal(installed));
   expect(planFileRemoval(retained.files, path, candidate.owner, file.hash)).toBeInstanceOf(
     ValidationError,
   );
@@ -134,8 +135,8 @@ it("distinguishes JSON null from deletion and preserves matching pre-existing pr
       button: { name: "button", installedAt: "", files: [], jsonProperties: [property] },
     }),
   };
-  const add = indexResources(empty, installed).properties.values().next().value!;
-  const remove = indexResources(installed, empty).properties.values().next().value!;
+  const add = indexResources(fullProposal(empty, installed)).properties.values().next().value!;
+  const remove = indexResources(fullProposal(installed, empty)).properties.values().next().value!;
   const decide = resourceHandlers["json-property"];
   const local = { raw: "null", value: null };
   expect(decide(add, undefined)).toMatchObject({

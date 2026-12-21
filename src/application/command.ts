@@ -1,5 +1,3 @@
-import type { PreparedInstallation } from "@/workflows/changes.js";
-import { applyOperation, cachePrivateOriginals } from "./apply.js";
 import { Effect } from "effect";
 import type { CommandIntent } from "@/domain/models/intent.js";
 import { rejectPending, withWriteSession } from "@/transactions/session.js";
@@ -38,20 +36,3 @@ export function runWriteCommand<A, E, R>(
     program,
   );
 }
-
-export const applyCommandInstallation = Effect.fnUntraced(function* (
-  intent: Extract<WriteIntent, { command: "add" | "update" }>,
-  review: { pending: PreparedInstallation; autoBase?: boolean; approvePackages: boolean },
-) {
-  const { pending, autoBase, approvePackages } = review;
-  const reviewed = intent.command === "update" && !!intent.flags.expectPlan;
-  yield* applyOperation({
-    kind: intent.command,
-    pending,
-    packages: approvePackages ? "allow" : reviewed ? "deny" : "skip",
-  });
-  if (!autoBase || !pending.plan.mutations.size) return 0;
-  return yield* cachePrivateOriginals(pending).pipe(
-    Effect.catch(() => Effect.succeed("failed" as const)),
-  );
-});

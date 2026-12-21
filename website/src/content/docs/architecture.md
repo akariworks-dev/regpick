@@ -41,9 +41,14 @@ compiler settings.
 
 Built-in readers compose Effect operations directly. Native references and
 namespaced items each allow up to eight concurrent reads per batch. If one
-request fails, Effect interrupts its siblings. The HTTP client combines
-interruption with the command signal and the request timeout. A failed
-request still reports its original registry error.
+request fails, Effect interrupts its siblings. The HTTP client combines the
+individual read's interruption signal with the request timeout. Each Git blob
+read also receives its own signal, so a failed read can cancel the other Git
+processes in that batch while preserving the original error.
+
+Local roster reviews run the preview and doctor checks sequentially in the
+same Effect program. They use the same versioned results as the SDK. Interrupting
+a preview stops the review before the next check or checkout.
 
 The CLI, SDK and plugin test helpers run Effect programs at their entry
 points. The source v1 callback `getText` also returns a Promise, so its
@@ -373,6 +378,12 @@ The component graph answers which components an operation needs. The
 resource index answers who depends on each file, declaration and package.
 For example, updating only `card` may change the shared radius used by
 `button`. Even if `button` is excluded, its requirement still applies.
+
+The dependency graph and the resource index consume the same `StateProposal`.
+It pairs the previous and proposed snapshots with a map keyed by the affected
+owners. Installation maps those keys to component changes and removal maps
+them to the records being removed. Inspection uses the current snapshot on
+both sides and includes every owner.
 
 The internal `Resource` union has four cases. Each records previous and
 proposed requirements with stable lockfile keys, including keys such as
@@ -801,6 +812,9 @@ reported separately.
    Regpick checks ownership across registries and compares requested packages
    with the project's declarations before asking for approval.
 5. **Commit.** After dependency approval, Regpick rechecks package declarations.
+   Before saving originals or writing project files, it compares the configuration
+   files covered by the plan, including the package manifest and manager lockfiles
+   when packages are planned. An edit during confirmation requires a new plan.
    `src/transactions/commit.ts` rechecks the project snapshot, writes
    the journal and backs up existing project files. The file writer checks
    the destination and current hash immediately before replacement. The
@@ -812,6 +826,12 @@ reported separately.
 
 Each file replacement is atomic. The whole operation spans several files and can
 stop between steps. Only one writer per project can run at a time. A concurrent writer fails before reading state. Retry it after the first command finishes. The project lock uses a unique process marker in `.regpick-lock`. A later writer can reclaim it if the local owner is no longer running. A lock from another host requires manual verification. Read-only commands such as `list` leave the journal alone.
+
+After review and at transaction boundaries, Regpick checks the identity of
+the lock directory and its process marker. A copied marker in a replacement
+directory cannot authorize the next step. If verification fails, Regpick
+stops and leaves any pending journal for recovery. These checks do not
+prevent another process from changing files during an individual step.
 
 Regpick publishes new component files, lockfiles and journals with an exclusive
 hard link from a complete temporary file in the same directory. This requires
@@ -846,8 +866,15 @@ and compare the checkout with a verified checkpoint. Retry only after
 reconciling the changed files and lockfile. Regpick skips originals already
 restored on the previous attempt.
 
+A new journal records the lockfile path under the physical project directory.
+Recovery accepts aliases of that directory and stops if the journal belongs
+to another project. Preserve the journal and backups if the original directory
+is unavailable. Moving the journal to a checkout with matching files does
+not authorize rollback there.
+
 Within a running command, Regpick compares the journal ID and a hash of the
-bytes it read or published before advancing a step or starting cleanup.
+bytes it read or published before advancing a step, publishing the lockfile,
+starting package installation or starting cleanup.
 Even a formatting change can stop the command. The hash is held in memory.
 After a restart, the CLI validates the journal on disk and checks it against
 the project. Preserve any journal you suspect was modified for manual review.

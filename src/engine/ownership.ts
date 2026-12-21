@@ -1,5 +1,4 @@
 import { componentsSource } from "@/domain/namespaces.js";
-import type { ProjectState } from "@/domain/models/state.js";
 import type { ResourceIndex } from "@/domain/resources.js";
 import { ValidationError } from "@/core/errors.js";
 
@@ -72,12 +71,7 @@ export type ResourceAccess =
   | "remove"
   | { jsonTargets?: readonly string[]; cssTargets?: readonly string[] };
 
-export function checkResourceAccess(
-  resources: ResourceIndex,
-  previous: ProjectState,
-  proposed: ProjectState,
-  access: ResourceAccess,
-) {
+export function checkResourceAccess(resources: ResourceIndex, access: ResourceAccess) {
   // Inspection and explicit removal rely solely on previously recorded
   // claims. Attaching or updating a registry requires consumer consent.
   if (typeof access === "object") {
@@ -87,10 +81,8 @@ export function checkResourceAccess(
     for (const variable of resources.variables.values()) {
       if (!variable.affected || stylesheets.has(variable.path)) continue;
       if (
-        variable.previous.some(
-          ({ owner }) => previous.components[owner].source !== componentsSource,
-        ) ||
-        variable.next.some(({ owner }) => proposed.components[owner].source !== componentsSource)
+        variable.previous.some(({ source }) => source !== componentsSource) ||
+        variable.next.some(({ source }) => source !== componentsSource)
       )
         return new ValidationError({
           message: `Review ${variable.path} before adding it to install.cssTargets in the project configuration.`,

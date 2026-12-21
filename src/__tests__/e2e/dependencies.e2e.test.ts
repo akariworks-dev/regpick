@@ -53,6 +53,14 @@ describe("package manager integration", () => {
       /plugin not found/,
     ],
     [
+      "empty command list",
+      `export default {plugins: [{
+      type: "package-manager", apiVersion: 1, version: "1", name:"bad", detect: () => true,
+      buildInstallCommands: () => [],
+    }]}`,
+      /Cannot prepare installation commands/,
+    ],
+    [
       "invalid commands",
       `export default {plugins: [{
       type: "package-manager", apiVersion: 1, version: "1", name:"bad", detect: () => true,
@@ -72,6 +80,42 @@ describe("package manager integration", () => {
     await write("regpick.config.mjs", source);
     await expect(install()).rejects.toThrow(failure);
     expect((await readdir(cwd)).sort()).toEqual(["registry.json", "regpick.config.mjs"]);
+  });
+
+  it.each([
+    [
+      "invalid UTF-8",
+      Buffer.concat([Buffer.from('{"name":"'), Buffer.from([0xff]), Buffer.from('"}')]),
+      /Failed to read JSON/,
+    ],
+    [
+      "a manifest edit without dependency changes",
+      Buffer.from('{"scripts":{"prepare":"node -v"}}'),
+      /inputs changed while planning/,
+    ],
+  ] as const)("rejects %s during package command preparation", async (_, bytes, failure) => {
+    // A project plugin can change package.json after configuration and planning.
+    await write(
+      "regpick.config.mjs",
+      `
+      import { writeFileSync } from "node:fs";
+      export default { plugins: [{
+        type: "package-manager", apiVersion: 1, version: "1", name: "test",
+        detect: () => true,
+        buildInstallCommands() {
+          writeFileSync("package.json", Buffer.from(${JSON.stringify([...bytes])}));
+          return [{ command: process.execPath, args: ["-v"] }];
+        }
+      }] };
+    `,
+    );
+    await expect(install()).rejects.toThrow(failure);
+    expect(await readFile(path.join(cwd, "package.json"))).toEqual(bytes);
+    expect((await readdir(cwd)).sort()).toEqual([
+      "package.json",
+      "registry.json",
+      "regpick.config.mjs",
+    ]);
   });
 
   it("rejects command-line options in registry dependencies before writing", async () => {
