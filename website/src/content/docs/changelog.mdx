@@ -1,22 +1,71 @@
 ---
 title: Changelog
-description: Review the changes in Regpick 0.89.0, upgrade older lockfiles and browse previous releases.
+description: Review the changes in Regpick 0.92.2, check lockfile compatibility and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
-## Unreleased
+## Regpick 0.92.2
+
+[Install 0.92.2](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.92.2) · [Compare with 0.89.0](https://github.com/akariworks-dev/regpick/compare/v0.89.0...v0.92.2)
+
+- Regpick checks written files against the reviewed plan before saving the lockfile. If a target changes unexpectedly, preserve the project, journal and backups before [investigating recovery](/architecture/#unsupported-recovery-journal).
+- Recovery checks deletion records against the saved v5 ownership and file hashes. It rejects duplicate or overlapping targets. Recreate approvals after upgrading.
+
+## Regpick 0.92.1
 
 - **Breaking change** — Rename standalone files to `regpick.config.*` and [export plugin modules directly](/configuration_reference/). The `regpick` field in `package.json` remains supported.
 - **Breaking change** — Each v5 component needs an explicit `name`. Regpick stops if the name is missing because the storage key can include a suffix.
 - **Breaking change** — Replace `reviewReadiness` and `ReadinessReport` with `evaluateReadiness` and `ReadinessEvaluation`. Call `renderReadinessMarkdown(report)` for the table.
 - **Breaking change** — The shadcn adapter now applies the same `cn` import rule on install, tracking and update. Items declaring the package keep the import. Other items use the configured utils alias. Tracking results no longer expose `shadcnTransform.cn`.
 
-- **Breaking change** — The development build accepts only lockfile v5, including backups in transaction journals. [Check your project before upgrading](/roadmap/#check-the-lockfile-before-upgrading). A new project starts with v5 automatically.
+## Regpick 0.92.0
+
+- **Breaking change** — Regpick accepts only lockfile v5, including backups in transaction journals. [Check your project before upgrading](/roadmap/#check-the-lockfile-before-upgrading). A new project starts with v5 automatically.
+
+## Regpick 0.91.8
+
+- Regpick checks consent for package installation before writing project files.
+
+## Regpick 0.91.7
+
+- Recovery rechecks project state between rollback steps to detect intervening edits.
+
+## Regpick 0.91.6
+
+- Review checks file counts against the supplied project evidence.
+
+## Regpick 0.91.5
+
+- CLI commands share option validation and render project plans separately from parsing.
+
+## Regpick 0.91.4
+
+- The CLI finalizes interrupted writes through the shared project runtime.
+
+## Regpick 0.91.3
+
+- Registry reads share one implementation and cancellation guards protect writes.
+
+## Regpick 0.91.2
+
+- Rollback validates its targets and checks for changes to the journal.
+
+## Regpick 0.91.1
+
+- The CLI and SDK share installation planning and update conflict review.
+
+## Regpick 0.91.0
+
+- CLI and SDK writes use the same transaction session. Planning now works with installed components independently of the on-disk schema.
+
+## Regpick 0.90.0
+
+- Release checks detect divergent publication history. Internal export checks help identify unused code.
 
 ## Regpick 0.89.0
 
-[Install 0.89.0](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.89.0) · [Compare with 0.78.0](https://github.com/akariworks-dev/regpick/compare/v0.78.0...v0.89.0)
+[npm](https://www.npmjs.com/package/regpick/v/0.89.0) · [Compare with 0.78.0](https://github.com/akariworks-dev/regpick/compare/v0.78.0...v0.89.0)
 
 - **Breaking change** — [Keep one standalone config per directory](/configuration_reference/#migrate-configuration-files). Rename rc and extensionless files before upgrading. Initialization now rechecks the target and its contents before replacing a file.
 
@@ -475,7 +524,7 @@ With the default policy, `add --yes` now stops before writing any file if it fin
 Regpick 0.22.0 can ignore unknown flags. A command with `--dry-run` or `--diff` can still write files in that version.
 :::
 
-Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify the resulting lockfile before moving to Regpick 0.89.0. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
+Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.92.2. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
 
 ## Development build
 
