@@ -5,7 +5,7 @@ Customize a component, preview the next upstream update and choose which edits t
 
 [Documentation](https://akariworks.dev/regpick/) · [Playground](https://akariworks.dev/regpick/playground/) · [AI & Agents](https://akariworks.dev/ai/#regpick-update)
 
-**Unreleased alpha changes.** This checkout requires v5 lockfiles with explicit component names, `regpick.config.*` standalone files and direct plugin exports. Review the [migration notes](website/src/content/docs/changelog.mdx#unreleased) for the updated readiness API and shadcn import rules.
+**Upgrading to 0.92.2.** Regpick requires v5 lockfiles with explicit component names, `regpick.config.*` standalone files and direct plugin exports. Review the [migration notes](website/src/content/docs/changelog.mdx#regpick-0921) for the updated readiness API and shadcn import rules.
 
 ## Installation
 
@@ -17,7 +17,7 @@ npm install --save-dev --save-exact regpick@latest
 npx regpick --version
 ```
 
-**The development build requires lockfile v5.** It also checks lockfile
+**Regpick 0.92.2 requires lockfile v5.** It also checks lockfile
 backups in recovery journals. For other formats, preserve the project and
 use a matching CLI. Finish pending writes with the CLI that started them.
 Never change the version number by hand or delete the lockfile.
