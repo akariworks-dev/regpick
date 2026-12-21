@@ -3,7 +3,7 @@ title: Commands
 description: Find the Regpick command you need, preview changes and check what each flag does.
 ---
 
-:::caution[Use Regpick 0.92.2 for previews]
+:::caution[Use Regpick 0.93.0 for previews]
 [Install it locally](/getting-started/) first. Version 0.22.0 can ignore `--dry-run` and `--diff` and still write files.
 :::
 
@@ -189,7 +189,7 @@ Missing or invalid CI summaries produce a diagnostic on stderr with the row numb
 
 `update --check` returns 1 for a pending update, including a clean merge. Read the file actions to distinguish a proposal from a conflict. With `--json`, `scope.components` and `scope.registries` count the components and registries compared, including selected dependencies. Each shadcn namespace counts separately. An empty selection gives no coverage.
 
-Run `npx regpick doctor` to check the local project even when the registry has no changes. Add [`--bases`](/preview/#check-merge-bases-in-another-checkout) to see which originals are available in this checkout and in Git HEAD. The [CI examples](https://github.com/akariworks-dev/regpick/tree/v0.92.2/examples/ci) require both checks. For an unpublished candidate, [compare external revisions](/preview/#compare-external-revisions) even when every project is current.
+Run `npx regpick doctor` to check the local project even when the registry has no changes. Add [`--bases`](/preview/#check-merge-bases-in-another-checkout) to see which originals are available in this checkout and in Git HEAD. The [CI examples](https://github.com/akariworks-dev/regpick/tree/v0.93.0/examples/ci) require both checks. For an unpublished candidate, [compare external revisions](/preview/#compare-external-revisions) even when every project is current.
 
 <details>
 <summary>Explain the origin of an update</summary>
@@ -312,7 +312,7 @@ Updates include required components, even through unchanged ones. Repeat `--excl
 
 ### Verify a dependency kept by an exclusion
 
-In Regpick 0.92.2, a changed component can use an installed dependency only if Regpick can follow its recorded requirements. An explicit `registryDependencies: []` confirms that the component needs no other registry items. An omitted list leaves that question open, even in a v5 lockfile.
+In Regpick 0.93.0, a changed component can use an installed dependency only if Regpick can follow its recorded requirements. An explicit `registryDependencies: []` confirms that the component needs no other registry items. An omitted list leaves that question open, even in a v5 lockfile.
 
 Suppose `button` needs `label`, and the installed `label` needs `text`. You want to keep your current `label`. If the lockfile has no dependency list for `text`, the first preview below stops before writing anything.
 
@@ -327,9 +327,9 @@ In JSON previews, inspect `error.details.unverifiedComponents`. A named source i
 
 ### Older lockfiles and duplicate names
 
-Regpick 0.92.2 [requires a v5 lockfile](/roadmap/#check-the-lockfile-before-upgrading) for existing projects. Components with the same name from different registries need separate target files. The first entry keeps its key. Later ones may use a suffix like `button#2`.
+Regpick 0.93.0 [requires a v5 lockfile](/roadmap/#check-the-lockfile-before-upgrading) for existing projects. Components with the same name from different registries need separate target files. The first entry keeps its key. Later ones may use a suffix like `button#2`.
 
-In Regpick 0.92.2, two entries for the same component in the same registry stop planning. For example, `button` and `button#2` conflict if both name `button` and point to `ui.json` and `./ui.json`. Regpick resolves local paths from the project directory and compares URL strings exactly. Regpick 0.92.2 requires an explicit component `name` in every v5 entry. A storage key such as `button#2` may include a suffix. If the name is missing, preserve the project files and recover the original record from a trusted checkpoint.
+In Regpick 0.93.0, two entries for the same component in the same registry stop planning. For example, `button` and `button#2` conflict if both name `button` and point to `ui.json` and `./ui.json`. Regpick resolves local paths from the project directory and compares URL strings exactly. Regpick 0.93.0 requires an explicit component `name` in every v5 entry. A storage key such as `button#2` may include a suffix. If the name is missing, preserve the project files and recover the original record from a trusted checkpoint.
 
 If you see `Duplicate component identity`, save a copy of the project and compare both keys with a known good commit. Check the registry, tracked paths and shared CSS or JSON claims before repairing a merge. The suffix alone cannot tell you which record to keep. Run `regpick status` and `regpick update --diff` after the repair.
 
@@ -337,7 +337,7 @@ The first update may record missing dependency information even when files haven
 
 ### Check proposed TypeScript changes
 
-Regpick 0.47.0 and later can check changes directly. For earlier releases, use the [standalone CI script](https://github.com/akariworks-dev/regpick/tree/v0.92.2/examples/ci#check-proposed-typescript-in-memory).
+Regpick 0.47.0 and later can check changes directly. For earlier releases, use the [standalone CI script](https://github.com/akariworks-dev/regpick/tree/v0.93.0/examples/ci#check-proposed-typescript-in-memory).
 
 ```bash frame=none wrap
 npx regpick add ./catalog button --typecheck
@@ -346,7 +346,7 @@ npx regpick update --merge --typecheck --tsconfig tsconfig.app.json --json
 
 Use this option only in trusted projects. It loads the project's installed TypeScript and checks existing callers against the planned files in memory, including merged edits. It always previews, even with `--yes`. The default is `tsconfig.json`. Choose one project-relative config without project references.
 
-Read `typecheck.status` in JSON. Both `failed` (compiler diagnostics) and `incomplete` (for example, conflicts or pending package installs) exit 1. A clean check reports `passed`. When tracked components are already current, `no_changes` means compilation was skipped. Use the result schema shipped with 0.92.2 for these previews. Existing errors count. CSS is ignored. Run the application build and tests separately.
+Read `typecheck.status` in JSON. Both `failed` (compiler diagnostics) and `incomplete` (for example, conflicts or pending package installs) exit 1. A clean check reports `passed`. When tracked components are already current, `no_changes` means compilation was skipped. Use the result schema shipped with 0.93.0 for these previews. Existing errors count. CSS is ignored. Run the application build and tests separately.
 
 ## Shared CSS variables
 
@@ -967,7 +967,7 @@ for proposed releases. It returns a read-only update result without an applicabl
 
 ## Choose a review summary
 
-In Regpick 0.92.2, choose the exporter by the decision your CI job needs to make. Summary versions are independent of CLI JSON `schemaVersion`.
+In Regpick 0.93.0, choose the exporter by the decision your CI job needs to make. Summary versions are independent of CLI JSON `schemaVersion`.
 
 | Goal | Export from each project | Collect in CI |
 | --- | --- | --- |

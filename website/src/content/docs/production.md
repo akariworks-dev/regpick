@@ -3,7 +3,7 @@ title: Roll out Regpick to a team
 description: Adopt an existing component, rehearse shared ownership, check a private release in CI and restore a verified checkpoint.
 ---
 
-Start with one application and a component whose local behavior you can test. This guide uses Regpick 0.92.2 and npm. Run commands in the package that owns the components. In a workspace, run dependency installation where the package manager keeps its lockfile.
+Start with one application and a component whose local behavior you can test. This guide uses Regpick 0.93.0 and npm. Run commands in the package that owns the components. In a workspace, run dependency installation where the package manager keeps its lockfile.
 
 ## Establish a checkpoint
 
@@ -19,6 +19,8 @@ Start with one application and a component whose local behavior you can test. Th
 | New private registry | [Validate the built items](/registry_format/#try-a-built-registry), review the target paths and choose a pilot item. Keep credentials outside manifests and reports. |
 
 For a shared checkout, review the contents and redistribution rights of originals before choosing `--portable`. Commit the required originals with the lockfile. [Check them in a fresh clone](/preview/#check-merge-bases-in-another-checkout) where the author's private cache is unavailable.
+
+If a package input changes during confirmation, inspect the manifest and lockfile diffs before approving a fresh plan. If Regpick cannot verify the project lock, check for another writer before retrying. Keep any recovery journal and backups in the original checkout.
 
 ## Rehearse shared ownership
 
@@ -60,7 +62,7 @@ npx regpick remove card --yes
 | Remove button | v5 | Card still owns the radius. |
 | Remove card | v5 | The managed radius disappears. The original density and utility remain. |
 
-Upgrade all writers and CI jobs together. Resolve pending operations with the original CLI first. [Check the lockfile](/roadmap/#check-the-lockfile-before-upgrading) before switching. Regpick 0.92.2 requires v5. Recreate approvals after switching versions or reformatting the lockfile. [Review the format and resource identities](/roadmap/#review-the-lockfile-diff) after an applied change. Moving a pointer can orphan custom annotations. Save those separately before moving it.
+Upgrade all writers and CI jobs together. Resolve pending operations with the original CLI first. [Check the lockfile](/roadmap/#check-the-lockfile-before-upgrading) before switching. Regpick 0.93.0 requires v5. Recreate approvals after switching versions or reformatting the lockfile. [Review the format and resource identities](/roadmap/#review-the-lockfile-diff) after an applied change. Moving a pointer can orphan custom annotations. Save those separately before moving it.
 
 ## Review a private release across applications
 
