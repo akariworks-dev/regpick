@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.92.2](https://github.com/akariworks-dev/regpick/compare/v0.92.1...v0.92.2) (2026-12-21)
+
+### Bug Fixes
+
+* **transactions:** verify project writes and recovery evidence against reviewed plans ([3792190](https://github.com/akariworks-dev/regpick/commit/3792190893d6bf0cce095e0d824a8f4fa305fd98))
+
 ## [0.92.1](https://github.com/akariworks-dev/regpick/compare/v0.92.0...v0.92.1) (2026-12-17)
 
 ### Code Refactoring
