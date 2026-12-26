@@ -114,10 +114,22 @@ The three models in `verification/models` explore separate finite state graphs.
   A child process runs `init` while the parent holds the project lock and
   tries again after release. The parent then reacquires the lock and tries
   to write against its old snapshot. The child's edit must survive.
+  The runner also replays all eight combinations of a pending journal,
+  changed lockfile bytes and a local edit before admission for `add`,
+  `track`, `update` and `remove`. It checks the public writer's receipt and
+  project files in 32 temporary projects with separate private caches.
+  A pending journal takes precedence over a stale approval.
 - **Ownership.** The removal planner checks a single whole file. For a CSS
   variable or JSON property, two owners release the same member in sequence.
   The model uses decisions from the resource engine and explores edits,
   formatting changes, missing values and an explicit choice to keep local work.
+  The runner follows the graph through 66 offline projects using `openProject`
+  and `openWriter`. For each document type it installs two owners of a new or
+  pre-existing value and exercises all four local states at both removals.
+  It compares the preview, exact document bytes and remaining lockfile claims
+  after each step. A competing plan made before the first removal must return
+  `stale` without changing the project. Two more paths resolve a conflict with
+  `local`, restore the upstream value and check that the final removal keeps it.
   For file updates, two lockfile keys share one display name. The model checks
   that a second owner can claim the path only after a separate release and
   rejects two logical names for the same physical file in a single update.
@@ -132,6 +144,8 @@ tests for actual CLI operations, path handling and failure injection.
 The runner prints the action sequence and state values for an unexpected
 invariant violation. Reproduce the sequence with the corresponding model
 name and add a regression test against the affected service or CLI command.
+An `SDK diverged` error identifies the operation and review conditions or the
+document type, ownership and local changes. The nested error shows the failed check.
 A line starting with `Control caught` reports an expected violation. Each
 invariant must catch its own deliberate fault in an in-memory copy of the
 transaction policy or probe results. No source file is modified.
