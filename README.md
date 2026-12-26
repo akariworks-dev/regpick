@@ -9,9 +9,12 @@ Customize a component, preview the next upstream update and choose which edits t
 
 ## Installation
 
-Use Node.js 22.13.0 or newer. To try [Regpick from npm](https://www.npmjs.com/package/regpick)
+Use Node.js 24 or newer. To try [Regpick from npm](https://www.npmjs.com/package/regpick)
 without adding it to your project, use `npx regpick@latest`. npm downloads
 the CLI and its dependencies to its own cache on first use.
+
+Check `node --version` in your terminal and CI before upgrading. If you still
+use Node.js 22.13 or later in the 22.x line, pin `regpick@0.95.0` until you upgrade.
 
 To pin the CLI as a development dependency, run the following in a project
 with a `package.json`.

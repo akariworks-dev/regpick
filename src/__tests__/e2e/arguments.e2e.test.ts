@@ -15,7 +15,7 @@ describe("argument validation before side effects", () => {
       [
         "--input-type=module",
         "-e",
-        `Object.defineProperty(process.versions, "node", { value: "22.12.0" });
+        `Object.defineProperty(process.versions, "node", { value: "22.24.0" });
        await import("node:url").then(({pathToFileURL}) => import(pathToFileURL(process.argv[1])));`,
         cli,
         "init",
@@ -24,7 +24,7 @@ describe("argument validation before side effects", () => {
       { cwd: project.cwd, reject: false },
     );
     expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("Regpick requires Node.js >=22.13.0. Detected 22.12.0.");
+    expect(result.stderr).toContain("Regpick requires Node.js >=24.0.0. Detected 22.24.0.");
     expect(await files()).toEqual([]);
   });
 

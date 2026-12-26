@@ -1,7 +1,7 @@
 # Jeden promień w JSON i CSS
 
-Przykład wymaga Regpick od wersji 0.44.0 i Node.js od 22.13. Funkcja
-`defineResource` jest eksperymentalna.
+Uruchom przykład w Node.js 24. Poniższe polecenia korzystają z Regpick 0.45.1.
+Funkcja `defineResource` jest eksperymentalna.
 
 Projekt włącza [lokalną wtyczkę](radius.mjs) i wskazuje po jednym dozwolonym
 pliku w [konfiguracji](regpick.config.json). Wtyczka przyjmuje liczbę całkowitą

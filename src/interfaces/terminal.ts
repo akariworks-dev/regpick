@@ -1,7 +1,6 @@
 import ansiRegex from "ansi-regex";
 
-// Node 20 and 22's built-in stripper can also consume visible text between
-// a color sequence and a later bell. Use the same parser on all runtimes.
+// Node's stripVTControlCharacters leaves the payload of 8-bit OSC sequences.
 const ansi = ansiRegex();
 
 // Only clean text at the terminal boundary. JSON, file contents and the
