@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.96.2](https://github.com/akariworks-dev/regpick/compare/v0.96.1...v0.96.2) (2026-12-26)
+
+### Documentation
+
+* pin Regpick 0.96.1 and explain what npx downloads ([1e58b50](https://github.com/akariworks-dev/regpick/commit/1e58b50b67b184322bc31f83da0c2645efe8fc8b))
+
+### Tests
+
+* check Regpick write protocols with TLA-ts ([22911cf](https://github.com/akariworks-dev/regpick/commit/22911cf82dda8634a964e2b6c7310b18b418ce37))
+
 ## [0.96.1](https://github.com/akariworks-dev/regpick/compare/v0.96.0...v0.96.1) (2026-12-26)
 
 ### Documentation
