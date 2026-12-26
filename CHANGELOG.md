@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.96.7](https://github.com/akariworks-dev/regpick/compare/v0.96.6...v0.96.7) (2026-12-26)
+
+### Bug Fixes
+
+* drop rejected dependencies from individual and grouped updates ([79352c0](https://github.com/akariworks-dev/regpick/commit/79352c03b677f951723caccea66353fa8fdb4786))
+* guard file writes and recovery against journal and lockfile edits ([cc357be](https://github.com/akariworks-dev/regpick/commit/cc357bed0d4b0b66685013d6ec0b1198723d2c03))
+* keep skipped files excluded across registry revisions ([66c0074](https://github.com/akariworks-dev/regpick/commit/66c0074cca38f215a87c9f01e8417c16bd1dc35b))
+
+### Documentation
+
+* explain skipped files, grouped decisions and transaction checks ([9c80330](https://github.com/akariworks-dev/regpick/commit/9c803302e7508cb159e7a95b8bb733fc6ab80c38))
+* pin Regpick 0.96.6 and explain optional dependency overrides ([2e6b608](https://github.com/akariworks-dev/regpick/commit/2e6b60887ea0dc96e25456da63d8ccb16356b744))
+
+### Tests
+
+* model shared package requirements and replay changes in the SDK ([05226ab](https://github.com/akariworks-dev/regpick/commit/05226ab8c33cbde351c17ac0d14dc157d4c303d3))
+* model skipped paths and review choices with TLA-ts ([496a1f6](https://github.com/akariworks-dev/regpick/commit/496a1f6f071ce4d5c23bce29cd6ea06ce188374e))
+
 ## [0.96.6](https://github.com/akariworks-dev/regpick/compare/v0.96.5...v0.96.6) (2026-12-26)
 
 ### Bug Fixes
