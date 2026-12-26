@@ -665,8 +665,11 @@ async function testResourcePlugin() {
   assert.equal(JSON.parse(await read("tokens.json")).theme.radius, 8);
   assert.match(await read("theme.css"), /--radius: 8px;/);
   const registry = await readJson(path.join(cwd, "registry.json"));
-  for (const item of registry.items) item.resources[0].value = 12;
-  await writeJson(path.join(cwd, "registry.json"), registry);
+  const setRadius = (value) => {
+    for (const item of registry.items) item.resources[0].value = value;
+    return writeJson(path.join(cwd, "registry.json"), registry);
+  };
+  await setRadius(12);
   const plan = JSON.parse(
     (await cli("update", "--offline", "--diff", "--explain", "--json")).stdout,
   );
@@ -691,12 +694,57 @@ async function testResourcePlugin() {
   assert.equal(plan.jsonProperties[0].action, "replace");
   assert.equal(plan.cssVariables[0].action, "replace");
   await cli("update", "--offline", "--yes", "--expect-plan", plan.planId);
-  assert.equal(JSON.parse(await read("tokens.json")).theme.radius, 12);
-  assert.match(await read("theme.css"), /--radius: 12px;/);
+  const updatedJson = await read("tokens.json");
+  const updatedCss = await read("theme.css");
+  assert.equal(JSON.parse(updatedJson).theme.radius, 12);
+  assert.match(updatedCss, /--radius: 12px;/);
   await cli("remove", "card", "button", "--yes");
   assert.equal(await read("tokens.json"), json);
   assert.equal(await read("theme.css"), css);
   console.log("Verified a v2 resource plugin across validation, add, approved update and removal.");
+
+  // Repeat with three owners. Locally remove both members, then ask the
+  // installed SDK to restore only CSS. The CLI must honor that decision
+  // even if the user later restores the exact upstream JSON bytes.
+  registry.items.push({ ...registry.items[0], name: "tile" });
+  await setRadius(8);
+  await cli("add", "./registry.json", "--all", "--yes", "--offline");
+  await writeFile(path.join(cwd, "tokens.json"), json);
+  await writeFile(path.join(cwd, "theme.css"), css);
+  await setRadius(12);
+  await execa(process.execPath, ["--input-type=module"], {
+    cwd,
+    input: `
+      import assert from "node:assert/strict";
+      import { openProject } from "regpick";
+      import { openWriter } from "regpick/write";
+      const project = openProject({ offline: true });
+      const draft = await project.plan({ kind: "update", reviewDocuments: true });
+      assert.equal(draft.status, "needs_decision", JSON.stringify(draft));
+      const questions = draft.documents;
+      assert.deepEqual(questions.map(q => q.conflict.kind).sort(), ["css-variable", "json-property"]);
+      for (const q of questions)
+        assert.deepEqual(q.owners.map(o => o.owner).sort(), ["button", "card", "tile"]);
+      const answers = questions.map(({ id, conflict }) => ({
+        id, choice: conflict.kind === "css-variable" ? "registry" : "local"
+      }));
+      const plan = await project.resolve(draft, answers);
+      assert.equal(plan.status, "ready", JSON.stringify(plan));
+      const writer = openWriter({ offline: true });
+      const receipt = await writer.apply(plan.ref, { project: true, packages: "deny" });
+      assert.equal(receipt.status, "applied", JSON.stringify(receipt));
+    `,
+  });
+  assert.equal(await read("tokens.json"), json);
+  assert.equal(await read("theme.css"), updatedCss);
+  await writeFile(path.join(cwd, "tokens.json"), updatedJson);
+  await cli("remove", "card", "button", "--yes");
+  assert.equal(await read("tokens.json"), updatedJson);
+  assert.equal(await read("theme.css"), updatedCss);
+  await cli("remove", "tile", "--yes");
+  assert.equal(await read("tokens.json"), updatedJson);
+  assert.equal(await read("theme.css"), css);
+  console.log("Verified a local deletion and independent CSS restoration across three owners.");
 }
 
 async function testManager(manager) {
