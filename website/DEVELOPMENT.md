@@ -80,6 +80,60 @@ The release command also runs `npm run test:package` with npm after setting
 the new version and before publishing. A failed installation, type check
 or CLI test stops the release.
 
+## Check the write protocols
+
+After `npm ci`, run the bounded [TLA-ts](https://github.com/aidenybai/tla-ts)
+checks from the repository root. They run offline without a build, Java or a
+solver. The Node 24 CLI job runs them on pull requests and pushes to `main`.
+
+```bash
+npm run verify:formal
+npm run verify:formal -- transaction
+npm run verify:formal -- write-session ownership
+```
+
+The three models in `verification/models` explore separate finite state graphs.
+
+- **Transaction.** One installation replaces a file, creates another and can
+  request dependencies. The model imports `src/domain/transaction.ts` and
+  separates each write from its journal marker. Crashes can interrupt commit
+  or recovery. From every interrupted state, following recovery alone must
+  reach cleanup. The runner recreates each state in temporary projects with
+  and without a previous lockfile, runs real recovery twice and compares the
+  files, lockfile, journal cleanup and dependency warnings with the model.
+  It also checks that a local edit to a file awaiting restoration stops rollback.
+- **Write session.** A reviewed writer and a contender exercise pending journals,
+  changed lockfile bytes, local edits, marker loss and lock replacement.
+  The runner measures the guards in a temporary project and passes their
+  outcomes to the model. The model explores orderings at guard boundaries.
+- **Ownership.** The removal planner checks a single whole file. For a CSS
+  variable or JSON property, two owners release the same member in sequence.
+  The model uses decisions from the resource engine and explores edits,
+  formatting changes, missing values and an explicit choice to keep local work.
+
+These checks cover the listed inputs and transition boundaries. Filesystem
+calls within a transition, arbitrary process schedules, package manager
+effects and other project sizes remain outside the models. Keep the end-to-end
+tests for actual CLI operations, path handling and failure injection.
+
+### Investigate a failed check
+
+The runner prints the action sequence and state values for an unexpected
+invariant violation. Reproduce the sequence with the corresponding model
+name and add a regression test against the affected service or CLI command.
+A line starting with `Control caught` reports an expected violation. Each
+invariant must catch its own deliberate fault in an in-memory copy of the
+transaction policy or probe results. No source file is modified.
+
+When changing a model, review the action arguments, minimum state count,
+required reachable states and control faults in `verification/verify.ts`.
+Use literal unions or booleans for action parameters so the checker enumerates
+the intended values. The runner rejects missing actions, skipped exports,
+unexpected constraints, warnings and unfinished searches. It also checks the
+`notes` and `exportCounts` diagnostics exposed at runtime by the pinned
+`tla` version. Recheck those fields when upgrading. Run the npm script to
+include the probes, coverage checks, disk replay and controls.
+
 ## Verify a release
 
 After publication a separate read-only job checks out the released commit,
