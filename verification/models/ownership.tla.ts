@@ -2,7 +2,7 @@ import { ownership } from "../probes/ownership.js";
 
 // Whole files have one possible owner. Shared members start with two.
 // Removing the first owner must carry the management bit to the survivor.
-let resource: "none" | "file" | "css" | "json" = "none";
+let resource: "none" | "file" | "css" | "json" | "update" = "none";
 let owners = 0;
 let local: "clean" | "edited" | "formatted" | "missing" = "clean";
 let managed = false;
@@ -21,6 +21,40 @@ type Evidence =
   | "duplicate"
   | "unaffected";
 let fileEvidence: Evidence = "clean";
+
+type Owner = "none" | "first" | "second";
+type Request = Owner | "alias";
+let holder: Owner = "none";
+let before: Owner = "none";
+let released: Owner = "none";
+let requested: Request = "none";
+let accepted = false;
+
+// A rejected proposal leaves the current owner in place. Switching
+// components is legal only through an intervening committed release.
+export function updateFile(target: Request) {
+  if (resource !== "none" && resource !== "update") return;
+  if (holder === "none" && (target === "none" || target === "alias")) return;
+  resource = "update";
+  before = holder;
+  requested = target;
+  accepted = ownership.updates[holder][target];
+  if (!accepted || target === "alias") return;
+  if (target === "none") released = holder;
+  holder = target;
+}
+
+function permitted() {
+  return (
+    requested !== "alias" && (before === "none" || requested === "none" || requested === before)
+  );
+}
+
+export const noImplicitTransfer = () => (accepted ? permitted() : holder === before);
+export const validUpdateAccepted = () =>
+  resource !== "update" ||
+  !permitted() ||
+  (accepted && holder === requested && (requested !== "none" || released === before));
 
 export function removeFile(evidence: Evidence) {
   if (resource !== "none") return;
@@ -41,13 +75,13 @@ export function change(text: "clean" | "edited" | "formatted" | "missing") {
 }
 
 export function keepLocal() {
-  if (owners !== 1 || local !== "edited" || resource === "none" || resource === "file") return;
+  if (owners !== 1 || local !== "edited" || (resource !== "css" && resource !== "json")) return;
   managed = ownership[resource].keepLocal;
   projectOwned = true;
 }
 
 export function release() {
-  if (!owners || resource === "none" || resource === "file") return;
+  if (!owners || (resource !== "css" && resource !== "json")) return;
   const policy = ownership[resource][managed ? "managed" : "unmanaged"];
   const decision = policy[owners === 2 ? "shared" : "last"][local];
   deleted = decision.action === "delete";
@@ -69,8 +103,7 @@ export const retainedMemberSurvives = () => !deleted || owners === 0;
 export const localMemberSurvives = () => !deleted || (!projectOwned && local === "clean");
 export const managementStaysReleased = () => !projectOwned || !managed;
 export const intactLastMemberRemoved = () =>
-  resource === "none" ||
-  resource === "file" ||
+  (resource !== "css" && resource !== "json") ||
   owners > 0 ||
   projectOwned ||
   local !== "clean" ||

@@ -23,6 +23,7 @@ import {
   verifyIdleSession,
   withWriteSession,
 } from "../../src/transactions/session.js";
+import { initProject } from "./cli.js";
 
 // Observe the real Effect services on a disposable project. A different failure
 // (permissions, I/O, etc.) is a broken probe, never evidence of a safe rejection.
@@ -110,4 +111,52 @@ async function observe() {
   }
 }
 
-export const session = await observe();
+// The parent holds the lock until the child exits. No sleep or process
+// scheduling assumptions are needed to force an overlapping writer.
+async function observeHandoff() {
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), "regpick-handoff-")));
+  const file = join(cwd, "regpick.config.json");
+  const original = "{}";
+  try {
+    await writeFile(file, original);
+    const first = await Effect.runPromise(
+      withWriteSession(
+        cwd,
+        rejectPending,
+        Effect.promise(() => initProject(cwd)),
+      ).pipe(Effect.provide(NodeFileSystemLive), Effect.provide(LockfileReaderLive)),
+    );
+    if (first.exitCode !== 0) {
+      assert.equal(first.exitCode, 1, first.stderr);
+      assert.match(first.stderr + first.stdout, /another regpick operation is active/i);
+      assert.equal(await readFile(file, "utf8"), original);
+    }
+
+    // The identical command must succeed after release. Reacquiring the
+    // project lock does not renew the parent's old approval.
+    const second = await initProject(cwd);
+    assert.equal(second.exitCode, 0, second.stderr);
+    const fresh = await readFile(file, "utf8");
+    assert.notEqual(fresh, original);
+    const retry = Effect.gen(function* () {
+      const writer = yield* ProjectWriter;
+      return yield* allowed(
+        writer.writeFile(file, "stale", { expectedHash: computeHash(original) }),
+        /target changed/i,
+      );
+    });
+    const staleAfterPeer = await Effect.runPromise(
+      withWriteSession(cwd, rejectPending, retry).pipe(
+        Effect.provide(NodeFileSystemLive),
+        Effect.provide(LockfileReaderLive),
+      ),
+    );
+    if (!staleAfterPeer) assert.equal(await readFile(file, "utf8"), fresh);
+    assert.deepEqual(await readdir(cwd), ["regpick.config.json"]);
+    return { peerEntered: first.exitCode === 0, peerWrote: fresh !== original, staleAfterPeer };
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+export const session = { ...(await observe()), ...(await observeHandoff()) };

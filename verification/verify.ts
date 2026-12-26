@@ -63,9 +63,11 @@ async function writeSession(): Promise<Model> {
       "loseLock(TRUE)",
       "loseLock(FALSE)",
       "compete",
+      "pause",
+      "retry",
       "publish",
     ],
-    minStates: 30,
+    minStates: 33,
     witnesses: [
       { stage: "published", lock: "original" },
       { stage: "blocked", pending: true, revised: false },
@@ -74,6 +76,7 @@ async function writeSession(): Promise<Model> {
       { stage: "blocked", lock: "lostMarker", edited: false },
       { stage: "blocked", lock: "vacant", edited: false },
       { stage: "blocked", lock: "replacement", contender: true, edited: false },
+      { stage: "blocked", lock: "original", peerWrote: true },
     ],
     controls: {
       exclusiveSession: guards((s) => {
@@ -90,6 +93,9 @@ async function writeSession(): Promise<Model> {
       }),
       approvedBytesOnly: guards((s) => {
         s.stale = true;
+      }),
+      peerWriteSurvives: guards((s) => {
+        s.staleAfterPeer = true;
       }),
     },
   };
@@ -116,6 +122,7 @@ async function ownership(): Promise<Model> {
         "duplicate",
         "unaffected",
       ].map((kind) => `removeFile("${kind}")`),
+      ...["none", "first", "second", "alias"].map((key) => `updateFile("${key}")`),
       'share("css",TRUE)',
       'share("css",FALSE)',
       'share("json",TRUE)',
@@ -124,10 +131,14 @@ async function ownership(): Promise<Model> {
       "keepLocal",
       "release",
     ],
-    minStates: 60,
+    minStates: 86,
     witnesses: [
       { resource: "file", fileEvidence: "clean" },
       { resource: "file", fileEvidence: "edited" },
+      { before: "first", requested: "second", holder: "first", accepted: false },
+      { before: "second", requested: "alias", holder: "second", accepted: false },
+      { before: "second", requested: "second", holder: "second", accepted: true },
+      { before: "none", released: "first", holder: "second", accepted: true },
       ...["css", "json"].flatMap((resource): Model["witnesses"] => [
         { resource, owners: 1, managed: true },
         { resource, owners: 0, deleted: true },
@@ -138,6 +149,12 @@ async function ownership(): Promise<Model> {
     controls: {
       verifiedFileOnly: decisions((o) => {
         o.file.edited = "delete";
+      }),
+      noImplicitTransfer: decisions((o) => {
+        o.updates.first.second = true;
+      }),
+      validUpdateAccepted: decisions((o) => {
+        o.updates.second.second = false;
       }),
       retainedMemberSurvives: decisions((o) => {
         o.css.managed.shared.clean.action = "delete";

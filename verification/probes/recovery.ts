@@ -10,14 +10,15 @@ import type { JournalEntry } from "../../src/adapters/journal/schema.js";
 import { LockfileReaderLive } from "../../src/adapters/lockfile/reader.js";
 import { LOCKFILE_VERSION } from "../../src/adapters/lockfile/schema.js";
 import { computeHash } from "../../src/core/hash.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "../../src/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "../../src/domain/models/state.js";
 import { transactionSteps } from "../../src/domain/transaction.js";
 import { withWriteSession } from "../../src/transactions/session.js";
 import type { State, Step } from "../check.js";
+import { initProject } from "./cli.js";
 
 // Materialize one interrupted state with real backup bytes. Exercise both
 // branches of lockfile recovery for the same abstract "before" bit.
-async function replay(start: State, end: State, absent: boolean) {
+async function replay(start: State, end: State, absent: boolean, stops: State[] = []) {
   const lastCompletedStep = transactionSteps.find((step) => step === start.lastCompletedStep);
   assert(lastCompletedStep);
   assert(typeof start.installDependencies === "boolean");
@@ -51,12 +52,17 @@ async function replay(start: State, end: State, absent: boolean) {
         }),
   };
   const warnings: string[] = [];
+  let successes = 0;
   const recover = {
     warn: (message: string) =>
       Effect.sync(() => {
         warnings.push(message);
       }),
-    success: () => Effect.void,
+    success: () =>
+      Effect.promise(async () => {
+        assert(!(await readdir(cwd)).includes(JOURNAL_NAME), "Recovery reported before cleanup");
+        successes++;
+      }),
   };
   const run = () =>
     Effect.runPromise(
@@ -84,20 +90,41 @@ async function replay(start: State, end: State, absent: boolean) {
       await writeFile(file, "new");
     }
 
-    // Check the first recovery and a second startup independently.
-    for (let attempt = 0; attempt < 2; attempt++) {
-      await run();
+    async function checkFiles(state: State) {
       const expected = ["button.ts"];
-      assert.equal(await readFile(file, "utf8"), end.replaced ? "new" : "old");
-      if (end.created) {
+      assert.equal(await readFile(file, "utf8"), state.replaced ? "new" : "old");
+      if (state.created) {
         expected.push("new.ts");
         assert.equal(await readFile(extra, "utf8"), "added");
       }
-      if (end.published || !absent) {
+      if (state.published || !absent) {
         expected.push(LOCKFILE_NAME);
-        assert.equal(await readFile(lock, "utf8"), end.published ? updated : original);
+        assert.equal(await readFile(lock, "utf8"), state.published ? updated : original);
+      }
+      if (state.phase === "interrupted") {
+        expected.push(JOURNAL_NAME, PROJECT_LOCK);
+        assert.equal(await readFile(journal, "utf8"), bytes);
       }
       assert.deepEqual((await readdir(cwd)).sort(), expected.sort());
+    }
+    // Restart from the previous process's files, including its abandoned
+    // lock. Never reconstruct the intermediate snapshots for this path.
+    const targets = { replaced: "button.ts", created: "new.ts", published: LOCKFILE_NAME };
+    let previous = start;
+    for (const stop of stops) {
+      const changed = Object.entries(targets).filter(([key]) => previous[key] !== stop[key]);
+      assert.equal(changed.length, 1, "Expected one durable recovery operation");
+      const child = await initProject(cwd, changed[0][1]);
+      assert.equal(child.exitCode, 86, child.stderr || child.stdout);
+      await checkFiles(stop);
+      previous = stop;
+    }
+
+    // Check the first recovery and a second startup independently.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await run();
+      assert.equal(successes, 1, "Recovery must report success exactly once");
+      await checkFiles(end);
     }
     assert.equal(
       warnings.filter((w) => w.includes("installation may be incomplete")).length,
@@ -111,28 +138,43 @@ async function replay(start: State, end: State, absent: boolean) {
 
 export async function replayRecovery(steps: Step[]) {
   const retries = new Map<State, State>();
-  const interrupted = new Set<State>();
+  const crashes = new Map<State, State>();
   for (const { from, to, action } of steps) {
-    if (action === "crash") interrupted.add(to);
+    if (action === "crash") crashes.set(from, to);
     if (action === "recover") {
       assert(!retries.has(from) || retries.get(from) === to, "Ambiguous recovery step");
       retries.set(from, to);
     }
   }
+  const interrupted = new Set(crashes.values());
   assert(interrupted.size > 0);
+  let restarts = 0;
   for (const start of interrupted) {
     let end = start;
     const visited = new Set<State>();
+    const stops: State[] = [];
     while (end.phase !== "done") {
       assert(!visited.has(end), "Recovery loop without another crash");
       visited.add(end);
       const next = retries.get(end);
       assert(next, "Recovery cannot finish");
+      if (end.phase === "recovering" && next.phase === "recovering") {
+        const stop = crashes.get(next);
+        assert(stop, "Missing crash after a recovery mutation");
+        assert.equal(retries.get(stop), next, "Restart did not resume the same recovery");
+        stops.push(stop);
+      }
       end = next;
     }
     for (const absent of [false, true]) {
       try {
         await replay(start, end, absent);
+        // The longest rollback crosses all three durable boundaries.
+        // Installing packages has not begun, so exercise one scheduling choice.
+        if (stops.length === 3 && !start.installDependencies) {
+          await replay(start, end, absent, stops);
+          restarts += stops.length;
+        }
       } catch (cause) {
         throw new Error(`Recovery diverged for ${JSON.stringify({ start, end, absent })}`, {
           cause,
@@ -140,6 +182,8 @@ export async function replayRecovery(steps: Step[]) {
       }
     }
   }
+  assert.equal(restarts, 6, "Expected two complete interrupted rollback sequences");
+  console.log("  Verified " + restarts + " process exits during rollback");
   console.log(
     `  Replayed ${interrupted.size} interrupted states with and without a previous lockfile`,
   );

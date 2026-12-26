@@ -9,12 +9,40 @@ import { indexResources, type FileResource } from "../../src/domain/resources.js
 import { decideCss } from "../../src/engine/css.js";
 import { decideProperty } from "../../src/engine/jsonProperties.js";
 import { resolveMember } from "../../src/engine/members.js";
+import { ownershipConflict } from "../../src/engine/ownership.js";
 import { planFileRemoval } from "../../src/engine/resourcePlan.js";
 
 // Owner keys, not display names. Include invalid transitions at the engine
 // boundary even when the planner would normally reject them earlier.
 const claim = { owner: "button", hash: "base" };
 const other = { ...claim, owner: "button#2" };
+
+// Two lockfile keys have the same display name. Exercise the real index
+// builder as well as conflict detection across both sides of an update.
+function updates(previous?: string) {
+  const state = (key?: string, path = "button.ts"): ProjectState => ({
+    components: key
+      ? { [key]: { name: "button", installedAt: "", files: [{ path, hash: "base" }] } }
+      : {},
+  });
+  const locations = new Map([
+    ["button.ts", "/project/button.ts"],
+    ["alias.ts", "/project/button.ts"],
+  ]);
+  const allowed = (key?: string, path?: string) => {
+    const index = indexResources(fullProposal(state(previous), state(key, path)));
+    const conflict = ownershipConflict(index, locations);
+    if (conflict) assert.match(conflict.message, /already owned by|multiple resource paths/i);
+    return !conflict;
+  };
+  return {
+    none: allowed(),
+    first: allowed(claim.owner),
+    second: allowed(other.owner),
+    alias: allowed(previous, "alias.ts"),
+  };
+}
+
 function file(localHash: string | null | undefined, change: Partial<FileResource> = {}) {
   const resource: FileResource = {
     kind: "file",
@@ -99,6 +127,7 @@ function member(kind: Kind) {
 }
 
 export const ownership = {
+  updates: { none: updates(), first: updates(claim.owner), second: updates(other.owner) },
   file: {
     clean: file("base"),
     edited: file("edit"),
