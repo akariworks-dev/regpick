@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.96.6](https://github.com/akariworks-dev/regpick/compare/v0.96.5...v0.96.6) (2026-12-26)
+
+### Bug Fixes
+
+* respect optional dependency overrides in project manifests ([c44c85b](https://github.com/akariworks-dev/regpick/commit/c44c85b620b295b568b7da3671bceaad9761eb09))
+
+### Documentation
+
+* pin Regpick 0.96.5 and explain interrupted restores ([a129001](https://github.com/akariworks-dev/regpick/commit/a1290016fbd9abc89bc40d4f52987083697d941a))
+
+### Tests
+
+* verify both choices for shared CSS and JSON conflicts ([42e10b8](https://github.com/akariworks-dev/regpick/commit/42e10b873d592fb1473dfe4a5a81996d9dd95e2f))
+
 ## [0.96.5](https://github.com/akariworks-dev/regpick/compare/v0.96.4...v0.96.5) (2026-12-26)
 
 ### Bug Fixes
