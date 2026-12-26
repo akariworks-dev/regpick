@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.96.0](https://github.com/akariworks-dev/regpick/compare/v0.95.0...v0.96.0) (2026-12-26)
+
+### Features
+
+* **runtime:** require Node.js 24 or newer ([872ccc2](https://github.com/akariworks-dev/regpick/commit/872ccc20356a35e5cbae3290bd645829b5953e64))
+
+### Documentation
+
+* show the minimal npx workflow and pin Regpick 0.95.0 ([78c416f](https://github.com/akariworks-dev/regpick/commit/78c416f9922c1939d3c06339df06ce51edf5d761))
+
 ## [0.95.0](https://github.com/akariworks-dev/regpick/compare/v0.94.1...v0.95.0) (2026-12-26)
 
 ### Features
