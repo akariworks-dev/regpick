@@ -40,12 +40,7 @@ it("cleans picker labels without changing their values or the selected entry", a
 it("shows target files and package specs before asking for approval", async () => {
   vi.mocked(p.confirm).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
   const prompt = await Effect.runPromise(PromptPort.pipe(Effect.provide(createClackPromptLive())));
-  const files = prompt.confirmInstall({
-    selectedItems: [item],
-    plannedWrites: [
-      { item, sourceFile: {}, relativeTarget: "button.ts", absoluteTarget: "/app/button.ts" },
-    ],
-  });
+  const files = prompt.confirmInstall(["button.ts"]);
   const deps = prompt.confirmDependencyInstall(["react@18"], ["@types/react@18"], "npm");
   expect(p.log.info).not.toHaveBeenCalled();
   expect(p.confirm).not.toHaveBeenCalled();

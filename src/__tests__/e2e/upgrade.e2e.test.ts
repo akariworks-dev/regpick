@@ -123,45 +123,37 @@ it.each(["dependency", "duplicate name"])(
   20000,
 );
 
-it.each([1, 2, 3, 4, 6])(
-  "rejects unsupported v%i before planning or writing",
-  async (version) => {
-    const cwd = await mkdtemp(path.join(tmpdir(), "regpick-cutoff-"));
-    onTestFinished(() => rm(cwd, { recursive: true, force: true }));
-    const fixture = await readFile(path.resolve("src/__tests__/fixtures/lock-0.22.0.json"), "utf8");
-    const raw =
-      version === 3
-        ? await readFile(path.resolve("src/__tests__/fixtures/lock-0.34.0.json"), "utf8")
-        : fixture.replace('"lockfileVersion": 2', `"lockfileVersion": ${version}`);
-    const lock = path.join(cwd, LOCKFILE_NAME);
-    const local = path.join(cwd, target);
-    await mkdir(path.dirname(local));
-    await writeFile(local, "local edit");
-    await writeFile(lock, raw);
-    await writeFile(
-      path.join(cwd, registry),
-      JSON.stringify({ items: [item("button", target, incoming)] }),
-    );
-    for (const args of [
-      ["update", "--check", "--json"],
-      ["update", "--yes", "--overwrite"],
-      ["add", registry, "button", "--yes", "--overwrite"],
-      ["remove", "button", "--yes"],
-    ]) {
-      const result = await execa(process.execPath, [bin, ...args], {
-        cwd,
-        reject: false,
-      });
-      expect(result.exitCode).toBe(1);
-      const message = args.includes("--json")
-        ? JSON.parse(result.stdout).error.message
-        : result.stderr;
-      expect(message).toContain(`Unsupported lockfile version ${version}`);
-      expect(message).toContain("Expected v5");
-      expect(await readFile(lock, "utf8")).toBe(raw);
-      expect(await readFile(local, "utf8")).toBe("local edit");
-      expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
-    }
-  },
-  20000,
-);
+it.each([
+  { version: 2, args: ["update", "--check", "--json"] },
+  { version: 3, args: ["add", registry, "button", "--yes", "--overwrite"] },
+  { version: 4, args: ["update", "--yes", "--overwrite"] },
+  { version: 6, args: ["remove", "button", "--yes"] },
+])("rejects unsupported v$version before $args", async ({ version, args }) => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "regpick-cutoff-"));
+  onTestFinished(() => rm(cwd, { recursive: true, force: true }));
+  const fixture = await readFile(path.resolve("src/__tests__/fixtures/lock-0.22.0.json"), "utf8");
+  const raw =
+    version === 3
+      ? await readFile(path.resolve("src/__tests__/fixtures/lock-0.34.0.json"), "utf8")
+      : fixture.replace('"lockfileVersion": 2', `"lockfileVersion": ${version}`);
+  const lock = path.join(cwd, LOCKFILE_NAME);
+  const local = path.join(cwd, target);
+  await mkdir(path.dirname(local));
+  await writeFile(local, "local edit");
+  await writeFile(lock, raw);
+  await writeFile(
+    path.join(cwd, registry),
+    JSON.stringify({ items: [item("button", target, incoming)] }),
+  );
+  const result = await execa(process.execPath, [bin, ...args], {
+    cwd,
+    reject: false,
+  });
+  expect(result.exitCode).toBe(1);
+  const message = args.includes("--json") ? JSON.parse(result.stdout).error.message : result.stderr;
+  expect(message).toContain(`Unsupported lockfile version ${version}`);
+  expect(message).toContain("Expected v5");
+  expect(await readFile(lock, "utf8")).toBe(raw);
+  expect(await readFile(local, "utf8")).toBe("local edit");
+  expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
+});

@@ -1,57 +1,45 @@
-import { execa } from "execa";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile, symlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { useProject } from "../helpers/project.js";
+import { writeConfiguration } from "@/application/configuration.js";
+import { rm, symlink } from "node:fs/promises";
 import { beforeEach, expect, it } from "vitest";
 import { Effect } from "effect";
-import { ProjectLive } from "@/execution/projectLayer.js";
+import { ProjectLive } from "@/adapters/projectLayer.js";
 import { commandProgram } from "@/bootstrap.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 import { createMockPrompt } from "../helpers/integration.js";
+import { withWriteSession, rejectPending } from "@/transactions/session.js";
 import { prepareEdit } from "@/configuration/edit.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
 
-const bin = path.resolve("dist/index.mjs");
+const workspace = useProject();
+const { read, write, cli: run, command } = workspace;
 let cwd: string;
 const file = "regpick.config.json";
-const write = (name: string, content: string) => writeFile(path.join(cwd, name), content);
-const read = (name: string) => readFile(path.join(cwd, name), "utf8");
-const run = (...args: string[]) => execa(process.execPath, [bin, ...args, "--cwd", cwd]);
 beforeEach(async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "regpick-settings-"));
-  cwd = path.join(root, "project");
-  await mkdir(cwd);
-  return () => rm(root, { recursive: true, force: true });
+  cwd = workspace.cwd;
 });
 
 it("previews an alias, uses it for real operations and keeps installations after removal", async () => {
-  await write(
-    "registry.json",
-    JSON.stringify({
-      items: [
-        {
-          name: "button",
-          files: [{ path: "button.ts", target: "button.ts", content: "export const id=1;" }],
-        },
-      ],
-    }),
-  );
+  await workspace.manifest({
+    name: "button",
+    files: [{ path: "button.ts", target: "button.ts", content: "export const id=1;" }],
+  });
   const add = ["registry", "add", "team.ui", "./registry.json"];
   expect((await run(...add, "--dry-run", "--yes")).stdout).toContain("Preview only");
   await expect(run(...add)).rejects.toThrow(/--yes/);
-  expect(await readdir(cwd)).toEqual(["registry.json"]);
-  await run(...add, "--yes");
+  expect(await workspace.files()).toEqual(["registry.json"]);
+  await command(...add, "--yes");
   expect(JSON.parse(await read(file))).toEqual({
     registry: { sources: { "team.ui": "./registry.json" } },
   });
   await expect(run(...add, "--yes")).rejects.toThrow(/already exists/);
   expect((await run("registry", "get", "team.ui")).stdout).toContain("./registry.json");
   expect((await run("list", "team.ui")).stdout).toContain("button");
-  await run("add", "team.ui", "button", "--yes");
+  await command("add", "team.ui", "button", "--yes");
   const lock = await read(LOCKFILE_NAME);
-  await run("registry", "set", "team.ui", "./another.json", "--yes");
+  await command("registry", "set", "team.ui", "./another.json", "--yes");
   expect((await run("registry", "list")).stdout).toContain("./another.json");
-  await run("registry", "remove", "team.ui", "--yes");
+  await command("registry", "remove", "team.ui", "--yes");
   expect(await read(LOCKFILE_NAME)).toBe(lock);
   expect(await read("button.ts")).toContain("export const");
 }, 20000);
@@ -61,12 +49,12 @@ it.each(["ts", "mjs", "cjs"])(
   async (ext) => {
     if (ext === "ts") await write("tsconfig.json", "{}");
     if (ext === "cjs") await write("package.json", '{"type":"commonjs"}');
-    await run("init", "--yes");
-    await run("config", "set", "registry.preferManifestTarget", "false", "--yes");
+    await command("init", "--yes");
+    await command("config", "set", "registry.preferManifestTarget", "false", "--yes");
     expect((await run("config", "get", "registry.preferManifestTarget")).stdout).toContain("false");
-    await run("config", "set", "install.overwritePolicy", "skip", "--yes");
+    await command("config", "set", "install.overwritePolicy", "skip", "--yes");
     expect(await read("regpick.config." + ext)).toContain('"overwritePolicy": "skip"');
-    await run("config", "unset", "install.overwritePolicy", "--yes");
+    await command("config", "unset", "install.overwritePolicy", "--yes");
     expect((await run("config", "show")).stdout).toContain('"overwritePolicy": "prompt"');
   },
   15000,
@@ -79,9 +67,9 @@ it("uses local overrides without copying parent or package settings", async () =
   await write("package.json", pkg);
   await expect(run("registry", "remove", "ui", "--yes")).rejects.toThrow(/local override/);
   await expect(run("registry", "add", "ui", "./local", "--yes")).rejects.toThrow(/already exists/);
-  await run("config", "set", "install.packageManager", "npm", "--yes");
+  await command("config", "set", "install.packageManager", "npm", "--yes");
   expect(JSON.parse(await read(file))).toEqual({ install: { packageManager: "npm" } });
-  await run("config", "unset", "install.packageManager", "--yes");
+  await command("config", "unset", "install.packageManager", "--yes");
   expect((await run("config", "get", "install.packageManager")).stdout).toContain("pnpm");
   expect(await read("../regpick.config.json")).toBe(parent);
   expect(await read("package.json")).toBe(pkg);
@@ -89,13 +77,13 @@ it("uses local overrides without copying parent or package settings", async () =
 
 it("skips executable modules, duplicate JSON keys, ambiguous files and pending operations", async () => {
   const code = 'throw new Error("unexpected evaluation");';
-  const edit = () => run("registry", "add", "ui", "./local", "--yes");
+  const edit = () => command("registry", "add", "ui", "./local", "--yes");
   await write("regpick.config.mjs", code);
   await expect(edit()).rejects.toThrow(/Cannot safely edit/);
   expect(await read("regpick.config.mjs")).toBe(code);
   await write(file, '{"install":{},"install":{}}');
   await expect(edit()).rejects.toThrow(/Multiple local/);
-  await rm(path.join(cwd, "regpick.config.mjs"));
+  await rm(workspace.file("regpick.config.mjs"));
   await expect(edit()).rejects.toThrow(/unique keys/);
   await write(JOURNAL_NAME, "pending");
   await expect(edit()).rejects.toThrow(/pending operation/);
@@ -104,7 +92,7 @@ it("skips executable modules, duplicate JSON keys, ambiguous files and pending o
 
 it.skipIf(process.platform === "win32")("refuses a symlinked config", async () => {
   await write("outside.json", "{}");
-  await symlink(path.join(cwd, "outside.json"), path.join(cwd, file));
+  await symlink(workspace.file("outside.json"), workspace.file(file));
   await expect(run("registry", "add", "ui", "./local", "--yes")).rejects.toThrow(/symlinks/);
   expect(await read("outside.json")).toBe("{}");
 });
@@ -133,8 +121,10 @@ it.each([
   "config set registry.preferManifestTarget no",
   "config set install.overwritePolicy force",
 ])("blocks invalid edit %s", async (args) => {
-  await expect(run(...args.split(" "), "--yes")).rejects.toThrow(/ValidationError/);
-  expect(await readdir(cwd)).toEqual([]);
+  await expect(command(...args.split(" "), "--yes")).rejects.toMatchObject({
+    _tag: "ValidationError",
+  });
+  expect(await workspace.files()).toEqual([]);
 });
 
 it.each(["changed", "created", "other"])("rejects stale config writes (%s)", async (change) => {
@@ -151,9 +141,11 @@ it.each(["changed", "created", "other"])("rejects stale config writes (%s)", asy
   );
   const target = change === "other" ? "regpick.config.mjs" : file;
   await write(target, '{"install":{}}');
-  await expect(Effect.runPromise(plan.write.pipe(Effect.provide(layer)))).rejects.toThrow(
-    /changed|Failed to write|Multiple local/,
-  );
+  await expect(
+    Effect.runPromise(
+      withWriteSession(cwd, rejectPending, writeConfiguration(plan)).pipe(Effect.provide(layer)),
+    ),
+  ).rejects.toThrow(/changed|Failed to write|Multiple local/);
   expect(await read(target)).toBe('{"install":{}}');
 });
 
@@ -183,7 +175,7 @@ it("preserves unrelated options and CRLF in a checked out init module", async ()
   const text =
     'export default {\r\n  "plugins": ["./local.mjs"],\r\n  "resolve": {"aliases":{"@":"src"}}\r\n};\r\n';
   await write(module, text);
-  await run("registry", "add", "ui", "./ui", "--yes");
+  await command("registry", "add", "ui", "./ui", "--yes");
   const next = await read(module);
   expect(next).not.toMatch(/(?<!\r)\n/);
   expect(JSON.parse(next.slice("export default ".length, -3))).toEqual({

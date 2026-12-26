@@ -1,6 +1,6 @@
+import { useProject } from "../helpers/project.js";
 import { execa } from "execa";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { readResult } from "../helpers/jsonResult.js";
@@ -12,26 +12,23 @@ const base = "start\nunchanged\nend\n";
 const local = "my edit\nunchanged\nend\n";
 const incoming = "start\nunchanged\nupdated\n";
 const merged = "my edit\nunchanged\nupdated\n";
+const workspace = useProject();
+const { read, write, cli: run, command } = workspace;
 let cwd: string;
-let cache: string;
-const run = (...args: string[]) =>
-  execa(process.execPath, [bin, ...args], { cwd, env: { REGPICK_CACHE_DIR: cache } });
 const json = async (...args: string[]) => readResult((await run(...args, "--json")).stdout);
 const preview = async (...args: string[]) =>
   (await json("update", "card", "--merge", "--dry-run", ...args)).components[0].files;
-const add = (...args: string[]) => run("add", "registry.json", "card", "--yes", ...args);
-const read = (file: string) => readFile(path.join(cwd, file), "utf8");
-const write = (file: string, value: string | Buffer) => writeFile(path.join(cwd, file), value);
+const add = (...args: string[]) => command("add", "registry.json", "card", "--yes", ...args);
 const registry = (content: string, others: Record<string, string> = {}) => {
   const files = Object.entries({ "card.ts": content, ...others }).map(([target, content]) => ({
     path: target,
     target,
     content,
   }));
-  return write("registry.json", JSON.stringify({ items: [{ name: "card", files }] }));
+  return workspace.manifest({ name: "card", files });
 };
 const snapshots = async () => {
-  const folder = path.join(cache, "regpick");
+  const folder = path.join(workspace.cache, "regpick");
   const [project] = await readdir(folder);
   return Promise.all(
     (await readdir(path.join(folder, project))).map(async (name) => {
@@ -42,12 +39,8 @@ const snapshots = async () => {
 };
 
 beforeEach(async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "regpick-merge-"));
-  cwd = path.join(root, "project");
-  cache = path.join(root, "cache");
-  await mkdir(cwd);
+  cwd = workspace.cwd;
   await registry(base);
-  return () => rm(root, { force: true, recursive: true });
 });
 
 it("previews the actual merge, keeps local edits across releases and advances only the upstream hash", async () => {
@@ -71,13 +64,11 @@ it("previews the actual merge, keeps local edits across releases and advances on
   await expect(run("update", "card", "--yes")).rejects.toThrow(/conflict/);
   expect((await run("update", "card", "--yes", "--merge")).stdout).toContain("Merged card.ts");
   expect(await read("card.ts")).toBe(merged);
-  expect(JSON.parse(await read(LOCKFILE_NAME)).components.card.files[0].hash).toBe(
-    computeHash(incoming),
-  );
+  expect((await workspace.lock()).components.card.files[0].hash).toBe(computeHash(incoming));
   expect((await json("status")).components[0].files[0].status).toBe("modified");
   expect((await json("update", "--check", "--merge")).status).toBe("up_to_date");
   await registry(incoming + "more\n");
-  await run("update", "--merge", "--all");
+  await command("update", "--merge", "--all");
   expect(await read("card.ts")).toBe(merged + "more\n");
   const bases = await snapshots();
   expect(bases.every(({ name }) => name.startsWith("base-"))).toBe(true);
@@ -92,7 +83,7 @@ it("merges replacements inside a run of empty lines without inserting a spare li
   await registry("start\n\nregistry\n\nend\n");
   expect((await preview()).details).toEqual([{ path: "card.ts", action: "merge" }]);
   expect(await read("card.ts")).toBe(custom);
-  await run("update", "card", "--merge", "--yes");
+  await command("update", "card", "--merge", "--yes");
   expect(await read("card.ts")).toBe("start\nlocal\nregistry\n\nend\n");
 }, 15000);
 
@@ -112,7 +103,7 @@ it("can prepare existing installs using verified, transformed registry content w
   expect(await read(LOCKFILE_NAME)).toBe(old);
   expect((await snapshots()).map((f) => f.content)).toEqual([base.replace("start", "START")]);
   await registry(incoming);
-  await run("update", "card", "--merge");
+  await command("update", "card", "--merge");
   expect(await read("card.ts")).toBe(merged);
 }, 15000);
 
@@ -120,33 +111,30 @@ it.each(["--save-base", "--merge"])(
   "warms unchanged selections and required dependencies during a mixed %s update",
   async (flag) => {
     const publish = (card: string, button: string) =>
-      write(
-        "registry.json",
-        JSON.stringify({
-          items: Object.entries({ card, button, theme: "theme", extra: "excluded" }).map(
-            ([name, content]) => ({
-              name,
-              registryDependencies: name === "card" ? ["theme"] : [],
-              files: [{ path: name + ".ts", target: name + ".ts", content }],
-            }),
-          ),
-        }),
-      );
+      write("registry.json", {
+        items: Object.entries({ card, button, theme: "theme", extra: "excluded" }).map(
+          ([name, content]) => ({
+            name,
+            registryDependencies: name === "card" ? ["theme"] : [],
+            files: [{ path: name + ".ts", target: name + ".ts", content }],
+          }),
+        ),
+      });
     await publish("old", base);
-    await run("add", "registry.json", "--all", "--yes");
-    const old = JSON.parse(await read(LOCKFILE_NAME)).components;
+    await command("add", "registry.json", "--all", "--yes");
+    const old = (await workspace.lock()).components;
     await publish("new", base);
     await write("button.ts", local);
     const args = ["update", "card", "button", "--exclude", "extra", flag];
     expect((await json(...args, "--dry-run")).components).toMatchObject([{ name: "card" }]);
     expect((await json("cache", "list")).entries).toEqual([]);
-    await run(...args, "--yes");
+    await command(...args, "--yes");
     expect((await snapshots()).map((f) => f.content).sort()).toEqual([base, "theme", "new"].sort());
-    const after = JSON.parse(await read(LOCKFILE_NAME)).components;
+    const after = (await workspace.lock()).components;
     for (const name of ["theme", "button", "extra"]) expect(after[name]).toEqual(old[name]);
     expect(await read("button.ts")).toBe(local);
     await publish("new", incoming);
-    await run("update", "button", "--merge", "--yes");
+    await command("update", "button", "--merge", "--yes");
     expect(await read("button.ts")).toBe(merged);
   },
   15000,
@@ -181,7 +169,7 @@ it("requires a valid base matching both the cache checksum and the lockfile", as
   expect((await preview()).details[0].mergeIssue).toBe("missing_base");
   await writeFile(file, "corrupt");
   await expect(run("update", "--merge", "--all")).rejects.toThrow(/no verified merge base/);
-  await run("cache", "clean", "--yes");
+  await command("cache", "clean", "--yes");
   expect((await preview()).details[0].mergeIssue).toBe("missing_base");
   expect((await json("cache", "list")).entries).toEqual([]);
   expect(await read("card.ts")).toBe(local);
@@ -191,7 +179,7 @@ it("never guesses how to merge untracked, deleted or binary files", async () => 
   await registry(base, { "deleted.ts": base });
   await add("--save-base");
   await write("card.ts", Buffer.from([0xff, 0x41]));
-  await rm(path.join(cwd, "deleted.ts"));
+  await rm(workspace.file("deleted.ts"));
   await write("new.ts", local);
   await registry(incoming, { "deleted.ts": incoming, "new.ts": incoming });
   expect((await preview()).details).toEqual([
@@ -200,7 +188,7 @@ it("never guesses how to merge untracked, deleted or binary files", async () => 
     { path: "new.ts", action: "conflict", mergeIssue: "untracked" },
   ]);
   await expect(run("update", "--merge", "--all")).rejects.toThrow(/conflict/);
-  expect(await readFile(path.join(cwd, "card.ts"))).toEqual(Buffer.from([0xff, 0x41]));
+  expect(await readFile(workspace.file("card.ts"))).toEqual(Buffer.from([0xff, 0x41]));
   await expect(read("deleted.ts")).rejects.toMatchObject({ code: "ENOENT" });
   expect(await read("new.ts")).toBe(local);
 }, 15000);
@@ -225,17 +213,17 @@ it("recovers the customized file when a process exits between merge and lockfile
     ["--import", "./stop.mjs", bin, "update", "--merge", "--yes"],
     {
       cwd,
-      env: { REGPICK_CACHE_DIR: cache },
+
       reject: false,
     },
   );
   expect(stopped.exitCode, stopped.stderr).toBe(83);
   expect(await read("card.ts")).toBe(merged);
   expect(JSON.parse(await read(JOURNAL_NAME)).backups[0].after).toBe(computeHash(merged));
-  await run("init", "--yes");
+  await command("init", "--yes");
   expect(await read("card.ts")).toBe(local);
-  expect(JSON.parse(await read(LOCKFILE_NAME))).toEqual(JSON.parse(old));
-  await run("update", "--merge", "--yes");
+  expect(await workspace.lock()).toEqual(JSON.parse(old));
+  await command("update", "--merge", "--yes");
   expect(await read("card.ts")).toBe(merged);
 }, 15000);
 
@@ -259,7 +247,7 @@ it("groups conflict remedies once in text previews without changing JSON or chec
   await registry(incoming, { "other.ts": incoming, "deleted.ts": incoming });
   await write("card.ts", local);
   await write("other.ts", local);
-  await rm(path.join(cwd, "deleted.ts"));
+  await rm(workspace.file("deleted.ts"));
   const lock = await read(LOCKFILE_NAME);
   const { stdout, stderr } = await run("update", "--merge", "--diff");
   const text = stdout + stderr;
@@ -270,7 +258,7 @@ it("groups conflict remedies once in text previews without changing JSON or chec
   expect(text).toContain("local deletion was intentional");
   const check = await execa(process.execPath, [bin, "update", "--merge", "--check"], {
     cwd,
-    env: { REGPICK_CACHE_DIR: cache },
+
     reject: false,
   });
   expect(check.exitCode).toBe(1);
@@ -280,5 +268,5 @@ it("groups conflict remedies once in text previews without changing JSON or chec
   expect(JSON.stringify(data)).not.toContain("regpick doctor --bases");
   expect(await read(LOCKFILE_NAME)).toBe(lock);
   expect(await read("card.ts")).toBe(local);
-  expect(await readdir(cwd)).not.toContain("deleted.ts");
+  expect(await workspace.files()).not.toContain("deleted.ts");
 }, 15000);

@@ -8,11 +8,6 @@ export const createMockPrompt = (interactive = true) =>
   ({
     interactive,
     selectItems: vi.fn<Prompt["selectItems"]>((items) => Effect.succeed(items)),
-    resolveConflicts: vi.fn<Prompt["resolveConflicts"]>((conflicts, policy) =>
-      Effect.succeed(
-        policy === "skip" ? { writes: [], skipped: conflicts } : { writes: conflicts, skipped: [] },
-      ),
-    ),
     confirmInstall: vi.fn<Prompt["confirmInstall"]>(() => Effect.void),
     confirmDependencyInstall: vi.fn<Prompt["confirmDependencyInstall"]>(() => Effect.succeed(true)),
     intro: vi.fn(() => Effect.void),

@@ -9,7 +9,7 @@ import type { CommandResult } from "@/domain/models/results.js";
 import type { CliOutcome } from "./outcome.js";
 import type { AppError } from "@/core/errors.js";
 import type { RegpickResult, ResourceConflict } from "@/sdk/results.generated.js";
-import { commandResult, failureResult } from "../result.js";
+import { commandResult, failureResult } from "@/application/result.js";
 import type { CommandIntent } from "@/domain/models/intent.js";
 
 export function writeJson(result: RegpickResult) {

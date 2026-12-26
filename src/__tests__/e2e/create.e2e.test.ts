@@ -1,37 +1,37 @@
+import { useProject } from "../helpers/project.js";
 import { Cause, Effect, Exit } from "effect";
 import { execa } from "execa";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commandProgram } from "@/bootstrap.js";
 import { FileSystemError } from "@/core/errors.js";
-import { ProjectLive } from "@/execution/projectLayer.js";
-import { FileSystemPort } from "@/execution/fs/port.js";
-import { prepareStarter } from "@/execution/starter.js";
+import { ProjectLive } from "@/adapters/projectLayer.js";
+import { mutations } from "@/adapters/fs/writer.js";
+import { prepareStarter } from "@/adapters/starter.js";
 import { parseCliArgs } from "@/interfaces/cli/parser.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 import { createMockPrompt } from "../helpers/integration.js";
 
 const bin = path.resolve("dist/index.mjs");
+const workspace = useProject();
 let cwd: string;
 const run = (dir: string, ...args: string[]) =>
   execa(process.execPath, [bin, ...args], { cwd: dir, env: { CI: "true" } });
 const create = (...args: string[]) => run(cwd, "create", ...args);
 beforeEach(async () => {
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick-create-"));
-  return () => rm(cwd, { recursive: true, force: true });
+  cwd = workspace.cwd;
 });
 
 it.each(["registry", "source", "transform", "resource"])(
   "creates a working %s project without installing dependencies",
   async (kind) => {
     const name = "team-" + kind;
-    const dir = path.join(cwd, name);
+    const dir = workspace.file(name);
     const args = kind === "registry" ? ["registry", name] : ["plugin", name, "--type", kind];
     const preview = await create(...args, "--dry-run", "--yes");
     expect(preview.stdout).toContain("package.json");
-    expect(await readdir(cwd)).toEqual([]);
+    expect(await workspace.files()).toEqual([]);
     await create(...args, "--yes");
     const files = await readdir(dir);
     expect(files).not.toContain("node_modules");
@@ -40,7 +40,9 @@ it.each(["registry", "source", "transform", "resource"])(
     const read = (file: string) => readFile(path.join(dir, file), "utf8");
     const pkg = JSON.parse(await read("package.json"));
     expect(pkg.private).toBe(true);
-    expect(pkg.devDependencies.regpick).toBe((await run(cwd, "--version")).stdout);
+    expect(pkg.devDependencies.regpick).toBe(
+      JSON.parse(await readFile("package.json", "utf8")).version,
+    );
     await run(dir, "validate", "demo", "--offline");
     const planned = await run(dir, "preview", "add", "demo", "label", "--diff", "--offline");
     expect(planned.stdout).toContain("label.ts");
@@ -60,9 +62,9 @@ it.each(["registry", "source", "transform", "resource"])(
 );
 
 it("does not evaluate the parent configuration or replace an existing directory", async () => {
-  await writeFile(path.join(cwd, "regpick.config.mjs"), 'throw new Error("untrusted")');
+  await writeFile(workspace.file("regpick.config.mjs"), 'throw new Error("untrusted")');
   await create("registry", "catalog", "--yes");
-  const target = path.join(cwd, "catalog", "label.ts");
+  const target = workspace.file("catalog", "label.ts");
   await writeFile(target, "local");
   await expect(create("registry", "catalog", "--yes")).rejects.toThrow(/already exists/);
   expect(await readFile(target, "utf8")).toBe("local");
@@ -71,14 +73,16 @@ it("does not evaluate the parent configuration or replace an existing directory"
 it("requires explicit consent and complete arguments outside the terminal", async () => {
   await expect(create("registry", "catalog")).rejects.toThrow(/--yes/);
   await expect(create("plugin", "team", "--yes")).rejects.toThrow(/--type/);
-  expect(await readdir(cwd)).toEqual([]);
+  expect(await workspace.files()).toEqual([]);
 });
 
 it.each(["..", "../escape", "a/b", "a\\b", "con", "regpick", "x;bad", "white space"])(
   "refuses unsafe names %s",
   async (name) => {
-    await expect(create("registry", name, "--yes")).rejects.toThrow(/directory name/);
-    expect(await readdir(cwd)).toEqual([]);
+    await expect(workspace.command("create", "registry", name, "--yes")).rejects.toThrow(
+      /directory name/,
+    );
+    expect(await workspace.files()).toEqual([]);
   },
 );
 
@@ -100,7 +104,7 @@ it("cancels the wizard before creating a directory", async () => {
   ).rejects.toThrow(/cancelled/);
   expect(prompt.confirm).toHaveBeenCalledWith(expect.objectContaining({ initialValue: false }));
   expect(prompt.log).toHaveBeenCalledWith(expect.stringContaining("tokens.json"));
-  expect(await readdir(cwd)).toEqual([]);
+  expect(await workspace.files()).toEqual([]);
 });
 
 it("fails closed if a new destination appears during approval", async () => {
@@ -116,55 +120,53 @@ it("fails closed if a new destination appears during approval", async () => {
 });
 
 it("rejects symlinks to an existing project", async () => {
-  const other = path.join(cwd, "other");
+  const other = workspace.file("other");
   await mkdir(other);
-  await symlink(other, path.join(cwd, "alias"), "junction");
+  await symlink(other, workspace.file("alias"), "junction");
   await expect(create("registry", "alias", "--yes")).rejects.toThrow(/already exists/);
   expect(await readdir(other)).toEqual([]);
 });
 
+afterEach(() => vi.restoreAllMocks());
 it.each([true, false])(
   "rolls back a failed write and preserves concurrent edits (%s)",
   async (edited) => {
-    const fs = await Effect.runPromise(FileSystemPort.pipe(Effect.provide(ProjectLive)));
-    const broken = {
-      ...fs,
-      writeFile: (...args: Parameters<typeof fs.writeFile>) =>
-        Effect.gen(function* () {
-          if (!args[0].endsWith("second")) return yield* fs.writeFile(...args);
-          if (edited)
-            yield* Effect.promise(() => writeFile(path.join(cwd, "fresh", "first"), "mine"));
-          return yield* new FileSystemError({ message: "interrupted" });
-        }),
-    };
+    const write = mutations.writeFile;
+    vi.spyOn(mutations, "writeFile").mockImplementation((...args) =>
+      Effect.gen(function* () {
+        if (!args[0].endsWith("second")) return yield* write(...args);
+        if (edited)
+          yield* Effect.promise(() => writeFile(workspace.file("fresh", "first"), "mine"));
+        return yield* new FileSystemError({ message: "interrupted" });
+      }),
+    );
     const program = prepareStarter(cwd, "fresh", { first: "ours", second: "ours" }).pipe(
       Effect.flatMap((plan) => plan.write),
-      Effect.provideService(FileSystemPort, broken),
+      Effect.provide(ProjectLive),
     );
     await expect(Effect.runPromise(program)).rejects.toThrow(/interrupted/);
-    if (edited) expect(await readFile(path.join(cwd, "fresh", "first"), "utf8")).toBe("mine");
-    else expect(await readdir(cwd)).toEqual([]);
+    if (edited) expect(await readFile(workspace.file("fresh", "first"), "utf8")).toBe("mine");
+    else expect(await workspace.files()).toEqual([]);
   },
 );
 
 it("tracks a starter file published during interruption before rolling back", async () => {
-  const fs = await Effect.runPromise(FileSystemPort.pipe(Effect.provide(ProjectLive)));
+  const write = mutations.writeFile;
   const published = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
   const controller = new AbortController();
   const writes: string[] = [];
+  vi.spyOn(mutations, "writeFile").mockImplementation((...args) =>
+    Effect.gen(function* () {
+      writes.push(path.basename(args[0]));
+      yield* write(...args);
+      published.resolve();
+      yield* Effect.promise(() => finish.promise);
+    }),
+  );
   const program = prepareStarter(cwd, "fresh", { first: "ours", second: "ours" }).pipe(
     Effect.flatMap((plan) => plan.write),
-    Effect.provideService(FileSystemPort, {
-      ...fs,
-      writeFile: (...args) =>
-        Effect.gen(function* () {
-          writes.push(path.basename(args[0]));
-          yield* fs.writeFile(...args);
-          published.resolve();
-          yield* Effect.promise(() => finish.promise);
-        }),
-    }),
+    Effect.provide(ProjectLive),
   );
   const result = Effect.runPromiseExit(program, { signal: controller.signal });
   await published.promise;
@@ -173,12 +175,12 @@ it("tracks a starter file published during interruption before rolling back", as
   const exit = await result;
   expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
   expect(writes).toEqual(["first"]);
-  expect(await readdir(cwd)).toEqual([]);
+  expect(await workspace.files()).toEqual([]);
 });
 
 it("rejects a missing parent directory even for a preview", async () => {
   await expect(
-    create("registry", "catalog", "--dry-run", "--cwd", path.join(cwd, "missing")),
+    create("registry", "catalog", "--dry-run", "--cwd", workspace.file("missing")),
   ).rejects.toThrow(/existing parent directory/);
-  expect(await readdir(cwd)).toEqual([]);
+  expect(await workspace.files()).toEqual([]);
 });

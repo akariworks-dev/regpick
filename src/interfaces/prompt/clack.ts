@@ -1,5 +1,4 @@
 import { UserCancelled } from "@/core/errors.js";
-import type { PlannedWrite } from "@/domain/models/plan.js";
 import { Effect, Layer } from "effect";
 import pc from "picocolors";
 import { PromptPort } from "./port.js";
@@ -49,70 +48,15 @@ export const createClackPromptLive = () =>
         return items.filter((item) => selectedNames.includes(item.name));
       }),
 
-    resolveConflicts: (conflicts, policy) =>
+    confirmInstall: (paths) =>
       Effect.gen(function* () {
-        if (conflicts.length === 0) return { writes: [], skipped: [] };
-        if (policy === "overwrite") return { writes: conflicts, skipped: [] };
-        if (policy === "skip") return { writes: [], skipped: conflicts };
+        if (paths.length === 0) return;
 
-        const writes: PlannedWrite[] = [];
-        const skipped: PlannedWrite[] = [];
-
-        for (const conflict of conflicts) {
-          const targetPath = conflict.absoluteTarget;
-
-          const result = yield* callPrompt<string>((signal) =>
-            p.select({
-              signal,
-              message: `File ${pc.cyan(terminalLabel(targetPath))} already exists. Overwrite?`,
-              options: [
-                { value: "yes", label: "Yes", hint: "Overwrite the file" },
-                { value: "no", label: "No", hint: "Skip this file" },
-                {
-                  value: "all",
-                  label: "Yes to all",
-                  hint: "Overwrite this and all following conflicts",
-                },
-                {
-                  value: "none",
-                  label: "No to all",
-                  hint: "Skip this and all following conflicts",
-                },
-              ],
-            }),
-          );
-
-          if (result === "all") {
-            writes.push(conflict);
-            writes.push(...conflicts.slice(conflicts.indexOf(conflict) + 1));
-            break;
-          }
-          if (result === "none") {
-            skipped.push(conflict);
-            skipped.push(...conflicts.slice(conflicts.indexOf(conflict) + 1));
-            break;
-          }
-          if (result === "yes") {
-            writes.push(conflict);
-          } else {
-            skipped.push(conflict);
-          }
-        }
-
-        return { writes, skipped };
-      }),
-
-    confirmInstall: (plan) =>
-      Effect.gen(function* () {
-        if (plan.plannedWrites.length === 0) return;
-
-        p.log.info(
-          plan.plannedWrites.map((write) => terminalLabel(write.relativeTarget)).join("\n"),
-        );
+        p.log.info(paths.map((path) => terminalLabel(path)).join("\n"));
         const result = yield* callPrompt<boolean>((signal) =>
           p.confirm({
             signal,
-            message: `Write ${countLabel(plan.plannedWrites.length, "file")} as listed?`,
+            message: `Write ${countLabel(paths.length, "file")} as listed?`,
             initialValue: true,
           }),
         );

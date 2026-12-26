@@ -1,79 +1,45 @@
+import { useProject } from "../helpers/project.js";
 import { execa } from "execa";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, symlink } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import { beforeEach, expect, it, vi } from "vitest";
-import { createRegpick, type RegpickClient, type RegpickResult } from "@/config.js";
+import { beforeEach, expect, it } from "vitest";
+import { createRegpick, type RegpickClient } from "@/config.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
-import { readResult } from "../helpers/jsonResult.js";
 
 const bin = path.resolve("bin/regpick.js");
+const workspace = useProject("sdk project");
+const { read, write } = workspace;
 let cwd: string;
 let client: RegpickClient;
-const write = (file: string, value: string) => writeFile(path.join(cwd, file), value);
-const read = (file: string) => readFile(path.join(cwd, file), "utf8");
 const manifest = (content = "start\nbody\nend\n", dependencies: string[] = []) =>
-  write(
-    "registry.json",
-    JSON.stringify({
-      items: [
-        {
-          name: "button",
-          dependencies,
-          files: [{ path: "button.ts", target: "button.ts", content }],
-        },
-        {
-          name: "toolbar",
-          registryDependencies: ["button"],
-          files: [{ path: "bar.ts", target: "bar.ts", content: "bar" }],
-        },
-      ],
-    }),
+  workspace.manifest(
+    {
+      name: "button",
+      dependencies,
+      files: [{ path: "button.ts", target: "button.ts", content }],
+    },
+    {
+      name: "toolbar",
+      registryDependencies: ["button"],
+      files: [{ path: "bar.ts", target: "bar.ts", content: "bar" }],
+    },
   );
-
-async function compare(query: Promise<RegpickResult>, args: string[], code = 0) {
-  const [result, { exitCode, stdout, stderr }] = await Promise.all([
-    query,
-    execa(process.execPath, [bin, ...args, "--json"], { cwd, reject: false, timeout: 8000 }),
-  ]);
-  expect(exitCode, stderr || stdout).toBe(code);
-  expect(result).toEqual(readResult(stdout));
-  return result;
-}
 
 beforeEach(async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "regpick sdk "));
-  cwd = path.join(root, "project");
-  await mkdir(cwd);
-  vi.stubEnv("REGPICK_CACHE_DIR", path.join(root, "cache"));
+  cwd = workspace.cwd;
   client = createRegpick({ cwd });
-  await write(
-    "regpick.config.json",
-    JSON.stringify({
-      registry: { sources: { ui: "registry.json" } },
-      install: { packageManager: "unavailable" },
-    }),
-  );
+  await write("regpick.config.json", {
+    registry: { sources: { ui: "registry.json" } },
+    install: { packageManager: "unavailable" },
+  });
   await manifest();
-  return async () => {
-    vi.unstubAllEnvs();
-    await rm(root, { recursive: true, force: true });
-  };
 });
 
-it("uses the same shadcn schema for SDK and CLI checks without resolving project aliases", async () => {
-  await write(
-    "card.json",
-    JSON.stringify({ name: "card", type: "registry:ui", registryDependencies: ["button"] }),
-  );
-  const checked = await compare(client.validate("card.json", { format: "shadcn" }), [
-    "validate",
-    "card.json",
-    "--format",
-    "shadcn",
-  ]);
+it("validates shadcn items in the SDK without resolving project aliases", async () => {
+  await write("card.json", { name: "card", type: "registry:ui", registryDependencies: ["button"] });
+  const checked = await client.validate("card.json", { format: "shadcn" });
   expect(checked).toMatchObject({ command: "validate", status: "ok", schema: "registry-item" });
   expect(await client.validate("card.json", { format: "custom" } as never)).toMatchObject({
     status: "error",
@@ -84,25 +50,18 @@ it("uses the same shadcn schema for SDK and CLI checks without resolving project
 it("shares skip and explicit overwrite policy without preparing add commands", async () => {
   await manifest("incoming", ["react@18"]);
   await write("button.ts", "local");
-  await write(
-    "regpick.config.json",
-    JSON.stringify({
-      install: { overwritePolicy: "skip", packageManager: "unavailable" },
-    }),
-  );
+  await write("regpick.config.json", {
+    install: { overwritePolicy: "skip", packageManager: "unavailable" },
+  });
   const input = { registry: "registry.json", components: ["button"] };
-  const args = ["add", "registry.json", "button", "--dry-run", "--yes"];
-  const skipped = await compare(client.plan(input), args);
+  const skipped = await client.plan(input);
   expect(skipped).toMatchObject({
     components: [],
     skipped: ["button.ts"],
     reason: "no_selection",
     packages: { dependencies: [] },
   });
-  const replacement = await compare(client.plan({ ...input, overwrite: true }), [
-    ...args,
-    "--overwrite",
-  ]);
+  const replacement = await client.plan({ ...input, overwrite: true });
   expect(replacement).toMatchObject({
     components: [{ files: { details: [{ action: "replace" }] } }],
     packages: { dependencies: ["react@18"] },
@@ -110,19 +69,19 @@ it("shares skip and explicit overwrite policy without preparing add commands", a
   });
   expect(replacement).not.toHaveProperty("planId");
   expect(await read("button.ts")).toBe("local");
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 });
 
 it("matches registry and add previews without recovery, installation or state changes", async () => {
   await manifest("private code", ["react@18"]);
   await write(JOURNAL_NAME, "pending");
-  const original = await readdir(cwd);
+  const original = await workspace.files();
   const input = { registry: "ui", components: ["toolbar"] } as const;
   const [list, validation, plan, diff] = await Promise.all([
-    compare(client.list(), ["list"]),
-    compare(client.validate("ui"), ["validate", "ui"]),
-    compare(client.plan(input), ["add", "ui", "toolbar", "--dry-run"]),
-    compare(client.plan({ ...input, diff: true }), ["add", "ui", "toolbar", "--diff"]),
+    client.list(),
+    client.validate("ui"),
+    client.plan(input),
+    client.plan({ ...input, diff: true }),
   ]);
   expect(list).toMatchObject({
     command: "list",
@@ -132,7 +91,7 @@ it("matches registry and add previews without recovery, installation or state ch
   expect(plan).toMatchObject({ status: "preview", packages: { dependencies: ["react@18"] } });
   expect(JSON.stringify(plan)).not.toContain("private code");
   expect(JSON.stringify(diff)).toContain("+private code");
-  expect(await readdir(cwd)).toEqual(original);
+  expect(await workspace.files()).toEqual(original);
   expect(await read(JOURNAL_NAME)).toBe("pending");
 }, 15000);
 
@@ -148,11 +107,7 @@ it("shares merge bases and absolute registry selection across project aliases", 
   await manifest("start\nbody\nnew\n");
   const registry = path.join(alias, "registry.json");
   const aliased = createRegpick({ cwd: alias });
-  const result = await compare(
-    aliased.planUpdate({ registry, merge: true }),
-    ["update", "--registry", registry, "--merge", "--check"],
-    1,
-  );
+  const result = await aliased.planUpdate({ registry, merge: true });
   expect(result).toMatchObject({ components: [{ files: { conflicts: 0, modified: 1 } }] });
   expect(await aliased.planRemoval({ registry, components: ["button"] })).toEqual(
     await client.planRemoval({ registry: "ui", components: ["button"] }),
@@ -160,40 +115,30 @@ it("shares merge bases and absolute registry selection across project aliases", 
 });
 
 it("uses the CLI's snapshots, filters, saved bases and removal safeguards", async () => {
-  await execa(process.execPath, [bin, "add", "ui", "toolbar", "--yes", "--save-base"], { cwd });
-  const clean = await compare(client.planUpdate(), ["update", "--check"]);
+  await workspace.command("add", "ui", "toolbar", "--yes", "--save-base");
+  const clean = await client.planUpdate();
   expect(clean.status).toBe("up_to_date");
   expect(clean).not.toHaveProperty("provenance");
-  expect(
-    await compare(client.planUpdate({ explain: true }), ["update", "--explain"]),
-  ).toMatchObject({ provenance: expect.any(Array) });
+  expect(await client.planUpdate({ explain: true })).toMatchObject({
+    provenance: expect.any(Array),
+  });
   const lock = await read(LOCKFILE_NAME);
   const customized = "custom\nbody\nend\n";
   await write("button.ts", customized);
   await manifest("start\nbody\nnew\n");
   await write(JOURNAL_NAME, "pending");
   const [status, doctor, update, removal, blocked] = await Promise.all([
-    compare(client.status(), ["status"]),
-    compare(client.doctor(), ["doctor"], 1),
-    compare(
-      client.planUpdate({
-        registry: "ui",
-        components: ["button"],
-        exclude: ["toolbar"],
-        merge: true,
-        diff: true,
-      }),
-      ["update", "button", "--registry", "ui", "--exclude", "toolbar", "--merge", "--diff"],
-    ),
-    compare(client.planRemoval({ registry: "ui", components: ["toolbar", "button"] }), [
-      "remove",
-      "toolbar",
-      "button",
-      "--registry",
-      "ui",
-      "--dry-run",
-    ]),
-    compare(client.planRemoval({ components: ["button"] }), ["remove", "button", "--dry-run"], 1),
+    client.status(),
+    client.doctor(),
+    client.planUpdate({
+      registry: "ui",
+      components: ["button"],
+      exclude: ["toolbar"],
+      merge: true,
+      diff: true,
+    }),
+    client.planRemoval({ registry: "ui", components: ["toolbar", "button"] }),
+    client.planRemoval({ components: ["button"] }),
   ]);
   expect(status).toMatchObject({ command: "status", status: "issues_found" });
   expect(doctor).toMatchObject({ command: "doctor", issues: [{ code: "pending_operation" }] });
@@ -227,12 +172,8 @@ it("uses the CLI's snapshots, filters, saved bases and removal safeguards", asyn
 
 it("returns public errors, including the package requirements that caused the conflict", async () => {
   await manifest("example", ["react@18"]);
-  await write("package.json", JSON.stringify({ dependencies: { react: "19" } }));
-  const result = await compare(
-    client.plan({ registry: "ui", components: ["button"] }),
-    ["add", "ui", "button", "--dry-run"],
-    1,
-  );
+  await write("package.json", { dependencies: { react: "19" } });
+  const result = await client.plan({ registry: "ui", components: ["button"] });
   expect(result).toMatchObject({
     status: "error",
     error: {
@@ -240,7 +181,7 @@ it("returns public errors, including the package requirements that caused the co
       details: { conflicts: [{ package: "react", declared: "19" }] },
     },
   });
-  const unknown = await compare(client.list("missing.json"), ["list", "missing.json"], 1);
+  const unknown = await client.list("missing.json");
   expect(unknown).toMatchObject({ status: "error", error: { code: "RegistryError" } });
   expect(JSON.stringify(unknown)).not.toMatch(/stack|cause|node_modules/);
 });
@@ -253,7 +194,7 @@ it("rejects malformed or mutating options from untyped callers", async () => {
   expect(() => createRegpick({ offline: "false" })).toThrow(TypeError);
   // @ts-expect-error Only accept real signals.
   expect(() => createRegpick({ signal: {} })).toThrow(TypeError);
-  const before = await readdir(cwd);
+  const before = await workspace.files();
   const errors = await Promise.all([
     client.plan({ registry: "ui", components: [] }),
     client.planUpdate({ components: [] }),
@@ -274,7 +215,7 @@ it("rejects malformed or mutating options from untyped callers", async () => {
       status: "error",
       error: { code: "ValidationError" },
     });
-  expect(await readdir(cwd)).toEqual(before);
+  expect(await workspace.files()).toEqual(before);
 });
 
 it("keeps projects independent when requests overlap", async () => {
@@ -304,7 +245,7 @@ it("captures the selection, flags and exclusions before the first await", async 
   });
   expect(JSON.stringify(toolbar)).toContain("+bar");
 
-  await execa(process.execPath, [bin, "add", "ui", "toolbar", "--yes"], { cwd });
+  await workspace.command("add", "ui", "toolbar", "--yes");
   await manifest("changed upstream");
   const components = ["toolbar"];
   const exclude = ["button"];

@@ -1,30 +1,32 @@
-import { verifyWriteSession } from "./session.js";
-import { readExpectedLockfile } from "@/execution/lockfile/reader.js";
+import { transactionState, type TransactionStep } from "@/domain/transaction.js";
+import { verifyWriteSession, WriteSession } from "./session.js";
+import { readExpectedLockfile } from "@/adapters/lockfile/reader.js";
 import { Effect } from "effect";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   deletionBackups,
-  type ExecutionPlan,
-  type InstallationExecution,
-  type RemovalExecution,
-} from "@/engine/executionPlan.js";
-import { FileSystemPort } from "@/execution/fs/port.js";
-import { ValidationError, type InstallError } from "@/core/errors.js";
+  type OperationPlan,
+  type TrackingPlan,
+  type InstallationPlan,
+  type RemovalPlan,
+} from "@/engine/operationPlan.js";
+import { ProjectWriter } from "@/adapters/fs/port.js";
+import { ValidationError } from "@/core/errors.js";
 import { computeHash } from "@/core/hash.js";
-import { LOCKFILE_NAME, type ProjectState } from "@/domain/models/state.js";
-import { JournalPort } from "@/execution/journal/port.js";
-import { lockfileBytes, LockfileWriter } from "@/execution/lockfile/service.js";
-import { writeCheckedFiles } from "@/execution/fileWriter.js";
-import { inspectTargets, readSnapshot } from "@/execution/fs/targets.js";
+import { LOCKFILE_NAME } from "@/domain/models/state.js";
+import { JournalPort } from "@/adapters/journal/port.js";
+import { lockfileBytes, LockfileWriter } from "@/adapters/lockfile/service.js";
+import { writeCheckedFiles } from "@/adapters/fileWriter.js";
+import { inspectTargets, readSnapshot } from "@/adapters/fs/targets.js";
 
 // Tracking has only checks. For other plans verify the resulting bytes,
 // including unchanged targets, before publishing the new project state.
-export const verifyExecutionFiles = (cwd: string, plan: ExecutionPlan) =>
+const verifyExecutionFiles = (plan: OperationPlan) =>
   Effect.gen(function* () {
     const changed = (file: string) =>
-      plan.kind === "tracking"
+      plan.command === "track"
         ? `Target changed while planning: ${file}. Retry the command.`
         : `Target changed while writing: ${file}. Review the pending operation before retrying.`;
     for (const op of plan.targets)
@@ -33,41 +35,28 @@ export const verifyExecutionFiles = (cwd: string, plan: ExecutionPlan) =>
         { resolved: op.before.resolved, hash: op.after },
         changed(op.path),
       );
-    if (plan.kind === "removal")
+    if (plan.command === "remove")
       for (const op of plan.deletions)
         yield* readSnapshot(
-          path.resolve(cwd, op.path),
+          path.resolve(plan.cwd, op.path),
           { resolved: op.resolved, hash: null },
           changed(op.path),
         );
   });
 
-type Commit = {
-  cwd: string;
-  lockHash: string | null;
-  next: ProjectState;
-} & (
-  | {
-      command: "add" | "update";
-      executionPlan: InstallationExecution;
-      installDependencies?: Effect.Effect<void, InstallError>;
-      allowOutside: boolean;
-    }
-  | { command: "remove"; executionPlan: RemovalExecution }
-);
+type Commit = InstallationPlan | RemovalPlan;
 
 // A write and a check both guard the approved snapshot. Only an explicit
 // deletion from a removal plan can add a null after-hash to the journal.
 const prepareCommit = Effect.fnUntraced(function* (input: Commit) {
-  const { command, cwd, executionPlan } = input;
-  const { targets } = executionPlan;
-  const deletions = executionPlan.kind === "removal" ? executionPlan.deletions : [];
+  const { command, cwd, targets } = input;
+  const deletions = input.command === "remove" ? input.deletions : [];
   const { root, backups, snapshots, checked, plannedHashes, hasExternalFiles } =
     yield* inspectTargets(
       cwd,
       targets.map((op) => op.id),
       Effect.succeed(input.command !== "remove" && input.allowOutside),
-      targets.filter((op) => op.kind === "write"),
+      targets.flatMap((op) => (op.kind === "write" ? [op] : [])),
     );
   for (const target of targets) {
     if (!isDeepStrictEqual(target.before, snapshots.get(target.id)))
@@ -78,7 +67,7 @@ const prepareCommit = Effect.fnUntraced(function* (input: Commit) {
             : `Target changed while planning: ${target.path}. Retry the command.`,
       });
   }
-  const deleted = executionPlan.kind === "removal" ? deletionBackups(executionPlan) : [];
+  const deleted = input.command === "remove" ? deletionBackups(input) : [];
   return {
     root,
     checked,
@@ -89,10 +78,12 @@ const prepareCommit = Effect.fnUntraced(function* (input: Commit) {
   };
 });
 
-export const commitChanges = Effect.fnUntraced(function* (input: Commit) {
-  const { command, cwd, lockHash, next, executionPlan } = input;
+export const commitChanges = Effect.fnUntraced(function* (input: Commit, approvePackages = false) {
+  const { command, cwd, lockHash, next } = input;
   const verify = verifyWriteSession(cwd);
-  const installDependencies = input.command === "remove" ? undefined : input.installDependencies;
+  const commands =
+    approvePackages && input.command !== "remove" ? input.packageExecution.commands : [];
+  const installDependencies = commands.length > 0;
   const { root, checked, deletions, backups, plannedHashes, hasExternalFiles } =
     yield* prepareCommit(input);
   const journal = yield* JournalPort;
@@ -115,7 +106,7 @@ export const commitChanges = Effect.fnUntraced(function* (input: Commit) {
       plannedHashes,
       backups,
       hasExternalFiles,
-      installDependencies: Boolean(installDependencies),
+      installDependencies,
       ...(before.hash === null
         ? { command: "add" as const, lockfileWasAbsent: true as const }
         : {
@@ -129,37 +120,56 @@ export const commitChanges = Effect.fnUntraced(function* (input: Commit) {
     },
     cwd,
   );
-  yield* verify;
-  yield* writeCheckedFiles(checked, id);
-  if (deletions.length) {
-    const fs = yield* FileSystemPort;
-    for (const op of deletions)
-      yield* fs.removeProjectFile(cwd, op.path, op.before, {
-        expectedPath: op.resolved,
-        expectedMode: op.mode,
-      });
+  let lastCompletedStep: TransactionStep = "write_journal";
+  while (true) {
+    const { next: step } = transactionState({ lastCompletedStep, installDependencies });
+    if (!step) break;
+    switch (step) {
+      case "commit_files": {
+        yield* verify;
+        yield* writeCheckedFiles(checked, id);
+        const fs = yield* ProjectWriter;
+        for (const op of deletions)
+          yield* fs.removeProjectFile(cwd, op.path, op.before, {
+            expectedPath: op.resolved,
+            expectedMode: op.mode,
+          });
+        yield* readExpectedLockfile(cwd, before.hash, "writing");
+        break;
+      }
+      case "commit_lockfile":
+        yield* verifyExecutionFiles(input);
+        // File checks may outlive the revision that authorized publication.
+        yield* journal.verify(revision, cwd);
+        yield* verify;
+        yield* lockfile.write(cwd, bytes, before.hash, id);
+        break;
+      case "reconcile_deps": {
+        const session = yield* WriteSession;
+        for (const command of commands) {
+          // A package manager runs project code. Re-check before each command.
+          yield* readExpectedLockfile(cwd, afterHash, "writing");
+          yield* journal.verify(revision, cwd);
+          yield* verify;
+          yield* session.runPackage(command);
+        }
+        break;
+      }
+    }
+    yield* verify;
+    revision = yield* journal.updateStep(revision, step, cwd);
+    lastCompletedStep = step;
   }
-  yield* readExpectedLockfile(cwd, before.hash, "writing");
-  yield* verify;
-  revision = yield* journal.updateStep(revision, "commit_files", cwd);
-  yield* verifyExecutionFiles(cwd, executionPlan);
-  // File verification can outlive the journal revision that authorized publication.
-  yield* journal.verify(revision, cwd);
-  yield* verify;
-  yield* lockfile.write(cwd, bytes, before.hash, id);
-  yield* verify;
-  revision = yield* journal.updateStep(revision, "commit_lockfile", cwd);
-  // An editor or package manager can replace the lockfile after publication.
-  // Keep recovery evidence if the published state is no longer present.
+  // Retain recovery evidence if publication was undone outside Regpick.
   yield* readExpectedLockfile(cwd, afterHash, "writing");
-  if (installDependencies) {
-    yield* journal.verify(revision, cwd);
-    yield* verify;
-    yield* installDependencies;
-    yield* verify;
-    revision = yield* journal.updateStep(revision, "reconcile_deps", cwd);
-    yield* readExpectedLockfile(cwd, afterHash, "writing");
-  }
   yield* verify;
   yield* journal.clear(cwd, revision);
+});
+
+// Metadata-only tracking cannot write project sources or install packages.
+// The conditional lockfile replacement is its only mutable publication.
+export const commitTracking = Effect.fnUntraced(function* (plan: TrackingPlan) {
+  yield* verifyExecutionFiles(plan);
+  yield* verifyWriteSession(plan.cwd);
+  yield* (yield* LockfileWriter).write(plan.cwd, plan.next, plan.lockHash);
 });

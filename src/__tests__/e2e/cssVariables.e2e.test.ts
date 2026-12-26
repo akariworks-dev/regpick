@@ -1,15 +1,17 @@
+import { useProject } from "../helpers/project.js";
+import { offlineProject, ready } from "../helpers/sdk.js";
 import { execa } from "execa";
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, symlink } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, expect, it, vi } from "vitest";
-import { openProject, type ProjectReference, type ProjectPlan } from "@/config.js";
-import { openWriter } from "@/write.js";
+import { beforeEach, expect, it } from "vitest";
+import { openProject } from "@/config.js";
 import { summarizeUpdate } from "@/review.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
 import { interruptAfter } from "../helpers/interrupt.js";
 
 const bin = path.resolve("dist/index.mjs");
+const workspace = useProject();
+const { read, write, attempt: run } = workspace;
 let cwd: string;
 const registry = "@acme";
 const sheet = "globals.css";
@@ -20,10 +22,6 @@ const config = {
   aliases: { components: "@/components", utils: "@/lib/utils" },
   registries: { "@acme": "r/{name}.json" },
 };
-const write = (file: string, value: unknown) =>
-  writeFile(path.join(cwd, file), typeof value === "string" ? value : JSON.stringify(value));
-const read = (file: string) => readFile(path.join(cwd, file), "utf8");
-const run = (...args: string[]) => execa(process.execPath, [bin, ...args], { cwd, reject: false });
 const item = (name: string, radius = "8px") => ({
   name,
   type: "registry:ui",
@@ -32,34 +30,15 @@ const item = (name: string, radius = "8px") => ({
 });
 const manifest = (name: string, radius?: string) =>
   write("r/" + name + ".json", item(name, radius));
-const options = () => ({ cwd, offline: true });
-const plan = (kind: "add" | "remove" | "track" | "update", ...components: string[]) =>
-  openProject(options()).plan({ kind, registry, components }, { diff: true });
-const apply = (ref: ProjectReference) =>
-  openWriter(options()).apply(ref, { project: true, packages: "deny" });
-function ready(result: ProjectPlan) {
-  if (result.status !== "ready") throw new Error(JSON.stringify(result));
-  return result;
-}
-async function commit(kind: "add" | "remove" | "track" | "update", ...components: string[]) {
-  const { ref, view } = ready(await plan(kind, ...components));
-  const result = await apply(ref);
-  expect(result, JSON.stringify(result)).toMatchObject({ status: "applied" });
-  return view;
-}
+const { plan, apply, commit, options } = offlineProject(workspace, registry);
 beforeEach(async () => {
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick-css-"));
-  vi.stubEnv("REGPICK_CACHE_DIR", path.join(cwd, "cache"));
-  await mkdir(path.join(cwd, "r"));
+  cwd = workspace.cwd;
+  await mkdir(workspace.file("r"));
   await write("components.json", config);
   await write("tsconfig.json", { compilerOptions: { paths: { "@/*": ["src/*"] } } });
   await write(sheet, original);
   await manifest("button");
   await manifest("card");
-  return () => {
-    vi.unstubAllEnvs();
-    return rm(cwd, { recursive: true, force: true });
-  };
 });
 
 it.each([
@@ -107,7 +86,7 @@ it.each([
     owners: [],
   });
   expect(await read(sheet)).toBe(original);
-  expect(JSON.parse(await read(LOCKFILE_NAME))).toMatchObject({
+  expect(await workspace.lock()).toMatchObject({
     lockfileVersion: 5,
     components: {},
   });
@@ -142,7 +121,7 @@ it("checks excluded owners and counts one stylesheet write for a coordinated upd
 it("does not adopt matching declarations, including on track", async () => {
   const existing = ":root { --radius: 8px; }\n.dark { --accent: oklch(0.7 0.1 120 / 50%); }";
   await write(sheet, existing);
-  await mkdir(path.join(cwd, "src/components/ui"), { recursive: true });
+  await mkdir(workspace.file("src/components/ui"), { recursive: true });
   await write("src/components/ui/button.tsx", item("button").files[0].content);
   const tracked = await commit("track", "button");
   expect(tracked.cssVariables?.[0]).toMatchObject({ action: "keep_existing" });
@@ -217,7 +196,7 @@ it.each([
   await write(sheet, local);
   expect(await plan("add", "button")).toMatchObject({ status: "error" });
   expect(await read(sheet)).toBe(local);
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 });
 
 it.each([
@@ -238,7 +217,7 @@ it.each([
 });
 
 it("refuses conflicts with whole-file ownership, including a previous installation", async () => {
-  await mkdir(path.join(cwd, "src"));
+  await mkdir(workspace.file("src"));
   await write("components.json", { ...config, tailwind: { css: "src/globals.css" } });
   await write("src/globals.css", original);
   await commit("add", "button");
@@ -262,7 +241,7 @@ it("refuses conflicts with whole-file ownership, including a previous installati
 it.skipIf(process.platform === "win32")(
   "refuses a stylesheet redirected through a symlink",
   async () => {
-    await symlink(sheet, path.join(cwd, "linked.css"));
+    await symlink(sheet, workspace.file("linked.css"));
     await write("components.json", { ...config, tailwind: { css: "linked.css" } });
     expect(await plan("add", "button")).toMatchObject({
       status: "error",
@@ -300,11 +279,11 @@ it.each(["add", "update", "remove"] as const)(
     const recovered = await run("init", "--yes");
     expect(recovered.exitCode, recovered.stderr).toBe(0);
     expect(await read(sheet)).toBe(before);
-    expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
+    expect(await workspace.files()).not.toContain(JOURNAL_NAME);
     if (lock) {
-      expect(JSON.parse(await read(LOCKFILE_NAME))).toEqual(JSON.parse(lock));
+      expect(await workspace.lock()).toEqual(JSON.parse(lock));
       expect(await read("src/components/ui/button.tsx")).toBe(item("button").files[0].content);
-    } else expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+    } else expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
   },
 );
 
@@ -406,7 +385,7 @@ it.each(["../globals.css", "/outside.css", "app.ts", ".git/config.css", "missing
     await write("components.json", { ...config, tailwind: { css } });
     expect(await plan("add", "button")).toMatchObject({ status: "error" });
     expect(await read(sheet)).toBe(original);
-    expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+    expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
   },
 );
 
@@ -572,7 +551,7 @@ it.each([
   await write("r/button.json", themed("button"));
   expect(await plan("add", "button")).toMatchObject({ status: "error" });
   expect(await read(sheet)).toBe(original + css);
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 });
 
 it("requires v4 and preserves local theme edits when the last owner leaves", async () => {
@@ -653,7 +632,7 @@ it("accepts independent selectors across layers but invalidates approvals if the
   await write(sheet, ":root {}\n.dark {}");
   expect(await apply(preview.ref)).not.toMatchObject({ status: "applied" });
   expect(await read(sheet)).toBe(":root {}\n.dark {}");
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
   await write(sheet, local);
   await commit("add", "button");
   await commit("remove", "button");
@@ -685,7 +664,7 @@ it.each([
   });
   expect(JSON.stringify(preview)).not.toContain("private-value");
   expect(await read(sheet)).toBe(local);
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 });
 
 it("identifies local drift in a base layer and protects missing or modified tokens even with --overwrite", async () => {
@@ -796,8 +775,8 @@ it("leaves imported themes untouched and only edits an explicit local target", a
   expect(failed.stderr).not.toContain("tokens.css");
   expect(await read(sheet)).toBe(imports);
   expect(await read("tokens.css")).toBe(tokens);
-  expect(await readdir(cwd)).not.toContain("src");
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain("src");
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
   const local = imports + ":root {}\n.dark {}";
   await write(sheet, local);
   await commit("add", "button");

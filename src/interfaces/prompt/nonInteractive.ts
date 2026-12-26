@@ -9,7 +9,6 @@ const silent = () => Effect.void;
 export const nonInteractive = PromptPort.of({
   interactive: false,
   selectItems: deny,
-  resolveConflicts: deny,
   confirmInstall: deny,
   confirmDependencyInstall: deny,
   text: deny,

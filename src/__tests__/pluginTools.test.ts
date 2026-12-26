@@ -41,15 +41,15 @@ it("checks valid CSS and JSON claims without a project and snapshots returned da
 });
 
 it.each([
-  { claims: [] },
-  { claims: [property, property] },
-  { claims: [variable, variable] },
-  { claims: [property, { ...property, pointer: "/radius/unit" }] },
-  { claims: [{ ...property, path: "package.json" }] },
-  { claims: [{ ...variable, value: "url(secret)" }] },
-  { claims: [{ ...variable, extra: true }] },
-])("rejects invalid claims $claims", async ({ claims }) => {
-  await expect(testResource(definition(claims), input)).rejects.toThrow();
+  [[], /Missing key/],
+  [[property, property], /Duplicate jsonProperties/],
+  [[variable, variable], /Duplicate cssVars/],
+  [[property, { ...property, pointer: "/radius/unit" }], /Overlapping jsonProperties/],
+  [[{ ...property, path: "package.json" }], /"path"/],
+  [[{ ...variable, value: "url(secret)" }], /"value"/],
+  [[{ ...variable, extra: true }], /excess property/],
+] as const)("rejects invalid claims %j", async (claims, reason) => {
+  await expect(testResource(definition(claims), input)).rejects.toThrow(reason);
 });
 
 it("detects nondeterminism even when the resolver reuses one object", async () => {
@@ -70,18 +70,15 @@ it("detects nondeterminism even when the resolver reuses one object", async () =
 });
 
 const file = { component: "card", path: "card.ts", content: "abc" };
-it("checks plugin metadata before invoking the transform", async () => {
-  const transform = vi.fn(() => null);
-  const plugin = defineTransform({ name: "test", version: " ", transform });
-  await expect(testTransform(plugin, file)).rejects.toThrow("Invalid file-transform");
-  expect(transform).not.toHaveBeenCalled();
-});
-it("rejects unexpected fields in plugin exports before invoking a callback", async () => {
-  const transform = vi.fn(() => null);
-  const plugin = { ...defineTransform({ name: "test", version: "1", transform }), extra: true };
-  await expect(testTransform(plugin, file)).rejects.toThrow("Invalid file-transform");
-  expect(transform).not.toHaveBeenCalled();
-});
+it.each([{ version: " " }, { extra: true }])(
+  "checks metadata %j before transforming",
+  async (overrides) => {
+    const transform = vi.fn(() => null);
+    const plugin = { ...defineTransform({ name: "test", version: "1", transform }), ...overrides };
+    await expect(testTransform(plugin, file)).rejects.toThrow("Invalid file-transform");
+    expect(transform).not.toHaveBeenCalled();
+  },
+);
 it("checks changed files and null transform results", async () => {
   const plugin = defineTransform({
     name: "test",
@@ -123,18 +120,16 @@ it("uses fixtures for source HTTP and checks the inline manifest", async () => {
   expect(await testSource(offline, { locator })).toEqual(["card"]);
   expect(await testSource(offline, { locator, responses: undefined })).toEqual(["card"]);
 });
-it.each(
-  [
-    [item, item],
-    [{ name: "card", url: "external" }],
-    [{ ...item, files: [{ url: "other", content: "abc" }] }],
-    [{ ...item, cssVars: { light: { a: "1" } } }],
-    [{ ...item, resources: [{ kind: "invalid", value: 8 }] }],
-  ].map((items) => ({ items })),
-)("rejects invalid source items $items", async ({ items }) => {
+it.each([
+  [[item, item], /Duplicate source item/],
+  [[{ name: "card", url: "external" }], /requires inline items/],
+  [[{ ...item, files: [{ url: "other", content: "abc" }] }], /requires inline items/],
+  [[{ ...item, cssVars: { light: { a: "1" } } }], /unsupported source item/],
+  [[{ ...item, resources: [{ kind: "invalid", value: 8 }] }], /Manifest validation failed/],
+])("rejects invalid source items %j", async (items, reason) => {
   await expect(
     testSource(plugin, { locator, responses: { [locator]: JSON.stringify(items) } }),
-  ).rejects.toThrow();
+  ).rejects.toThrow(reason);
 });
 it("compares the source contents even when the item names match", async () => {
   let calls = 0;

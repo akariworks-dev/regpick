@@ -237,16 +237,16 @@ Passing names or flags keeps the explicit command behavior. For example, `npx re
 
 ### Review shared values
 
-Since 0.65.0, the guided update shows the file, owners and either a selector and variable such as `:root --radius` or a JSON pointer such as `/theme/radius`. Compare the local and proposed values before choosing.
+Interactive `add` and guided `update` show the file, owners and either a selector and variable such as `:root --radius` or a JSON pointer such as `/theme/radius`. Compare the local and proposed values before choosing.
 
 - **Keep local value** leaves the member unmanaged for all owners. Removing the last owner leaves it in place. You can also keep a missing member absent.
 - **Accept registry value** writes and manages just this member. Replacing a CSS declaration removes any local `!important`. Regpick cannot replace a JSON object or array with a scalar or create a missing parent object.
-- **Skip component** also skips updates that depend on it. Regpick checks shared values again for the remaining selection.
-- **Cancel update** leaves the project unchanged. Shared document edits need confirmation before the final update approval.
+- **Skip component** also skips components that depend on it. Regpick checks shared values again for the remaining selection.
+- **Cancel installation** or **Cancel update** leaves the project unchanged. Shared document edits require separate confirmation.
 
 Owners that require different values must agree before the update can proceed. Check whether a shared owner was left out of the selection. For incompatible packages, compare the project declaration and each component’s requirement. Select compatible releases or omit the affected components. Regpick does not force a new version.
 
-Explicit commands, CI and `--overwrite` cannot resolve shared value conflicts. Use `regpick conflicts update --merge --json` for a report without local values.
+For `update`, start the guided flow to make these choices. Unattended commands stop at an unresolved shared value. `--overwrite` only covers whole-file conflicts. Use `regpick conflicts update --merge --json` for a report without local values.
 
 ### Review conflicting files
 
@@ -886,15 +886,48 @@ if (report.draft) {
 }
 ```
 
-Only files accept answers. You can mix groups and single answers in one call.
+By default, only files accept answers. You can mix groups and single answers in one call.
 Use each active ID once. For `skip-component`, answer one question per skipped
 component and refresh the remaining questions. Reconcile conflicting document
 values and package requirements in the project or registry and repeat the check.
 Invalid documents and disallowed targets return errors.
 
 Keep the draft private because it contains source identifiers. A review has
-no write reference. If there are no file questions, call `project.plan(request)`
+no write reference. If there is no draft, call `project.plan(request)`
 to run the remaining checks and inspect the proposed operation before approval.
+
+### Resolve CSS and JSON conflicts in Node.js
+
+Pass `reviewDocuments: true` on an `add` or `update` request to
+`project.plan` or `project.reviewConflicts`. Answer all active file questions
+first. A later `needs_decision` draft can have an empty `questions` array
+and a nonempty `documents` array. A document question identifies the file,
+owners and CSS declaration or JSON pointer. It omits the local and proposed
+values. Inspect the project and source before accepting a replacement.
+
+```ts
+import { openProject, type DocumentQuestion, type ProjectDraft } from "regpick";
+
+const project = openProject();
+const plan = await project.plan({ kind: "update", reviewDocuments: true });
+
+async function keepLocal(draft: ProjectDraft, question: DocumentQuestion) {
+  if (!question.allowLocal) throw new Error("Review incompatible owners first.");
+  return project.resolve(draft, [{ id: question.id, choice: "local" }]);
+}
+
+if (plan.status === "needs_decision" && plan.documents?.[0]) {
+  const next = await keepLocal(plan, plan.documents[0]);
+  console.log(next.status);
+}
+```
+
+Use the question ID for `local` or `registry` and check `allowLocal` or
+`allowRegistry` first. To skip a listed owner, send
+`{ id: owner.id, choice: "skip-component" }`. This recalculates dependencies
+and clears prior document choices. Continue from the latest draft. If a
+document changes during review, restart from a fresh plan. Incompatible
+package requirements still need a project or registry change.
 
 ## Resolve and apply an update
 
@@ -931,7 +964,8 @@ For a `ready` result, review `plan.view` and `plan.execution` together.
 Store the approved `plan.ref` in a trusted location. Its version, request,
 answers and digest survive a JSON round trip. Keep references local to the
 checkout because conflict identities include the physical file path.
-A reviewed reference can be passed to a separate process.
+A reviewed reference can be passed to a separate process. Recreate drafts
+and plan references after upgrading Regpick.
 
 ```ts
 import type { ProjectReference } from "regpick";

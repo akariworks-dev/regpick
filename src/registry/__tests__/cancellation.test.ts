@@ -3,8 +3,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { NodeFileSystemLive } from "@/execution/fs/node.js";
-import { registryLayer } from "@/registryLayer.js";
+import { NodeFileSystemLive } from "@/adapters/fs/node.js";
+import { registryLayer } from "@/application/registry.js";
 import { RegistryPort } from "../port.js";
 
 let cwd: string;

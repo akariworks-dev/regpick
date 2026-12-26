@@ -15,11 +15,15 @@ export type UpdateRequest = Omit<
 > & {
   readonly kind: "update";
   readonly saveBase?: boolean;
+  /** Offer explicit CSS and JSON decisions after file conflicts. */
+  readonly reviewDocuments?: boolean;
   readonly candidate?: never;
 };
 export type AddRequest = Omit<PlanOptions, "diff" | "typecheck"> & {
   readonly kind: "add";
   readonly saveBase?: boolean;
+  /** Offer explicit CSS and JSON decisions after file conflicts. */
+  readonly reviewDocuments?: boolean;
 };
 export type TrackRequest = Omit<TrackingPlanOptions, "diff" | "bases"> & { readonly kind: "track" };
 export type RemoveRequest = RemovalPlanOptions & { readonly kind: "remove" };
@@ -70,11 +74,20 @@ type Replay<K extends Kind> = {
   readonly request: Requests[K] & { readonly kind: K };
   readonly answers: readonly FileAnswer[];
 };
+export type DocumentQuestion = {
+  readonly id: string;
+  readonly conflict: DocumentConflict;
+  readonly allowLocal: boolean;
+  readonly allowRegistry: boolean;
+  /** Use the owner's id with "skip-component", the question id otherwise. */
+  readonly owners: readonly { readonly id: string; readonly owner: string }[];
+};
 export type ProjectDraft<K extends Install = Install> = {
   readonly status: "needs_decision";
   readonly draftId: string;
   readonly replay: Replay<K>;
   readonly questions: readonly FileQuestion[];
+  readonly documents?: readonly DocumentQuestion[];
 };
 export type ProjectReference<K extends Kind = Kind> = Replay<K> & { readonly planId: string };
 type Preview<K extends Kind> = Exclude<RegpickResponse<K>, RegpickFailure>;

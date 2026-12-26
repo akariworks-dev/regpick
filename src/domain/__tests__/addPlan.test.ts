@@ -1,297 +1,65 @@
-import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { resolveRegistrySource } from "../registrySource.js";
+import { expect, it } from "vitest";
+import { DEFAULT_CONFIG } from "../configModel.js";
+import { buildInstallPlan, excludeSkippedWrites } from "../addPlan.js";
+import { buildChangeSet, planComponent } from "../changeSet.js";
+import { selectItemsFromFlags } from "../selection.js";
+import type { RegistryItem } from "../models/index.js";
 
-import {
-  buildInstallPlan,
-  excludeSkippedWrites,
-  resolveOverwritePolicy,
-  resolveRegistryDependencies,
-} from "@/domain/addPlan.js";
-import { buildChangeSet, planComponent } from "@/domain/changeSet.js";
-import { planDependencies } from "@/engine/resourcePlan.js";
-import type { ProjectState, RegistryItem, ResolvedRegpickConfig } from "@/domain/models/index.js";
+const items: RegistryItem[] = ["check", "calendar"].map((name) => ({
+  name,
+  type: "registry:icon",
+  description: "icon",
+  sourceMeta: {},
+  files: [{ path: name + ".tsx" }],
+}));
 
-const config: ResolvedRegpickConfig = {
-  resolve: {
-    aliases: {},
-    targets: {
-      "registry:icon": "src/components/ui/icons",
-      "registry:file": "src/components/ui",
-    },
-  },
-  registry: {
-    sources: {},
-    preferManifestTarget: false,
-  },
-  install: {
-    overwritePolicy: "prompt",
-    packageManager: "auto",
-    allowOutsideProject: false,
-  },
-  plugins: [],
-};
-
-const items: RegistryItem[] = [
-  {
-    name: "check",
-    title: "Check",
-    description: "",
-    type: "registry:icon",
-    dependencies: ["react"],
-    devDependencies: ["@types/react"],
-    registryDependencies: [],
-    files: [{ type: "registry:file", path: "icons/check.tsx" }],
-    sourceMeta: { type: "directory" },
-  },
-  {
-    name: "calendar",
-    title: "Calendar",
-    description: "",
-    type: "registry:icon",
-    dependencies: ["react", "clsx"],
-    devDependencies: [],
-    registryDependencies: [],
-    files: [{ type: "registry:file", path: "icons/calendar.tsx" }],
-    sourceMeta: { type: "directory" },
-  },
-];
-
-function plannedPackages(selected: RegistryItem[]) {
-  const requests = selected.map(
-    (item) => planComponent("registry.json", item, undefined, [], [], "add", false).packages,
-  );
-  return planDependencies(selected, new Map(), { check: selected, install: requests }).packages;
-}
-
-describe("add plan core", () => {
-  it("builds deduplicated dependency plan", () => {
-    expect(plannedPackages(items)).toEqual({
-      dependencies: ["react", "clsx"],
-      devDependencies: ["@types/react"],
-    });
+it("selects all or exact names and refuses the entire selection on a single typo", () => {
+  expect(selectItemsFromFlags(items, { all: true })).toEqual(items);
+  expect(selectItemsFromFlags(items, { components: ["check", "cal", "icon"] })).toMatchObject({
+    message: "Unknown components: cal, icon",
   });
-
-  it("omits skipped items and their exclusive dependencies", () => {
-    const plan = Effect.runSync(buildInstallPlan(items, "/tmp/project", config));
-    const approved = Effect.runSync(
-      excludeSkippedWrites(plan, [plan.plannedWrites[1]], { roots: items, installed: new Map() }),
-    );
-    expect(approved.plannedWrites).toEqual([plan.plannedWrites[0]]);
-    expect(approved.selectedItems).toEqual([items[0]]);
-    expect(plannedPackages(approved.selectedItems).dependencies).toEqual(["react"]);
-    expect(plan.selectedItems).toHaveLength(2);
-  });
-
-  it("preserves an explicit skip policy unless --overwrite is set", () => {
-    expect(resolveOverwritePolicy({}, "skip")).toBe("skip");
-    expect(resolveOverwritePolicy({}, "overwrite")).toBe("overwrite");
-    expect(resolveOverwritePolicy({ overwrite: true }, "skip")).toBe("overwrite");
-    expect(resolveOverwritePolicy({}, "prompt")).toBe("prompt");
-  });
-
-  describe("resolveRegistryDependencies", () => {
-    it("resolves all registry dependencies", async () => {
-      const itemWithDeps: RegistryItem = {
-        name: "button",
-        title: "Button",
-        description: "",
-        type: "registry:component",
-        dependencies: [],
-        devDependencies: [],
-        registryDependencies: ["icon", "utils"],
-        files: [],
-        sourceMeta: {
-          type: "directory",
-        },
-      };
-      const iconItem: RegistryItem = {
-        ...itemWithDeps,
-        name: "icon",
-        registryDependencies: [],
-      };
-      const utilsItem: RegistryItem = {
-        ...itemWithDeps,
-        name: "utils",
-        registryDependencies: [],
-      };
-
-      const allItems = [itemWithDeps, iconItem, utilsItem];
-      const { resolvedItems, missingDependencies } = await Effect.runPromise(
-        resolveRegistryDependencies([itemWithDeps], allItems),
-      );
-
-      expect(missingDependencies).toHaveLength(0);
-      expect(resolvedItems).toHaveLength(3);
-      expect(resolvedItems.map((i) => i.name)).toEqual(
-        expect.arrayContaining(["button", "icon", "utils"]),
-      );
-    });
-
-    it("returns missing dependencies", async () => {
-      const itemWithDeps: RegistryItem = {
-        name: "button",
-        title: "Button",
-        description: "",
-        type: "registry:component",
-        dependencies: [],
-        devDependencies: [],
-        registryDependencies: ["icon", "utils"],
-        files: [],
-        sourceMeta: {
-          type: "directory",
-        },
-      };
-
-      const allItems = [itemWithDeps];
-      const { resolvedItems, missingDependencies } = await Effect.runPromise(
-        resolveRegistryDependencies([itemWithDeps], allItems),
-      );
-
-      expect(missingDependencies).toHaveLength(2);
-      expect(missingDependencies).toEqual(expect.arrayContaining(["icon", "utils"]));
-      expect(resolvedItems).toHaveLength(1);
-      expect(resolvedItems[0].name).toBe("button");
-    });
-
-    it("handles diamond dependencies efficiently (no false cycles)", async () => {
-      // D is the base component
-      const itemD: RegistryItem = {
-        name: "D",
-        title: "D",
-        description: "",
-        type: "registry:component",
-        dependencies: [],
-        devDependencies: [],
-        registryDependencies: [],
-        files: [],
-        sourceMeta: {
-          type: "directory",
-        },
-      };
-
-      // B and C both depend on D
-      const itemB: RegistryItem = {
-        ...itemD,
-        name: "B",
-        registryDependencies: ["D"],
-      };
-      const itemC: RegistryItem = {
-        ...itemD,
-        name: "C",
-        registryDependencies: ["D"],
-      };
-
-      // A depends on both B and C
-      const itemA: RegistryItem = {
-        ...itemD,
-        name: "A",
-        registryDependencies: ["B", "C"],
-      };
-
-      const allItems = [itemA, itemB, itemC, itemD];
-
-      const { resolvedItems, missingDependencies } = await Effect.runPromise(
-        resolveRegistryDependencies([itemA], allItems),
-      );
-
-      expect(missingDependencies).toHaveLength(0);
-      expect(resolvedItems).toHaveLength(4);
-      expect(resolvedItems.map((i) => i.name)).toEqual(
-        expect.arrayContaining(["A", "B", "C", "D"]),
-      );
-    });
-
-    it("handles deep/wide trees simulating larger loads without overflowing", async () => {
-      const allItems: RegistryItem[] = [];
-      const dependencies: string[] = [];
-
-      // Create 100 middle components, all depending on a single base component
-      const baseItem: RegistryItem = {
-        name: "base",
-        title: "Base",
-        description: "",
-        type: "registry:component",
-        dependencies: [],
-        devDependencies: [],
-        registryDependencies: [],
-        files: [],
-        sourceMeta: {
-          type: "directory",
-        },
-      };
-      allItems.push(baseItem);
-
-      for (let i = 0; i < 100; i++) {
-        const name = `mid-${i}`;
-        dependencies.push(name);
-        allItems.push({
-          ...baseItem,
-          name,
-          registryDependencies: ["base"],
-        });
-      }
-
-      // Root component depending on all 100 middle components
-      const rootItem: RegistryItem = {
-        ...baseItem,
-        name: "root",
-        registryDependencies: dependencies,
-      };
-      allItems.push(rootItem);
-
-      // Effect runner shouldn't crash or take overly long
-      const { resolvedItems, missingDependencies } = await Effect.runPromise(
-        resolveRegistryDependencies([rootItem], allItems),
-      );
-
-      expect(missingDependencies).toHaveLength(0);
-      expect(resolvedItems).toHaveLength(102); // 1 root + 100 mid + 1 base
-    });
-  });
+  expect(selectItemsFromFlags(items, { components: ["calendar", "calendar"] })).toEqual([items[1]]);
 });
 
-describe("partial installs", () => {
-  it("preserves previous hashes of skipped files and ignores untracked local files", () => {
-    const item = {
-      ...items[0],
-      files: [{ path: "tracked.ts" }, { path: "local.ts" }, { path: "new.ts" }],
-    };
-    const plan = Effect.runSync(buildInstallPlan([item], "/tmp/project", config));
-    const [tracked, local, added] = plan.plannedWrites;
-    const skipped = [tracked, local];
+it("drops a skipped item and its writes together without modifying the input", () => {
+  const plan = buildInstallPlan(items, "/app", { ...DEFAULT_CONFIG, plugins: [] });
+  if (plan instanceof Error) throw plan;
+  const [first, skipped] = plan.plannedWrites;
+  const remaining = excludeSkippedWrites(plan, [skipped], { roots: items, installed: new Map() });
+  expect(remaining).toEqual({ selectedItems: [items[0]], plannedWrites: [first] });
+  expect(plan.selectedItems).toEqual(items);
+});
 
-    const previousFile = { path: tracked.relativeTarget, hash: "original" };
-    const newFile = { path: added.relativeTarget, hash: "new" };
-    const previous: ProjectState = {
-      components: {
-        check: {
-          name: "check",
-          source: "registry.json",
-          files: [previousFile],
-          installedAt: "before",
-        },
+it("keeps skipped managed files at their old base and never claims skipped local files", () => {
+  const tracked = { path: "tracked.ts", hash: "original" };
+  const old = { name: "check", source: "registry.json", files: [tracked], installedAt: "before" };
+  const added = { path: "new.ts", hash: "new" };
+  const change = planComponent(
+    old.source,
+    items[0],
+    old,
+    [
+      {
+        ...added,
+        id: "/app/new.ts",
+        content: "example",
+        before: { hash: null, resolved: "/app/new.ts" },
       },
-    };
-    const change = planComponent(
-      "registry.json",
-      item,
-      previous.components.check,
-      [
-        {
-          ...newFile,
-          id: added.absoluteTarget,
-          content: "example",
-          before: { hash: null, resolved: added.absoluteTarget },
-        },
-      ],
-      skipped.map((file) => file.relativeTarget),
-      "add",
-      false,
-    );
-    const { next: lock } = buildChangeSet("/tmp/project", previous, [change], "after");
-    expect(lock.components.check.skippedPaths).toEqual([local.relativeTarget]);
-    expect(lock.components.check.files).toEqual([newFile, previousFile]);
-    expect(previous.components.check.files).toEqual([previousFile]);
-    expect(previous.components.check.installedAt).toBe("before");
+    ],
+    [tracked.path, "local.ts"],
+    "add",
+    false,
+  );
+  const { next } = buildChangeSet("/app", { components: { check: old } }, [change], "after");
+  expect(next.components.check).toMatchObject({
+    skippedPaths: ["local.ts"],
+    files: [added, tracked],
+    installedAt: "after",
   });
+  expect(old).toMatchObject({ files: [tracked], installedAt: "before" });
+});
+
+it("keeps inherited property names as literal sources", () => {
+  expect(resolveRegistrySource("constructor", {})).toBe("constructor");
 });

@@ -16,216 +16,6 @@ upstream license and notices into `dist/licenses/effect`. Consumers do not
 need Effect to run Regpick or to type-check their configuration. The packed
 package test checks both use cases outside the development checkout.
 
-## Registry reads and cancellation
-
-`src/registryLayer.ts` provides the registry service and the effective
-configuration for a project. It gives the service HTTP access and a read-only
-view of project files. Tracking a Git revision substitutes historical file
-contents in that view. Remote endpoints still come from the current project.
-When a revision contains `regpick.config.json`, Regpick checks it for duplicate
-keys, forbidden `__proto__` keys and unknown settings before using its
-`resolve` section. A leading UTF-8 BOM is accepted in the historical file.
-An invalid file stops both preview and tracking. Plugin modules are selected
-only by the current project.
-
-The tracking guide and the installer share the same checks for inherited
-compiler settings.
-
-| Module | Responsibility |
-| --- | --- |
-| `src/registry/read.ts` | Select a reader, resolve the manifest location and read referenced file content. |
-| `src/registry/service.ts` | Follow component references, normalize items, reject duplicate names and resolve resources. |
-| `src/registry/source.ts` | Call source v1 plugins and enforce the inline manifest contract. |
-| `src/integrations/shadcn` | Resolve a namespaced graph using project settings, then transform files and CSS variables. |
-| `src/execution/fs/project.ts` and `src/execution/history.ts` | Supply live files and the Git overlay. |
-
-Built-in readers compose Effect operations directly. Native references and
-namespaced items each allow up to eight concurrent reads per batch. If one
-request fails, Effect interrupts its siblings. The HTTP client combines the
-individual read's interruption signal with the request timeout. Each Git blob
-read also receives its own signal, so a failed read can cancel the other Git
-processes in that batch while preserving the original error.
-
-Local roster reviews run the preview and doctor checks sequentially in the
-same Effect program. They use the same versioned results as the SDK. Interrupting
-a preview stops the review before the next check or checkout.
-
-The CLI, SDK and plugin test helpers run Effect programs at their entry
-points. The source v1 callback `getText` also returns a Promise, so its
-bridge passes the individual load's cancellation signal to the HTTP effect.
-Plugin code that starts its own requests must honor `context.signal`.
-Interruption cannot undo completed I/O or force third-party code to stop.
-
-## Cancellation during a write
-
-The CLI forwards `SIGINT` and `SIGTERM` to the root Effect fiber. This closes
-an active prompt and gives finalizers time to run. When interruption is the
-only cause of failure, the CLI exits with code 1 and reports `UserCancelled`
-in JSON mode. The SDK uses the same rule for a caller's `AbortSignal`.
-A forced termination such as `SIGKILL` bypasses finalizers.
-
-The project lock uses `Effect.acquireUseRelease`. An interrupted fiber can
-finish before a Node.js Promise settles. Releasing the lock at that point
-could let a second writer begin recovery while a rename is still in flight.
-
-`src/execution/mutation.ts` registers a finalizer for each pending filesystem
-mutation and package command. On interruption it forwards the abort signal
-to the package runner and waits for the current operation to settle before
-leaving the lock. The next step does not start. If the operation is slow,
-cancellation can take time. A cancelled call can leave changed files and a
-journal to recover. Abrupt process termination still relies on the journal.
-
-## Plugin validation and approval
-
-Regpick loads plugin entries in configuration order. It checks each entry's
-contract, name and source scheme before evaluating the next module. If an
-entry fails, later modules do not run. Inline plugins are already part of
-the evaluated configuration.
-
-Cancellation stops pending module reads. Once configuration or plugin code
-starts evaluating, the write session waits for that evaluation to settle
-before releasing the project lock. A module that never settles can delay
-cancellation indefinitely. Regpick cannot wait for background work that
-the module starts without awaiting it.
-
-A configured source provides inline data. Regpick parses the manifest, looks up each declared kind in the project's resource definitions and checks returned CSS and JSON claims. Transforms operate on file content in configuration order before hashing. The engine groups claims by target, checks ownership and builds the proposed operations. Approval covers the ordered plugin configuration as well as the plan.
-
-The [plugin contract reference](/configuration_reference/#plugin-contract-reference) describes the inputs and results. The [upgrade tests](/roadmap/#plugin-compatibility-before-10) exercise previously compiled modules. The host can reject invalid output before applying project changes. JavaScript already executed by the plugin has the permissions of the Node.js process.
-
-## Architecture review after the transaction changes
-
-The same `scripts/audit-foundations.mjs` inventory was run on the 0.89
-configuration changes and the 0.91.8 package consent changes. It counts
-TypeScript files in `src`, including generated declarations, type imports
-and literal dynamic imports. Tests and their helpers are counted separately.
-
-| Measure | 0.89 (`1efa7da`) | 0.91.8 |
-| --- | ---: | ---: |
-| Production files | 204 | 222 |
-| Production lines | 19,536 | 20,084 |
-| Distinct file dependencies | 1,004 | 1,073 |
-| Test and helper lines | 18,284 | 19,721 |
-
-The new application and transaction directories account for six files.
-The application selects the write policy and handles consent. Transactions
-own the lock, commit sequence and rollback. Project readers can rebuild
-plans without importing any of those writers. The architecture tests enforce
-that boundary for transitive imports.
-
-Neither snapshot contained a file cycle or an unreachable module after
-including the schema generator. The inventory found imports for every
-runtime dependency. Static reachability alone cannot establish that every
-branch of a module is still useful.
-
-Regpick 0.93.0 uses a single v5 schema for reads, writes and
-lockfile backups in journals. During alpha we have no known installations
-that require the old formats. The same v5 record supports files, CSS and
-JSON ownership. A new disk format would add no capability here. Installed package tests exercise public declarations and plugins using v5 data.
-
-## Foundations review before 1.0
-
-Regpick 0.78.0 is the reference for this review. Compare its [lockfile rules](/roadmap/#review-the-lockfile-diff) with Regpick 0.89.0. The following
-experiments used disposable copies. They made no changes to published formats.
-
-A writer that always chose v5 passed all 1,113 tests after the expected output
-version changed in four test files. Rejecting older formats on input had a
-different effect. Even the first installation used a v2 placeholder for an
-absent lockfile. A strict reader refused to read its own journal. After
-correcting the placeholder and the journal check, 64 tests still failed,
-including interrupted writes and concurrent edits. Those cases must continue
-to protect the same behavior if their fixtures change.
-
-The 0.89.0 reader accepted v3 through v5 because the 0.78.0 writer can produce all three formats. Since 0.92.0, only v5 is supported. A journal containing a retired backup format stops recovery before file restoration. Preserve that journal and use the original CLI. See the [migration steps](/roadmap/#migrate-a-v1-or-v2-lockfile).
-
-Regpick 0.93.0 maps a missing file to a null snapshot. The planner
-receives empty ownership records in that case. It never picks a storage
-version. Add and update approvals include the SHA-256 of the original bytes
-or null for absence. Creating an empty file or changing only whitespace
-invalidates a previous approval. Generate a fresh plan before retrying.
-
-The writer validates the serialized v5 lockfile before publishing the journal.
-It hashes and writes the same bytes. Introducing v6 would require stronger
-guarantees about record identity or ownership.
-
-The 0.78.0 audit found three versioned plugin kinds and four unversioned
-configuration hooks. Source and file transforms use protocol 1. Resources use
-protocol 2. These numbers identify different contracts. Removing all protocol
-1 extensions would also remove the current source and transform helpers.
-
-Regpick 0.93.0 accepts source, file-transform and package-manager v1
-plus resource v2. Internal registry adapters still read built-in formats.
-The [migration guide](/configuration_reference/#migrate-unversioned-plugins)
-covers removed callbacks, path selection and custom managers.
-
-Run `npm run --silent audit:foundations` after installing the repository
-dependencies to inspect direct imports, module sizes and version references.
-The 0.78.0 source graph includes 201 TypeScript files outside tests and 989 distinct
-file-to-file edges. Three files are used only by schema generation and tests.
-The audit found no file cycles.
-
-## Architecture and API audit for 0.75.0
-
-Regpick 0.75.0 contains 202 production TypeScript files across
-13 directories and 15 files at the root of `src` (included in the total).
-The import graph has no file-level cycles, including type-only imports.
-The directory rules previously left root files unchecked. Each root file
-now has an explicit list of allowed dependencies. For example, importing
-`write.ts` from `config.ts` fails the architecture test.
-
-The same check for filesystem, network and process adapters now starts at
-every release review module as well as every engine module. The CLI adapter
-`reviewProjects.ts` can read reports. The evaluator in `regpick/review`
-works with the supplied data.
-
-The 0.75.0 candidate retained all 25 runtime exports and 69 type-only exports from 0.72.0 across four entry points. All three JSON schemas matched. The comparison with 0.72.0 covered four types added after 0.59.0.
-
-In isolated copies, the checks rejected a removed `ResourceTestCase` export,
-a writer import in the configuration entry point and a `node:fs` import in
-the review entry point. The checks cover literal imports and structural
-types. The [proposed 1.x commitments](/roadmap/#define-the-public-api)
-still leave the plugin and write APIs experimental.
-
-## Architecture and API audit for 0.60.0
-
-Regpick keeps one package with four JavaScript entry points. The audit found
-no file-level import cycles across 189 production TypeScript files. The
-planner and writer remain separate. The project reader cannot import the
-writer, journal or package executor through the checked dependency graph.
-
-Two gaps affected the release checks. Six of the thirteen source directories
-had explicit rules for direct imports. All thirteen now have rules, and a
-new directory needs its own rule. The engine check starts at every engine
-file. SDK source files may import only SDK files. Imports through the package's
-own name would bypass the local graph, so the tests reject them.
-
-The previous package check compared the current JavaScript exports with
-the current declarations. Removing a name from both could pass. The 0.60.0
-audit compared the built declarations against a checksum-verified copy of
-0.59.0 and required the three published JSON schemas to match.
-
-| Entry point | Runtime exports | Type-only exports in 0.59 → 0.60 | Added types |
-| --- | ---: | ---: | --- |
-| `regpick` | 3 | 38 → 41 | `DoctorOptions`, `ValidationOptions`, `ProjectDisplayOptions` |
-| `regpick/plugin` | 7 | 8 → 9 | `ResourceTestCase` |
-| `regpick/write` | 1 | 4 → 4 | None |
-| `regpick/review` | 14 | 15 → 15 | None |
-
-Run the current checks at the repository root with Node.js 24.
-
-```bash
-npm run build
-npm run --silent audit:api
-npm test -- src/__tests__/architecture.test.ts src/sdk/__tests__/contract.test.ts
-npm run test:package
-```
-
-The [current alpha checks](/roadmap/#check-the-current-alpha-contracts) compare the export list and schema hashes with a local snapshot. Package tests compile consumer fixtures against the installed declarations and check actual runtime exports.
-
-These checks cover static imports and structural types. They cannot establish
-behavioral compatibility for every plugin or dynamically constructed import.
-The [roadmap](/roadmap/) describes the remaining production trials and
-experimental APIs. Recompute plan references after upgrading.
-
 ## Project operations
 
 The engine receives prepared components and file snapshots. It calculates
@@ -237,29 +27,29 @@ engine. Only the terminal adapter displays menus.
 | --- | --- |
 | `src/engine/review.ts` and `src/domain/updateChanges.ts` | Select active components and apply answers without project I/O. |
 | `src/domain/resources.ts` | Index file, CSS variable, JSON property and package requirements before and after each operation. |
-| `src/workflows/resources.ts` | Prepare the same index and ownership checks for project operations, status and doctor. |
+| `src/planning/resources.ts` | Prepare the same index and ownership checks for project operations, status and doctor. |
 | `src/engine/handlers.ts` | Bind each resource kind to its typed input and decision. |
-| `src/engine/executionPlan.ts` | Turn reviewed changes into the operations used by approval, execution and recovery. |
+| `src/engine/operationPlan.ts` | Turn reviewed changes into the operations used by approval, execution and recovery. |
 | `src/engine/resourcePlan.ts` | Collect reviewed file writes, check removals and combine package decisions in request order. |
 | `src/engine/ownership.ts` | Check exclusive file ownership and collisions between files and shared declarations. |
 | `src/engine/css.ts` | Decide whether owners agree on a value and which edits the local declaration permits. |
 | `src/integrations/stylesheet.ts` | Locate declarations with PostCSS and apply precise source edits in memory. |
 | `src/engine/tracking.ts` | Classify evidence from file hashes and Git, then produce metadata-only changes for verified components. |
-| `src/domain/removePlan.ts` and `src/project/remove.ts` | Check dependents and identify safe deletions using the current project snapshot. |
-| `src/project` | Read registry and project inputs, prepare package commands, replay answers and compute the plan digest. |
+| `src/domain/removePlan.ts` and `src/planning/remove.ts` | Check dependents and identify safe deletions using the current project snapshot. |
+| `src/planning` | Combine registry and project inputs, prepare package commands and compute the plan digest. |
 | `src/integrations/shadcn` | Interpret namespaced items, imports and file variants, including evidence from Git. |
 | `src/interfaces/cli` | Ask the user for selections, answers and approval. |
-| `src/projectApi.ts` and `src/project/contract.ts` | Validate public requests and expose drafts, ready plans and read-only previews. |
+| `src/interfaces/project/api.ts` and `src/application/contract.ts` | Validate public requests and expose drafts, ready plans and read-only previews. |
 | `src/write.ts` | Decode the SDK reference and consent and return a public receipt. |
 | `src/application` | Choose recovery policy, replay SDK requests and dispatch approved operations to the writers. |
 | `src/transactions` | Own the locked write session, coordinate the journal and recover interrupted writes. |
-| `src/writer` | Recheck operation-specific evidence and commit the approved changes. |
+| `src/adapters` | Provide filesystem, journal, lockfile, HTTP and package manager implementations. |
 | `src/configuration` | Discover and decode configuration, load versioned plugins and identify the effective configuration for approval. |
 | `src/review` | Validate summaries, evaluate release policy and render reports independently of consumer projects. |
 
 The [project API](/commands_stories/#resolve-and-apply-an-update) exports
 `openProject` from `regpick` and `openWriter` from `regpick/write`.
-Both call `src/project/operations.ts` to prepare an operation. The reader
+Both use `src/application/operations.ts` to prepare an operation. The reader
 returns a view, package execution details and a reference for a ready plan.
 The writer rechecks this reference under the lock. File contents, destinations
 and commands come from the rebuilt operation. The CLI and SDK share the same
@@ -267,7 +57,7 @@ state and recovery format.
 
 | Operation | Inputs bound to approval | Write path |
 | --- | --- | --- |
-| `add`, `update` | Selected graph, inputs, file decisions, package commands and previous state | Guarded file changes and lockfile, followed by approved package commands. |
+| `add`, `update` | Selected graph, inputs, file and document decisions, package commands and previous state | Guarded file changes and lockfile, followed by approved package commands. |
 | `track` | Resolved Git commit when requested, hashes of working files and originals, verification results and previous state | Save verified bases and conditionally write the lockfile. Source files stay untouched. |
 | `remove` | Explicit selection, previous lockfile, proposed state and inspected file actions | Journal file deletions and any CSS or JSON edits, then update the lockfile. |
 
@@ -280,11 +70,12 @@ that contribute to an approval.
 
 | Stage | Responsibility |
 | --- | --- |
-| `src/project/add.ts` | Read target snapshots once, apply the overwrite policy and recalculate dependencies after skips. An add preview stops before package command preparation. |
-| `src/project/update.ts` | Load installed roots and their dependencies, then open a review for the selected roots. |
-| `src/project/installation.ts` | Bind the scope, file answers, document changes and plan ID to one snapshot. Candidate previews stop before command preparation and have no plan ID. |
-| `src/project/updateReview.ts` | Process individual and grouped file answers. After a document owner is skipped, discard previous document answers and ask again for the remaining owners. |
-| `src/project/replay.ts` | Rebuild a draft from the current project, verify the draft ID and apply answers through the same review used by the CLI. |
+| `src/planning/add.ts` | Read target snapshots once, apply the overwrite policy and recalculate dependencies after skips. An add preview stops before package command preparation. |
+| `src/planning/update.ts` | Load installed roots and their dependencies, then open a review for the selected roots. |
+| `src/planning/installation.ts` | Bind the scope, file answers, document changes and plan ID to one snapshot. Candidate previews stop before command preparation and have no plan ID. |
+| `src/planning/reviewChoices.ts` | Process individual and grouped file answers. After a document owner is skipped, discard previous document answers and ask again for the remaining owners. |
+| `src/interfaces/cli/conflicts.ts` | Display file, CSS variable and JSON property questions in interactive add and guided update. |
+| `src/application/replay.ts` | Rebuild a draft from the current project, verify the draft ID and apply answers through the same review used by the CLI. |
 
 For example, choosing the registry version of two conflicting files as a
 group in the CLI yields the same update plan ID as answering both questions
@@ -292,15 +83,55 @@ through `openProject().resolve()` on the same inputs. A duplicate answer or
 an answer for a component removed from scope stops the review. If a
 previously approved answer no longer applies, the writer returns `stale`.
 
+The SDK can request member questions with `reviewDocuments: true`.
+A draft identifies the active questions, source inputs, existing lockfile,
+effective settings and answers so far. A change to a local registry input
+invalidates that draft. Repairing an unrelated package declaration can
+preserve a file answer. The final plan binds the complete input snapshot.
+Recreate references after upgrading the planner.
+
+### Project inputs
+
+`src/adapters/fs/snapshot.ts` creates one `ProjectInputs` recorder per
+planning run. Its reader records file digests, resolved paths, existence
+checks and synchronous package manager probes. Two different observations
+of the same input invalidate the run. Configuration discovery also records
+the ordered list of sources. Repeating discovery detects a new configuration
+file without executing project code a second time. For a portable review,
+the plan ID includes the ordered names, digests and relative destinations
+of inherited sources. Two checkouts at different depths below the same
+workspace manifest can share a plan. The writer still checks the exact
+paths used by its own planning run.
+
+This covers host reads such as a local registry, inherited compiler settings,
+configured plugin entries and manager lockfiles. Regpick resolves each plugin
+specifier again without evaluating it. Redirecting a symlink can otherwise
+leave the previously loaded file unchanged. With `overwritePolicy: "skip"`,
+the existing files that affected selection are also inputs. Moving one during
+confirmation invalidates the plan. Ownership checks include paths of retained
+components. A redirected directory can otherwise turn two
+apparently different destinations into the same file. Target contents and
+the original lockfile have separate checks during commit.
+
+The host cannot observe arbitrary I/O inside JavaScript configuration,
+transitive imports or plugins. The checks also leave a window for external
+edits after the last read. A reviewed SDK operation always rebuilds from
+the request and decisions under the project lock.
+
 ### Write sessions
+
+`ProjectLive` supplies `ProjectReader` and `LockfileReader`. The active
+session supplies `ProjectWriter`, `LockfileWriter`, the journal and the
+package runner. Its filesystem writer checks ownership before each mutation.
+Creating a starter uses an exclusively created directory.
 
 The CLI asks for selections and decisions during a command. The SDK supplies
 a reviewed reference and explicit consent. Both paths acquire the same
 project lock before rebuilding the operation. Before any writer runs, the
 application checks that the plan belongs to the locked directory and that no
 pending journal appeared during review. Only `src/application/apply.ts`
-calls the component writers. A plan ID establishes equality with a previous
-review. It cannot grant permission to run a package manager.
+dispatches approved operations to `src/transactions/commit.ts`. A plan ID
+establishes equality with a previous review. It cannot grant permission to run a package manager.
 
 The prepared installation records whether to save originals and whether
 writes outside the project are allowed. The CLI and SDK use those decisions
@@ -314,9 +145,10 @@ For an installation, Regpick repeats the check before opening the journal.
 Immutable originals can remain if another process changes the lockfile
 after the first check.
 
-Only `src/application/apply.ts` imports the package executor. With consent,
-it binds the project directory and planned arguments to a lazy Effect.
-The transaction runs it after committing and verifying the lockfile.
+`src/transactions/session.ts` binds the package runner to the locked directory.
+Before **each** command, the transaction checks the committed lockfile, the
+journal revision and ownership of the project lock. If the first command
+displaces the lock, the next command cannot start.
 
 Before publishing the lockfile, Regpick rechecks each planned target's
 physical path and expected content hash, including files left unchanged.
@@ -347,7 +179,7 @@ service also requires an unused destination when publishing a new journal.
 
 The architecture tests walk imports, including type-only edges. They keep
 planning separate from the writers and reject terminal dependencies in
-the application, transaction, planning, writing and release review modules.
+the application, transaction, planning and release review modules.
 
 ### Project state and persistence
 
@@ -371,6 +203,82 @@ Compare the original record with a verified checkpoint. Do not invent
 a hash from a customized working copy or replace missing dependencies
 with an empty list. Use the CLI that started a pending operation for
 recovery. See [lockfile migration](/roadmap/#review-the-lockfile-diff).
+
+## Registry reads and cancellation
+
+`src/application/registry.ts` provides the registry service and the effective
+configuration for a project. It gives the service HTTP access and a read-only
+view of project files. Tracking a Git revision substitutes historical file
+contents in that view. Remote endpoints still come from the current project.
+When a revision contains `regpick.config.json`, Regpick checks it for duplicate
+keys, forbidden `__proto__` keys and unknown settings before using its
+`resolve` section. A leading UTF-8 BOM is accepted in the historical file.
+An invalid file stops both preview and tracking. Plugin modules are selected
+only by the current project.
+
+The tracking guide and the installer share the same checks for inherited
+compiler settings.
+
+| Module | Responsibility |
+| --- | --- |
+| `src/registry/read.ts` | Select a reader, resolve the manifest location and read referenced file content. |
+| `src/registry/service.ts` | Follow component references, normalize items, reject duplicate names and resolve resources. |
+| `src/registry/source.ts` | Call source v1 plugins and enforce the inline manifest contract. |
+| `src/integrations/shadcn` | Resolve a namespaced graph using project settings, then transform files and CSS variables. |
+| `src/adapters/fs/project.ts` and `src/adapters/history.ts` | Supply live files and the Git overlay. |
+
+Built-in readers compose Effect operations directly. Native references and
+namespaced items each allow up to eight concurrent reads per batch. If one
+request fails, Effect interrupts its siblings. The HTTP client combines the
+individual read's interruption signal with the request timeout. Each Git blob
+read also receives its own signal, so a failed read can cancel the other Git
+processes in that batch while preserving the original error.
+
+Local roster reviews run the preview and doctor checks sequentially in the
+same Effect program. They use the same versioned results as the SDK. Interrupting
+a preview stops the review before the next check or checkout.
+
+The CLI, SDK and plugin test helpers run Effect programs at their entry
+points. The source v1 callback `getText` also returns a Promise, so its
+bridge passes the individual load's cancellation signal to the HTTP effect.
+Plugin code that starts its own requests must honor `context.signal`.
+Interruption cannot undo completed I/O or force third-party code to stop.
+
+## Cancellation during a write
+
+The CLI forwards `SIGINT` and `SIGTERM` to the root Effect fiber. This closes
+an active prompt and gives finalizers time to run. When interruption is the
+only cause of failure, the CLI exits with code 1 and reports `UserCancelled`
+in JSON mode. The SDK uses the same rule for a caller's `AbortSignal`.
+A forced termination such as `SIGKILL` bypasses finalizers.
+
+The project lock uses `Effect.acquireUseRelease`. An interrupted fiber can
+finish before a Node.js Promise settles. Releasing the lock at that point
+could let a second writer begin recovery while a rename is still in flight.
+
+`src/adapters/mutation.ts` registers a finalizer for each pending filesystem
+mutation and package command. On interruption it forwards the abort signal
+to the package runner and waits for the current operation to settle before
+leaving the lock. The next step does not start. If the operation is slow,
+cancellation can take time. A cancelled call can leave changed files and a
+journal to recover. Abrupt process termination still relies on the journal.
+
+## Plugin validation and approval
+
+Regpick loads plugin entries in configuration order. It checks each entry's
+contract, name and source scheme before evaluating the next module. If an
+entry fails, later modules do not run. Inline plugins are already part of
+the evaluated configuration.
+
+Cancellation stops pending module reads. Once configuration or plugin code
+starts evaluating, the write session waits for that evaluation to settle
+before releasing the project lock. A module that never settles can delay
+cancellation indefinitely. Regpick cannot wait for background work that
+the module starts without awaiting it.
+
+A configured source provides inline data. Regpick parses the manifest, looks up each declared kind in the project's resource definitions and checks returned CSS and JSON claims. Transforms operate on file content in configuration order before hashing. The engine groups claims by target, checks ownership and builds the proposed operations. Approval covers the ordered plugin configuration as well as the plan.
+
+The [plugin contract reference](/configuration_reference/#plugin-contract-reference) describes the inputs and results. The [upgrade tests](/roadmap/#plugin-compatibility-before-10) exercise previously compiled modules. The host can reject invalid output before applying project changes. JavaScript already executed by the plugin has the permissions of the Node.js process.
 
 ## Resource ownership
 
@@ -491,16 +399,16 @@ final owner releases it.
 ## Execution plans
 
 A resource handler decides what should happen to one resource. The engine
-then builds an internal `ExecutionPlan` for the whole command. For example,
+then builds an internal `OperationPlan` for the whole command. For example,
 two declaration changes in one stylesheet produce a single file replacement.
 An unchanged stylesheet still contributes a hash that the writer must verify.
 
-| `ResourceOperation` | What the host checks | What the writer can do |
+| Plan entry | What the host checks | What the writer can do |
 | --- | --- | --- |
 | `check` | Resolved destination and previous hash | Verify that the reviewed input is still current. |
 | `write` | Destination, previous hash and planned content | Write one file and record its expected result for recovery. |
 | `delete` | Explicit removal, resolved destination, previous hash and permissions | Remove one intact file and keep its recovery record. |
-| `install` | Selected manager, exact arguments and separate package consent | Run the approved commands after committing the lockfile. |
+| `packageExecution` with kind `install` | Selected manager, exact arguments and separate package consent | Run the approved commands after committing the lockfile. |
 
 The SDK returns a reference and the package command preview. The internal
 plan stays in memory. Applying a reference rebuilds the plan under the project
@@ -514,12 +422,14 @@ deletions. Only deletions produce a null after-hash. Replacing a stylesheet
 with an empty string produces the SHA-256 of an empty file. Tracking allows
 only check operations on project sources and uses its existing metadata-only
 commit path. These constraints are covered by
-`src/engine/__tests__/executionPlan.test.ts` and the workflow tests.
+`src/engine/__tests__/operationPlan.test.ts` and the workflow tests.
 
 ### Recovery after an interrupted write
 
-`src/transactions/recover.ts` selects the recovery action once under the
-project lock. It uses the same Effect services as the writer. The journal
+`src/domain/transaction.ts` specifies the legal next step and recovery
+action for each durable journal marker. Commit, journal validation and
+`src/transactions/recover.ts` use that table. With no package commands,
+`commit_lockfile` is the final step. Recovery runs under the project lock. It uses the same Effect services as the writer. The journal
 service owns backup storage and verifies the operation ID and the digest
 of the exact journal bytes.
 
@@ -563,7 +473,7 @@ an existing project remains outside Regpick's control. A declaration can only
 be deleted when the final requirement goes away and the original text still
 matches. Locally edited declarations survive removal.
 
-`src/workflows/documents.ts` reads each affected document once during planning.
+`src/planning/documents.ts` reads each affected document once during planning.
 The editor records source offsets, preserving unrelated bytes, comments,
 line endings and a UTF-8 byte order mark. The writer rechecks the full file
 hash and uses one conditional replacement and one backup per changed document.
@@ -613,14 +523,14 @@ updates, interrupted writes and recovery.
 | Preview and inspection results | `src/domain/models/preview.ts`, `inspection.ts`, `resultFields.ts`, `src/domain/previewFiles.ts` | `src/__tests__/readiness.test.ts` and the CLI result schema tests |
 | Review evidence, decisions and Markdown | `src/review/evidence.ts`, `readiness.ts`, `readinessMarkdown.ts` | `src/__tests__/review.test.ts` and `src/__tests__/e2e/review.e2e.test.ts` |
 | CLI exit codes | `src/interfaces/cli/outcome.ts` | `src/interfaces/cli/__tests__/outcome.test.ts` and the JSON and review end-to-end tests |
-| Programmatic plans and inspections | `src/sdk/client.ts`, `src/client.ts`, `src/query.ts` | `src/__tests__/e2e/client.e2e.test.ts` and `npm run test:package` |
+| Programmatic plans and inspections | `src/sdk/client.ts`, `src/interfaces/project/client.ts`, `src/interfaces/project/query.ts` | `src/__tests__/e2e/client.e2e.test.ts` and `npm run test:package` |
 | Configuration defaults and validation | `src/domain/configModel.ts`, `src/configuration` | `npm run schema:generate` and the configuration tests |
 | Plugin contracts | `src/sdk` | `npm run typecheck` and the plugin tests |
 | Dependency ordering, output policy, selection and tracking | `src/domain` | `src/domain/__tests__` |
 | Registry formats, source selection and adapters | `src/domain/registryModel.ts`, `src/registry` | `npm run schema:generate` and `src/registry/__tests__` |
 | Operation policy and write coordination | `src/application`, `src/transactions` | `src/application/__tests__`, `src/__tests__/e2e/concurrency.e2e.test.ts` |
-| Resource planning and command workflows | `src/engine`, `src/workflows` | `src/engine/__tests__`, `src/workflows/__tests__` |
-| File operations, HTTP, recovery and package managers | `src/execution` | `src/execution` tests and `npm run test:integration` |
+| Resource planning and command workflows | `src/engine`, `src/planning` | `src/engine/__tests__`, `src/__tests__/updateConflicts.test.ts` |
+| File operations, HTTP, recovery and package managers | `src/adapters` | `src/adapters` tests and `npm run test:integration` |
 
 The parser resolves the project directory once. The option definitions supply
 the accepted flags for each command, the preview triggers and the subcommand
@@ -634,7 +544,7 @@ a request for JSON on an operation that would modify the project.
 `track.ts` and `remove.ts` reuse their plan displays before confirmation.
 The JSON path serializes the original values before any terminal formatting.
 
-Both `src/index.ts` and `src/project/runtime.ts` provide `ProjectLive`,
+Both `src/index.ts` and `src/interfaces/project/runtime.ts` provide `ProjectLive`,
 which combines the Node.js filesystem adapter and `LockfileReader`. Only
 `withWriteSession` supplies `LockfileWriter` and the journal service under
 the project lock. Both services use the v5 schema.
@@ -653,7 +563,7 @@ Only the transaction invokes `writeCheckedFiles`, which uses the same
 filesystem service as target inspection.
 
 `src/bootstrap.ts` connects the terminal to the project operations.
-`src/project/read.ts` handles inspection, registry queries and previews for
+`src/application/read.ts` handles inspection, registry queries and previews for
 both the CLI and the Node.js client. The CLI can pass callbacks to choose a
 source, select components or report extra merge bases. The workflows have
 no dependency on terminal rendering or prompts.
@@ -671,10 +581,10 @@ codes on the same fixtures and check the JSON payload against the Node.js
 reader. Multi-project review has its own report format and passes a verdict
 to the same exit policy.
 
-`src/query.ts` validates method inputs and constructs only inspection or preview
+`src/interfaces/project/query.ts` validates method inputs and constructs only inspection or preview
 requests. The Node.js clients use the project services directly. Their
 dependency graphs exclude terminal prompts, CLI rendering and writers.
-Both clients use `src/interfaces/result.ts` to add the schema version and
+Both clients use `src/application/result.ts` to add the schema version and
 expose only public error fields. In JSON mode the CLI rejects unexpected
 interactive choices through its own prompt service.
 
@@ -728,10 +638,11 @@ Type tests compare `RegpickConfigInput` and `RegpickConfig` with the schema's
 input and output types, and `PluginConfig` with the resolved configuration
 after module resolution. The CLI owns validation and defaults.
 
-The `init` workflow asks `InitConfigPort` for the local destination and a deferred
-write. Discovery skips parent configurations and does not execute the existing
-file. The write stays bound to the path shown in the prompt. When the path was
-absent, exclusive creation protects a file created by another process in the meantime.
+`src/configuration/init.ts` prepares a destination, content and expected file
+state. Discovery skips parent configurations and does not execute the existing
+file. `src/application/configuration.ts` repeats local discovery under the
+lock before writing the path shown in the prompt. Exclusive creation protects
+any file that appeared after the prompt. Settings edits use the same writer.
 
 ## Services by command
 
@@ -798,11 +709,11 @@ reported separately.
    loading registry manifests. Both commands resolve registry dependencies
    before planning destinations. Retain the full lockfile when checking
    ownership and package compatibility for a partial update.
-2. **Read the project.** `src/execution/fs/targets.ts` checks destinations, including
+2. **Read the project.** `src/adapters/fs/targets.ts` checks destinations, including
    linked directories, and snapshots file hashes. Regpick protects its state
    files and Git metadata at both the requested and resolved paths. For `add`, the user can skip
    existing files. Unmanaged paths skipped during installation stay excluded.
-3. **Prepare files.** `src/workflows/files.ts` loads content with bounded
+3. **Prepare files.** `src/planning/files.ts` loads content with bounded
    concurrency, rewrites import aliases, runs transform plugins in order and
    hashes the results. The alias transform and `pack` share the lazy-loaded
    parser in `src/domain/moduleSpecifiers.ts`. Aliases replace only module
@@ -811,10 +722,11 @@ reported separately.
    incoming hashes for each file. The same plan drives previews and writes.
    Regpick checks ownership across registries and compares requested packages
    with the project's declarations before asking for approval.
-5. **Commit.** After dependency approval, Regpick rechecks package declarations.
-   Before saving originals or writing project files, it compares the configuration
-   files covered by the plan, including the package manifest and manager lockfiles
-   when packages are planned. An edit during confirmation requires a new plan.
+5. **Commit.** Before saving originals or writing project files, Regpick
+   rechecks the input snapshot. This includes the package manifest and, when
+   packages are planned, the manager lockfiles. An edit during confirmation
+   requires a new plan. On failure, Regpick rereads the manifest to identify
+   malformed JSON or a change to package declarations.
    `src/transactions/commit.ts` rechecks the project snapshot, writes
    the journal and backs up existing project files. The file writer checks
    the destination and current hash immediately before replacement. The
@@ -975,7 +887,7 @@ after an interruption. If a commit fails, unused cache entries may remain.
 
 ## HTTP cache
 
-`src/execution/cache.ts` scopes files to a digest of the absolute project
+`src/adapters/cache.ts` scopes files to a digest of the absolute project
 directory. A SHA-256 checksum covers each key and payload, detecting
 corruption and accidental swaps. It does not authenticate a publisher.
 The HTTP service handles freshness, conditional requests and offline reads.
@@ -1110,7 +1022,155 @@ keys to identify affected claims while retaining all owners for conflict
 checks. Copying a snapshot preserves this scope. Inspection checks all
 components. The set of keys stays in memory and is never written to the lockfile.
 
+## Architecture review after the transaction changes
+
+The same `scripts/audit-foundations.mjs` inventory was run on the 0.89
+configuration changes and the 0.91.8 package consent changes. It counts
+TypeScript files in `src`, including generated declarations, type imports
+and literal dynamic imports. Tests and their helpers are counted separately.
+
+| Measure | 0.89 (`1efa7da`) | 0.91.8 |
+| --- | ---: | ---: |
+| Production files | 204 | 222 |
+| Production lines | 19,536 | 20,084 |
+| Distinct file dependencies | 1,004 | 1,073 |
+| Test and helper lines | 18,284 | 19,721 |
+
+The new application and transaction directories account for six files.
+The application selects the write policy and handles consent. Transactions
+own the lock, commit sequence and rollback. Project readers can rebuild
+plans without importing any of those writers. The architecture tests enforce
+that boundary for transitive imports.
+
+Neither snapshot contained a file cycle or an unreachable module after
+including the schema generator. The inventory found imports for every
+runtime dependency. Static reachability alone cannot establish that every
+branch of a module is still useful.
+
+Regpick 0.93.0 uses a single v5 schema for reads, writes and
+lockfile backups in journals. During alpha we have no known installations
+that require the old formats. The same v5 record supports files, CSS and
+JSON ownership. A new disk format would add no capability here. Installed package tests exercise public declarations and plugins using v5 data.
+
+## Foundations review before 1.0
+
+Regpick 0.78.0 is the reference for this review. Compare its [lockfile rules](/roadmap/#review-the-lockfile-diff) with Regpick 0.89.0. The following
+experiments used disposable copies. They made no changes to published formats.
+
+A writer that always chose v5 passed all 1,113 tests after the expected output
+version changed in four test files. Rejecting older formats on input had a
+different effect. Even the first installation used a v2 placeholder for an
+absent lockfile. A strict reader refused to read its own journal. After
+correcting the placeholder and the journal check, 64 tests still failed,
+including interrupted writes and concurrent edits. Those cases must continue
+to protect the same behavior if their fixtures change.
+
+The 0.89.0 reader accepted v3 through v5 because the 0.78.0 writer can produce all three formats. Since 0.92.0, only v5 is supported. A journal containing a retired backup format stops recovery before file restoration. Preserve that journal and use the original CLI. See the [migration steps](/roadmap/#migrate-a-v1-or-v2-lockfile).
+
+Regpick 0.93.0 maps a missing file to a null snapshot. The planner
+receives empty ownership records in that case. It never picks a storage
+version. Add and update approvals include the SHA-256 of the original bytes
+or null for absence. Creating an empty file or changing only whitespace
+invalidates a previous approval. Generate a fresh plan before retrying.
+
+The writer validates the serialized v5 lockfile before publishing the journal.
+It hashes and writes the same bytes. Introducing v6 would require stronger
+guarantees about record identity or ownership.
+
+The 0.78.0 audit found three versioned plugin kinds and four unversioned
+configuration hooks. Source and file transforms use protocol 1. Resources use
+protocol 2. These numbers identify different contracts. Removing all protocol
+1 extensions would also remove the current source and transform helpers.
+
+Regpick 0.93.0 accepts source, file-transform and package-manager v1
+plus resource v2. Internal registry adapters still read built-in formats.
+The [migration guide](/configuration_reference/#migrate-unversioned-plugins)
+covers removed callbacks, path selection and custom managers.
+
+Run `npm run --silent audit:foundations` after installing the repository
+dependencies to inspect direct imports, module sizes and version references.
+The 0.78.0 source graph includes 201 TypeScript files outside tests and 989 distinct
+file-to-file edges. Three files are used only by schema generation and tests.
+The audit found no file cycles.
+
+## Architecture and API audit for 0.75.0
+
+Regpick 0.75.0 contains 202 production TypeScript files across
+13 directories and 15 files at the root of `src` (included in the total).
+The import graph has no file-level cycles, including type-only imports.
+The directory rules previously left root files unchecked. Each root file
+now has an explicit list of allowed dependencies. For example, importing
+`write.ts` from `config.ts` fails the architecture test.
+
+The same check for filesystem, network and process adapters now starts at
+every release review module as well as every engine module. The CLI adapter
+`reviewProjects.ts` can read reports. The evaluator in `regpick/review`
+works with the supplied data.
+
+The 0.75.0 candidate retained all 25 runtime exports and 69 type-only exports from 0.72.0 across four entry points. All three JSON schemas matched. The comparison with 0.72.0 covered four types added after 0.59.0.
+
+In isolated copies, the checks rejected a removed `ResourceTestCase` export,
+a writer import in the configuration entry point and a `node:fs` import in
+the review entry point. The checks cover literal imports and structural
+types. The [proposed 1.x commitments](/roadmap/#define-the-public-api)
+still leave the plugin and write APIs experimental.
+
+## Architecture and API audit for 0.60.0
+
+Regpick keeps one package with four JavaScript entry points. The audit found
+no file-level import cycles across 189 production TypeScript files. The
+planner and writer remain separate. The project reader cannot import the
+writer, journal or package executor through the checked dependency graph.
+
+Two gaps affected the release checks. Six of the thirteen source directories
+had explicit rules for direct imports. All thirteen now have rules, and a
+new directory needs its own rule. The engine check starts at every engine
+file. SDK source files may import only SDK files. Imports through the package's
+own name would bypass the local graph, so the tests reject them.
+
+The previous package check compared the current JavaScript exports with
+the current declarations. Removing a name from both could pass. The 0.60.0
+audit compared the built declarations against a checksum-verified copy of
+0.59.0 and required the three published JSON schemas to match.
+
+| Entry point | Runtime exports | Type-only exports in 0.59 → 0.60 | Added types |
+| --- | ---: | ---: | --- |
+| `regpick` | 3 | 38 → 41 | `DoctorOptions`, `ValidationOptions`, `ProjectDisplayOptions` |
+| `regpick/plugin` | 7 | 8 → 9 | `ResourceTestCase` |
+| `regpick/write` | 1 | 4 → 4 | None |
+| `regpick/review` | 14 | 15 → 15 | None |
+
+Run the current checks at the repository root with Node.js 24.
+
+```bash
+npm run build
+npm run --silent audit:api
+npm test -- src/__tests__/architecture.test.ts src/sdk/__tests__/contract.test.ts
+npm run test:package
+```
+
+The [current alpha checks](/roadmap/#check-the-current-alpha-contracts) compare the export list and schema hashes with a local snapshot. Package tests compile consumer fixtures against the installed declarations and check actual runtime exports.
+
+These checks cover static imports and structural types. They cannot establish
+behavioral compatibility for every plugin or dynamically constructed import.
+The [roadmap](/roadmap/) describes the remaining production trials and
+experimental APIs. Recompute plan references after upgrading.
+
 ## Verifying a change
+
+Exercise a rule at the smallest boundary that can observe the failure.
+For graph and merge decisions, compare inputs with the resulting values.
+For a filesystem or journal change, `useProject()` in
+`src/__tests__/helpers/project.ts` supplies a temporary project and cache.
+Its `command` helper runs the parser and the application on real files in
+the test process. Use a separate CLI process for stdout, exit codes, process
+signals, startup, executable configuration and competing writers.
+
+When changing a guard, reproduce the forbidden write first. Assert which
+files, lockfile and recovery evidence remain after refusal. Import checks
+in `src/__tests__/architecture.test.ts` and `npm run audit:foundations`
+share `scripts/source-graph.mjs`. Both include type imports and literal
+dynamic imports.
 
 Run `npm test` for the CLI and `npm run docs:build` for the site. The test setup
 builds the executable before running tests. When iterating on a prebuilt executable,

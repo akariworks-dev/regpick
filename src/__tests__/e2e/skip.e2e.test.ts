@@ -1,35 +1,25 @@
-import { execa } from "execa";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { readResult } from "../helpers/jsonResult.js";
 import { LOCKFILE_NAME } from "@/domain/models/state.js";
 
-const bin = path.resolve("bin/regpick.js");
-let cwd: string;
-const read = (file: string) => readFile(path.join(cwd, file), "utf8");
-const write = (file: string, text: string) => writeFile(path.join(cwd, file), text);
+import { useProject } from "../helpers/project.js";
+const project = useProject();
+const { read, write, manifest, cli: run, command } = project;
 const item = (name: string, registryDependencies: string[] = [], dependencies: string[] = []) => ({
   name,
   registryDependencies,
   dependencies,
   files: [{ path: name + ".ts", target: name + ".ts", content: "from " + name }],
 });
-const manifest = (...items: unknown[]) => write("registry.json", JSON.stringify({ items }));
-const run = (...args: string[]) => execa(process.execPath, [bin, ...args], { cwd, timeout: 8000 });
 const preview = async (...names: string[]) =>
   readResult((await run("add", "registry.json", ...names, "--dry-run", "--json")).stdout);
-const add = (...names: string[]) => run("add", "registry.json", ...names, "--yes");
+const add = (...names: string[]) => command("add", "registry.json", ...names, "--yes");
 const doctor = async () => readResult((await run("doctor", "--json")).stdout);
-const lock = async () => JSON.parse(await read(LOCKFILE_NAME)).components;
+const lock = async () => (await project.lock()).components;
 beforeEach(async () => {
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick-skip-"));
-  await write(
-    "regpick.config.json",
-    JSON.stringify({ install: { overwritePolicy: "skip", packageManager: "not-installed" } }),
-  );
-  return () => rm(cwd, { recursive: true, force: true });
+  await write("regpick.config.json", {
+    install: { overwritePolicy: "skip", packageManager: "not-installed" },
+  });
 });
 
 it("drops orphaned files and package-only dependencies when skipping every file of a root", async () => {
@@ -39,7 +29,7 @@ it("drops orphaned files and package-only dependencies when skipping every file 
     files: [],
   });
   await write("toolbar.ts", "custom");
-  const files = await readdir(cwd);
+  const files = await project.files();
   expect(await preview("toolbar")).toMatchObject({
     components: [],
     skipped: ["toolbar.ts"],
@@ -47,7 +37,7 @@ it("drops orphaned files and package-only dependencies when skipping every file 
     packages: { dependencies: [] },
   });
   await add("toolbar");
-  expect(await readdir(cwd)).toEqual(files);
+  expect(await project.files()).toEqual(files);
   expect(await read("toolbar.ts")).toBe("custom");
 });
 
@@ -72,19 +62,15 @@ it("keeps explicitly selected and shared dependencies of the remaining component
   expect(plan.packages.dependencies).toEqual([]);
   await add(...names);
   expect(Object.keys(await lock()).sort()).toEqual(["button", "dialog", "helper", "theme"]);
-  expect(await readdir(cwd)).not.toContain("exclusive.ts");
+  expect(await project.files()).not.toContain("exclusive.ts");
   expect((await doctor()).issues).toEqual([]);
 });
 
 it("rejects a dependent whose only registry dependency was skipped and never installed", async () => {
   await manifest(item("toolbar", ["button"]), item("button"));
   await write("button.ts", "custom");
-  const files = await readdir(cwd);
-  const result = await execa(
-    process.execPath,
-    [bin, "add", "registry.json", "toolbar", "--dry-run", "--json"],
-    { cwd, reject: false, timeout: 8000 },
-  );
+  const files = await project.files();
+  const result = await project.attempt("add", "registry.json", "toolbar", "--dry-run", "--json");
   expect(result.exitCode).toBe(1);
   expect(readResult(result.stdout)).toMatchObject({
     status: "error",
@@ -93,26 +79,26 @@ it("rejects a dependent whose only registry dependency was skipped and never ins
   await expect(add("toolbar")).rejects.toThrow(/skipped.*button/i);
   const review = await run("add", "registry.json", "toolbar", "--overwrite", "--diff", "--json");
   expect(readResult(review.stdout).components[0].files.details[0].diff).toContain("-custom");
-  expect(await readdir(cwd)).toEqual(files);
+  expect(await project.files()).toEqual(files);
   expect(await read("button.ts")).toBe("custom");
 });
 
 it("does not satisfy a skipped dependency with a different registry's installation", async () => {
   const button = item("button");
   button.files[0].target = "other.ts";
-  await write("other.json", JSON.stringify({ items: [button] }));
-  await run("add", "other.json", "button", "--yes");
+  await write("other.json", { items: [button] });
+  await command("add", "other.json", "button", "--yes");
   await manifest(item("toolbar", ["button"]), item("button"));
   await write("button.ts", "custom");
   const before = await read(LOCKFILE_NAME);
   await expect(add("toolbar")).rejects.toThrow(/skipped.*button/i);
   expect(await read(LOCKFILE_NAME)).toBe(before);
-  expect(await readdir(cwd)).not.toContain("toolbar.ts");
+  expect(await project.files()).not.toContain("toolbar.ts");
 });
 
 it("retains a skipped installed dependency without following new upstream requirements", async () => {
   await manifest(item("button", [], ["react@18"]));
-  await write("package.json", JSON.stringify({ dependencies: { react: "18" } }));
+  await write("package.json", { dependencies: { react: "18" } });
   await add("button");
   const before = await lock();
   await write("button.ts", "custom");
@@ -125,9 +111,9 @@ it("retains a skipped installed dependency without following new upstream requir
   await add("toolbar");
   expect((await lock()).button).toEqual(before.button);
   expect(await read("button.ts")).toBe("custom");
-  expect(await readdir(cwd)).not.toContain("unused.ts");
+  expect(await project.files()).not.toContain("unused.ts");
   expect((await doctor()).issues).toEqual([]);
   await manifest(button, item("unused"), item("dialog", ["button"], ["react@19"]));
   await expect(add("dialog")).rejects.toThrow(/button: 18/);
-  expect(await readdir(cwd)).not.toContain("dialog.ts");
+  expect(await project.files()).not.toContain("dialog.ts");
 }, 15000);

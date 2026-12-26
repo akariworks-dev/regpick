@@ -1,6 +1,7 @@
 import { Effect, Schema as S } from "effect";
+import type { ProjectInputs } from "@/adapters/fs/snapshot.js";
 import { readProjectModule } from "./module.js";
-import { projectMutation } from "@/execution/mutation.js";
+import { projectMutation } from "@/adapters/mutation.js";
 import { PluginError } from "@/core/errors.js";
 import {
   configOptions,
@@ -29,9 +30,13 @@ export function pluginMigration(value: unknown) {
 
 const decodePlugin = S.decodeUnknownEffect(RegpickPluginSchema, configOptions);
 
-const loadPlugin = Effect.fnUntraced(function* (cwd: string, specifier: string) {
+const loadPlugin = Effect.fnUntraced(function* (
+  cwd: string,
+  specifier: string,
+  inputs?: typeof ProjectInputs.Service,
+) {
   const value = yield* projectMutation({
-    try: (signal) => readProjectModule(cwd, specifier, signal),
+    try: (signal) => readProjectModule(cwd, specifier, signal, inputs),
     catch: (cause) =>
       new PluginError({ message: `Failed to load plugin module: ${specifier}`, cause }),
   });
@@ -49,13 +54,14 @@ const loadPlugin = Effect.fnUntraced(function* (cwd: string, specifier: string) 
 export const loadPlugins = Effect.fnUntraced(function* (
   configured: readonly (string | RegpickPlugin)[],
   cwd: string,
+  inputs?: typeof ProjectInputs.Service,
 ) {
   const schemes = new Set<string>();
   const names = new Set<string>();
   const plugins: RegpickPlugin[] = [];
   // Evaluating a module runs project code. Validate each entry before starting the next.
   for (const entry of configured) {
-    const plugin = typeof entry === "string" ? yield* loadPlugin(cwd, entry) : entry;
+    const plugin = typeof entry === "string" ? yield* loadPlugin(cwd, entry, inputs) : entry;
     if (plugin.type === "source") {
       if (schemes.has(plugin.scheme))
         return yield* new PluginError({ message: `Duplicate source scheme: ${plugin.scheme}` });

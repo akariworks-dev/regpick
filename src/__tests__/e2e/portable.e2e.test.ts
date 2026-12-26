@@ -52,6 +52,9 @@ beforeEach(async () => {
 });
 
 it("merges from a second checkout after cache cleanup and shares only verified upstream bytes", async () => {
+  // Checkouts need not be at the same depth below an inherited manifest.
+  const workspace = path.join(root, "package.json");
+  await writeFile(workspace, '{"private":true}');
   await write("card.ts", original);
   const args = ["track", "registry.json", "card", "--portable"];
   expect(await json(...args, "--dry-run")).toMatchObject({ status: "ready", bases: "portable" });
@@ -71,10 +74,13 @@ it("merges from a second checkout after cache cleanup and shares only verified u
     portableBases: true,
     files: { details: [{ action: "merge" }] },
   });
-  const destination = path.join(root, "clean-clone");
+  const destination = path.join(root, "packages", "clean-clone");
   await git("clone", "-q", "--no-local", cwd, destination);
   cwd = destination;
   expect(await check()).toEqual(first);
+  await writeFile(workspace, '{"private":true}\n');
+  expect((await check()).planId).not.toEqual(first.planId);
+  await writeFile(workspace, '{"private":true}');
   expect((await git("status", "--porcelain")).stdout).toBe("");
   expect(first.planId).toMatch(/^[a-f0-9]{64}$/);
   await cli("update", "card", "--merge", "--expect-plan", first.planId, "--yes");

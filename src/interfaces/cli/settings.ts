@@ -1,3 +1,4 @@
+import { writeConfiguration } from "@/application/configuration.js";
 import { Effect } from "effect";
 import { UserCancelled, ValidationError } from "@/core/errors.js";
 import type { SettingsIntent } from "@/domain/models/intent.js";
@@ -47,7 +48,7 @@ export const settings = (intent: SettingsIntent) =>
       return;
     }
     const plan = yield* prepareEdit(intent);
-    yield* prompt.info(terminalLabel(plan.file));
+    yield* prompt.info(terminalLabel(plan.filePath));
     yield* prompt.log(
       terminalLabel(
         `${intent.key}: ${JSON.stringify(display(plan.old)) ?? "(no local value)"} → ${JSON.stringify(display(plan.value)) ?? "(remove local override)"}`,
@@ -67,6 +68,13 @@ export const settings = (intent: SettingsIntent) =>
       )
         return yield* new UserCancelled({ message: "Configuration unchanged." });
     }
-    yield* plan.write;
-    yield* prompt.success("Saved local configuration.");
+    return plan;
+  });
+
+export const changeSettings = (intent: SettingsIntent) =>
+  Effect.gen(function* () {
+    const plan = yield* settings(intent);
+    if (!plan) return;
+    yield* writeConfiguration(plan);
+    yield* (yield* PromptPort).success("Saved local configuration.");
   });
