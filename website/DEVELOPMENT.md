@@ -94,7 +94,7 @@ npm run verify:formal -- write-session ownership
 
 The three models in `verification/models` explore separate finite state graphs.
 
-- **Transaction.** One installation replaces a file, creates another and can
+- **Transaction.** One installation replaces two files, creates a third and can
   request dependencies. The model imports `src/domain/transaction.ts` and
   separates each write from its journal marker. Crashes can interrupt commit
   or recovery. From every interrupted state, following recovery alone must
@@ -102,11 +102,13 @@ The three models in `verification/models` explore separate finite state graphs.
   and without a previous lockfile, runs real recovery twice and compares the
   files, lockfile, journal cleanup and dependency warnings with the model.
   It also checks that a local edit to a file awaiting restoration stops rollback.
-  For each lockfile variant the longest rollback runs in three successive CLI
+  For each lockfile variant the longest rollback runs in four successive CLI
   processes. Each exits immediately after one change on disk. The next one
   continues with the same files, backups, journal and abandoned lock. The
   runner checks each intermediate state against the graph and verifies that
-  recovery reports success once, after clearing the journal.
+  recovery reports success once, after clearing the journal. A separate run
+  replaces the project lock after the first restore. The next file must stay
+  untouched and the interrupted state must match the same crash boundary.
 - **Write session.** A reviewed writer and a contender exercise pending journals,
   changed lockfile bytes, local edits, marker loss and lock replacement.
   The runner measures the guards in a temporary project and passes their

@@ -314,6 +314,68 @@ describe("CLI recovery", () => {
     15000,
   );
 
+  it.each([
+    ["overwrite", "replaceLock"],
+    ["remove", "replaceLock"],
+    ["overwrite", "SIGINT"],
+    ["remove", "SIGTERM"],
+  ] as const)(
+    "stops between backup restores during %s recovery after %s",
+    async (operation, interruption) => {
+      const files = ["a.ts", "b.ts"];
+      await project.manifest({
+        name: "button",
+        files: files.map((target) => ({ path: target, target, content: "installed" })),
+      });
+      const add = ["add", "registry.json", "button", "--yes", "--overwrite", "--offline"];
+      const removing = operation === "remove";
+      if (removing) await run(...add);
+      else for (const file of files) await write(file, "original");
+      const lockfile = removing ? await read(LOCKFILE_NAME) : null;
+      const checkLockfile = async () => {
+        if (lockfile === null) await missing(LOCKFILE_NAME);
+        else expect(await read(LOCKFILE_NAME)).toBe(lockfile);
+      };
+      await write("interrupt.mjs", interruptAfter("commit_files"));
+      const interrupted = await invoke(
+        "--import",
+        "./interrupt.mjs",
+        cli,
+        ...(removing ? ["remove", "button", "--yes"] : add),
+      );
+      expect(interrupted.exitCode, interrupted.stderr).toBe(86);
+      const pending = await read(JOURNAL_NAME);
+      await write("stop-restore.mjs", interruptAfter("a.ts", interruption));
+      const failed = await invoke("--import", "./stop-restore.mjs", cli, "init", "--yes");
+      expect(failed.exitCode, failed.stderr).toBe(1);
+      if (interruption === "replaceLock") {
+        expect(failed.stderr).toContain("Cannot verify the project lock");
+        const [marker] = await readdir(project.file("old-lock"));
+        expect(await read(path.join(PROJECT_LOCK, marker))).toBe("replacement");
+        await rename(project.file(PROJECT_LOCK), project.file("replacement-lock"));
+      } else {
+        expect(failed.stderr).toContain("Operation cancelled.");
+        expect(await readdir(cwd)).not.toContain(PROJECT_LOCK);
+      }
+      const original = removing ? "installed" : "original";
+      expect(await read("a.ts")).toBe(original);
+      if (removing) await missing("b.ts");
+      else expect(await read("b.ts")).toBe("installed");
+      expect(await read(JOURNAL_NAME)).toBe(pending);
+      await checkLockfile();
+      await missing("regpick.config.mjs");
+
+      const retried = await invoke(cli, "init", "--yes");
+      expect(retried.exitCode, retried.stderr).toBe(0);
+      expect(await Promise.all(files.map(read))).toEqual([original, original]);
+      await checkLockfile();
+      await missing(JOURNAL_NAME);
+      expect(await temps()).toEqual([]);
+      expect((await readdir(root)).filter((name) => name.endsWith(".bak"))).toEqual([]);
+    },
+    15000,
+  );
+
   it("refuses a backup record outside the project", async () => {
     await writeFile(path.join(root, "other.ts"), "local");
     await journal({

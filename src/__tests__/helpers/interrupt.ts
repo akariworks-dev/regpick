@@ -1,12 +1,34 @@
-import { JOURNAL_NAME } from "@/domain/models/state.js";
+import { JOURNAL_NAME, PROJECT_LOCK } from "@/domain/models/state.js";
 
-// Preload this module only in a test child. Terminate after the real filesystem
+// Preload this module only in a test child. Act after the real filesystem
 // operation completes, with no production failure hooks or timing assumptions.
-export const interruptAfter = (step: string) => `
+export const interruptAfter = (
+  step: string,
+  action: "exit" | "replaceLock" | "SIGINT" | "SIGTERM" = "exit",
+) => `
   import fs from "node:fs/promises";
   import path from "node:path";
   import { syncBuiltinESMExports } from "node:module";
   const stop = ${JSON.stringify(step)};
+  const action = ${JSON.stringify(action)};
+  async function interrupt(target) {
+    if (action === "exit") process.exit(86);
+    // These fixtures restore a top-level file.
+    const root = path.dirname(target);
+    const lock = path.join(root, "${PROJECT_LOCK}");
+    if (action !== "replaceLock") {
+      // Enter the CLI's cancellation handler while the write is still pending.
+      if (!process.emit(action)) throw new Error("Missing signal handler");
+      await new Promise(resolve => setImmediate(resolve));
+      await fs.access(lock);
+      return;
+    }
+    // Reuse the marker name to test the identity of the directory itself.
+    const [marker] = await fs.readdir(lock);
+    await fs.rename(lock, path.join(root, "old-lock"));
+    await fs.mkdir(lock);
+    await fs.writeFile(path.join(lock, marker), "replacement");
+  }
   for (const method of ["rename", "link"]) {
     const publish = fs[method];
     fs[method] = async (from, to) => {
@@ -15,13 +37,13 @@ export const interruptAfter = (step: string) => `
       const step = file === "${JOURNAL_NAME}"
         ? JSON.parse(await fs.readFile(to, "utf8")).lastCompletedStep
         : file;
-      if (step === stop) process.exit(86);
+      if (step === stop) await interrupt(to);
     };
   }
   const unlink = fs.unlink;
   fs.unlink = async file => {
     await unlink(file);
-    if (path.basename(file) === stop) process.exit(86);
+    if (path.basename(file) === stop) await interrupt(file);
   };
   syncBuiltinESMExports();
 `;

@@ -14,7 +14,7 @@ import {
   readLockfileBackup,
   saveBackups,
   discardBackups,
-  restoreBackups,
+  prepareRestore,
 } from "./backups.js";
 import { JournalPort, type JournalRevision } from "./port.js";
 
@@ -119,11 +119,20 @@ export const JournalService = JournalPort.of({
           cause,
         }),
     }),
-  restore: (entry, cwd) =>
-    projectMutation({
-      try: () => restoreBackups(cwd, entry),
-      catch: (cause) =>
-        new FileSystemError({ message: `Failed to restore backups: ${String(cause)}`, cause }),
+  restore: (entry, cwd, verify) =>
+    Effect.gen(function* () {
+      const failed = (cause: unknown) =>
+        new FileSystemError({ message: `Failed to restore backups: ${String(cause)}`, cause });
+      const root = yield* Effect.tryPromise({ try: () => realpath(cwd), catch: failed });
+      for (const file of entry.backups) {
+        const restore = yield* Effect.tryPromise({
+          try: () => prepareRestore(root, entry.id, file),
+          catch: failed,
+        });
+        if (!restore) continue;
+        yield* verify;
+        yield* projectMutation({ try: restore, catch: failed });
+      }
     }),
   updateStep: (revision, completedStep, cwd) =>
     Effect.gen(function* () {

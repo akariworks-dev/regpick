@@ -19,7 +19,11 @@ export class JournalPort extends Context.Service<
       entry: JournalEntry,
       cwd: string,
     ): Effect.Effect<Uint8Array, FileSystemError>;
-    restore(entry: JournalEntry, cwd: string): Effect.Effect<void, FileSystemError>;
+    restore(
+      entry: JournalEntry,
+      cwd: string,
+      verify: Effect.Effect<void, FileSystemError>,
+    ): Effect.Effect<void, FileSystemError>;
     updateStep(
       revision: JournalRevision,
       completedStep: TransactionStep,

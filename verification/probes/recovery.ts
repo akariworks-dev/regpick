@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
+import { interruptAfter } from "../../src/__tests__/helpers/interrupt.js";
 import { NodeFileSystemLive } from "../../src/adapters/fs/node.js";
 import { discardBackups, saveBackups } from "../../src/adapters/journal/backups.js";
 import type { JournalEntry } from "../../src/adapters/journal/schema.js";
@@ -18,12 +19,19 @@ import { initProject } from "./cli.js";
 
 // Materialize one interrupted state with real backup bytes. Exercise both
 // branches of lockfile recovery for the same abstract "before" bit.
-async function replay(start: State, end: State, absent: boolean, stops: State[] = []) {
+async function replay(
+  start: State,
+  end: State,
+  absent: boolean,
+  stops: State[] = [],
+  action: "exit" | "replaceLock" = "exit",
+) {
   const lastCompletedStep = transactionSteps.find((step) => step === start.lastCompletedStep);
   assert(lastCompletedStep);
   assert(typeof start.installDependencies === "boolean");
   const cwd = await realpath(await mkdtemp(join(tmpdir(), "regpick-recovery-")));
   const file = join(cwd, "button.ts");
+  const second = join(cwd, "theme.ts");
   const extra = join(cwd, "new.ts");
   const lock = join(cwd, LOCKFILE_NAME);
   const journal = join(cwd, JOURNAL_NAME);
@@ -38,7 +46,10 @@ async function replay(start: State, end: State, absent: boolean, stops: State[] 
     lastCompletedStep,
     installDependencies: start.installDependencies,
     hasExternalFiles: false,
-    backups: [{ path: "button.ts", before: computeHash("old"), after: computeHash("new") }],
+    backups: [
+      { path: "button.ts", before: computeHash("old"), after: computeHash("new") },
+      { path: "theme.ts", before: computeHash("light"), after: computeHash("dark") },
+    ],
     plannedFiles: [extra],
     plannedHashes: { [extra]: computeHash("added") },
     lockfilePath: lock,
@@ -73,11 +84,13 @@ async function replay(start: State, end: State, absent: boolean, stops: State[] 
     );
   try {
     await writeFile(file, "old");
+    await writeFile(second, "light");
     if (!absent) await writeFile(lock, original);
     await saveBackups(cwd, entry);
     const bytes = JSON.stringify(entry);
     await writeFile(journal, bytes);
     if (start.replaced) await writeFile(file, "new");
+    if (start.secondReplaced) await writeFile(second, "dark");
     if (start.created) await writeFile(extra, "added");
     if (start.published) await writeFile(lock, updated);
 
@@ -91,8 +104,9 @@ async function replay(start: State, end: State, absent: boolean, stops: State[] 
     }
 
     async function checkFiles(state: State) {
-      const expected = ["button.ts"];
+      const expected = ["button.ts", "theme.ts"];
       assert.equal(await readFile(file, "utf8"), state.replaced ? "new" : "old");
+      assert.equal(await readFile(second, "utf8"), state.secondReplaced ? "dark" : "light");
       if (state.created) {
         expected.push("new.ts");
         assert.equal(await readFile(extra, "utf8"), "added");
@@ -109,13 +123,28 @@ async function replay(start: State, end: State, absent: boolean, stops: State[] 
     }
     // Restart from the previous process's files, including its abandoned
     // lock. Never reconstruct the intermediate snapshots for this path.
-    const targets = { replaced: "button.ts", created: "new.ts", published: LOCKFILE_NAME };
+    const targets = {
+      replaced: "button.ts",
+      secondReplaced: "theme.ts",
+      created: "new.ts",
+      published: LOCKFILE_NAME,
+    };
     let previous = start;
     for (const stop of stops) {
       const changed = Object.entries(targets).filter(([key]) => previous[key] !== stop[key]);
       assert.equal(changed.length, 1, "Expected one durable recovery operation");
-      const child = await initProject(cwd, changed[0][1]);
-      assert.equal(child.exitCode, 86, child.stderr || child.stdout);
+      const child = await initProject(cwd, interruptAfter(changed[0][1], action));
+      if (action === "replaceLock") {
+        assert.equal(child.exitCode, 1, child.stderr || child.stdout);
+        assert.match(child.stderr, /Cannot verify the project lock/);
+        const displaced = join(cwd, "old-lock");
+        const replacement = join(cwd, PROJECT_LOCK);
+        const [marker] = await readdir(displaced);
+        assert.equal(await readFile(join(replacement, marker), "utf8"), "replacement");
+        // Put back the abandoned lock so the same retry path can resume.
+        await rm(replacement, { recursive: true });
+        await rename(displaced, replacement);
+      } else assert.equal(child.exitCode, 86, child.stderr || child.stdout);
       await checkFiles(stop);
       previous = stop;
     }
@@ -129,6 +158,14 @@ async function replay(start: State, end: State, absent: boolean, stops: State[] 
     assert.equal(
       warnings.filter((w) => w.includes("installation may be incomplete")).length,
       end.warned ? 1 : 0,
+    );
+  } catch (cause) {
+    const interruption = stops.length ? action : "none";
+    throw new Error(
+      `Recovery diverged for ${JSON.stringify({ start, end, absent, interruption })}`,
+      {
+        cause,
+      },
     );
   } finally {
     await discardBackups(cwd, entry);
@@ -167,23 +204,22 @@ export async function replayRecovery(steps: Step[]) {
       end = next;
     }
     for (const absent of [false, true]) {
-      try {
-        await replay(start, end, absent);
-        // The longest rollback crosses all three durable boundaries.
-        // Installing packages has not begun, so exercise one scheduling choice.
-        if (stops.length === 3 && !start.installDependencies) {
-          await replay(start, end, absent, stops);
-          restarts += stops.length;
-        }
-      } catch (cause) {
-        throw new Error(`Recovery diverged for ${JSON.stringify({ start, end, absent })}`, {
-          cause,
-        });
+      await replay(start, end, absent);
+      // The longest rollback crosses all four durable boundaries.
+      // Installing packages has not begun, so exercise one scheduling choice.
+      if (stops.length === 4 && !start.installDependencies) {
+        await replay(start, end, absent, stops);
+        restarts += stops.length;
+        // Losing ownership after the first restore must leave exactly
+        // the same files as a crash at that boundary, including the journal.
+        assert.equal(stops[0].secondReplaced, true);
+        await replay(start, end, absent, [stops[0]], "replaceLock");
       }
     }
   }
-  assert.equal(restarts, 6, "Expected two complete interrupted rollback sequences");
+  assert.equal(restarts, 8, "Expected two complete interrupted rollback sequences");
   console.log("  Verified " + restarts + " process exits during rollback");
+  console.log("  Verified lock replacement between restores with and without a prior lockfile");
   console.log(
     `  Replayed ${interrupted.size} interrupted states with and without a previous lockfile`,
   );
