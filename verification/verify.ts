@@ -50,6 +50,7 @@ function probe<T>(name: string, data: T) {
 
 async function writeSession(): Promise<Model> {
   const { session } = await import("./probes/session.js");
+  const { replayApprovals } = await import("./probes/approval.js");
   const guards = probe("session", session);
   return {
     name: "write-session",
@@ -68,6 +69,7 @@ async function writeSession(): Promise<Model> {
       "publish",
     ],
     minStates: 33,
+    replay: replayApprovals,
     witnesses: [
       { stage: "published", lock: "original" },
       { stage: "blocked", pending: true, revised: false },
@@ -103,6 +105,7 @@ async function writeSession(): Promise<Model> {
 
 async function ownership(): Promise<Model> {
   const { ownership } = await import("./probes/ownership.js");
+  const { replayReleases } = await import("./probes/release.js");
   const decisions = probe("ownership", ownership);
   return {
     name: "ownership",
@@ -132,6 +135,7 @@ async function ownership(): Promise<Model> {
       "release",
     ],
     minStates: 86,
+    replay: replayReleases,
     witnesses: [
       { resource: "file", fileEvidence: "clean" },
       { resource: "file", fileEvidence: "edited" },
