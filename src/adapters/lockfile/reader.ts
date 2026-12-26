@@ -1,0 +1,72 @@
+import path from "node:path";
+import { Context, Effect, Layer } from "effect";
+import { indexComponents } from "@/domain/componentIndex.js";
+import { ValidationError, type FileSystemError } from "@/core/errors.js";
+import { LOCKFILE_NAME, type ProjectState } from "@/domain/models/state.js";
+import { readState } from "../stateFile.js";
+import { LockfileSchema, LOCKFILE_VERSION, type RegpickLockfile } from "./schema.js";
+
+type Snapshot = { value: RegpickLockfile; hash: string } | { value: null; hash: null };
+
+export class LockfileReader extends Context.Service<
+  LockfileReader,
+  {
+    read(cwd: string): Effect.Effect<Snapshot, FileSystemError>;
+  }
+>()("regpick/adapters/LockfileReader") {}
+
+function lockfileGuidance(raw: unknown) {
+  const version =
+    raw && typeof raw === "object" && "lockfileVersion" in raw ? raw.lockfileVersion : undefined;
+  if (typeof version === "number" && Number.isSafeInteger(version) && version !== LOCKFILE_VERSION)
+    return `Unsupported lockfile version ${version}. Expected v${LOCKFILE_VERSION}. Preserve the file and use a compatible Regpick version. Do not edit the version number.`;
+  return undefined;
+}
+
+export const LockfileReaderLive = Layer.succeed(LockfileReader, {
+  read: (cwd) =>
+    readState(
+      path.join(cwd, LOCKFILE_NAME),
+      LockfileSchema,
+      "Check permissions and the lockfile format (v5). Preserve the file and use a compatible Regpick version before retrying.",
+      lockfileGuidance,
+    ),
+});
+
+// Compare exact bytes, including formatting. A missing file is a distinct snapshot.
+export const readExpectedLockfile = Effect.fnUntraced(function* (
+  cwd: string,
+  expected: string | null,
+  phase: "planning" | "writing" = "planning",
+) {
+  const snapshot = yield* (yield* LockfileReader).read(cwd);
+  if (snapshot.hash !== expected)
+    return yield* new ValidationError({
+      message:
+        phase === "planning"
+          ? "Project lockfile changed while planning. Retry the command."
+          : "Project lockfile changed while writing. Review the change before retrying.",
+    });
+  return snapshot;
+});
+
+function projectState(value: RegpickLockfile | null): ProjectState {
+  if (!value) return { components: {} };
+  const { lockfileVersion: _version, ...state } = value;
+  return state;
+}
+
+export const readProjectState = Effect.fnUntraced(function* (cwd: string) {
+  const { value, hash } = yield* (yield* LockfileReader).read(cwd);
+  const state = projectState(value);
+  // Validate the entire snapshot before filtering owners or loading a registry.
+  // Recovery reads raw snapshots separately and never selects owners.
+  const bySource = yield* Effect.try({
+    try: () => indexComponents(state, cwd),
+    catch: (cause) =>
+      cause instanceof ValidationError
+        ? cause
+        : new ValidationError({ message: "Cannot index installed components.", cause }),
+  });
+  return { value: state, hash, bySource };
+});

@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import type { PackIntent } from "@/domain/models/intent.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 import { countLabel, terminalField } from "@/interfaces/terminal.js";
-import { packRegistry } from "@/workflows/pack.js";
+import { packRegistry } from "@/application/pack.js";
 
 export const pack = Effect.fnUntraced(function* (intent: PackIntent) {
   const { output, count, build } = yield* packRegistry(intent);

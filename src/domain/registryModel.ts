@@ -39,7 +39,6 @@ export type RegistrySourceMeta = {
   readonly missingName?: boolean;
   readonly unsupported?: readonly string[];
   readonly shadcnImports?: ShadcnImports;
-  readonly inheritedHash?: string;
 };
 
 export type RegistryItem = typeof RegistryItemSchema.Type & {

@@ -2,14 +2,14 @@ import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { computeHash } from "@/core/hash.js";
 import { FileSystemError } from "@/core/errors.js";
-import { FileSystemPort } from "@/execution/fs/port.js";
-import { NodeFileSystemLive } from "@/execution/fs/node.js";
-import { JournalService } from "@/execution/journal/service.js";
-import { JournalPort } from "@/execution/journal/port.js";
-import { LockfileReader } from "@/execution/lockfile/reader.js";
-import { LockfileWriter } from "@/execution/lockfile/service.js";
+import { ProjectWriter } from "@/adapters/fs/port.js";
+import { mutations } from "@/adapters/fs/writer.js";
+import { JournalService } from "@/adapters/journal/service.js";
+import { JournalPort } from "@/adapters/journal/port.js";
+import { LockfileReader } from "@/adapters/lockfile/reader.js";
+import { LockfileWriter } from "@/adapters/lockfile/service.js";
 import { recoverPending } from "../recover.js";
-import type { JournalEntry } from "@/execution/journal/schema.js";
+import type { JournalEntry } from "@/adapters/journal/schema.js";
 
 const entry: Extract<JournalEntry, { lockfileWasAbsent: true }> = {
   id: "test-recovery-1",
@@ -39,7 +39,7 @@ function scenario(change: Partial<typeof entry> = {}) {
   const success = vi.fn(() => Effect.void);
   const checkRollback = vi.fn<typeof JournalService.checkRollback>(() => Effect.void);
   const restore = vi.fn<typeof JournalService.restore>(() => Effect.void);
-  const remove = vi.fn<(typeof FileSystemPort.Service)["removeProjectFile"]>(() => Effect.void);
+  const remove = vi.fn<(typeof ProjectWriter.Service)["removeProjectFile"]>(() => Effect.void);
   const clear = vi.fn<typeof JournalService.clear>(() =>
     replaced ? failure("changed journal") : Effect.void,
   );
@@ -72,8 +72,7 @@ function scenario(change: Partial<typeof entry> = {}) {
           write: () => Effect.die("unexpected write"),
           removeCreated,
         }),
-        Effect.updateService(FileSystemPort, (fs) => ({ ...fs, removeProjectFile: remove })),
-        Effect.provide(NodeFileSystemLive),
+        Effect.provideService(ProjectWriter, { ...mutations, removeProjectFile: remove }),
       ),
     );
   return {

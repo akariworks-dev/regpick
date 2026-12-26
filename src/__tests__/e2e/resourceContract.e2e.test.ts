@@ -1,9 +1,10 @@
+import { useProject } from "../helpers/project.js";
+import { ready } from "../helpers/sdk.js";
 import { execa } from "execa";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, expect, it, vi } from "vitest";
-import { openProject, type ProjectPlan } from "@/config.js";
+import { beforeEach, expect, it } from "vitest";
+import { openProject } from "@/config.js";
 import { openWriter } from "@/write.js";
 import { summarizeUpdate } from "@/review.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
@@ -20,10 +21,9 @@ const targets = {
 } as const satisfies Record<Resource["kind"], string>;
 const bin = path.resolve("bin/regpick.js");
 const consent = { project: true, packages: "allow" } as const;
+const workspace = useProject();
+const { read, write } = workspace;
 let cwd: string;
-const write = (target: string, value: unknown) =>
-  writeFile(path.join(cwd, target), typeof value === "string" ? value : JSON.stringify(value));
-const read = (target: string) => readFile(path.join(cwd, target), "utf8");
 async function snapshot() {
   return {
     contents: Object.fromEntries(
@@ -32,12 +32,8 @@ async function snapshot() {
       ),
     ),
     lock: await read(LOCKFILE_NAME),
-    entries: (await readdir(cwd)).sort(),
+    entries: (await workspace.files()).sort(),
   };
-}
-function ready(input: ProjectPlan) {
-  if (input.status !== "ready") throw new Error(JSON.stringify(input));
-  return input;
 }
 const plan = async (diff = false) =>
   ready(await openProject({ cwd }).plan({ kind: "update" }, { diff }));
@@ -65,9 +61,8 @@ async function writeRegistry(radius: number) {
 }
 
 beforeEach(async () => {
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick-contract-"));
-  vi.stubEnv("REGPICK_CACHE_DIR", path.join(cwd, "cache"));
-  await mkdir(path.join(cwd, "r"));
+  cwd = workspace.cwd;
+  await mkdir(workspace.file("r"));
   await write("components.json", {
     tailwind: { css: "./globals.css", cssVariables: true },
     aliases: { components: "@/components", utils: "@/lib/utils" },
@@ -110,10 +105,6 @@ beforeEach(async () => {
     expect(await openWriter({ cwd }).apply(add.ref, consent)).toMatchObject({ status: "applied" });
   }
   await writeRegistry(12);
-  return () => {
-    vi.unstubAllEnvs();
-    return rm(cwd, { recursive: true, force: true });
-  };
 });
 
 it.each(Object.entries(targets))(
@@ -199,14 +190,14 @@ it("recovers every project target together after interruption before package rec
     expect(interruptedState.contents[kind]).not.toBe(before.contents[kind]);
   expect(JSON.parse(interruptedState.lock)).not.toEqual(JSON.parse(before.lock));
   expect(interruptedState.contents.package).toBe(before.contents.package);
-  expect(await readdir(cwd)).not.toContain("calls");
+  expect(await workspace.files()).not.toContain("calls");
   await execa(process.execPath, [bin, "init", "--yes"], { cwd });
   const restored = await snapshot();
   expect(restored.contents).toEqual(before.contents);
   // Recovery serializes the decoded lockfile. Field order can change.
   expect(JSON.parse(restored.lock)).toEqual(JSON.parse(before.lock));
-  expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
-  expect(await readdir(cwd)).not.toContain("calls");
+  expect(await workspace.files()).not.toContain(JOURNAL_NAME);
+  expect(await workspace.files()).not.toContain("calls");
 });
 
 it("preserves local edits to all four targets when the last owners leave", async () => {

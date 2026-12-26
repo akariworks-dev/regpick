@@ -3,7 +3,7 @@ import { expect, expectTypeOf, it } from "vitest";
 import type { RegpickResult } from "@/config.js";
 import type { CommandResult } from "@/domain/models/results.js";
 import { resultSchema, validResult } from "@/__tests__/helpers/jsonResult.js";
-import { failureResult } from "@/interfaces/result.js";
+import { failureResult } from "@/application/result.js";
 import {
   ValidationError,
   appError,

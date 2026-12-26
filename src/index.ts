@@ -3,7 +3,7 @@ import { Console } from "node:console";
 import { createRequire } from "node:module";
 import { styleText } from "node:util";
 
-import { ProjectLive } from "@/execution/projectLayer.js";
+import { ProjectLive } from "@/adapters/projectLayer.js";
 import { nonInteractive } from "@/interfaces/prompt/nonInteractive.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 import { reportError } from "@/interfaces/cli/errors.js";
@@ -12,7 +12,7 @@ import { operationError } from "@/core/errors.js";
 import { cliUsage } from "@/interfaces/cli/help.js";
 import { parseCliArgs } from "@/interfaces/cli/parser.js";
 import { writeJson, writeJsonError } from "@/interfaces/cli/output.js";
-import { schemaVersion } from "@/interfaces/result.js";
+import { schemaVersion } from "@/application/result.js";
 import { start, needsMenu } from "@/interfaces/cli/start.js";
 import { createClackPromptLive, hasInteractiveTerminal } from "@/interfaces/prompt/clack.js";
 import { terminalText } from "@/interfaces/terminal.js";
@@ -40,14 +40,14 @@ const run = Effect.fnUntraced(function* () {
     ? yield* start(args[0] === "add" || args[0] === "track" ? args[0] : undefined)
     : args;
   if (selected.length === 1 && selected[0] === "demo") {
-    const { demo } = yield* Effect.promise(() => import("./demo.js"));
+    const { demo } = yield* Effect.promise(() => import("@/interfaces/cli/demo.js"));
     return yield* demo();
   }
   if (
     guided &&
     (selected[0] === "track" || (selected[0] === "preview" && selected[1] === "track"))
   ) {
-    const { guideTracking } = yield* Effect.promise(() => import("./trackGuide.js"));
+    const { guideTracking } = yield* Effect.promise(() => import("@/interfaces/cli/trackGuide.js"));
     const track = yield* guideTracking(selected);
     if (track) process.exitCode = yield* runCommand(track);
     return;

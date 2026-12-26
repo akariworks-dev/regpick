@@ -58,12 +58,13 @@ export function beginReview(
     scope = selectUpdateScope(candidates, roots, skipped);
     const before = included;
     included = new Set(scope);
+    for (const [id, question] of pending) if (!included.has(question.component)) pending.delete(id);
     return [...before].filter((c) => c.changed && !included.has(c));
   }
 
   function decide({ id, choice }: Decision) {
     const question = pending.get(id);
-    if (!question || !included.has(question.component)) return undefined;
+    if (!question) return undefined;
     pending.delete(id);
     decisions.push({ id, choice });
     const { component, file } = question;
@@ -93,7 +94,8 @@ export function beginReview(
       return skip(component);
     },
     decisions,
-    questions: () => questions.filter((q) => pending.has(q.id) && included.has(q.component)),
+    hasQuestions: () => pending.size > 0,
+    questions: () => [...pending.values()],
     changes: () =>
       scope.map((component) => {
         const decisions = choices.get(component);

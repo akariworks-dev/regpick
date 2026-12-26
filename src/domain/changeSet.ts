@@ -236,9 +236,3 @@ export type FileCandidate = {
 };
 // Keep the reviewed bytes distinct from the original registry content used for merge bases.
 export type FileMutation = { readonly file: FileChange; readonly content: string };
-export type ChangeSet = {
-  cwd: string;
-  next: ProjectState;
-  changes: ComponentChange[];
-  mutations: ReadonlyMap<string, FileMutation>;
-};

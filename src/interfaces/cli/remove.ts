@@ -3,7 +3,7 @@ import { showDocumentChanges } from "./preview.js";
 import { Effect } from "effect";
 import { UserCancelled, ValidationError } from "@/core/errors.js";
 import type { RemoveIntent } from "@/domain/models/intent.js";
-import type { Removal } from "@/project/remove.js";
+import type { Removal } from "@/planning/remove.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 import { countLabel, terminalField } from "@/interfaces/terminal.js";
 

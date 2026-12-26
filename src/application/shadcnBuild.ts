@@ -1,0 +1,242 @@
+import { registryConcurrency } from "@/core/concurrency.js";
+import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { Effect, Result } from "effect";
+import { ValidationError } from "@/core/errors.js";
+import { computeHash } from "@/core/hash.js";
+import { decodeUtf8, parseJsonText } from "@/core/text.js";
+import type { PackIntent, ValidateIntent } from "@/domain/models/intent.js";
+import { normalizeShadcnItem, type ShadcnItem } from "@/integrations/shadcn/item.js";
+import type { ValidationResult } from "@/domain/models/results.js";
+import { itemPattern, namespacePattern } from "@/domain/namespaces.js";
+import { referenceKeys, unsupportedOperations } from "@/domain/registryModel.js";
+import { ProjectReader } from "@/adapters/fs/port.js";
+import { type BuildEntry, checkBuild } from "@/integrations/shadcn/build.js";
+import { object } from "@/integrations/shadcn/config.js";
+import { checkShadcnFormat } from "@/integrations/shadcn/format.js";
+
+const invalid = (message: string) => new ValidationError({ message });
+const read = (dir: string, file: string) =>
+  Effect.gen(function* () {
+    const fs = yield* ProjectReader;
+    const target = yield* fs.inspectPath(path.join(dir, file));
+    if (!target.exists || !target.regular || target.resolved !== path.join(dir, file))
+      return yield* invalid("Expected a regular " + file + " in the build directory.");
+    const bytes = yield* fs.readFile(target.resolved);
+    return yield* Effect.try({
+      try: () => parseJsonText(decodeUtf8(bytes)),
+      catch: () => invalid("Expected valid UTF-8 JSON in " + file + "."),
+    });
+  });
+
+function scope(name: unknown, override?: string) {
+  if (override) return override;
+  if (typeof name !== "string") return "";
+  if (name === "shadcn/ui") return "@shadcn";
+  return name.startsWith("@") ? name : "@" + name;
+}
+
+function mismatch(index: Record<string, unknown>, item: Record<string, unknown>) {
+  if (index.name !== item.name || index.type !== item.type) return "name or type";
+  for (const key of ["dependencies", "devDependencies", "registryDependencies"]) {
+    if (!Array.isArray(index[key])) continue;
+    const values = Array.isArray(item[key]) ? item[key] : [];
+    if (JSON.stringify([...index[key]].sort()) !== JSON.stringify([...values].sort())) return key;
+  }
+  if (Array.isArray(index.files)) {
+    // Older shadcn catalogs keep registry/<style>/ in the index only.
+    // Compare the entire remaining path, type and destination, not just the basename.
+    const paths = (files: unknown[], stripStyle = false) =>
+      files
+        .map((f) => {
+          if (!object(f) || typeof f.path !== "string") return "";
+          const path = stripStyle
+            ? f.path.replace(/^registry\/[\w-][\w.-]*\/(?=(?:ui|hooks|lib|components)\/)/, "")
+            : f.path;
+          return JSON.stringify([path, f.type, f.target || undefined]);
+        })
+        .sort();
+    const built = JSON.stringify(paths(Array.isArray(item.files) ? item.files : []));
+    if (
+      JSON.stringify(paths(index.files)) !== built &&
+      JSON.stringify(paths(index.files, true)) !== built
+    )
+      return "files";
+  }
+  if (!isDeepStrictEqual(index.cssVars, item.cssVars)) return "cssVars";
+  if (unsupportedOperations(index).join() !== unsupportedOperations(item).join())
+    return "registry operations";
+}
+
+const loadEntry = (
+  dir: string,
+  registry: string,
+  entry: Record<string, unknown> & { name: string },
+) =>
+  Effect.gen(function* () {
+    const file = entry.name + ".json";
+    const name = registry + "/" + entry.name;
+    const document = yield* Effect.result(read(dir, file));
+    if (Result.isFailure(document)) return { name, problem: document.failure.message };
+    const value = document.success;
+    if (!object(value)) return { name, problem: "Expected a registry item in " + file + "." };
+    const validation = checkShadcnFormat(file, value);
+    const first = validation.issues[0];
+    if (validation.schema !== "registry-item" || first)
+      return {
+        name,
+        problem:
+          "Invalid item in " +
+          file +
+          (first?.code === "schema_violation" ? " at " + first.path + " " + first.message : "."),
+      };
+    if (
+      [entry, value].some(
+        (item) => !("files" in item) && referenceKeys.some((key) => Object.hasOwn(item, key)),
+      )
+    )
+      return { name, problem: "Use a built item instead of a reference in " + file + "." };
+    const field = mismatch(entry, value);
+    if (field)
+      return {
+        name,
+        problem:
+          "Mismatch between " + file + " and registry.json (" + field + "). Rebuild the registry.",
+      };
+    // shadcn build omits files for dependency-only items. Normalize those
+    // to an empty list in the candidate. Never dereference a source or URL.
+    if (
+      Array.isArray(value.files) &&
+      value.files.some((f) => !object(f) || typeof f.content !== "string" || "url" in f)
+    )
+      return {
+        name,
+        problem: "Expected inline file content in " + file + ". Run shadcn build first.",
+      };
+    const result = yield* Effect.result(normalizeShadcnItem(value, name));
+    if (Result.isFailure(result))
+      return { name, problem: "Invalid registry item in " + file + "." };
+    const item = result.success;
+    if (
+      !item.files.length &&
+      !item.cssVars &&
+      !item.registryDependencies.length &&
+      !item.dependencies.length &&
+      !item.devDependencies.length &&
+      !item.sourceMeta.unsupported?.length
+    )
+      return { name, problem: "Missing files or dependencies in " + file + "." };
+    return { name, item };
+  });
+
+// Serialize only fields used by the installer. Preserve array order and file
+// contents, but discard build-machine paths, arbitrary metadata and key order.
+function candidateItem(item: ShadcnItem) {
+  const {
+    name,
+    type,
+    version,
+    title,
+    description,
+    dependencies,
+    devDependencies,
+    registryDependencies,
+    files,
+  } = item;
+  return {
+    name: name.split("/")[1],
+    type,
+    version,
+    title,
+    description,
+    dependencies,
+    devDependencies,
+    registryDependencies,
+    ...(item.cssVars && { cssVars: item.cssVars }),
+    files: files.map(({ path, type, target, content }) => ({ path, type, target, content })),
+  };
+}
+
+export const inspectBuild = ({
+  source,
+  flags: { cwd, registry: override, components },
+}: ValidateIntent | PackIntent) =>
+  Effect.gen(function* () {
+    if (/^[a-z][\w+.-]*:\/\//i.test(source) || /^[/\\]{2}/.test(source))
+      return yield* invalid("Expected a local shadcn build directory.");
+    const fs = yield* ProjectReader;
+    const target = yield* fs.inspectPath(path.resolve(cwd, source));
+    if (!target.exists || !(yield* fs.stat(target.resolved)).isDirectory())
+      return yield* invalid("Expected a local directory produced by shadcn build.");
+    const dir = target.resolved;
+    const index = yield* read(dir, "registry.json");
+    if (!object(index) || !Array.isArray(index.items) || !index.items.length)
+      return yield* invalid("Expected a non-empty registry.json index in the build directory.");
+    const schema = checkShadcnFormat("registry.json", index);
+    const first = schema.issues[0];
+    if (first?.code === "schema_violation")
+      return yield* invalid("Invalid registry.json at " + first.path + " " + first.message);
+    if (
+      (Array.isArray(index.include) && index.include.length) ||
+      (object(index.pagination) &&
+        (index.pagination.offset !== 0 ||
+          index.pagination.total !== index.items.length ||
+          index.pagination.hasMore))
+    )
+      return yield* invalid("Use a complete shadcn build without includes or pagination.");
+    if (index.items.length > 2000) return yield* invalid("Registry graph exceeds 2000 items.");
+    const registry = scope(index.name, override);
+    if (!namespacePattern.test(registry))
+      return yield* invalid("Select the build namespace with --registry @namespace.");
+    const byName = new Map<string, Record<string, unknown> & { name: string }>();
+    const seen = new Set<string>(["registry"]);
+    for (const [i, entry] of index.items.entries()) {
+      if (!object(entry) || typeof entry.name !== "string" || !itemPattern.test(entry.name))
+        return yield* invalid("Invalid registry item name at items[" + i + "].");
+      if (seen.has(entry.name.toLowerCase()))
+        return yield* invalid("Duplicate or reserved registry name: " + entry.name + ".");
+      seen.add(entry.name.toLowerCase());
+      byName.set(entry.name, { ...entry, name: entry.name });
+    }
+    const selection = new Set<string>();
+    for (const name of components ?? []) {
+      const local = name.startsWith(registry + "/") ? name.slice(registry.length + 1) : name;
+      if (!byName.has(local))
+        return yield* invalid("Unknown item in " + registry + ": " + name + ".");
+      selection.add(registry + "/" + local);
+    }
+    const entries: BuildEntry[] = yield* Effect.forEach(
+      [...byName.keys()].sort(),
+      (name) => loadEntry(dir, registry, byName.get(name)!),
+      { concurrency: registryConcurrency },
+    );
+    const { included, issues, build } = checkBuild(
+      entries,
+      registry,
+      selection.size ? selection : undefined,
+    );
+    const items = entries.flatMap((entry) =>
+      "item" in entry && included.has(entry.name) ? [entry.item] : [],
+    );
+    const content = issues.length
+      ? undefined
+      : JSON.stringify(
+          {
+            regpickRegistry: registry,
+            items: items.map(candidateItem),
+          },
+          null,
+          2,
+        ) + "\n";
+    const result = {
+      command: "validate",
+      source,
+      format: "shadcn",
+      status: issues.length ? "issues_found" : "ok",
+      componentCount: included.size,
+      fileCount: items.reduce((count, item) => count + item.files.length, 0),
+      build: { ...build, ...(content && { candidateId: computeHash(content) }) },
+      issues,
+    } satisfies ValidationResult;
+    return { dir, seen, result, content };
+  });

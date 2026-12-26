@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ConfigError, PluginError } from "@/core/errors.js";
-import { withProjectLock } from "@/execution/projectLock.js";
+import { withProjectLock } from "@/adapters/projectLock.js";
 import { readConfig } from "../loader.js";
 import * as modules from "../module.js";
 import { loadPlugins } from "../plugins.js";

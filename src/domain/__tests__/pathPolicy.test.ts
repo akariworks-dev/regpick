@@ -1,144 +1,55 @@
-import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import path from "node:path";
+import { expect, it } from "vitest";
+import { DEFAULT_CONFIG } from "../configModel.js";
+import type { RegistryFile } from "../models/index.js";
+import { resolveOutputPathFromPolicy } from "../pathPolicy.js";
 
-import { resolveOutputPathFromPolicy } from "@/domain/pathPolicy.js";
-import type { RegistryItem, ResolvedRegpickConfig } from "@/domain/models/index.js";
+const item = { name: "check", type: "registry:icon", files: [], sourceMeta: {} };
+const config = { ...DEFAULT_CONFIG, plugins: [] };
+const resolve = (file: RegistryFile, options = config) =>
+  resolveOutputPathFromPolicy(item, file, "/tmp/project", options);
 
-const baseConfig: ResolvedRegpickConfig = {
-  registry: {
-    sources: {},
-    preferManifestTarget: true,
-  },
-  resolve: {
-    aliases: {},
-    targets: {
-      "registry:icon": "src/components/ui/icons",
-      "registry:file": "src/components/ui",
-    },
-  },
-  install: {
-    overwritePolicy: "prompt",
-    packageManager: "auto",
-    allowOutsideProject: false,
-  },
-  plugins: [],
-};
-
-const item: RegistryItem = {
-  name: "check",
-  title: "Check",
-  description: "",
-  type: "registry:icon",
-  dependencies: [],
-  devDependencies: [],
-  registryDependencies: [],
-  files: [
-    {
-      type: "registry:file",
-      path: "icons/check.tsx",
-      target: "src/custom/check.tsx",
-    },
-  ],
-  sourceMeta: { type: "directory" },
-};
-
-describe("path policy core", () => {
-  it("prefers manifest target by default", () => {
-    const outputRes = Effect.runSync(
-      resolveOutputPathFromPolicy(item, item.files[0], "/tmp/project", baseConfig),
-    );
-    expect(outputRes.relativeTarget).toBe("src/custom/check.tsx");
+it("uses the manifest or file type according to policy and normalizes both paths", () => {
+  const file = { type: "registry:file", path: "check.ts", target: "src\\ui\\check.ts" };
+  expect(resolve(file)).toEqual({
+    absoluteTarget: path.resolve("/tmp/project", "src", "ui", "check.ts"),
+    relativeTarget: "src/ui/check.ts",
   });
-
-  it("uses mapped type target when preferManifestTarget is false", () => {
-    const outputRes = Effect.runSync(
-      resolveOutputPathFromPolicy(item, item.files[0], "/tmp/project", {
-        ...baseConfig,
-        registry: {
-          ...baseConfig.registry,
-          sources: baseConfig.registry?.sources || {},
-          preferManifestTarget: false,
-        },
-      }),
-    );
-    expect(outputRes.relativeTarget).toBe("src/components/ui/check.tsx");
-  });
-
-  it("blocks writes outside project root", () => {
-    expect(() =>
-      Effect.runSync(
-        resolveOutputPathFromPolicy(
-          item,
-          { ...item.files[0], target: "../outside/check.tsx" },
-          "/tmp/project",
-          baseConfig,
-        ),
-      ),
-    ).toThrowError(/Refusing to write outside project/);
-  });
-
-  it.each(["icons\\check.tsx", "..\\..\\..\\check.tsx", "icons/nested\\check.tsx"])(
-    "uses only the filename of %s under the mapped directory on every platform",
-    (source) => {
-      const target = Effect.runSync(
-        resolveOutputPathFromPolicy(item, { path: source }, "/tmp/project", baseConfig),
-      );
-      expect(target.relativeTarget).toBe("src/components/ui/icons/check.tsx");
-    },
-  );
-
-  it.each([".", "..", "icons/..", "icons\\."])(
-    "refuses a directory as a filename: %s",
-    (source) => {
-      expect(() =>
-        Effect.runSync(
-          resolveOutputPathFromPolicy(item, { path: source }, "/tmp/project", baseConfig),
-        ),
-      ).toThrow(/Missing output filename/);
-    },
-  );
-
-  it("only uses explicitly configured target types", () => {
-    const target = Effect.runSync(
-      resolveOutputPathFromPolicy(
-        item,
-        { type: "toString", path: "icons/check.tsx" },
-        "/tmp/project",
-        baseConfig,
-      ),
-    );
-    expect(target.relativeTarget).toBe("src/check.tsx");
-  });
-
-  it("allows a generated manifest to route a test file to a nested target", () => {
-    const file = { path: "icons/check.test.tsx", target: "tests/src/custom/check.test.tsx" };
-    expect(
-      Effect.runSync(resolveOutputPathFromPolicy(item, file, "/tmp/project", baseConfig))
-        .relativeTarget,
-    ).toBe(file.target);
-  });
-
-  it("checks containment after applying a directory mapping", () => {
-    const config = {
-      ...baseConfig,
-      resolve: { ...baseConfig.resolve, targets: { "registry:style": "../outside" } },
-    };
-    const file = { type: "registry:style", path: "styles/theme.css" };
-    expect(() =>
-      Effect.runSync(resolveOutputPathFromPolicy(item, file, "/tmp/project", config)),
-    ).toThrow(/outside project/);
+  expect(
+    resolve(file, {
+      ...config,
+      registry: { ...config.registry, preferManifestTarget: false },
+    }),
+  ).toMatchObject({ relativeTarget: "src/components/ui/check.ts" });
+  expect(resolve({ ...file, type: "toString", target: undefined })).toMatchObject({
+    relativeTarget: "src/check.ts",
   });
 });
 
-it("normalizes Windows targets before computing both the write path and lockfile path", () => {
-  const target = Effect.runSync(
-    resolveOutputPathFromPolicy(
-      item,
-      { path: "check.ts", target: "src\\ui\\check.ts" },
-      "/tmp/project",
-      baseConfig,
+it.each(["..\\..\\..\\check.tsx", "icons/nested\\check.tsx"])(
+  "maps only the basename of %s under the item type",
+  (path) =>
+    expect(resolve({ path })).toMatchObject({
+      relativeTarget: "src/components/ui/icons/check.tsx",
+    }),
+);
+
+it.each([".", "..", "icons/..", "icons\\."])("refuses a directory as a filename: %s", (path) => {
+  expect(resolve({ path })).toMatchObject({
+    message: expect.stringContaining("Missing output filename"),
+  });
+});
+
+it("checks containment for both explicit targets and mapped directories", () => {
+  const outside = { message: expect.stringMatching(/outside project/) };
+  expect(resolve({ path: "x", target: "../outside/x" })).toMatchObject(outside);
+  expect(
+    resolve(
+      { type: "style", path: "x" },
+      {
+        ...config,
+        resolve: { ...config.resolve, targets: { style: "../outside" } },
+      },
     ),
-  );
-  expect(target.relativeTarget).toBe("src/ui/check.ts");
-  expect(target.absoluteTarget.replaceAll("\\", "/")).toMatch(/project\/src\/ui\/check.ts$/);
+  ).toMatchObject(outside);
 });

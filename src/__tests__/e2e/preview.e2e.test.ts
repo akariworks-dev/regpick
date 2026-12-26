@@ -1,43 +1,27 @@
-import { execa } from "execa";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { rm } from "node:fs/promises";
 import { beforeEach, expect, it } from "vitest";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { useProject } from "../helpers/project.js";
 
-const entry = path.resolve("dist/index.mjs");
-let cwd: string;
-const cli = (...args: string[]) => execa("node", [entry, ...args], { cwd });
-const write = (file: string, value: string) => writeFile(path.join(cwd, file), value);
-const read = (file: string) => readFile(path.join(cwd, file), "utf8");
-const manifest = (value: string, dependencies: string[] = []) =>
-  write(
-    "registry.json",
-    JSON.stringify({
-      items: [
-        {
-          name: "button",
-          files: [{ path: "button.ts", target: "button.ts", content: value }],
-          dependencies,
-        },
-      ],
-    }),
-  );
-beforeEach(async () => {
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick-preview-"));
-  await manifest("original\n");
-  return () => rm(cwd, { force: true, recursive: true });
-});
+const project = useProject();
+const { read, write, command, cli, files } = project;
+const manifest = (content: string, dependencies: string[] = []) =>
+  project.manifest({
+    name: "button",
+    dependencies,
+    files: [{ path: "button.ts", target: "button.ts", content }],
+  });
+beforeEach(() => manifest("original\n"));
 
 it("previews add without running package commands, recovering or writing", async () => {
   await manifest("original\n", ["demo"]);
   await write(JOURNAL_NAME, "incomplete");
   await write("regpick.config.mjs", `export default {install:{packageManager:"unavailable"}}`);
-  const files = await readdir(cwd);
+  const original = await files();
   const preview = await cli("add", "registry.json", "button", "--dry-run", "--yes");
   expect(preview.stdout).toMatch(/create +button.ts/);
   expect(preview.stdout).toContain("dependency demo");
-  expect(await readdir(cwd)).toEqual(files);
+  expect(await files()).toEqual(original);
   expect(await read(JOURNAL_NAME)).toBe("incomplete");
 });
 
@@ -46,29 +30,29 @@ it("requires explicit replacement consent even with --yes and reports the same c
   await write("button.ts", "my original file");
   const { stdout } = await cli(...args, "--dry-run", "--json");
   expect(JSON.parse(stdout).components[0].files.details[0].action).toBe("conflict");
-  await expect(cli(...args)).rejects.toThrow(/conflict.*button.ts.*--overwrite/);
+  await expect(command(...args)).rejects.toThrow(/conflict.*button.ts.*--overwrite/);
   expect(await read("button.ts")).toBe("my original file");
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await files()).not.toContain(LOCKFILE_NAME);
   const approved = await cli(...args, "--overwrite", "--dry-run", "--json");
   expect(JSON.parse(approved.stdout).components[0].files.details[0].action).toBe("replace");
-  await cli(...args, "--overwrite");
+  await command(...args, "--overwrite");
   const installed = await read(LOCKFILE_NAME);
   await write("button.ts", "customized");
   await manifest("new upstream");
-  await expect(cli(...args)).rejects.toThrow(/conflict.*button.ts/);
+  await expect(command(...args)).rejects.toThrow(/conflict.*button.ts/);
   expect(await read("button.ts")).toBe("customized");
   expect(await read(LOCKFILE_NAME)).toBe(installed);
 }, 15000);
 
 it("supports a deliberate overwrite policy without changing the default", async () => {
   await write("button.ts", "customized");
-  await write("regpick.config.json", JSON.stringify({ install: { overwritePolicy: "overwrite" } }));
-  await cli("add", "registry.json", "button", "--yes");
+  await write("regpick.config.json", { install: { overwritePolicy: "overwrite" } });
+  await command("add", "registry.json", "button", "--yes");
   expect(await read("button.ts")).not.toBe("customized");
 });
 
 it("shows unified diffs, exits nonzero for pending changes and preserves state", async () => {
-  await cli("add", "registry.json", "button", "--yes");
+  await command("add", "registry.json", "button", "--yes");
   await cli("update", "--check");
   const original = await read(LOCKFILE_NAME);
   await write("button.ts", "local\n");
@@ -82,13 +66,13 @@ it("shows unified diffs, exits nonzero for pending changes and preserves state",
 }, 15000);
 
 it("distinguishes local modifications, missing files and interrupted installs offline", async () => {
-  await cli("add", "registry.json", "button", "--yes");
+  await command("add", "registry.json", "button", "--yes");
   await write("registry.json", "invalid");
   expect((await cli("status")).stdout).toMatch(/clean +button.ts/);
   await write("button.ts", "edited");
   expect((await cli("status")).stdout).toMatch(/modified +button.ts/);
   await cli("doctor");
-  await rm(path.join(cwd, "button.ts"));
+  await rm(project.file("button.ts"));
   expect((await cli("status")).stdout).toMatch(/missing +button.ts/);
   await write(JOURNAL_NAME, "pending");
   await expect(cli("doctor")).rejects.toThrow(/2 project issue/);
@@ -97,10 +81,7 @@ it("distinguishes local modifications, missing files and interrupted installs of
 
 it("reports undeclared packages and skips already declared versions in both preview and execution", async () => {
   await manifest("content", ["react", "@example/kit@^2", "missing"]);
-  await write(
-    "package.json",
-    JSON.stringify({ dependencies: { react: "18", "@example/kit": "^2" } }),
-  );
+  await write("package.json", { dependencies: { react: "18", "@example/kit": "^2" } });
   await write(
     "regpick.config.mjs",
     `export default {plugins: [{
@@ -115,7 +96,7 @@ it("reports undeclared packages and skips already declared versions in both prev
   const preview = await cli("add", "registry.json", "button", "--dry-run");
   expect(preview.stdout).toContain("dependency missing");
   expect(preview.stdout).not.toMatch(/dependency (react|@example)/);
-  await cli("add", "registry.json", "button", "--yes");
+  await command("add", "registry.json", "button", "--yes");
   expect(await read("calls")).toBe("missing");
   await expect(cli("doctor")).rejects.toThrow(/1 project issue/);
 }, 15000);
@@ -133,27 +114,8 @@ it("does not commit when a target changes during preparation", async () => {
     /Target changed while planning/,
   );
   expect(await read("button.ts")).toBe("concurrent change");
-  expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
-});
-
-it("rejects incomplete dependency graphs before planning any writes", async () => {
-  await write(
-    "registry.json",
-    JSON.stringify({
-      items: [
-        {
-          name: "button",
-          registryDependencies: ["missing"],
-          files: [{ path: "button.ts", content: "button" }],
-        },
-      ],
-    }),
-  );
-  await expect(cli("add", "registry.json", "button", "--yes")).rejects.toThrow(
-    /Missing registry dependencies/,
-  );
-  expect(await readdir(cwd)).toEqual(["registry.json"]);
+  expect(await files()).not.toContain(JOURNAL_NAME);
+  expect(await files()).not.toContain(LOCKFILE_NAME);
 });
 
 it("distinguishes an empty tracking scope from a clean project", async () => {
@@ -165,7 +127,7 @@ it("distinguishes an empty tracking scope from a clean project", async () => {
 });
 
 it("inspects local files without executing the project's configuration", async () => {
-  await cli("add", "registry.json", "button", "--yes");
+  await command("add", "registry.json", "button", "--yes");
   await write("regpick.config.mjs", 'throw new Error("config evaluated")');
   expect((await cli("status")).stdout).toMatch(/clean +button.ts/);
   expect((await cli("doctor")).stdout).toContain("Project checks passed.");

@@ -1,4 +1,5 @@
-import { projectMutation } from "@/execution/mutation.js";
+import type { ProjectInputs } from "@/adapters/fs/snapshot.js";
+import { projectMutation } from "@/adapters/mutation.js";
 import { ConfigError } from "@/core/errors.js";
 import {
   DEFAULT_CONFIG,
@@ -10,7 +11,7 @@ import {
 import { decodeUtf8 } from "@/core/text.js";
 import { configJson, packageSettings } from "./json.js";
 import { pluginMigration } from "./plugins.js";
-import { checkConfigFiles, configSources } from "./sources.js";
+import { checkConfigFiles, configSources, packageSource } from "./sources.js";
 import { Context, Effect, Schema as S } from "effect";
 import fs from "node:fs/promises";
 import { readProjectModule } from "./module.js";
@@ -33,8 +34,15 @@ function validateSource(input: unknown, file: string) {
   }
 }
 
-async function readJsonSource(file: string, fromPackage = false) {
-  const bytes = await fs.readFile(file);
+async function readJsonSource(
+  file: string,
+  signal: AbortSignal,
+  inputs?: typeof ProjectInputs.Service,
+  fromPackage = false,
+) {
+  const bytes = inputs
+    ? await inputs.readModule(file, signal)
+    : await fs.readFile(file, { signal });
   let input: unknown;
   try {
     const text = decodeUtf8(bytes);
@@ -47,13 +55,13 @@ async function readJsonSource(file: string, fromPackage = false) {
   return input === undefined ? undefined : validateSource(input, file);
 }
 
-const configFiles = (signal: AbortSignal) => ({
+const configFiles = (signal: AbortSignal, inputs?: typeof ProjectInputs.Service) => ({
   async parser(file: string) {
     const ext = path.extname(file);
     if (ext === ".json") {
-      return readJsonSource(file);
+      return readJsonSource(file, signal, inputs);
     }
-    return validateSource(await readProjectModule(path.dirname(file), file, signal), file);
+    return validateSource(await readProjectModule(path.dirname(file), file, signal, inputs), file);
   },
   ...configSources,
 });
@@ -65,6 +73,7 @@ export const defaultsOnly = Context.Reference<boolean>("regpick/config/defaultsO
 
 export function readConfig(
   cwd: string,
+  inputs?: typeof ProjectInputs.Service,
 ): Effect.Effect<{ config: RegpickConfig; configPath: string | null }, ConfigError> {
   return Effect.gen(function* () {
     if (yield* defaultsOnly) return { config: DEFAULT_CONFIG, configPath: null };
@@ -73,11 +82,10 @@ export function readConfig(
         const { createConfigLoader } = await import("unconfig");
         const loader = createConfigLoader<unknown>({
           sources: [
-            configFiles(signal),
+            configFiles(signal, inputs),
             {
-              files: "package.json",
-              extensions: [],
-              parser: (file: string) => readJsonSource(file, true),
+              ...packageSource,
+              parser: (file: string) => readJsonSource(file, signal, inputs, true),
             },
           ],
           defaults: DEFAULT_CONFIG,
@@ -85,7 +93,9 @@ export function readConfig(
           cwd,
         });
         // Check the entire discovery list before evaluating any project module.
-        checkConfigFiles(await loader.findConfigs());
+        const paths = await loader.findConfigs();
+        checkConfigFiles(paths);
+        inputs?.discovered(paths);
         signal.throwIfAborted();
         return loader.load();
       },

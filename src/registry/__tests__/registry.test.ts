@@ -4,7 +4,7 @@ import type { RegistryContext } from "../port.js";
 import path from "path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createRegistryService } from "../service.js";
-import { createFetchHttp } from "@/execution/http/fetch.js";
+import { createFetchHttp } from "@/adapters/http/fetch.js";
 
 vi.stubGlobal("fetch", vi.fn());
 

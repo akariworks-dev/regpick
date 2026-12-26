@@ -1,23 +1,23 @@
+import { useProject } from "../helpers/project.js";
 import { execa } from "execa";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { tmpdir } from "node:os";
 import { beforeEach, it, expect } from "vitest";
 import { externalId } from "@/domain/external.js";
 import { reviewTable, summarizeCandidate, summarizeProject } from "@/review.js";
 import { computeHash } from "@/core/hash.js";
-import { createRegpick } from "@/client.js";
+import { createRegpick } from "@/interfaces/project/client.js";
 import { readResult } from "../helpers/jsonResult.js";
 import { LOCKFILE_NAME } from "@/domain/models/state.js";
 
 const bin = path.resolve("bin/regpick.js");
+const workspace = useProject();
+const { read, json: write } = workspace;
 let cwd: string;
-const cli = (...args: string[]) => execa(process.execPath, [bin, ...args, "--offline"], { cwd });
-const write = (file: string, data: unknown) =>
-  writeFile(path.join(cwd, file), JSON.stringify(data));
-const read = (file: string) => readFile(path.join(cwd, file), "utf8");
+const cli = (...args: string[]) => workspace.cli(...args, "--offline");
+const command = (...args: string[]) => workspace.command(...args, "--offline");
 const item = (name: string, size: number) => ({
   name,
   type: "registry:ui",
@@ -38,17 +38,16 @@ const args = [
   "--merge",
 ];
 beforeEach(async () => {
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick-candidate-"));
+  cwd = workspace.cwd;
   await write("catalog.json", release(14));
   await write("next.json", release(16));
-  return () => rm(cwd, { force: true, recursive: true });
 });
 
 it("checks an unpublished artifact including dependencies without loading or replacing the installed source", async () => {
-  await cli("add", "catalog.json", "card", "--yes");
-  await rm(path.join(cwd, "catalog.json"));
+  await command("add", "catalog.json", "card", "--yes");
+  await rm(workspace.file("catalog.json"));
   const lock = await read(LOCKFILE_NAME);
-  const files = await readdir(cwd);
+  const files = await workspace.files();
   const response = await execa(process.execPath, [bin, ...args, "--check", "--json", "--offline"], {
     cwd,
     reject: false,
@@ -73,7 +72,7 @@ it("checks an unpublished artifact including dependencies without loading or rep
       merge: true,
     }),
   ).toEqual(output);
-  expect(await readdir(cwd)).toEqual(files);
+  expect(await workspace.files()).toEqual(files);
   expect(await read(LOCKFILE_NAME)).toBe(lock);
   expect(await read("src/card.tsx")).toContain("14");
   await write("next.json", release(14));
@@ -91,7 +90,7 @@ it("scopes candidate shadcn items to the selected namespace and keeps built-in d
   await write("tsconfig.json", { compilerOptions: { paths: { "@/*": ["src/*"] } } });
   await write("team-card.json", release(14).items[0]);
   await write("ui-icon.json", item("icon", 14));
-  await cli("add", "@team/card", "--yes");
+  await command("add", "@team/card", "--yes");
   const check = () =>
     cli("update", "card", "--registry", "@team", "--candidate", "next.json", "--diff", "--json");
   const preview = readResult((await check()).stdout);
@@ -115,7 +114,7 @@ it("scopes candidate shadcn items to the selected namespace and keeps built-in d
 });
 
 it("rejects candidate writes, remote files, ambiguous scopes and incomplete catalogs", async () => {
-  await cli("add", "catalog.json", "card", "--yes");
+  await command("add", "catalog.json", "card", "--yes");
   await expect(cli(...args, "--yes")).rejects.toThrow(/read-only/);
   await expect(cli("update", "card", "--candidate", "next.json", "--check")).rejects.toThrow(
     /--registry/,
@@ -131,11 +130,11 @@ it("rejects candidate writes, remote files, ambiguous scopes and incomplete cata
     ),
   ).rejects.toThrow(/local JSON/);
   await write("next.json", { items: [{ name: "card", url: "https://example.com/card.json" }] });
-  await expect(cli(...args, "--check")).rejects.toThrow(/inline file content/);
+  await expect(command(...args, "--check")).rejects.toThrow(/inline file content/);
   await write("next.json", release(16).items[0]);
-  await expect(cli(...args, "--check")).rejects.toThrow(/Missing registry dependencies/);
+  await expect(command(...args, "--check")).rejects.toThrow(/Missing registry dependencies/);
   await write("next.json", { items: [item("card", 16), item("card", 18)] });
-  await expect(cli(...args, "--check")).rejects.toThrow(/Duplicate/);
+  await expect(command(...args, "--check")).rejects.toThrow(/Duplicate/);
   expect(await read("src/card.tsx")).toContain("14");
 }, 12000);
 
@@ -186,7 +185,7 @@ const project = async () => {
       { ...item("unselected", 11), registryDependencies: ["@missing/other"] },
     ],
   });
-  await cli("add", "@team/panel", "--yes", "--portable");
+  await command("add", "@team/panel", "--yes", "--portable");
 };
 it("reports each reached external revision on an unchanged, read-only candidate including transitive dependencies", async () => {
   await project();
@@ -237,7 +236,7 @@ it("distinguishes upstream file changes under an identical version, preserving c
   await project();
   const file = "src/components/ui/icon.tsx";
   const local = (await read(file)).replace("16", "18");
-  await writeFile(path.join(cwd, file), local);
+  await writeFile(workspace.file(file), local);
   const doctor = await createRegpick({ cwd, offline: true }).doctor();
   const before = readResult((await cli(...scope, "--check", "--json")).stdout);
   const lock = await read(LOCKFILE_NAME);
@@ -272,8 +271,8 @@ it("distinguishes upstream file changes under an identical version, preserving c
 it("marks excluded dependency boundaries without opening them or inventing a revision from installed files", async () => {
   await project();
   const lock = await read(LOCKFILE_NAME);
-  await rm(path.join(cwd, "shared-icon.json"));
-  await rm(path.join(cwd, "ui-paint.json"));
+  await rm(workspace.file("shared-icon.json"));
+  await rm(workspace.file("ui-paint.json"));
   const retained = readResult(
     (await cli(...scope, "--check", "--exclude", "@shared/icon", "--json")).stdout,
   );
@@ -332,7 +331,7 @@ it("uses the same revisions across mirrors, a warmed cache and HTTP without extr
         (
           await execa(process.execPath, [bin, ...scope, mode, "--diff", "--json", ...extra], {
             cwd,
-            env: { REGPICK_CACHE_DIR: path.join(cwd, ".test-cache") },
+            env: { REGPICK_CACHE_DIR: workspace.file(".test-cache") },
           })
         ).stdout,
       );
@@ -395,7 +394,7 @@ it("carries a candidate through the CI exporter and collector and rejects stale 
   // Reinstall the same candidate from a mirror with a different version of
   // a transitive dependency. Both consumers can still be locally current.
   await write("ui-paint.json", { ...paint, version: "project-private" });
-  await cli("update", "@shadcn/paint", "--yes");
+  await command("update", "@shadcn/paint", "--yes");
   await write("doctor.json", await createRegpick({ cwd }).doctor());
   const other = readResult((await cli(...scope, "--check", "--json")).stdout);
   const second = await exportSummary(other);

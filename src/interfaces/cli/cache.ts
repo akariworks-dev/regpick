@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { UserCancelled, ValidationError } from "@/core/errors.js";
 import type { CacheIntent } from "@/domain/models/intent.js";
 import type { CacheResult } from "@/domain/models/results.js";
-import { openProjectCache, useCache, writeCache } from "@/execution/cacheEffect.js";
+import { openProjectCache, useCache, writeCache } from "@/adapters/cacheEffect.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 
 export const manageCache = Effect.fnUntraced(function* ({ operation, flags }: CacheIntent) {

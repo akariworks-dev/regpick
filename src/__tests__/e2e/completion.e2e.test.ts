@@ -1,22 +1,15 @@
 import { execa } from "execa";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { useProject } from "../helpers/project.js";
 import { beforeEach, expect, it } from "vitest";
 import { completionScript } from "@/interfaces/cli/completion.js";
 import { parseCliArgs } from "@/interfaces/cli/parser.js";
 import { commandNames, supportedOptions } from "@/interfaces/cli/options.js";
 import { readResult } from "../helpers/jsonResult.js";
 
-const bin = path.resolve("bin/regpick.js");
-let cwd: string;
-const run = (...args: string[]) => execa(process.execPath, [bin, ...args], { cwd, reject: false });
-beforeEach(async () => {
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick completion "));
-  await writeFile(path.join(cwd, "regpick.config.mjs"), 'throw new Error("config loaded")');
-  return () => rm(cwd, { recursive: true, force: true });
-});
+const project = useProject("regpick completion");
+const { attempt: run, files } = project;
+beforeEach(() => project.write("regpick.config.mjs", 'throw new Error("config loaded")'));
 
 it.each(["bash", "zsh"] as const)(
   "prints only the %s script without initializing a project",
@@ -25,15 +18,13 @@ it.each(["bash", "zsh"] as const)(
     expect(result.exitCode).toBe(0);
     expect(result.stdout + "\n").toBe(completionScript(shell));
     expect(result.stderr).toBe("");
-    expect(await readdir(cwd)).toEqual(["regpick.config.mjs"]);
+    expect(await files()).toEqual(["regpick.config.mjs"]);
   },
 );
 
 it("documents supported shells and rejects unsupported output", async () => {
   const help = await run("help", "completion", "--json");
   expect(readResult(help.stdout).usage).toContain("completion <bash|zsh>");
-  for (const args of [[], ["fish"], ["bash", "extra"], ["zsh", "--yes"]])
-    expect(() => parseCliArgs(["completion", ...args])).toThrow();
   const result = await run("completion", "bash", "--json");
   expect(result.exitCode).toBe(1);
   expect(readResult(result.stdout).status).toBe("error");
@@ -46,14 +37,14 @@ it("suggests only unambiguous typos without executing them", async () => {
   expect(result.exitCode).toBe(1);
   expect(result.stderr).toContain("Did you mean regpick init?");
   expect((await run("something-else")).stderr).not.toContain("Did you mean");
-  expect(await readdir(cwd)).toEqual(["regpick.config.mjs"]);
+  expect(await files()).toEqual(["regpick.config.mjs"]);
 });
 
 for (const shell of ["bash", "zsh"] as const) {
   it.skipIf(!existsSync("/bin/" + shell))(
     `loads and completes contextually in ${shell}`,
     async () => {
-      const script = (await run("completion", shell)).stdout;
+      const script = completionScript(shell);
       const bash = shell === "bash";
       const setup = bash ? "" : 'compdef() { :; }\ncompadd() { shift; print -r -- "$@"; }';
       const probe = bash
@@ -87,7 +78,7 @@ ${bash ? "COMP_WORDBREAKS='='\nprobe review apps.json --format=j\nprobe review a
       const { stdout, stderr } = await execa(
         "/bin/" + shell,
         bash ? ["--noprofile", "--norc"] : ["-f"],
-        { cwd, input },
+        { cwd: project.cwd, input },
       );
       expect(stderr).toBe("");
       const lines = stdout.split("\n").map((line) => line.split(" "));
@@ -104,7 +95,7 @@ ${bash ? "COMP_WORDBREAKS='='\nprobe review apps.json --format=j\nprobe review a
       for (const [i, options] of Object.values(supportedOptions).entries())
         expect(lines[9 + i]).toEqual(["--cwd", "--help", ...options.map((name) => "--" + name)]);
       if (bash) expect(lines.slice(-2)).toEqual([["json"], ["json"]]);
-      expect(await readdir(cwd)).toEqual(["regpick.config.mjs"]);
+      expect(await files()).toEqual(["regpick.config.mjs"]);
     },
   );
 }

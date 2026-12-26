@@ -1,34 +1,27 @@
+import { useProject } from "../helpers/project.js";
 import { execa } from "execa";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { readResult } from "../helpers/jsonResult.js";
 
 describe("package manager integration", () => {
   const cli = path.resolve("bin/regpick.js");
+  const project = useProject("package manager");
+  const { write, command: run } = project;
   let cwd: string;
-  const install = () => execa("node", [cli, "add", "registry.json", "button", "--yes"], { cwd });
-  const write = (file: string, value: string) => writeFile(path.join(cwd, file), value);
+  const install = () => project.cli("add", "registry.json", "button", "--yes");
   const registry = (dependencies: string[], devDependencies: string[] = []) =>
-    write(
-      "registry.json",
-      JSON.stringify({
-        items: [
-          {
-            name: "button",
-            dependencies,
-            devDependencies,
-            files: [{ path: "button.ts", content: "generated" }],
-          },
-        ],
-      }),
-    );
+    project.manifest({
+      name: "button",
+      dependencies,
+      devDependencies,
+      files: [{ path: "button.ts", content: "generated" }],
+    });
 
   beforeEach(async () => {
-    cwd = await mkdtemp(path.join(tmpdir(), "regpick package manager "));
+    cwd = project.cwd;
     await registry(["react"]);
-    return () => rm(cwd, { force: true, recursive: true });
   });
 
   it.each([
@@ -78,8 +71,8 @@ describe("package manager integration", () => {
     ],
   ] as const)("rejects %s before touching component files or state", async (_, source, failure) => {
     await write("regpick.config.mjs", source);
-    await expect(install()).rejects.toThrow(failure);
-    expect((await readdir(cwd)).sort()).toEqual(["registry.json", "regpick.config.mjs"]);
+    await expect(run("add", "registry.json", "button", "--yes")).rejects.toThrow(failure);
+    expect(await project.files()).toEqual(["registry.json", "regpick.config.mjs"]);
   });
 
   it.each([
@@ -110,12 +103,8 @@ describe("package manager integration", () => {
     `,
     );
     await expect(install()).rejects.toThrow(failure);
-    expect(await readFile(path.join(cwd, "package.json"))).toEqual(bytes);
-    expect((await readdir(cwd)).sort()).toEqual([
-      "package.json",
-      "registry.json",
-      "regpick.config.mjs",
-    ]);
+    expect(await readFile(project.file("package.json"))).toEqual(bytes);
+    expect(await project.files()).toEqual(["package.json", "registry.json", "regpick.config.mjs"]);
   });
 
   it("rejects command-line options in registry dependencies before writing", async () => {
@@ -126,27 +115,22 @@ describe("package manager integration", () => {
           cwd,
         }),
       ).rejects.toThrow(/Invalid dependency specification/);
-    expect(await readdir(cwd)).toEqual(["registry.json"]);
+    expect(await project.files()).toEqual(["registry.json"]);
   });
 
   it("reports all conflicting owners in preview and execution before touching the project", async () => {
-    await write("package.json", JSON.stringify({ dependencies: { react: "^18.3.0" } }));
-    await write(
-      "registry.json",
-      JSON.stringify({
-        items: [
-          {
-            name: "button",
-            dependencies: ["react@^18.0.0"],
-            registryDependencies: ["dialog"],
-            files: [{ path: "button.ts", content: "generated" }],
-          },
-          { name: "dialog", devDependencies: ["react@^19.0.0"], files: [] },
-        ],
-      }),
+    await write("package.json", { dependencies: { react: "^18.3.0" } });
+    await project.manifest(
+      {
+        name: "button",
+        dependencies: ["react@^18.0.0"],
+        registryDependencies: ["dialog"],
+        files: [{ path: "button.ts", content: "generated" }],
+      },
+      { name: "dialog", devDependencies: ["react@^19.0.0"], files: [] },
     );
     await write("regpick.config.mjs", 'export default {install:{packageManager:"not-installed"}}');
-    const before = await readdir(cwd);
+    const before = await project.files();
     for (const flag of ["--dry-run", "--overwrite"]) {
       const { exitCode, stderr } = await execa(
         "node",
@@ -159,13 +143,13 @@ describe("package manager integration", () => {
       expect(stderr).toContain("Project: ^18.3.0");
       expect(stderr).toContain("button: ^18.0.0");
       expect(stderr).toContain("dialog: ^19.0.0");
-      expect(await readdir(cwd)).toEqual(before);
+      expect(await project.files()).toEqual(before);
     }
   });
 
   it("uses the same single intersected argument for preview and the package manager", async () => {
     await registry(["@org/ui@>=1 <4", "react@^18"], ["@org/ui@>=2 <5", "react"]);
-    await write("package.json", JSON.stringify({ optionalDependencies: { react: "~18.3.0" } }));
+    await write("package.json", { optionalDependencies: { react: "~18.3.0" } });
     await write(
       "regpick.config.mjs",
       `export default {plugins: [{
@@ -183,21 +167,18 @@ describe("package manager integration", () => {
     expect(preview.stdout).toContain("dependency @org/ui@>=2.0.0 <4.0.0-0");
     expect(preview.stdout).not.toContain("dependency react");
     await install();
-    expect(JSON.parse(await readFile(path.join(cwd, "calls"), "utf8"))).toEqual([
+    expect(JSON.parse(await readFile(project.file("calls"), "utf8"))).toEqual([
       "@org/ui@>=2.0.0 <4.0.0-0",
     ]);
   });
 
   it("distinguishes an undeclared package from an incompatible version in doctor", async () => {
     await registry(["@org/ui@^2", "react@18"]);
-    await write(
-      "package.json",
-      JSON.stringify({ dependencies: { "@org/ui": "2.1.0", react: "18.2.0" } }),
-    );
+    await write("package.json", { dependencies: { "@org/ui": "2.1.0", react: "18.2.0" } });
     await install();
-    const readLock = () => readFile(path.join(cwd, "regpick.lock.json"), "utf8");
+    const readLock = () => readFile(project.file("regpick.lock.json"), "utf8");
     const original = await readLock();
-    await write("package.json", JSON.stringify({ devDependencies: { "@org/ui": "^1.0.0" } }));
+    await write("package.json", { devDependencies: { "@org/ui": "^1.0.0" } });
     const { exitCode, stdout, stderr } = await execa("node", [cli, "doctor"], {
       cwd,
       reject: false,
@@ -210,62 +191,50 @@ describe("package manager integration", () => {
   });
 
   it("checks a changed requirement against a retained component and replaces the old requirement", async () => {
-    await write("package.json", JSON.stringify({ dependencies: { react: "18" } }));
+    await write("package.json", { dependencies: { react: "18" } });
     const manifest = (version: string, label = "18") =>
-      write(
-        "registry.json",
-        JSON.stringify({
-          items: [
-            {
-              name: "button",
-              dependencies: ["react@" + version],
-              files: [{ path: "button.ts", target: "button.ts", content: version }],
-            },
-            { name: "label", dependencies: ["react@" + label], files: [] },
-          ],
-        }),
+      project.manifest(
+        {
+          name: "button",
+          dependencies: ["react@" + version],
+          files: [{ path: "button.ts", target: "button.ts", content: version }],
+        },
+        { name: "label", dependencies: ["react@" + label], files: [] },
       );
     await manifest("18");
-    await execa("node", [cli, "add", "registry.json", "--all", "--yes"], { cwd });
-    const read = (file: string) => readFile(path.join(cwd, file), "utf8");
+    await run("add", "registry.json", "--all", "--yes");
+    const read = (file: string) => readFile(project.file(file), "utf8");
     const lock = await read("regpick.lock.json");
-    await write("package.json", JSON.stringify({ dependencies: { react: "19" } }));
+    await write("package.json", { dependencies: { react: "19" } });
     await manifest("19");
-    await expect(execa("node", [cli, "update", "--yes"], { cwd })).rejects.toThrow(/label: 18/);
+    await expect(run("update", "--yes")).rejects.toThrow(/label: 18/);
     expect(await read("button.ts")).toBe("18");
     expect(await read("regpick.lock.json")).toBe(lock);
-    expect(await readdir(cwd)).not.toContain(".regpick-journal.json");
+    expect(await project.files()).not.toContain(".regpick-journal.json");
     await manifest("19", "19");
-    await execa("node", [cli, "update", "--yes"], { cwd });
+    await run("update", "--yes");
     expect(await read("button.ts")).toBe("19");
   }, 15000);
 
   it("checks unchanged requirements during code updates, including retained transitive dependencies", async () => {
-    const project = (react: string) =>
-      write("package.json", JSON.stringify({ dependencies: { react } }));
+    const setReact = (react: string) => write("package.json", { dependencies: { react } });
     const manifest = (version: string) =>
-      write(
-        "registry.json",
-        JSON.stringify({
-          items: [
-            { name: "theme", devDependencies: ["react@18"], files: [] },
-            { name: "label", registryDependencies: ["theme"], files: [] },
-            ...["button", "dialog", "unrelated"].map((name) => ({
-              name,
-              dependencies: name === "dialog" ? ["react@18"] : [],
-              registryDependencies: name === "button" ? ["label"] : [],
-              files: [{ path: name + ".ts", target: name + ".ts", content: version }],
-            })),
-          ],
-        }),
+      project.manifest(
+        { name: "theme", devDependencies: ["react@18"], files: [] },
+        { name: "label", registryDependencies: ["theme"], files: [] },
+        ...["button", "dialog", "unrelated"].map((name) => ({
+          name,
+          dependencies: name === "dialog" ? ["react@18"] : [],
+          registryDependencies: name === "button" ? ["label"] : [],
+          files: [{ path: name + ".ts", target: name + ".ts", content: version }],
+        })),
       );
-    const run = (...args: string[]) => execa(process.execPath, [cli, ...args], { cwd });
-    const read = (file: string) => readFile(path.join(cwd, file), "utf8");
-    await project("18");
+    const read = (file: string) => readFile(project.file(file), "utf8");
+    await setReact("18");
     await manifest("first");
     await run("add", "registry.json", "--all", "--yes");
     const lock = await read("regpick.lock.json");
-    await project("19");
+    await setReact("19");
     await manifest("second");
     for (const selection of [["button"], ["button", "--exclude", "label"], ["dialog"]]) {
       const { stdout, exitCode } = await execa(
@@ -298,10 +267,10 @@ describe("package manager integration", () => {
     );
     expect(await read("button.ts")).toBe("first");
     expect(await read("regpick.lock.json")).toBe(lock);
-    expect(await readdir(cwd)).not.toContain(".regpick-journal.json");
+    expect(await project.files()).not.toContain(".regpick-journal.json");
     await run("update", "unrelated", "--yes");
     expect(await read("unrelated.ts")).toBe("second");
-    await project("18");
+    await setReact("18");
     await run("update", "button", "--yes");
     expect(await read("button.ts")).toBe("second");
   }, 20000);
@@ -333,7 +302,7 @@ describe("package manager integration", () => {
     }`,
     );
     await install();
-    expect(JSON.parse(await readFile(path.join(cwd, "calls.json"), "utf8"))).toEqual([deps, dev]);
-    expect(await readdir(cwd)).not.toContain(".regpick-journal.json");
+    expect(JSON.parse(await readFile(project.file("calls.json"), "utf8"))).toEqual([deps, dev]);
+    expect(await project.files()).not.toContain(".regpick-journal.json");
   });
 });

@@ -143,7 +143,6 @@ export function transformFiles(
       const sourceMeta = {
         ...item.sourceMeta,
         ...(chosen.size && { shadcnImports: Object.fromEntries(chosen) }),
-        ...(layout.inheritedHash && { inheritedHash: layout.inheritedHash }),
       };
       return { ...item, files, sourceMeta };
     }),

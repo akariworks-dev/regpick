@@ -1,4 +1,3 @@
-import { Effect } from "effect";
 import { ValidationError } from "@/core/errors.js";
 import type { UpdateIntent } from "@/domain/models/intent.js";
 import type { AddFlags, RegistryItem } from "@/domain/models/index.js";
@@ -29,17 +28,15 @@ export function validateUpdateSelection(
 export function selectItemsFromFlags(
   items: RegistryItem[],
   { all, components }: Pick<AddFlags, "all" | "components">,
-): Effect.Effect<RegistryItem[] | null, ValidationError> {
-  if (all) return Effect.succeed(items);
-  if (!components?.length) return Effect.succeed(null);
+) {
+  if (all) return items;
+  if (!components?.length) return null;
 
   const names = new Set(components);
   const selected = items.filter((item) => names.has(item.name));
   for (const item of selected) names.delete(item.name);
   if (names.size) {
-    return Effect.fail(
-      new ValidationError({ message: `Unknown components: ${[...names].join(", ")}` }),
-    );
+    return new ValidationError({ message: `Unknown components: ${[...names].join(", ")}` });
   }
-  return Effect.succeed(selected);
+  return selected;
 }

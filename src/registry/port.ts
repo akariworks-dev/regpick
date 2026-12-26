@@ -1,7 +1,7 @@
 import type { Snapshot, PreparedFile } from "@/domain/changeSet.js";
 import type { InstalledComponent } from "@/domain/models/state.js";
-import type { ProjectFiles } from "@/execution/fs/project.js";
-import type { HttpPort } from "@/execution/http/port.js";
+import type { ProjectFiles } from "@/adapters/fs/project.js";
+import type { HttpPort } from "@/adapters/http/port.js";
 import type { RegistryError } from "@/core/errors.js";
 import type { Registry, RegistryFile, RegistryItem } from "@/domain/models/registry.js";
 import { Context, Effect } from "effect";

@@ -1,33 +1,31 @@
 import { fullProposal } from "../models/state.js";
-import { Effect } from "effect";
 import { expect, test } from "vitest";
 import { resolveRegistryDependencies } from "../addPlan.js";
 import { installedGraph, registryGraph } from "../registryGraph.js";
 
-test("cycle loop fails", async () => {
-  const baseItem = {
-    title: "",
-    description: "",
-    type: "registry:component",
-    dependencies: [],
-    devDependencies: [],
+test("reports the exact cycle and does not mistake a diamond for a cycle", () => {
+  const component = (name: string, ...registryDependencies: string[]) => ({
+    name,
+    registryDependencies,
     files: [],
-    sourceMeta: { type: "directory" as const },
-  };
-
-  const itemA = { ...baseItem, name: "A", registryDependencies: ["B"] };
-  const itemB = { ...baseItem, name: "B", registryDependencies: ["A"] };
-
-  const result = await Effect.runPromise(
-    Effect.result(resolveRegistryDependencies([itemA], [itemA, itemB])),
-  );
-
-  expect(result).toMatchObject({
-    _tag: "Failure",
-    failure: {
-      _tag: "RegistryError",
-      message: "Cyclic registry dependency detected: A -> B -> A",
-    },
+    type: "registry:component",
+    sourceMeta: {},
+  });
+  const a = component("A", "B", "C");
+  const b = component("B", "D");
+  const c = component("C", "D");
+  const d = component("D");
+  expect(resolveRegistryDependencies([a], [a, b, c, d])).toEqual({
+    resolvedItems: [d, b, c, a],
+    missingDependencies: [],
+  });
+  expect(resolveRegistryDependencies([a], [a, b, c])).toEqual({
+    resolvedItems: [b, c, a],
+    missingDependencies: ["D"],
+  });
+  expect(resolveRegistryDependencies([a], [a, b, c, component("D", "A")])).toMatchObject({
+    _tag: "RegistryError",
+    message: "Cyclic registry dependency detected: A -> B -> D -> A",
   });
 });
 

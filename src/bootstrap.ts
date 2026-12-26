@@ -8,18 +8,18 @@ import {
   readProject,
   conflictsForProject,
   type ReadIntent,
-} from "@/project/read.js";
-import type { ProjectServices } from "@/execution/projectLayer.js";
+} from "@/application/read.js";
+import type { ProjectServices } from "@/adapters/projectLayer.js";
 import { presentCommand } from "@/interfaces/cli/output.js";
 import { showExtraBases } from "@/interfaces/cli/checks.js";
 import { showNoChanges } from "@/interfaces/cli/preview.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
-import { registryLayer } from "./registryLayer.js";
-import { settings } from "@/interfaces/cli/settings.js";
+import { registryLayer } from "@/application/registry.js";
+import { changeSettings, settings } from "@/interfaces/cli/settings.js";
 import { planCliAdd } from "@/interfaces/cli/add.js";
 import { manageCache } from "@/interfaces/cli/cache.js";
 import { reviewInstallation, reportInstallation } from "@/interfaces/cli/install.js";
-import { checkedScope } from "@/workflows/preview.js";
+import { checkedScope } from "@/planning/preview.js";
 import { initWorkflow } from "@/interfaces/cli/init.js";
 import { pack } from "@/interfaces/cli/pack.js";
 import { confirmRemoval, showRemovalPlan } from "@/interfaces/cli/remove.js";
@@ -59,7 +59,9 @@ export function commandProgram(
       });
     case "review":
       return Effect.gen(function* () {
-        const { reviewProjects } = yield* Effect.promise(() => import("./reviewProjects.js"));
+        const { reviewProjects } = yield* Effect.promise(
+          () => import("@/interfaces/cli/reviewProjects.js"),
+        );
         return yield* reviewProjects(intent);
       });
     case "conflicts": {
@@ -98,8 +100,8 @@ export function commandProgram(
         intent.operation === "get" ||
         intent.flags.dryRun
       )
-        return settings(intent);
-      return writeCommand(intent, settings(intent));
+        return Effect.asVoid(settings(intent));
+      return writeCommand(intent, changeSettings(intent));
     case "init":
       return writeCommand(intent, initWorkflow(intent));
     case "pack":

@@ -7,10 +7,10 @@ on:
       - 'scripts/benchmark-*.mjs'
       - 'scripts/benchmark-rss.cjs'
       - 'scripts/benchmark-lockfile.ts'
-      - 'src/execution/lockfile/**'
+      - 'src/adapters/lockfile/**'
       - 'src/domain/pathPolicy.ts'
-      - 'src/execution/fs/targets.ts'
-      - 'src/execution/fs/files.ts'
+      - 'src/adapters/fs/targets.ts'
+      - 'src/adapters/fs/files.ts'
 
 permissions:
   contents: read

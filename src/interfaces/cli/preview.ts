@@ -8,8 +8,8 @@ import type {
   PreviewResult,
   UpdateScope,
 } from "@/domain/models/preview.js";
-import { describeDependency } from "@/workflows/dependencies.js";
-import { conflictGuidance, describeFile } from "@/workflows/merge.js";
+import { describeDependency } from "@/planning/dependencies.js";
+import { conflictGuidance, describeFile } from "@/planning/merge.js";
 
 export function conflictSummary(result: Extract<PreviewResult, { command: "update" }>) {
   const blocked = result.components.flatMap((item) =>

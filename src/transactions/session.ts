@@ -1,17 +1,24 @@
+import type { PlannedCommands } from "@/domain/models/plan.js";
+import { runPackageCommand } from "@/adapters/exec/service.js";
 import path from "node:path";
 import { Context, Effect } from "effect";
 import { type FileSystemError, ValidationError } from "@/core/errors.js";
 import { JOURNAL_NAME } from "@/domain/models/state.js";
-import { FileSystemPort } from "@/execution/fs/port.js";
-import { JournalPort } from "@/execution/journal/port.js";
-import { JournalService } from "@/execution/journal/service.js";
-import { LockfileWriter, LockfileWriterService } from "@/execution/lockfile/service.js";
-import { withProjectLock } from "@/execution/projectLock.js";
+import { guardedWriter } from "@/adapters/fs/writer.js";
+import { ProjectReader, ProjectWriter } from "@/adapters/fs/port.js";
+import { JournalPort } from "@/adapters/journal/port.js";
+import { JournalService } from "@/adapters/journal/service.js";
+import { LockfileWriter, LockfileWriterService } from "@/adapters/lockfile/service.js";
+import { withProjectLock } from "@/adapters/projectLock.js";
 import { recoverPending, type RecoveryReporter } from "./recover.js";
 
 export class WriteSession extends Context.Service<
   WriteSession,
-  { cwd: string; verify: Effect.Effect<void, FileSystemError> }
+  {
+    cwd: string;
+    verify: Effect.Effect<void, FileSystemError>;
+    runPackage(command: PlannedCommands[number]): ReturnType<typeof runPackageCommand>;
+  }
 >()("WriteSession") {}
 
 export const verifyWriteSession = Effect.fnUntraced(function* (cwd: string) {
@@ -22,16 +29,19 @@ export const verifyWriteSession = Effect.fnUntraced(function* (cwd: string) {
 });
 
 const hasJournal = (cwd: string) =>
-  Effect.flatMap(FileSystemPort, (fs) => fs.pathExists(path.join(cwd, JOURNAL_NAME)));
+  Effect.flatMap(ProjectReader, (fs) => fs.pathExists(path.join(cwd, JOURNAL_NAME)));
 const pendingError = () =>
   new ValidationError({
-    message: "Resolve the pending operation before tracking files or applying a reviewed plan.",
+    message: "Resolve the pending operation before changing the project.",
   });
 
-export const assertNoPendingOperation = (cwd: string) =>
-  Effect.flatMap(hasJournal(cwd), (pending) =>
-    pending ? Effect.fail(pendingError()) : Effect.void,
-  );
+// A prompt or project module can outlive the checks at lock acquisition.
+// Use this before starting a new write, never inside an open journal.
+export const verifyIdleSession = Effect.fnUntraced(function* (cwd: string) {
+  yield* verifyWriteSession(cwd);
+  if (yield* hasJournal(cwd)) return yield* pendingError();
+  return cwd;
+});
 
 type Policy<B> = { recover: RecoveryReporter } | { pending: Effect.Effect<B, ValidationError> };
 export const rejectPending = { pending: Effect.failSync(pendingError) };
@@ -49,7 +59,12 @@ export function withWriteSession<A, E, R, B = never>(
       else if (yield* hasJournal(cwd)) return yield* policy.pending;
       return yield* operation;
     }).pipe(
-      Effect.provideService(WriteSession, { cwd, verify }),
+      Effect.provideService(WriteSession, {
+        cwd,
+        verify,
+        runPackage: (command) => runPackageCommand(cwd, command),
+      }),
+      Effect.provideService(ProjectWriter, guardedWriter(verify)),
       Effect.provideService(JournalPort, JournalService),
       Effect.provideService(LockfileWriter, LockfileWriterService),
     ),

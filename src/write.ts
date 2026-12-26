@@ -1,11 +1,11 @@
 import { Effect, Schema as S } from "effect";
 import { applyReviewed } from "@/application/reviewed.js";
-import { failureResult } from "@/interfaces/result.js";
-import { projectOptions } from "./projectOptions.js";
+import { failureResult } from "@/application/result.js";
+import { projectOptions } from "@/application/context.js";
 import type { RegpickOptions } from "./sdk/client.js";
 import type { Writer } from "./sdk/project.js";
-import { runProject } from "./project/runtime.js";
-import { decode, reference } from "./project/contract.js";
+import { runProject } from "@/interfaces/project/runtime.js";
+import { decode, reference } from "@/application/contract.js";
 export type { ProjectReceipt, UpdateReceipt, WriteConsent, Writer } from "./sdk/project.js";
 
 const consentSchema = S.Struct({

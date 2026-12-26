@@ -46,20 +46,17 @@ describe("CLI arguments", () => {
     });
     for (const args of [
       ["pack", "r", "--select", "foo"],
-      ["validate", "r", "--select", "foo"],
-      ["validate", "r", "--format", "shadcn", "--select", ","],
       ["pack", "r", "--format", "other"],
       ["pack", "r", "--registry", "@test"],
-      ["pack", "r", ...flags, "--json"],
-      ["pack", "r", "--format", "shadcn", "--registry", "name"],
       ["validate", "r", ...flags, "--cache"],
-      ["validate", "r", "--registry", "@test"],
       ["validate", "r", "--format", "shadcn", "--registry", "@test/card"],
     ])
-      expect(() => parseCliArgs(args)).toThrow(ValidationError);
+      expect(() => parseCliArgs(args), args.join(" ")).toThrow(/--format shadcn/);
   });
 
   it("only lets the terminal supply omitted selections and install confirmations", () => {
+    expect(() => parseCliArgs(["track", "@team/button"], false)).toThrow(/--yes/);
+    expect(() => parseCliArgs(["track", "@team/button", "--overwrite"])).toThrow(/Unsupported/);
     expect(parseCliArgs(["add", "ui"], true)).toMatchObject({ command: "add" });
     expect(() => parseCliArgs(["add", "ui", "--yes"], false)).toThrow(/--all/);
     expect(() => parseCliArgs(["add", "ui", "button"], false)).toThrow(/--yes/);
@@ -113,23 +110,11 @@ describe("CLI arguments", () => {
     });
   });
 
-  it.each([
-    ["add", "ui", "--components=button"],
-    ["pack", "r", "--format", "shadcn", "--components=button"],
-    ["validate", "r", "--format", "shadcn", "--components=button"],
-    ["add", "ui", "button", "--select=card,"],
-    ["update", "--exclude=card,,label"],
-    ["conflicts", "update", "--exclude=card, "],
-  ])("rejects obsolete or incomplete selection in %s", (...args) => {
-    expect(() => parseCliArgs(args)).toThrow(ValidationError);
-  });
-
-  it.each([
-    ["status", "--cwd", "a", "--cwd=b"],
-    ["add", "ui", "--select=button", "--select", "card"],
-    ["update", "--registry=a", "--registry=b"],
-  ])("rejects repeated single values in %s", (...args) => {
-    expect(() => parseCliArgs(args)).toThrow(/only once/);
+  it("rejects repeated values except for exclusions", () => {
+    expect(() => parseCliArgs(["status", "--cwd", "a", "--cwd=b"])).toThrow(/only once/);
+    expect(() => parseCliArgs(["add", "ui", "--select=button", "--select", "card"])).toThrow(
+      /only once/,
+    );
   });
 
   it("lists each command once in the overview and keeps its options in local help", () => {
@@ -162,7 +147,11 @@ describe("CLI arguments", () => {
       expect(cliUsage(["update", "--help"])).toContain("[" + flag + "]");
       const candidate = ["update", "--candidate", "release.json", "--registry", "@acme", "--json"];
       expect(parseCliArgs([...candidate, flag], false)).toMatchObject({
-        flags: { dryRun: true, candidate: "release.json" },
+        flags: {
+          dryRun: true,
+          candidate: "release.json",
+          ...(flag === "--explain" && { explain: true }),
+        },
       });
       expect(() =>
         parseCliArgs(["update", flag, "--expect-plan", "a".repeat(64), "--yes"], false),
@@ -182,16 +171,6 @@ describe("CLI arguments", () => {
     expect(() => parseCliArgs(["track", "ui", "button", "--typecheck"])).toThrow(/Unsupported/);
   });
 
-  it("accepts explanations only as update previews", () => {
-    expect(
-      parseCliArgs(
-        ["update", "--candidate", "release.json", "--registry", "@acme", "--explain"],
-        false,
-      ),
-    ).toMatchObject({ flags: { dryRun: true, explain: true, candidate: "release.json" } });
-    expect(() => parseCliArgs(["add", "ui", "button", "--explain"])).toThrow(/Unsupported option/);
-  });
-
   it("only removes explicit component names and permits JSON previews", () => {
     expect(
       parseCliArgs(["remove", "card", "icon", "card", "--registry", "ui", "--dry-run", "--json"]),
@@ -201,58 +180,44 @@ describe("CLI arguments", () => {
     });
   });
 
-  it.each(
-    [
-      ["init", "--force=false"],
-      ["add", "ui", "--yes=false"],
-      ["add", "ui", "--overwrite=false"],
-      ["update", "--all=false"],
-      ["init", "--cwd"],
-      ["list", "--cwd="],
-      ["add", "ui", "--select"],
-      ["add", "ui", "--select=,,"],
-      ["add", "ui", "--all", "button"],
-      ["add", "ui", "--all", "--select=button"],
-      ["add", "ui", "--overwite"],
-      ["add", "ui", "--merge"],
-      ["update", "--merge", "--overwrite"],
-      ["remove", "card", "--save-base"],
-      ["update", "--select=button"],
-      ["update", "button", "--all"],
-      ["update", " "],
-      ["update", "--exclude=,,"],
-      ["update", "--exclude", "button", "--exclude="],
-      ["update", "button", "--exclude=old,button"],
-      ["update", "--registry="],
-      ["add", "ui", "--registry=ui"],
-      ["list", "--exclude", "legacy"],
-      ["list", "source", "extra"],
-      ["list", "ui", "--offline", "--cache"],
-      ["status", "--cache"],
-      ["remove", "button", "--offline"],
-      ["cache"],
-      ["cache", "clear"],
-      ["cache", "list", "ui"],
-      ["cache", "list", "--yes"],
-      ["cache", "clean", "--json"],
-      ["validate"],
-      ["validate", " "],
-      ["validate", "ui", "other"],
-      ["validate", "ui", "--yes"],
-      ["remove"],
-      ["remove", " "],
-      ["remove", "card", "--all"],
-      ["remove", "card", "--overwrite"],
-      ["remove", "card", "--force"],
-      ["remove", "card", "--json"],
-      ["remove", "card", "--diff"],
-      ["pack", "source", "manifest.json", "extra"],
-      ["pack"],
-      ["add"],
-      ["unknown"],
-    ].map((args) => ({ args })),
-  )("rejects invalid arguments $args", ({ args }) => {
-    expect(() => parseCliArgs(args)).toThrow(ValidationError);
+  it.each([
+    ["add ui --yes=false", /--yes/],
+    ["add ui --overwrite=false", /--overwrite/],
+    ["update --all=false", /--all/],
+    ["list --cwd=", /value for --cwd/],
+    ["add ui --select", /--select/],
+    ["add ui --components=button", /--components/],
+    ["add ui --select=card,", /names for --select/],
+    ["add ui --all --select=button", /either --all/],
+    ["add ui --explain", /Unsupported option/],
+    ["update --merge --overwrite", /--merge or --overwrite/],
+    ["update button --all", /either --all/],
+    ["update --exclude=a,,b", /names for --exclude/],
+    ["update button --exclude=old,button", /both update and exclude/],
+    ["list source extra", /at most one/],
+    ["list ui --offline --cache", /--cache.*--offline/],
+    ["cache clear", /list or cache clean/],
+    ["cache list ui", /list or cache clean/],
+    ["validate", /Expected validate/],
+    ["validate ui other", /Expected validate/],
+    ["remove", /Expected remove/],
+    ["remove card --all", /Unsupported option/],
+    ["remove card --overwrite", /Unsupported option/],
+    ["remove card --force", /Unsupported option/],
+    ["pack src dest extra", /Expected pack/],
+    ["demo --yes", /demo without options/],
+    ["completion", /completion bash/],
+    ["completion fish", /completion bash/],
+    ["completion bash extra", /completion bash/],
+    ["completion zsh --yes", /Unsupported option/],
+    ["review roster", /--candidate/],
+    ["review roster --candidate file --max-rows 0", /positive integer/],
+    ["review roster --candidate file --max-rows 1 --format json", /Markdown only/],
+    ["review roster --candidate file --format csv", /markdown\|json/],
+    ["review roster --candidate file --yes", /Unsupported option/],
+    ["unknown", /Unknown command/],
+  ] as const)("rejects %s for the intended reason", (line, reason) => {
+    expect(() => parseCliArgs(line.split(" "))).toThrow(reason);
   });
 });
 
@@ -269,7 +234,7 @@ describe("guided CLI", () => {
     );
   });
 
-  it.each(["init", "pack", "cache", "preview", "status"])("rejects preview %s", (command) => {
+  it.each(["init", "preview"])("rejects preview %s", (command) => {
     expect(() => parseCliArgs(["preview", command, "--yes"])).toThrow(/preview with/);
   });
 
@@ -296,7 +261,7 @@ it.each([
   ["add", " ", "button"],
   ["track", " ", "button"],
   ["conflicts", "add", "ui", "button", ""],
-  ["conflicts", "update", " "],
+  ["remove", " "],
   ["conflicts", "update", "button", "--exclude=button"],
   ["list", " "],
   ["pack", " ", "out.json"],

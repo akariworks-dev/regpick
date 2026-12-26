@@ -1,25 +1,23 @@
+import { useProject } from "../helpers/project.js";
+import { offlineProject, ready } from "../helpers/sdk.js";
 import { execa } from "execa";
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, rm, symlink } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, expect, it, vi } from "vitest";
-import { openProject, type ProjectReference, type ProjectPlan } from "@/config.js";
-import { openWriter } from "@/write.js";
+import { beforeEach, expect, it } from "vitest";
+import { openProject } from "@/config.js";
 import { summarizeUpdate } from "@/review.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
 import { interruptAfter } from "../helpers/interrupt.js";
 
 const bin = path.resolve("dist/index.mjs");
+const workspace = useProject();
+const { read, write, attempt: run } = workspace;
 let cwd: string;
 const registry = "./registry.json";
 const file = "theme.json";
 const original =
   '\uFEFF{\r\n  "private": "do not print",\r\n  "theme": {\r\n    "local": 1.00\r\n  }\r\n}\r\n';
 const config = { install: { jsonTargets: [file] } };
-const write = (file: string, value: unknown) =>
-  writeFile(path.join(cwd, file), typeof value === "string" ? value : JSON.stringify(value));
-const read = (file: string) => readFile(path.join(cwd, file), "utf8");
-const run = (...args: string[]) => execa(process.execPath, [bin, ...args], { cwd, reject: false });
 const item = (name: string, radius = 8) => ({
   name,
   type: "registry:file",
@@ -33,31 +31,12 @@ const item = (name: string, radius = 8) => ({
 });
 const manifest = (radius = 8) =>
   write(registry, { items: [item("button", radius), item("card", radius)] });
-const options = () => ({ cwd, offline: true });
-const plan = (kind: "add" | "remove" | "track" | "update", ...components: string[]) =>
-  openProject(options()).plan({ kind, registry, components }, { diff: true });
-const apply = (ref: ProjectReference) =>
-  openWriter(options()).apply(ref, { project: true, packages: "deny" });
-function ready(result: ProjectPlan) {
-  if (result.status !== "ready") throw new Error(JSON.stringify(result));
-  return result;
-}
-async function commit(kind: "add" | "remove" | "track" | "update", ...components: string[]) {
-  const { ref, view } = ready(await plan(kind, ...components));
-  const result = await apply(ref);
-  expect(result, JSON.stringify(result)).toMatchObject({ status: "applied" });
-  return view;
-}
+const { plan, apply, commit, options } = offlineProject(workspace, registry);
 beforeEach(async () => {
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick-properties-"));
-  vi.stubEnv("REGPICK_CACHE_DIR", path.join(cwd, "cache"));
+  cwd = workspace.cwd;
   await write("regpick.config.json", config);
   await write(file, original);
   await manifest();
-  return () => {
-    vi.unstubAllEnvs();
-    return rm(cwd, { recursive: true, force: true });
-  };
 });
 
 it("previews only the claimed members and releases the final owner byte-for-byte", async () => {
@@ -105,7 +84,7 @@ it("previews only the claimed members and releases the final owner byte-for-byte
     owners: [],
   });
   expect(await read(file)).toBe(original);
-  expect(JSON.parse(await read(LOCKFILE_NAME))).toMatchObject({
+  expect(await workspace.lock()).toMatchObject({
     lockfileVersion: 5,
     components: {},
   });
@@ -180,11 +159,11 @@ it("requires a project allowlist and explicit non-interactive approval", async (
   expect(result.exitCode).not.toBe(0);
   expect(result.stderr + result.stdout).toContain("--yes");
   expect(await read(file)).toBe(original);
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 });
 
 it("does not adopt pre-existing values or create missing properties during track", async () => {
-  await mkdir(path.join(cwd, "src/components/ui"), { recursive: true });
+  await mkdir(workspace.file("src/components/ui"), { recursive: true });
   await write("src/components/ui/button.ts", item("button").files[0].content);
   expect(await plan("track", "button")).toMatchObject({
     status: "error",
@@ -212,13 +191,13 @@ it.each([
   await write(file, input);
   expect(await plan("add", "button")).toMatchObject({ status: "error" });
   expect(await read(file)).toBe(input);
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 });
 
 it("rejects duplicated, conflicting and overlapping requirements before reading a target", async () => {
   const base = item("button");
   const extra = base.jsonProperties[0];
-  await rm(path.join(cwd, file));
+  await rm(workspace.file(file));
   for (const [pointer, phrase] of [
     ["/theme/radius", "Duplicate"],
     ["/theme", "Overlapping"],
@@ -272,8 +251,8 @@ it.skipIf(process.platform === "win32")(
   "refuses a symlink even when both paths are inside the project",
   async () => {
     await write("other.json", original);
-    await rm(path.join(cwd, file));
-    await symlink("other.json", path.join(cwd, file));
+    await rm(workspace.file(file));
+    await symlink("other.json", workspace.file(file));
     expect(await plan("add", "button")).toMatchObject({ status: "error" });
     expect(await read("other.json")).toBe(original);
   },
@@ -299,13 +278,13 @@ it.each([
   });
   expect(await plan("add", "button")).toMatchObject({ status: "error" });
   expect(await read(file)).toBe(original);
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 });
 
 it("refuses a downgraded lockfile carrying property claims", async () => {
   await commit("add", "button");
   const before = await read(file);
-  await write(LOCKFILE_NAME, { ...JSON.parse(await read(LOCKFILE_NAME)), lockfileVersion: 4 });
+  await write(LOCKFILE_NAME, { ...(await workspace.lock()), lockfileVersion: 4 });
   expect(await plan("remove", "button")).toMatchObject({ status: "error" });
   expect(await read(file)).toBe(before);
 });
@@ -365,28 +344,30 @@ it.each(["add", "update", "remove"] as const)(
     const recovered = await run("init", "--yes");
     expect(recovered.exitCode, recovered.stderr).toBe(0);
     expect(await read(file)).toBe(before);
-    expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
+    expect(await workspace.files()).not.toContain(JOURNAL_NAME);
     if (lock) {
-      expect(JSON.parse(await read(LOCKFILE_NAME))).toEqual(JSON.parse(lock));
+      expect(await workspace.lock()).toEqual(JSON.parse(lock));
       expect(await read("src/components/ui/button.ts")).toBe(item("button").files[0].content);
-    } else expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+    } else expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
   },
 );
 
 it("keeps local lockfile extensions with their JSON pointer when claims change order", async () => {
   await commit("add", "button");
-  const lock = JSON.parse(await read(LOCKFILE_NAME));
-  lock.components.button.jsonProperties[0].custom = { note: "local annotation" };
+  const lock = await workspace.lock();
+  Object.assign(lock.components.button.jsonProperties![0], {
+    custom: { note: "local annotation" },
+  });
   await write(LOCKFILE_NAME, lock);
   const updated = item("button", 12);
   updated.jsonProperties.reverse();
   await write(registry, { items: [updated] });
   const preview = ready(await plan("update", "button"));
   expect(JSON.stringify(preview)).not.toContain("local annotation");
-  expect(JSON.parse(await read(LOCKFILE_NAME))).toEqual(lock);
+  expect(await workspace.lock()).toEqual(lock);
   expect(await apply(preview.ref)).toMatchObject({ status: "applied" });
-  const saved = JSON.parse(await read(LOCKFILE_NAME)).components.button.jsonProperties;
-  expect(saved.filter((claim: { custom?: unknown }) => claim.custom)).toEqual([
+  const saved = (await workspace.lock()).components.button.jsonProperties;
+  expect(saved?.filter((claim) => claim.custom)).toEqual([
     expect.objectContaining({
       pointer: "/theme/radius",
       value: 12,
@@ -397,7 +378,7 @@ it("keeps local lockfile extensions with their JSON pointer when claims change o
 });
 
 it("updates CSS and JSON together and keeps v5 after the last JSON owner leaves", async () => {
-  await mkdir(path.join(cwd, "r"));
+  await mkdir(workspace.file("r"));
   await write("components.json", {
     tailwind: { css: "./globals.css", cssVariables: true },
     aliases: { components: "@/components", utils: "@/lib/utils" },
@@ -417,13 +398,13 @@ it("updates CSS and JSON together and keeps v5 after the last JSON owner leaves"
     await openProject(options()).plan({ kind: "add", registry: "@acme", components: ["box"] }),
   );
   expect(await apply(box.ref)).toMatchObject({ status: "applied" });
-  const cssOnly = JSON.parse(await read(LOCKFILE_NAME));
+  const cssOnly = await workspace.lock();
   expect(cssOnly.lockfileVersion).toBe(5);
   const owner = Object.keys(cssOnly.components)[0];
-  cssOnly.components[owner].cssVariables[0].custom = { note: "original token" };
+  Object.assign(cssOnly.components[owner].cssVariables![0], { custom: { note: "original token" } });
   await write(LOCKFILE_NAME, cssOnly);
   await commit("add", "button");
-  const v5 = JSON.parse(await read(LOCKFILE_NAME));
+  const v5 = await workspace.lock();
   expect(v5.lockfileVersion).toBe(5);
   expect(v5.components[owner]).toEqual(cssOnly.components[owner]);
   await manifest(12);
@@ -434,9 +415,9 @@ it("updates CSS and JSON together and keeps v5 after the last JSON owner leaves"
   expect(summarizeUpdate(both.view)).toMatchObject({ writes: 2, components: 2, outcome: "ready" });
   expect(await apply(both.ref)).toMatchObject({ status: "applied" });
   await commit("remove", "button");
-  const restored = JSON.parse(await read(LOCKFILE_NAME));
+  const restored = await workspace.lock();
   expect(restored.lockfileVersion).toBe(5);
-  expect(restored.components[owner].cssVariables[0]).toMatchObject({
+  expect(restored.components[owner].cssVariables?.[0]).toMatchObject({
     name: "--radius",
     value: "12px",
     managed: true,
@@ -454,7 +435,7 @@ it("respects revocation on update without loading project configuration during i
     status: "error",
     error: { message: expect.stringContaining("jsonTargets") },
   });
-  await rm(path.join(cwd, "regpick.config.json"));
+  await rm(workspace.file("regpick.config.json"));
   await write("regpick.config.mjs", 'throw new Error("config loaded")');
   const inspection = await run("doctor", "--json");
   expect(inspection.exitCode, inspection.stdout).toBe(0);

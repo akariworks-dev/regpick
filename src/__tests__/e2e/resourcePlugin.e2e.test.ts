@@ -1,13 +1,13 @@
+import { useProject } from "../helpers/project.js";
+import { offlineProject, ready } from "../helpers/sdk.js";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { execa } from "execa";
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { cp, mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, expect, it, vi } from "vitest";
-import { openProject, type ProjectReference, type ProjectPlan } from "@/config.js";
+import { beforeEach, expect, it } from "vitest";
+import { createRegpick, openProject } from "@/config.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
 import { createRegistryJsonSchema } from "@/registry/jsonSchema.js";
-import { openWriter } from "@/write.js";
 import { readResult } from "../helpers/jsonResult.js";
 import { interruptAfter } from "../helpers/interrupt.js";
 
@@ -19,19 +19,10 @@ const plugin = "radius.mjs";
 const json = "tokens.json";
 const css = "theme.css";
 const schema = new Ajv2020({ strict: true }).compile(createRegistryJsonSchema());
+const workspace = useProject();
+const { read, write, attempt: cli } = workspace;
 let cwd: string;
-const read = (file: string) => readFile(path.join(cwd, file), "utf8");
-const write = (file: string, value: unknown) =>
-  writeFile(path.join(cwd, file), typeof value === "string" ? value : JSON.stringify(value));
-const cli = (...args: string[]) => execa(process.execPath, [bin, ...args], { cwd, reject: false });
-const plan = (kind: "add" | "update" | "remove" | "track", ...components: string[]) =>
-  openProject({ cwd, offline: true }).plan({ kind, registry, components }, { diff: true });
-const apply = (ref: ProjectReference) =>
-  openWriter({ cwd, offline: true }).apply(ref, { project: true, packages: "deny" });
-function ready(result: ProjectPlan) {
-  if (result.status !== "ready") throw new Error(JSON.stringify(result));
-  return result;
-}
+const { plan, apply } = offlineProject(workspace, registry);
 const original = async () => {
   for (const file of [css, json])
     expect(await read(file)).toEqual(await readFile(path.join(example, file), "utf8"));
@@ -40,13 +31,8 @@ const changeRadius = async (value: number) =>
   write(registry, (await read(registry)).replaceAll('"value": 8', '"value": ' + value));
 
 beforeEach(async () => {
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick-resource-"));
-  vi.stubEnv("REGPICK_CACHE_DIR", path.join(cwd, "cache"));
+  cwd = workspace.cwd;
   await cp(example, cwd, { recursive: true });
-  return () => {
-    vi.unstubAllEnvs();
-    return rm(cwd, { recursive: true, force: true });
-  };
 });
 
 it("resolves one declaration to two shared members and releases them without the plugin", async () => {
@@ -82,7 +68,7 @@ it("resolves one declaration to two shared members and releases them without the
   expect(await apply(update.ref)).toMatchObject({ status: "applied" });
   expect(await read(css)).toContain("--radius: 12px;");
   expect(JSON.parse(await read(json)).theme.radius).toBe(12);
-  await rm(path.join(cwd, plugin));
+  await rm(workspace.file(plugin));
   expect((await cli("doctor", "--json")).exitCode).toBe(0);
   expect(await apply(ready(await plan("remove", "card")).ref)).toMatchObject({ status: "applied" });
   expect(await read(css)).toContain("--radius: 12px;");
@@ -100,7 +86,7 @@ it("binds both the plugin version and the resolved values to a reviewed plan", a
   await write(plugin, source.replace('value + "px"', 'value + "em"'));
   expect(await apply(ref)).toEqual({ status: "stale" });
   await original();
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 });
 
 it("uses the reference alias, accepts async definitions and retains native declarations", async () => {
@@ -206,7 +192,7 @@ it.each([
   });
   expect(JSON.stringify(result)).not.toContain("plugin private details");
   await original();
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 });
 
 it("checks duplicate CSS claims during both validation and planning", async () => {
@@ -239,12 +225,12 @@ it("recovers both documents without executing a missing resource module", async 
   expect(await read(css)).toContain("--radius: 8px;");
   expect(await read(json)).toContain('"radius": 8');
   expect(await read(JOURNAL_NAME)).not.toContain("acme:radius");
-  await rm(path.join(cwd, plugin));
+  await rm(workspace.file(plugin));
   const recovered = await cli("init", "--yes");
   expect(recovered.exitCode, recovered.stderr).toBe(0);
   await original();
-  expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain(JOURNAL_NAME);
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 });
 
 it("tracks existing members alongside a verified source file without taking ownership", async () => {
@@ -294,7 +280,7 @@ it("keeps local edits and blocks the complete update even with overwrite", async
 });
 
 it("combines an inline v2 definition and a v1 source in a trusted project config", async () => {
-  await rm(path.join(cwd, config));
+  await rm(workspace.file(config));
   await write(
     "regpick.config.mjs",
     `
@@ -328,7 +314,7 @@ it("does not interpret native resource definitions in a shadcn namespace", async
     registries: { "@acme": "r/{name}.json" },
   });
   await write("tsconfig.json", { compilerOptions: { paths: { "@/*": ["src/*"] } } });
-  await mkdir(path.join(cwd, "r"));
+  await mkdir(workspace.file("r"));
   await write("r/button.json", {
     name: "button",
     type: "registry:ui",
@@ -405,13 +391,13 @@ it("explains current and pending updates without applying or changing the JSON p
   expect(pending.stdout).toContain("theme.css :root --radius");
   expect(pending.stdout).toContain("tokens.json /theme/radius");
   expect(pending.stdout).not.toMatch(/registry\.json|12px/);
-  const plain = await cli("update", "--dry-run", "--offline", "--json");
+  const plain = await createRegpick({ cwd, offline: true }).planUpdate();
   const explained = await cli("update", "--explain", "--offline", "--json");
   expect(explained.exitCode).toBe(0);
   const { provenance, ...view } = JSON.parse(explained.stdout);
   expect(provenance).toHaveLength(2);
-  expect(view).toEqual(JSON.parse(plain.stdout));
-  expect(pending.stdout).toContain(JSON.parse(plain.stdout).planId);
+  expect(view).toEqual(plain);
+  expect(pending.stdout).toContain(view.planId);
   const check = await cli("update", "--explain", "--check", "--diff", "--offline");
   expect(check.exitCode).toBe(1);
   expect(check.stdout).toContain("12px");
@@ -490,7 +476,7 @@ it("reviews a mixed selection before any answers without leaking values or autho
   expect(await read("button.ts")).toBe("private-local");
   expect(await read(json)).toContain("12345");
   expect(await read(css)).toContain("12345px");
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
   await write(css, ":root {}");
   await write(json, { theme: {} });
   expect(await project.resolve(report.draft, answers)).toMatchObject({
@@ -591,7 +577,7 @@ it("rejects ambiguous selections and write flags before reviewing conflicts", as
       error: { code: "ValidationError" },
     });
   }
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 });
 
 it("locates a missing resolver by declaration index", async () => {
@@ -617,5 +603,5 @@ it.each([
   });
   expect(JSON.stringify(result)).not.toContain("private-detail");
   await original();
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 });

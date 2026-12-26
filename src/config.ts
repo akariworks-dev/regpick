@@ -19,6 +19,7 @@ export type {
   ConflictReview,
   ResourceConflict,
   DocumentConflict,
+  DocumentQuestion,
   FileAnswerGroup,
   FileAnswer,
   FileQuestion,
@@ -40,7 +41,7 @@ export type {
   UpdateReference,
   UpdatePlan,
 } from "./sdk/project.js";
-export { createRegpick, openProject } from "./client.js";
+export { createRegpick, openProject } from "@/interfaces/project/client.js";
 
 export type RegpickConfig = Omit<PluginConfig, "plugins"> & {
   readonly plugins: (string | RegpickPlugin)[];

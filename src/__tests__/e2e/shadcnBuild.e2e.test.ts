@@ -1,21 +1,17 @@
+import { useProject } from "../helpers/project.js";
 import { execa } from "execa";
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
-import { createRegpick } from "@/client.js";
+import { createRegpick } from "@/interfaces/project/client.js";
 import { computeHash } from "@/core/hash.js";
 import { LOCKFILE_NAME } from "@/domain/models/state.js";
 import { readResult } from "../helpers/jsonResult.js";
 
+const workspace = useProject("shadcn build");
+const { read, write, file, attempt: run, command } = workspace;
 const bin = path.resolve("bin/regpick.js");
 let cwd: string;
-const file = (name: string) => path.join(cwd, name);
-const write = (name: string, data: unknown) =>
-  writeFile(file(name), typeof data === "string" ? data : JSON.stringify(data));
-const read = (name: string) => readFile(file(name), "utf8");
-const run = (...args: string[]) =>
-  execa(process.execPath, [bin, ...args], { cwd, reject: false, timeout: 10000 });
 const item = (
   name: string,
   content = "export const size=12\n",
@@ -40,12 +36,11 @@ const validate = async (exit: number, ...args: string[]) => {
   expect(result.exitCode, result.stderr || result.stdout).toBe(exit);
   return readResult(result.stdout);
 };
-const pack = (...args: string[]) => run("pack", "r", "--format", "shadcn", ...args);
+const pack = (...args: string[]) => command("pack", "r", "--format", "shadcn", ...args);
 
 beforeEach(async () => {
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick shadcn build "));
+  cwd = workspace.cwd;
   await mkdir(file("r"));
-  return () => rm(cwd, { force: true, recursive: true });
 });
 
 it("separates schema validation from checking each install and preserves a previous candidate on failure", async () => {
@@ -62,7 +57,7 @@ it("separates schema validation from checking each install and preserves a previ
     ],
     "shadcn/ui",
   );
-  const original = await readdir(cwd);
+  const original = await workspace.files();
   expect((await run("validate", "r/registry.json", "--format", "shadcn")).exitCode).toBe(0);
   const output = await validate(1);
   expect(output).toMatchObject({
@@ -87,9 +82,9 @@ it("separates schema validation from checking each install and preserves a previ
   expect(text.stdout).toContain("registryDependencies of @shadcn/dialog");
   expect(text.stdout).toContain("Also affects @shadcn/command");
   expect(text.stdout).not.toContain("Schema only");
-  expect((await pack("--force")).exitCode).toBe(1);
+  await expect(pack("--force")).rejects.toThrow(/validate/);
   expect(await read("release.json")).toBe("previous candidate");
-  expect(await readdir(cwd)).toEqual(original);
+  expect(await workspace.files()).toEqual(original);
 }, 15000);
 
 it("packs the reviewed bytes deterministically and uses them in a consumer with a different layout", async () => {
@@ -101,8 +96,7 @@ it("packs the reviewed bytes deterministically and uses them in a consumer with 
   });
   await write("tsconfig.json", { compilerOptions: { paths: { "~/*": ["./src/*"] } } });
   await write("package.json", { name: "fixture", private: true });
-  const install = await run("add", "@acme/dialog", "--yes", "--portable", "--offline");
-  expect(install.exitCode, install.stderr).toBe(0);
+  await command("add", "@acme/dialog", "--yes", "--portable", "--offline");
   const lock = await read(LOCKFILE_NAME);
   const next = item("button", "export const size=16\n");
   await build([next, dialog], "Display name");
@@ -110,7 +104,7 @@ it("packs the reviewed bytes deterministically and uses them in a consumer with 
   expect(output).toEqual(
     await createRegpick({ cwd }).validate("r", { format: "shadcn", registry: "@acme" }),
   );
-  const result = await pack("--registry", "@acme");
+  const result = await run("pack", "r", "--format", "shadcn", "--registry", "@acme");
   expect(result.exitCode, result.stderr).toBe(0);
   const candidate = await read("release.json");
   expect(computeHash(candidate)).toBe(output.build.candidateId);
@@ -121,11 +115,11 @@ it("packs the reviewed bytes deterministically and uses them in a consumer with 
     meta: { private: "not part of the review" },
     ...Object.fromEntries(Object.entries(next).reverse()),
   });
-  expect((await pack("out/reversed.json")).exitCode).toBe(0);
+  await pack("out/reversed.json");
   expect(await read("out/reversed.json")).toBe(candidate);
-  expect((await pack()).exitCode).toBe(1);
-  expect((await pack("--force")).exitCode).toBe(0);
-  expect((await pack("partial.json", "--select", "button")).exitCode).toBe(0);
+  await expect(pack()).rejects.toThrow(/already exists/);
+  await pack("--force");
+  await pack("partial.json", "--select", "button");
   await rm(file("r"), { recursive: true, force: true });
   const partial = [
     "--registry",
@@ -194,7 +188,7 @@ it("does not fetch dependencies, includes or remote schemas while checking a bui
   expect(result.build.externalImports).toEqual([
     { component: "@acme/a", file: "src/components/ui/a.tsx", specifier: "@/components/ui/button" },
   ]);
-  const packed = await pack();
+  const packed = await run("pack", "r", "--format", "shadcn");
   expect(packed.exitCode).toBe(0);
   expect(packed.stdout).toContain("External dependencies");
   expect(JSON.parse(await read("release.json")).items[0].registryDependencies).toEqual([
@@ -266,8 +260,8 @@ it("collects missing, invalid and stale item files with no private source fragme
   expect(result.build.blocked).toEqual(names.slice(0, -1).map((n) => "@acme/" + n));
   expect(result.issues).toHaveLength(8);
   expect(JSON.stringify(result)).not.toContain("PRIVATE");
-  expect((await pack("out/release.json")).exitCode).toBe(1);
-  expect(await readdir(cwd)).toEqual(["r"]);
+  await expect(pack("out/release.json")).rejects.toThrow(/validate/);
+  expect(await workspace.files()).toEqual(["r"]);
 });
 
 it("does not overwrite build inputs, state or non-JSON files, even with --force", async () => {
@@ -285,11 +279,11 @@ it("does not overwrite build inputs, state or non-JSON files, even with --force"
     "other/.regpick/bases/test.json",
     "release.txt",
   ]) {
-    expect((await pack(name, "--force")).exitCode, name).toBe(1);
+    await expect(pack(name, "--force"), name).rejects.toMatchObject({ _tag: "ValidationError" });
   }
   expect(await read("r/registry.json")).toBe(index);
   expect(await read("r/button.json")).toBe(button);
-  expect(await readdir(cwd)).toEqual(["r"]);
+  expect(await workspace.files()).toEqual(["r"]);
 }, 15000);
 
 it.skipIf(process.platform === "win32")(
@@ -304,8 +298,8 @@ it.skipIf(process.platform === "win32")(
     await build([item("button")]);
     await symlink(file("r"), file("linked"), "dir");
     await symlink(file("outside.json"), file("out.json"));
-    expect((await pack("linked/registry.json", "--force")).exitCode).toBe(1);
-    expect((await pack("out.json", "--force")).exitCode).toBe(1);
+    await expect(pack("linked/registry.json", "--force")).rejects.toThrow(/build inputs/);
+    await expect(pack("out.json", "--force")).rejects.toThrow(/regular/);
     expect(JSON.parse(await read("outside.json"))).toEqual(item("button"));
     expect((await readdir(file("r"))).sort()).toEqual(["button.json", "registry.json"]);
   },
@@ -338,8 +332,8 @@ it("validates and packs exactly the selected closure, and still finds providers 
   expect(valid).toEqual(
     await createRegpick({ cwd }).validate("r", { format: "shadcn", components: ["command"] }),
   );
-  expect((await pack("--components", "command")).exitCode).toBe(1);
-  expect((await pack("--select", "command")).exitCode).toBe(0);
+  await expect(pack("--components", "command")).rejects.toThrow(/Unsupported|Unknown/);
+  await pack("--select", "command");
   const bytes = await read("release.json");
   expect(computeHash(bytes)).toBe(valid.build.candidateId);
   const data = JSON.parse(bytes);
@@ -347,7 +341,9 @@ it("validates and packs exactly the selected closure, and still finds providers 
   expect(data.items.map((it: Item) => it.name)).toEqual(["button", "command", "dialog"]);
   expect((await validate(1)).build.blocked).toEqual(["@acme/unrelated"]);
   expect((await validate(1, "--select", "not-found")).error.message).toMatch(/Unknown item/);
-  expect((await pack("--select", "@other/button", "--force")).exitCode).toBe(1);
+  await expect(pack("--select", "@other/button", "--force")).rejects.toThrow(
+    /Unknown|namespace|registry/,
+  );
   expect(await read("release.json")).toBe(bytes);
 }, 15000);
 
@@ -386,7 +382,7 @@ it("supports fileless package and collection items while refusing empty stubs an
     fileCount: 0,
     build: { total: 5, checked: 2 },
   });
-  expect((await pack("--select", "bundle")).exitCode).toBe(0);
+  await pack("--select", "bundle");
   expect(JSON.parse(await read("release.json")).items).toMatchObject([
     { name: "bundle", files: [], registryDependencies: ["@acme/deps"] },
     { name: "deps", files: [], dependencies: ["clsx"] },
@@ -432,7 +428,7 @@ it.each(["native", "shadcn"])(
       );
       expect(await read("release.json")).toBe("editor");
       expect(result.exitCode, result.stderr).toBe(1);
-      expect((await readdir(cwd)).sort()).toEqual(["edit.mjs", "r", "release.json"]);
+      expect((await workspace.files()).sort()).toEqual(["edit.mjs", "r", "release.json"]);
     }
   },
 );

@@ -1,9 +1,7 @@
-import { execa } from "execa";
 import {
   chmod,
   link,
   mkdir,
-  mkdtemp,
   readFile,
   readdir,
   rm,
@@ -11,46 +9,35 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { useProject } from "../helpers/project.js";
 
 describe("installation targets", () => {
-  const cli = path.resolve("bin/regpick.js");
-  let root: string;
-  let cwd: string;
+  const project = useProject();
+  const { command, cli, manifest, file } = project;
   let other: string;
-  const install = (...targets: string[]) => {
+  const install = async (...targets: string[]) => {
     const files = targets.map((target, i) => ({
-      path: `file-${i}.ts`,
+      path: "file-" + i + ".ts",
       target,
       content: "generated",
     }));
-    return writeFile(
-      path.join(cwd, "registry.json"),
-      JSON.stringify({ items: [{ name: "button", files }] }),
-    ).then(() =>
-      execa("node", [cli, "add", "registry.json", "button", "--yes", "--overwrite"], { cwd }),
-    );
+    await manifest({ name: "button", files });
+    return command("add", "registry.json", "button", "--yes", "--overwrite");
   };
   const unchanged = async () => {
-    const files = await readdir(cwd);
-    for (const name of ["regpick.lock.json", ".regpick-journal.json", "first.ts"]) {
-      expect(files).not.toContain(name);
-    }
+    const names = await project.files();
+    for (const name of ["regpick.lock.json", ".regpick-journal.json", "first.ts"])
+      expect(names).not.toContain(name);
   };
-
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "regpick-targets-"));
-    cwd = path.join(root, "project");
-    other = path.join(root, "other");
-    await mkdir(cwd);
+    other = path.join(project.root, "other");
     await mkdir(other);
-    return () => rm(root, { force: true, recursive: true });
   });
 
   it("checks missing parents below a linked directory before committing any file", async () => {
-    await symlink(other, path.join(cwd, "linked"), "junction");
+    await symlink(other, file("linked"), "junction");
     await expect(install("first.ts", "linked/new/src/button.ts")).rejects.toThrow(
       /outside project/,
     );
@@ -59,30 +46,30 @@ describe("installation targets", () => {
   });
 
   it("honors the explicit option to write outside the project", async () => {
-    await writeFile(
-      path.join(cwd, "regpick.config.json"),
-      '{"install":{"allowOutsideProject":true}}',
-    );
+    await writeFile(file("regpick.config.json"), '{"install":{"allowOutsideProject":true}}');
     await install("../other/new/button.ts");
     expect(await readFile(path.join(other, "new/button.ts"), "utf8")).toBe("generated");
   });
 
   it("checks external access once needed without loading registry plugins", async () => {
-    const file = path.join(cwd, "regpick.config.json");
-    await writeFile(file, '{"install":{"allowOutsideProject":true}}');
+    const settings = file("regpick.config.json");
+    await writeFile(settings, '{"install":{"allowOutsideProject":true}}');
     await install("../other/button.ts");
-    await writeFile(file, '{"install":{"allowOutsideProject":true},"plugins":["./missing.mjs"]}');
-    expect((await execa("node", [cli, "status"], { cwd })).stdout).toContain("clean");
-    await execa("node", [cli, "doctor"], { cwd });
-    await writeFile(file, "{}");
-    await expect(execa("node", [cli, "status"], { cwd })).rejects.toThrow(/outside project/);
-    await expect(execa("node", [cli, "doctor"], { cwd })).rejects.toThrow(/outside project/);
+    await writeFile(
+      settings,
+      '{"install":{"allowOutsideProject":true},"plugins":["./missing.mjs"]}',
+    );
+    expect((await cli("status")).stdout).toContain("clean");
+    await command("doctor");
+    await writeFile(settings, "{}");
+    await expect(command("status")).rejects.toThrow(/outside project/);
+    await expect(command("doctor")).rejects.toThrow(/outside project/);
   }, 15000);
 
   it("allows linked directories inside a project but detects duplicate resolved destinations", async () => {
-    const ui = path.join(cwd, "ui");
+    const ui = file("ui");
     await mkdir(ui);
-    await symlink(ui, path.join(cwd, "linked"), "junction");
+    await symlink(ui, file("linked"), "junction");
     await expect(install("ui/button.ts", "linked/button.ts")).rejects.toThrow(/same path/);
     await unchanged();
     expect(await readdir(ui)).toEqual([]);
@@ -95,31 +82,31 @@ describe("installation targets", () => {
     await writeFile(original, "original");
     await chmod(original, 0o775);
     const mode = (await stat(original)).mode & 0o777;
-    await link(original, path.join(cwd, "button.ts"));
+    await link(original, file("button.ts"));
     await install("button.ts");
     expect(await readFile(original, "utf8")).toBe("original");
-    expect((await stat(path.join(cwd, "button.ts"))).mode & 0o777).toBe(mode);
-    expect(await readFile(path.join(cwd, "button.ts"), "utf8")).toBe("generated");
+    expect((await stat(file("button.ts"))).mode & 0o777).toBe(mode);
+    expect(await readFile(file("button.ts"), "utf8")).toBe("generated");
   });
 
   it("protects repository metadata even through a linked directory", async () => {
-    const metadata = path.join(cwd, ".git");
+    const metadata = file(".git");
     await mkdir(metadata);
     await writeFile(path.join(metadata, "keep"), "local");
-    await symlink(metadata, path.join(cwd, "linked"), "junction");
-    for (const file of [".git/keep", "linked/keep", "nested/.GIT/new"]) {
-      await expect(install("first.ts", file)).rejects.toThrow(/Protected Git metadata/);
+    await symlink(metadata, file("linked"), "junction");
+    for (const name of [".git/keep", "linked/keep", "nested/.GIT/new"]) {
+      await expect(install("first.ts", name)).rejects.toThrow(/Protected Git metadata/);
       await unchanged();
     }
     expect(await readFile(path.join(metadata, "keep"), "utf8")).toBe("local");
     await install(".github/example.ts");
-    expect(await readFile(path.join(cwd, ".github/example.ts"), "utf8")).toBe("generated");
+    expect(await readFile(file(".github/example.ts"), "utf8")).toBe("generated");
   }, 15000);
 
   it.each(["regpick.lock.json", ".regpick-journal.json", ".regpick-journal.json/child"])(
     "protects %s from registry writes",
-    async (file) => {
-      await expect(install("first.ts", file)).rejects.toThrow(/state files/);
+    async (name) => {
+      await expect(install("first.ts", name)).rejects.toThrow(/state files/);
       await unchanged();
     },
   );
@@ -130,20 +117,20 @@ describe("installation targets", () => {
       /also required as a directory/,
     );
     await unchanged();
-    expect(await readdir(cwd)).not.toContain("ui");
+    expect(await project.files()).not.toContain("ui");
   });
 
   it("rechecks a changed directory alias on the next operation", async () => {
-    await mkdir(path.join(cwd, "ui"));
-    const alias = path.join(cwd, "linked");
-    await symlink(path.join(cwd, "ui"), alias, "junction");
+    await mkdir(file("ui"));
+    const alias = file("linked");
+    await symlink(file("ui"), alias, "junction");
     await install("linked/button.ts");
-    const lock = await readFile(path.join(cwd, "regpick.lock.json"), "utf8");
+    const lock = await readFile(file("regpick.lock.json"), "utf8");
     await rm(alias);
     await symlink(other, alias, "junction");
     await expect(install("linked/button.ts")).rejects.toThrow(/outside project/);
     expect(await readdir(other)).toEqual([]);
-    expect(await readFile(path.join(cwd, "regpick.lock.json"), "utf8")).toBe(lock);
+    expect(await readFile(file("regpick.lock.json"), "utf8")).toBe(lock);
   });
 
   it("rejects a file that a later target would need as its parent directory", async () => {

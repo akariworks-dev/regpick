@@ -1,7 +1,8 @@
+import { useProject } from "../helpers/project.js";
+import { command } from "../helpers/command.js";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { execa } from "execa";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -11,25 +12,22 @@ const validate = new Ajv2020({ strict: true }).compile(createRegistryJsonSchema(
 
 describe("portable registry manifests", () => {
   const cli = path.resolve("bin/regpick.js");
-  let root: string;
+  const project = useProject("publisher");
   let publisher: string;
   let consumer: string;
   const source = "published components";
   const run = (cwd: string, ...args: string[]) =>
-    execa("node", [cli, ...args, "--cwd", path.relative(root, cwd)], {
-      cwd: root,
-      env: { REGPICK_CACHE_DIR: path.join(root, "cache") },
+    execa(process.execPath, [cli, ...args, "--cwd", path.relative(project.root, cwd)], {
+      cwd: project.root,
     });
   const button = "export const Button = () => null;";
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "regpick-pack-"));
-    publisher = path.join(root, "publisher");
-    consumer = path.join(root, "consumer");
+    publisher = project.cwd;
+    consumer = path.join(project.root, "consumer");
     await mkdir(path.join(publisher, source), { recursive: true });
     await mkdir(consumer);
     await writeFile(path.join(publisher, source, "button.tsx"), button);
-    return () => rm(root, { force: true, recursive: true });
   });
 
   it("packs a standalone transitive component with literal local imports", async () => {
@@ -41,7 +39,7 @@ describe("portable registry manifests", () => {
       path.join(publisher, source, "command.ts"),
       'export const load=()=>import("./dialog")',
     );
-    await run(publisher, "pack", source, "release.json");
+    await command(publisher, "pack", source, "release.json");
     const manifest = path.join(publisher, "release.json");
     const data = JSON.parse(await readFile(manifest, "utf8"));
     expect(data.items).toMatchObject([
@@ -50,7 +48,7 @@ describe("portable registry manifests", () => {
       { name: "dialog", registryDependencies: ["button"] },
     ]);
     await run(publisher, "validate", manifest);
-    await run(consumer, "add", manifest, "command", "--yes", "--offline");
+    await command(consumer, "add", manifest, "command", "--yes", "--offline");
     expect(await readFile(path.join(consumer, "src/components/ui/button.tsx"), "utf8")).toBe(
       button,
     );
@@ -101,11 +99,11 @@ describe("portable registry manifests", () => {
     async (location) => {
       const custom = location === "custom";
       const output = custom ? "r/index.json" : path.join(source, "registry.json");
-      await run(publisher, "pack", source, ...(custom ? [output] : []));
+      await command(publisher, "pack", source, ...(custom ? [output] : []));
       const manifest = path.join(publisher, output);
       const content = await readFile(manifest, "utf8");
       expect(content).not.toContain("sourceMeta");
-      expect(content).not.toContain(root);
+      expect(content).not.toContain(project.root);
       const packed = JSON.parse(content);
       expect(validate(packed), JSON.stringify(validate.errors)).toBe(true);
       expect(packed.items).toMatchObject([
@@ -120,11 +118,11 @@ describe("portable registry manifests", () => {
         : pathToFileURL(path.dirname(manifest)).href;
       const list = await run(consumer, "list", address);
       expect(list.stdout).toContain("button");
-      await run(consumer, "add", address, "button", "--yes");
+      await command(consumer, "add", address, "button", "--yes");
       const installed = path.join(consumer, "src/components/ui/button.tsx");
       expect(await readFile(installed, "utf8")).toBe(button);
       await writeFile(path.join(publisher, source, "button.tsx"), button + "\n// next");
-      await run(consumer, "update", "--yes");
+      await command(consumer, "update", "--yes");
       expect(await readFile(installed, "utf8")).toBe(button + "\n// next");
     },
     15000,
@@ -141,7 +139,7 @@ const element = <p>require('example-module')</p>;
 export const load = () => import(/* lazy */ '@/ui/modal');
 `;
     await writeFile(file, original);
-    await run(publisher, "pack", source);
+    await command(publisher, "pack", source);
     expect(JSON.parse(await readFile(manifest, "utf8")).items[0].dependencies).toEqual([]);
     await writeFile(
       path.join(consumer, "regpick.config.json"),
@@ -153,7 +151,7 @@ export const load = () => import(/* lazy */ '@/ui/modal');
     await mkdir(path.join(ui, "lib"), { recursive: true });
     for (const local of ["setup.ts", "lib/modal.ts", "lib/sheet.ts"])
       await writeFile(path.join(ui, local), "export {}");
-    await run(consumer, "add", manifest, "button", "--save-base", "--yes");
+    await command(consumer, "add", manifest, "button", "--save-base", "--yes");
     const target = path.join(consumer, "src/components/ui/button.tsx");
     const transformed = original.replace("@/setup", "./setup").replace("@/ui/", "./lib/");
     expect(await readFile(target, "utf8")).toBe(transformed);
@@ -165,14 +163,14 @@ export const load = () => import(/* lazy */ '@/ui/modal');
     const result = await run(consumer, "update", "--diff", "--merge", "--json");
     expect(JSON.parse(result.stdout).components[0].files.details[0].action).toBe("merge");
     expect(await readFile(target, "utf8")).toBe(custom);
-    await run(consumer, "update", "--merge", "--yes");
+    await command(consumer, "update", "--merge", "--yes");
     expect(await readFile(target, "utf8")).toBe(custom.replace("modal", "sheet"));
   }, 15000);
 
   it("keeps the manifest and consumer files intact on an unreadable import", async () => {
     const file = path.join(publisher, source, "button.tsx");
     const manifest = path.join(publisher, source, "registry.json");
-    await run(publisher, "pack", source);
+    await command(publisher, "pack", source);
     const before = await readFile(manifest, "utf8");
     await writeFile(file, "import { incomplete from '@/utils'");
     await expect(run(publisher, "pack", source, "--force")).rejects.toThrow(
@@ -210,7 +208,7 @@ export const load = () => import(/* lazy */ '@/ui/modal');
       code: "ENOENT",
     });
     await writeFile(file, "\uFEFF" + button);
-    await run(consumer, "add", manifest, "button", "--yes");
+    await command(consumer, "add", manifest, "button", "--yes");
     expect(await readFile(path.join(consumer, "src/components/ui/button.tsx"), "utf8")).toBe(
       "\uFEFF" + button,
     );
@@ -226,7 +224,7 @@ export const load = () => import(/* lazy */ '@/ui/modal');
     async (output) => {
       const file = path.join(publisher, output);
       await writeFile(file, "{}");
-      await expect(run(publisher, "pack", source, output, "--force")).rejects.toThrow(/\.json/);
+      await expect(command(publisher, "pack", source, output, "--force")).rejects.toThrow(/\.json/);
       expect(await readFile(file, "utf8")).toBe("{}");
     },
   );
@@ -236,7 +234,7 @@ export const load = () => import(/* lazy */ '@/ui/modal');
     await writeFile(file, "custom registry");
     await expect(run(publisher, "pack", source)).rejects.toThrow(/already exists.*--force/);
     expect(await readFile(file, "utf8")).toBe("custom registry");
-    await run(publisher, "pack", source, "--force");
+    await command(publisher, "pack", source, "--force");
     const result = await run(consumer, "list", pathToFileURL(file).href);
     expect(result.stdout).toContain("button");
   });
@@ -265,7 +263,7 @@ export const load = () => import(/* lazy */ '@/ui/modal');
         files: [{ path: "single.ts", content: "single file" }],
       }),
     );
-    await run(consumer, "add", file, "single", "--yes");
+    await command(consumer, "add", file, "single", "--yes");
     expect(await readFile(path.join(consumer, "src/components/ui/single.ts"), "utf8")).toBe(
       "single file",
     );

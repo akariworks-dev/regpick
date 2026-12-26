@@ -19,7 +19,13 @@ export const readSource = (
         loadSource(plugin, locator, {
           offline,
           signal,
-          getText: (url) => run(http.getText(url)),
+          getText: (url) => {
+            const request = run(http.getText(url));
+            // Closing the scope rejects even a read the plugin abandoned.
+            // Observe it here and keep the original rejection for callers.
+            void request.catch(() => undefined);
+            return request;
+          },
         }),
       catch: (cause) => (cause instanceof Error ? cause.message : "Cannot load registry."),
     });

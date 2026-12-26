@@ -3,7 +3,7 @@ import { format } from "oxfmt";
 import { appErrorKinds } from "@/core/errors.js";
 import { commandResults } from "@/domain/models/results.js";
 import { validationDetails } from "@/domain/models/resultFields.js";
-import { schemaVersion } from "../result.js";
+import { schemaVersion } from "@/application/result.js";
 
 // Schema generation and tests only. Only validation details need runtime decoding.
 function resultSchema() {

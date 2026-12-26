@@ -1,8 +1,8 @@
 import { operationError, PackageCommandError } from "@/core/errors.js";
 import { Cause, Effect } from "effect";
-import type { reference } from "@/project/contract.js";
-import { planOperation } from "@/project/operations.js";
-import type { ProjectContext } from "@/projectOptions.js";
+import type { reference } from "./contract.js";
+import { planOperation } from "./operations.js";
+import type { ProjectContext } from "./context.js";
 import { withWriteSession } from "@/transactions/session.js";
 import { applyOperation } from "./apply.js";
 

@@ -59,7 +59,7 @@ it("keeps tracking and updates read only", async () => {
 it("cancels without dispatching a command", async () => {
   await expect(
     Effect.runPromise(start(undefined).pipe(Effect.provideService(PromptPort, nonInteractive))),
-  ).rejects.toThrow();
+  ).rejects.toMatchObject({ _tag: "UserCancelled" });
 });
 
 it("offers portable storage and an explicit private opt-out", async () => {
@@ -150,5 +150,5 @@ it("opens the creator through the menu and avoids prompting in CI", async () => 
     "create other x",
     "create plugin x --force",
   ])
-    expect(() => parseCliArgs(args.split(" "))).toThrow();
+    expect(() => parseCliArgs(args.split(" "))).toThrow(/help create/);
 });
