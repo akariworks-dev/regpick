@@ -127,13 +127,16 @@ export const commitChanges = Effect.fnUntraced(function* (input: Commit, approve
     switch (step) {
       case "commit_files": {
         yield* verify;
-        yield* writeCheckedFiles(checked, id);
+        const checkRevision = journal.verifyFileRevision(revision.hash, before.hash, cwd, "commit");
+        yield* writeCheckedFiles(checked, id, checkRevision);
         const fs = yield* ProjectWriter;
-        for (const op of deletions)
+        for (const op of deletions) {
+          yield* checkRevision;
           yield* fs.removeProjectFile(cwd, op.path, op.before, {
             expectedPath: op.resolved,
             expectedMode: op.mode,
           });
+        }
         yield* readExpectedLockfile(cwd, before.hash, "writing");
         break;
       }

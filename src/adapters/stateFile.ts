@@ -2,10 +2,11 @@ import { projectMutation } from "./mutation.js";
 import { visit } from "jsonc-parser";
 import { decodeUtf8 } from "@/core/text.js";
 import { Effect, Schema as S } from "effect";
-import { readFile, realpath } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { computeHash } from "@/core/hash.js";
-import { statIfPresent, writeAtomic } from "@/adapters/fs/files.js";
+import { isMissing, writeAtomic } from "@/adapters/fs/files.js";
 import { FileSystemError } from "@/core/errors.js";
 
 // JSON.parse keeps the last value of a repeated key. A second owner or hash
@@ -46,6 +47,49 @@ export function decodeState<A, I>(
   return S.decodeUnknownSync(schema)(raw);
 }
 
+async function stateFileInfo(file: string) {
+  try {
+    const stat = await lstat(file, { bigint: true });
+    if (!stat.isFile()) throw new Error(`Expected a regular file: ${file}`);
+    return stat;
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+}
+
+// Scope the metadata shortcut to one forward file batch between full
+// revision checks. Reading a growing journal for every write is quadratic.
+// Rollback always needs fresh bytes before it restores or deletes a file.
+export function stateRevisionMatches(
+  file: string,
+  hash: string | null,
+  phase: "commit" | "rollback",
+) {
+  let verified: BigIntStats | undefined;
+  return async () => {
+    const stat = await stateFileInfo(file);
+    if (!stat) return hash === null;
+    if (hash === null) return false;
+    if (
+      verified &&
+      stat.dev === verified.dev &&
+      stat.ino === verified.ino &&
+      stat.size === verified.size &&
+      stat.mtimeNs === verified.mtimeNs &&
+      stat.ctimeNs === verified.ctimeNs
+    )
+      return true;
+    // Two quick saves can share a timestamp on a filesystem with a coarse
+    // clock. Keep reading bytes until the last change is over a second old.
+    const reusable =
+      phase === "commit" && stat.ctimeMs > 0n && stat.ctimeMs < BigInt(Date.now()) - 1000n;
+    if (computeHash(await readFile(file)) !== hash) return false;
+    verified = reusable ? stat : undefined;
+    return true;
+  };
+}
+
 export function readState<A, I>(
   file: string,
   schema: S.Codec<A, I>,
@@ -54,9 +98,7 @@ export function readState<A, I>(
 ) {
   return Effect.tryPromise({
     try: async () => {
-      const stat = await statIfPresent(file);
-      if (!stat) return { value: null, hash: null } as const;
-      if (!stat.isFile()) throw new Error(`Expected a regular file: ${file}`);
+      if (!(await stateFileInfo(file))) return { value: null, hash: null } as const;
       // Migration, extra metadata and JSON formatting can change the
       // serialized representation. Bind writes to the original bytes.
       const bytes = await readFile(file);

@@ -7,6 +7,7 @@ import { ProjectReader, ProjectWriter } from "@/adapters/fs/port.js";
 export const writeCheckedFiles = Effect.fnUntraced(function* (
   files: readonly CheckedWrite[],
   journalId: string,
+  checkRevision: Effect.Effect<void, FileSystemError>,
 ) {
   const fs = yield* ProjectReader;
   const writer = yield* ProjectWriter;
@@ -17,6 +18,7 @@ export const writeCheckedFiles = Effect.fnUntraced(function* (
       return yield* new FileSystemError({
         message: `Target changed while writing: ${file.id}`,
       });
+    yield* checkRevision;
     yield* writer.ensureDir(path.dirname(file.id));
     yield* writer.writeFile(file.id, file.content, {
       expectedHash: file.expectedHash,

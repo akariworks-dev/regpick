@@ -1,8 +1,18 @@
 import { Effect } from "effect";
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { computeHash } from "@/core/hash.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
 import type { NewTransaction } from "../journal/port.js";
@@ -376,6 +386,52 @@ describe("installation state files", () => {
       /Failed to clear/,
     );
     expect(await readFile(path.join(cwd, JOURNAL_NAME), "utf8")).toBe(bytes + "\n");
+  });
+
+  it.each(["commit", "rollback"] as const)(
+    "checks %s revisions for same-size edits, missing state and links",
+    async (phase) => {
+      const journal = path.join(cwd, JOURNAL_NAME);
+      const lock = path.join(cwd, LOCKFILE_NAME);
+      const bytes = '{"id":"one"}';
+      const expected = computeHash(bytes);
+      const absent = JournalService.verifyFileRevision(expected, null, cwd, phase);
+      const present = JournalService.verifyFileRevision(expected, expected, cwd, phase);
+      await writeFile(journal, bytes);
+      await Effect.runPromise(absent);
+      await expect(Effect.runPromise(present)).rejects.toThrow(/lockfile changed/);
+      await writeFile(lock, bytes);
+      await Effect.runPromise(present);
+      await expect(Effect.runPromise(absent)).rejects.toThrow(/lockfile changed/);
+      await writeFile(lock, '{"id":"two"}');
+      await expect(Effect.runPromise(present)).rejects.toThrow(/lockfile changed/);
+      await writeFile(lock, bytes);
+      await writeFile(journal, '{"id":"two"}');
+      await expect(Effect.runPromise(present)).rejects.toThrow(/Journal changed/);
+      await rm(journal);
+      await expect(Effect.runPromise(present)).rejects.toThrow(/Journal changed/);
+      await symlink(lock, journal);
+      await expect(Effect.runPromise(present)).rejects.toThrow(/regular file/);
+    },
+  );
+
+  it("rechecks a replaced file with the same size and modification time during a commit", async () => {
+    const journal = path.join(cwd, JOURNAL_NAME);
+    const other = path.join(cwd, "replacement");
+    const bytes = '{"id":"one"}';
+    await writeFile(journal, bytes);
+    await writeFile(other, '{"id":"two"}');
+    for (const file of [journal, other]) await utimes(file, 100, 100);
+    const verify = JournalService.verifyFileRevision(computeHash(bytes), null, cwd, "commit");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2000);
+    try {
+      await Effect.runPromise(verify);
+      await Effect.runPromise(verify);
+      await rename(other, journal);
+      await expect(Effect.runPromise(verify)).rejects.toThrow(/Journal changed/);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("cleans up failed replacements and reports failed journal removal", async () => {
