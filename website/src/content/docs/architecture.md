@@ -84,9 +84,12 @@ that contribute to an approval.
 
 For example, choosing the registry version of two conflicting files as a
 group in the CLI yields the same update plan ID as answering both questions
-through `openProject().resolve()` on the same inputs. A duplicate answer or
-an answer for a component removed from scope stops the review. If a
-previously approved answer no longer applies, the writer returns `stale`.
+through `openProject().resolve()` on the same inputs. A group that keeps
+local files must name distinct, active questions. If keeping one file drops
+another component in that group, Regpick omits its remaining questions
+from the replay. A duplicate ID or a question that was already inactive
+when the group began stops the review. If a previously approved answer
+no longer applies, the writer returns `stale`.
 
 The SDK can request member questions with `reviewDocuments: true`.
 A draft identifies the active questions, source inputs, existing lockfile,
@@ -149,6 +152,15 @@ merge bases. A new lockfile or even a formatting change stops the operation.
 For an installation, Regpick repeats the check before opening the journal.
 Immutable originals can remain if another process changes the lockfile
 after the first check.
+
+During a file commit, Regpick checks the journal and lockfile before
+each write or deletion. It reads and hashes both files at the start.
+Within this batch it can reuse a verified hash when the file identity,
+size, modification time and change time still match and the last change
+is over a second old. An edit that leaves all this metadata unchanged
+can escape the intermediate check. Regpick compares the bytes again at
+the end of the batch before advancing the journal. Recovery reads fresh
+bytes before each restore or deletion.
 
 `src/transactions/session.ts` binds the package runner to the locked directory.
 Before **each** command, the transaction checks the committed lockfile, the
@@ -436,6 +448,12 @@ with adding them one at a time. It checks the proposed version range,
 whether the package is needed at runtime and which requirements survive
 removal. Run `npm run verify:formal -- packages` to check just this model.
 
+Run `npm run verify:formal -- skipped review` to check how file decisions
+affect later operations. One model follows a skipped path across registry
+revisions, local deletion and removal. The other follows two components
+that share a dependency. It checks which files and packages remain in the
+plan after individual answers, a group decision or a component skip.
+
 To run these checks offline, use `npm run verify:formal` in a repository
 checkout after `npm ci`. The published CLI has no dependency on TLA-ts.
 The models cover a fixed set of actions and inputs. Filesystem failures
@@ -487,18 +505,15 @@ of the exact journal bytes.
 | `commit_lockfile` | Keep committed changes. Warn if dependency installation may be incomplete. |
 | `reconcile_deps` | Keep committed changes and clean up the journal. |
 
-Regpick checks that it still owns the project lock after reading each
-backup and before starting its restore. If you cancel during a write,
-Regpick waits for that write to finish, releases its lock and leaves
-the journal for the next attempt.
-
-Recovery checks the journal revision and lockfile again between restoring
-backups and deleting new files, and before reverting a lockfile. A mismatch
-stops the next phase and preserves the journal for inspection. Earlier
-file changes may already have completed. Each file still has its own
-content check. These checks do not make a multi-file rollback atomic.
+Before each backup restore, deletion of a new file or lockfile rollback,
+Regpick checks that it still owns the project lock and that the journal
+and lockfile still match the bytes it verified. For a restore it checks
+after reading the backup. Each target has its own content check.
+A mismatch stops the next operation and leaves the journal for inspection.
+If you cancel during a write, Regpick waits for it to finish and releases
+its lock. Earlier changes may already have completed.
 See `src/transactions/__tests__/recover.test.ts` for failures injected
-between phases and `src/__tests__/e2e/journal.e2e.test.ts` for disk recovery.
+between operations and `src/__tests__/e2e/journal.e2e.test.ts` for disk recovery.
 
 ## Shared declarations
 
@@ -832,8 +847,9 @@ that resolve to the same destination stop recovery. For example, if the
 last generated file contains local edits, the first overwritten file
 remains untouched until you resolve the conflict.
 
-Regpick checks each destination again when it acts on it. If an editor
-changes a later file during rollback, earlier files may already be restored.
+Regpick checks each destination again when it acts on it. An edit to the
+journal or lockfile between two restores or deletions stops the next one.
+If an editor changes a later file during rollback, earlier files may already be restored.
 Keep the journal and backups, copy your local edits to a separate location
 and compare the checkout with a verified checkpoint. Retry only after
 reconciling the changed files and lockfile. Regpick skips originals already
