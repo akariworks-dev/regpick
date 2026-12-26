@@ -52,14 +52,14 @@ list the available components and preview the button.
 
 ```bash
 npx regpick@latest list ../demo.json
-npx regpick@latest preview add ../demo.json button --no-install --diff
+npx regpick@latest preview add ../demo.json button --diff
 ```
 
-In a React TypeScript project, copy the button and save its original for
-future merges. Use `--no-install` to manage dependencies yourself.
+In a React TypeScript project with `react` and `@types/react` already declared,
+run this command in a terminal and confirm the file preview.
 
 ```bash
-npx regpick@latest add ../demo.json button --no-install --save-base
+npx regpick@latest add ../demo.json button
 ```
 
 With the default paths, commit these two files.
@@ -67,10 +67,9 @@ With the default paths, commit these two files.
 - `src/components/ui/button.tsx` contains the component.
 - `regpick.lock.json` records its source, file hash and package requirements.
 
-The original stays in your local cache. No Regpick configuration is required.
-The button needs `react` and `@types/react`. Run `npx regpick@latest doctor` to check
-for missing declarations. Omit `--no-install` to let Regpick offer to install
-missing packages. For a shared project, see [sharing merge bases](https://github.com/akariworks-dev/regpick/blob/main/website/CLI.md#share-merge-bases-with-a-team).
+No Regpick configuration is required. If packages are missing, Regpick asks
+before installing them. Interactive `add` saves a private original in your local
+cache for future merges. For a shared project, see [sharing merge bases](https://github.com/akariworks-dev/regpick/blob/main/website/CLI.md#share-merge-bases-with-a-team).
 
 ### Review an update
 
@@ -79,7 +78,7 @@ In `src/components/ui/button.tsx`, change `px-3` to `px-5`. Follow the
 to replace `../demo.json` with the height update. Preview the merge without writing files.
 
 ```bash
-npx regpick@latest update button --merge --no-install --diff
+npx regpick@latest update button --merge --diff
 ```
 
 The diff should show `minHeight` changing from 40 to 44 while keeping `px-5`.
@@ -92,6 +91,9 @@ Try the padding update from the same walkthrough to see a conflict. Run
   of a [customized shadcn component](https://akariworks.dev/regpick/preview/#track-interactively).
 - **Registry authors.** Run `npx regpick create` to start a
   [registry or plugin](https://akariworks.dev/regpick/commands_stories/#create-a-registry-or-plugin).
+- **Scripts.** On `add` and `update`, `--yes` approves package installs. Use
+  `--yes --no-install` to manage packages yourself. Add `--save-base` to keep
+  private originals. [Check what gets written](https://github.com/akariworks-dev/regpick/blob/main/website/CLI.md#manage-package-dependencies-yourself).
 - **CI.** Use `npx regpick update --check --json` to distinguish available
   updates from errors. Check the reported scope. An empty project can pass
   without checking any components.

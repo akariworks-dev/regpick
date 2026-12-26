@@ -246,9 +246,8 @@ First time here?
 New component from a local registry
   regpick list ./registry.json
   regpick preview add ./registry.json button --diff
-  regpick add ./registry.json button --no-install
+  regpick add ./registry.json button
   Replace button with a name from the list. Configuration is optional.
-  Use --no-install on add or update to handle required packages yourself.
 
 Existing shadcn component
   regpick track                    Review existing files interactively
