@@ -2,17 +2,28 @@ import { JOURNAL_NAME, PROJECT_LOCK } from "@/domain/models/state.js";
 
 // Preload this module only in a test child. Act after the real filesystem
 // operation completes, with no production failure hooks or timing assumptions.
-export const interruptAfter = (step: string, action: "exit" | "replaceLock" = "exit") => `
+export const interruptAfter = (
+  step: string,
+  action: "exit" | "replaceLock" | "SIGINT" | "SIGTERM" = "exit",
+) => `
   import fs from "node:fs/promises";
   import path from "node:path";
   import { syncBuiltinESMExports } from "node:module";
   const stop = ${JSON.stringify(step)};
+  const action = ${JSON.stringify(action)};
   async function interrupt(target) {
-    if (${action === "exit"}) process.exit(86);
-    // These fixtures restore a top-level file. Reuse the marker name so that
-    // checking only its existence would miss the replacement directory.
+    if (action === "exit") process.exit(86);
+    // These fixtures restore a top-level file.
     const root = path.dirname(target);
     const lock = path.join(root, "${PROJECT_LOCK}");
+    if (action !== "replaceLock") {
+      // Enter the CLI's cancellation handler while the write is still pending.
+      if (!process.emit(action)) throw new Error("Missing signal handler");
+      await new Promise(resolve => setImmediate(resolve));
+      await fs.access(lock);
+      return;
+    }
+    // Reuse the marker name to test the identity of the directory itself.
     const [marker] = await fs.readdir(lock);
     await fs.rename(lock, path.join(root, "old-lock"));
     await fs.mkdir(lock);

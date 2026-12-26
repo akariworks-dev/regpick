@@ -314,9 +314,14 @@ describe("CLI recovery", () => {
     15000,
   );
 
-  it.each(["overwrite", "remove"] as const)(
-    "stops between backup restores if the project lock is replaced during %s recovery",
-    async (operation) => {
+  it.each([
+    ["overwrite", "replaceLock"],
+    ["remove", "replaceLock"],
+    ["overwrite", "SIGINT"],
+    ["remove", "SIGTERM"],
+  ] as const)(
+    "stops between backup restores during %s recovery after %s",
+    async (operation, interruption) => {
       const files = ["a.ts", "b.ts"];
       await project.manifest({
         name: "button",
@@ -340,10 +345,18 @@ describe("CLI recovery", () => {
       );
       expect(interrupted.exitCode, interrupted.stderr).toBe(86);
       const pending = await read(JOURNAL_NAME);
-      await write("replace-lock.mjs", interruptAfter("a.ts", "replaceLock"));
-      const failed = await invoke("--import", "./replace-lock.mjs", cli, "init", "--yes");
+      await write("stop-restore.mjs", interruptAfter("a.ts", interruption));
+      const failed = await invoke("--import", "./stop-restore.mjs", cli, "init", "--yes");
       expect(failed.exitCode, failed.stderr).toBe(1);
-      expect(failed.stderr).toContain("Cannot verify the project lock");
+      if (interruption === "replaceLock") {
+        expect(failed.stderr).toContain("Cannot verify the project lock");
+        const [marker] = await readdir(project.file("old-lock"));
+        expect(await read(path.join(PROJECT_LOCK, marker))).toBe("replacement");
+        await rename(project.file(PROJECT_LOCK), project.file("replacement-lock"));
+      } else {
+        expect(failed.stderr).toContain("Operation cancelled.");
+        expect(await readdir(cwd)).not.toContain(PROJECT_LOCK);
+      }
       const original = removing ? "installed" : "original";
       expect(await read("a.ts")).toBe(original);
       if (removing) await missing("b.ts");
@@ -351,10 +364,7 @@ describe("CLI recovery", () => {
       expect(await read(JOURNAL_NAME)).toBe(pending);
       await checkLockfile();
       await missing("regpick.config.mjs");
-      const [marker] = await readdir(project.file("old-lock"));
-      expect(await read(path.join(PROJECT_LOCK, marker))).toBe("replacement");
 
-      await rename(project.file(PROJECT_LOCK), project.file("replacement-lock"));
       const retried = await invoke(cli, "init", "--yes");
       expect(retried.exitCode, retried.stderr).toBe(0);
       expect(await Promise.all(files.map(read))).toEqual([original, original]);
