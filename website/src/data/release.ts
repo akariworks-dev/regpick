@@ -1,2 +1,2 @@
 // Pin the installation command to the release verified on npm.
-export const version = "0.94.1";
+export const version = "0.95.0";

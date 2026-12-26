@@ -7,6 +7,7 @@ Try [the interactive update](/#update-demo) or follow along in a new project. Yo
 
 | Your goal | Start here |
 | --- | --- |
+| Copy a button with `npx` | [Run without a project install](#run-without-adding-regpick-to-your-project) |
 | Try a merge without React | [Edit a small local TypeScript utility](/how_to/#try-a-local-update) |
 | Check a project after cloning | [Verify the originals in Git](/preview/#check-merge-bases-in-another-checkout) |
 | Update code you changed | [Inspect conflicts and approve a specific plan](/how_to/#review-an-update-in-an-existing-project) |
@@ -19,20 +20,37 @@ Already tracking components? Run `npx regpick update` to [review updates in the 
 Already customized a shadcn component? Run `npx regpick track` to [find and verify the original](/preview/#track-interactively).
 If you maintain a registry, [try the two-file example](/registry_format/#try-a-built-registry). For team reviews, [compare external items in two apps](/preview/#compare-external-revisions).
 
-## Install Regpick 0.94.1
+## Run without adding Regpick to your project
+
+Use Node.js 22.13.0 or newer. For a React TypeScript app that already declares `react` and `@types/react`, save <a href="/demo.json" download>demo.json</a> one directory above the project. From the project folder, run this command in a terminal.
+
+```bash frame=none wrap
+npx regpick@0.95.0 add ../demo.json button
+```
+
+npm can download the CLI to its cache. Review the file and confirm the write. With default paths, commit two files.
+
+- `src/components/ui/button.tsx` contains the button.
+- `regpick.lock.json` records the source, version, file hash and package requirements.
+
+No Regpick config is required. The original source stays in your user cache. Keep `../demo.json` available for updates, or use a registry URL when adding a component for a team.
+
+If a package is missing, Regpick asks before installing it. For scripts, [manage packages yourself](/commands_stories/#manage-packages-yourself). To follow the full walkthrough below, start with a fresh project.
+
+## Install Regpick 0.95.0
 
 Upgrading an existing project? [Check for lockfile v5](/roadmap/#check-the-lockfile-before-upgrading) and finish pending writes with the original CLI before installing. Generate fresh plan IDs after upgrading. [Review configuration and plugin changes](/changelog/#regpick-0921).
 
-Use Node.js 22.13.0 or newer. In an empty project folder, run `npm init -y` first.
+To pin the CLI in your project, install it as a development dependency. In an empty project folder, run `npm init -y` first.
 
 ```bash frame=none wrap
-npm install --save-dev --save-exact regpick@0.94.1
+npm install --save-dev --save-exact regpick@0.95.0
 npm ls regpick --depth=0
 ```
 
-Confirm `npx regpick --version` prints `0.94.1`. For a local archive, run `npm pack regpick@0.94.1 --ignore-scripts`.
+Confirm `npx regpick --version` prints `0.95.0`. For a local archive, run `npm pack regpick@0.95.0 --ignore-scripts`.
 
-:::caution[Check for regpick@0.94.1]
+:::caution[Check for regpick@0.95.0]
 On [0.22.0](/changelog/#upgrading-from-0220), `--dry-run` and `--diff` can still write files.
 :::
 

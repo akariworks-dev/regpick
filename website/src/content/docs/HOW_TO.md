@@ -3,15 +3,15 @@ title: How-to guides
 description: Review an update, choose CI checks, recover an interrupted write and try a local merge.
 ---
 
-:::caution[Use Regpick 0.94.1]
-[Install it in the project](/getting-started/) before running previews. Version 0.22.0 can ignore `--dry-run` and `--diff` and write files.
+:::caution[Use Regpick 0.95.0]
+[Choose a pinned CLI version](/getting-started/) before running previews. Version 0.22.0 can ignore `--dry-run` and `--diff` and write files.
 :::
 
 For a tracked project, [review an update](#review-an-update-in-an-existing-project), [choose a CI check](#choose-a-ci-check) or [recover after an interrupted write](#recover-after-an-interrupted-write). For a new project, try the example below.
 
 ## Try a local update
 
-You’ll edit a file in two places, then merge the changes. Start with a fresh project and [Regpick installed](/getting-started/).
+You’ll edit a file in two places, then merge the changes. Start with a fresh project and [choose how to run Regpick](/getting-started/).
 
 Save this as `catalog/registry.json`.
 
@@ -112,7 +112,7 @@ Capture stdout and the exit code separately. Keep stderr for diagnostics. A zero
 ## Recover after an interrupted write
 
 1. Stop other writers. Run `npx regpick doctor` in the affected package. It reports pending work without starting recovery.
-2. Save your current files, lockfile and `.regpick-journal.json` outside the project. Preserve the original temporary directory and backups. Use the same CLI version that started the operation. An older CLI may reject the transaction journal created by 0.94.1. Regpick 0.94.1 also stops on [older recovery journals](/architecture/#unsupported-recovery-journal), even when it supports the lockfile version. Avoid cleaning caches or editing the journal.
+2. Save your current files, lockfile and `.regpick-journal.json` outside the project. Preserve the original temporary directory and backups. Use the same CLI version that started the operation. An older CLI may reject the transaction journal created by 0.95.0. Regpick 0.95.0 also stops on [older recovery journals](/architecture/#unsupported-recovery-journal), even when it supports the lockfile version. Avoid cleaning caches or editing the journal.
 3. Check the [last completed step](/architecture/#recovery-limits). Before lockfile commit, the next ordinary CLI write can roll back interrupted changes. After commit, check missing dependencies separately.
 4. Retry a write only when you intend to run that operation. Recovery can continue into the requested work. If a changed file or a backup mismatch stops recovery, preserve the evidence and compare it with your checkpoint. Do not delete the journal to bypass the check.
 5. Inspect the diff, run `npx regpick doctor --bases` and preview the next update again.
@@ -139,6 +139,8 @@ Use <a href="/demo.json" download>demo.json</a> or your own registry. Name the c
 ```bash frame=none wrap
 npx regpick add ./demo.json button card --yes
 ```
+
+To leave package installation to a separate CI step, add [`--no-install`](/commands_stories/#manage-packages-yourself) after `--yes`. Check undeclared requirements with `npx regpick doctor` before building.
 
 ## Target a package in a monorepo
 
