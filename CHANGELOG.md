@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.96.1](https://github.com/akariworks-dev/regpick/compare/v0.96.0...v0.96.1) (2026-12-26)
+
+### Documentation
+
+* pin Regpick 0.96.0 and explain the Node 24 upgrade ([6a4a7b4](https://github.com/akariworks-dev/regpick/commit/6a4a7b46e6bc002f7c28f09e29eaabc8e05397fa))
+
+### Performance Improvements
+
+* **cli:** reduce the npm install to jiti and semver ([d62c646](https://github.com/akariworks-dev/regpick/commit/d62c646464e5b366be1cb03a2a44f959b6bcdb41))
+
 ## [0.96.0](https://github.com/akariworks-dev/regpick/compare/v0.95.0...v0.96.0) (2026-12-26)
 
 ### Features
