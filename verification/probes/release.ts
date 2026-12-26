@@ -4,11 +4,12 @@ import type { State, Step } from "../check.js";
 import { ownership } from "./ownership.js";
 import { withProject, type Fixture } from "./project.js";
 
+type Resolution = { conflict: State; answer: "local" | "registry"; resolved: State };
 type ReleasePath = {
   shared: State;
   first: State;
   survivor: State;
-  kept?: State;
+  review?: Resolution;
   last: State;
   end: State;
 };
@@ -32,18 +33,35 @@ function* paths(steps: Step[]): Generator<ReleasePath> {
     ]);
     return states;
   }
+  function* reviews(conflict: State) {
+    if (conflict.local === "clean") return;
+    for (const answer of ["local", "registry"] as const) {
+      const resolved = next(conflict, `resolve("${answer}")`);
+      // The final bytes match upstream in both paths. Only one was written
+      // by Regpick. A manual restoration must survive the final removal.
+      const clean = answer === "local" ? next(resolved, 'change("clean")') : resolved;
+      yield { review: { conflict, answer, resolved }, clean };
+    }
+  }
   for (const { to: shared } of steps.filter((s) => s.action.startsWith("share("))) {
     for (const first of edits(shared)) {
       const survivor = next(first, "release");
       for (const last of edits(survivor)) {
         yield { shared, first, survivor, last, end: next(last, "release") };
-        // After local conflict resolution the bytes can match the new upstream
-        // value again. Removing the last owner must still preserve them.
-        if (first.managed && first.local === "clean" && last.local === "edited") {
-          const kept = next(last, "keepLocal");
-          const restored = next(kept, 'change("clean")');
-          yield { shared, first, survivor, kept, last: restored, end: next(restored, "release") };
-        }
+        if (first !== shared) continue;
+        for (const { review, clean } of reviews(last))
+          yield { shared, first, survivor, review, last: clean, end: next(clean, "release") };
+      }
+      for (const { review, clean } of reviews(first)) {
+        const remaining = next(clean, "release");
+        yield {
+          shared,
+          first: clean,
+          survivor: remaining,
+          review,
+          last: remaining,
+          end: next(remaining, "release"),
+        };
       }
     }
   }
@@ -51,7 +69,7 @@ function* paths(steps: Step[]): Generator<ReleasePath> {
 
 async function replay(
   { project, write, snapshot, apply, commit }: Fixture,
-  { shared, first, survivor, kept, last, end }: ReleasePath,
+  { shared, first, survivor, review, last, end }: ReleasePath,
 ) {
   const { resource } = shared;
   assert(resource === "css" || resource === "json");
@@ -132,51 +150,70 @@ async function replay(
   await commit(add.ref);
   await check(shared);
 
-  if (first !== shared) await write(file, document(first.local));
-  const competing = await project.plan({ kind: "remove", components: ["a"] });
-  assert(competing.status === "ready", JSON.stringify(competing));
-  await remove("b", first, survivor);
-  await check(survivor);
-  const before = await snapshot();
-  assert.equal((await apply(competing.ref)).status, "stale");
-  assert.deepEqual(await snapshot(), before);
-
-  if (kept) {
-    await write(file, document("edited"));
-    await publish(10);
+  let base = 8;
+  async function prepare(from: State, to: State) {
+    if (!review || review.conflict.owners !== from.owners) {
+      if (from !== to) await write(file, document(to.local, base));
+      return;
+    }
+    const { conflict, answer, resolved } = review;
+    const owners = names.slice(0, Number(from.owners));
+    await write(file, document(conflict.local));
+    base = 10;
+    await publish(base);
+    const before = await snapshot();
     const draft = await project.plan({
       kind: "update",
       registry,
-      components: ["a"],
+      components: owners,
       reviewDocuments: true,
     });
     assert(draft.status === "needs_decision", JSON.stringify(draft));
     assert.equal(draft.documents?.length, 1);
-    const plan = await project.resolve(draft, [{ id: draft.documents[0].id, choice: "local" }]);
+    const plan = await project.resolve(draft, [{ id: draft.documents[0].id, choice: answer }]);
     assert(plan.status === "ready", JSON.stringify(plan));
-    assert.deepEqual(plan.view[key], [{ ...target, action: "keep_modified", owners: ["a"] }]);
+    const action =
+      answer === "local" ? "keep_modified" : conflict.local === "missing" ? "create" : "replace";
+    assert.deepEqual(plan.view[key], [{ ...target, action, owners }]);
+    assert.deepEqual(await snapshot(), before);
+    // Whitespace outside the chosen member also invalidates this exact review.
+    await write(file, before[file] + "\n");
+    const changed = await snapshot();
+    assert.deepEqual(await apply(plan.ref), { status: "stale" });
+    assert.deepEqual(await snapshot(), changed);
+    await write(file, before[file]);
     await commit(plan.ref);
-    await check(kept, 10);
+    await check(resolved, base);
+    if (answer === "local") await write(file, document(to.local, base));
   }
-  const base = kept ? 10 : 8;
-  if (last !== survivor || kept) await write(file, document(last.local, base));
+
+  await prepare(shared, first);
+  const competing = await project.plan({ kind: "remove", components: ["a"] });
+  assert(competing.status === "ready", JSON.stringify(competing));
+  await remove("b", first, survivor);
+  await check(survivor, base);
+  const before = await snapshot();
+  assert.equal((await apply(competing.ref)).status, "stale");
+  assert.deepEqual(await snapshot(), before);
+
+  await prepare(survivor, last);
   await remove("a", last, end);
   await check(end, base);
 }
 
 export async function replayReleases(steps: Step[]) {
-  let count = 0;
+  const histories = new Set<string>();
   for (const path of paths(steps)) {
     const { resource, projectOwned } = path.shared;
-    const history = [
-      path.first.local,
-      ...(path.kept ? ["edited", "keepLocal"] : []),
-      path.last.local,
-    ];
+    const { review } = path;
+    const history = review
+      ? [`owners=${review.conflict.owners}`, review.conflict.local, review.answer, "clean"]
+      : [path.first.local, path.last.local];
     const label = `${resource} (projectOwned=${projectOwned}): ${history.join(" → ")}`;
+    assert(!histories.has(label), `Duplicate release path: ${label}`);
+    histories.add(label);
     await withProject(label, (fixture) => replay(fixture, path));
-    count++;
   }
-  assert.equal(count, 66, "Expected 64 two-owner paths and two local conflict resolutions");
-  console.log(`  Replayed ${count} shared member paths through the Project API`);
+  assert.equal(histories.size, 112, "Expected 64 two-owner paths and 48 conflict resolutions");
+  console.log(`  Replayed ${histories.size} shared member paths through the Project API`);
 }
