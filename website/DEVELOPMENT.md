@@ -92,9 +92,10 @@ publication. A change to the CLI or SDK in the same push triggers release.
 npm run verify:formal
 npm run verify:formal -- transaction
 npm run verify:formal -- write-session ownership
+npm run verify:formal -- packages
 ```
 
-The three models in `verification/models` explore separate finite state graphs.
+The four models in `verification/models` explore separate finite state graphs.
 
 - **Transaction.** One installation replaces two files, creates a third and can
   request dependencies. The model imports `src/domain/transaction.ts` and
@@ -140,6 +141,21 @@ The three models in `verification/models` explore separate finite state graphs.
   For file updates, two lockfile keys share one display name. The model checks
   that a second owner can claim the path only after a separate release and
   rejects two logical names for the same physical file in a single update.
+- **Packages.** Components `a`, `b` and `c` require `1 || 2`, `2 || 3` and
+  `1 || 3` of the same package. Only `b` needs it at runtime. Every pair
+  has a common version. All three together must be rejected.
+  The runner collects seven batch previews in each of four projects. One
+  has no declaration, two have different optional overrides and one pins
+  major 3. The model checks acceptance, which dependency section to use
+  and whether each proposed range admits the expected samples from
+  `0.2.3` through `4.2.3`. These samples do not cover all SemVer ranges.
+  The runner then replays 57 individual additions and removals, keeping
+  one project open for each manifest. After a conflict it can remove one
+  owner and retry the blocked addition in the same project. It checks
+  the retained requirements, conflict reports, component files and
+  unchanged `package.json`. Adding whitespace to the manifest must
+  invalidate an approved addition. These offline projects never run
+  a package manager.
 
 These checks cover the listed inputs and transition boundaries. Filesystem
 calls within a transition, arbitrary process schedules, package manager
@@ -152,7 +168,9 @@ The runner prints the action sequence and state values for an unexpected
 invariant violation. Reproduce the sequence with the corresponding model
 name and add a regression test against the affected service or CLI command.
 An `SDK diverged` error identifies the operation and review conditions or the
-document type, ownership and local changes. The nested error shows the failed check.
+document type, ownership and local changes. For packages, look for the
+manifest, installed components and requested operation. The nested error
+shows the failed check.
 A line starting with `Control caught` reports an expected violation. Each
 invariant must catch its own deliberate fault in an in-memory copy of the
 transaction policy or probe results. No source file is modified.

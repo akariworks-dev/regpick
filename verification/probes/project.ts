@@ -10,7 +10,7 @@ function fixture(cwd: string) {
   const project = openProject(options);
   const write = (name: string, text: string) => writeFile(join(cwd, name), text);
   const read = (name: string) => readFile(join(cwd, name), "utf8");
-  // Both fixtures are flat. Include unexpected files and fail on leftover
+  // Fixtures are flat. Include unexpected files and fail on leftover
   // directories such as an abandoned project lock.
   async function snapshot() {
     const files: Record<string, string> = {};

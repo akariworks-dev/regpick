@@ -186,10 +186,49 @@ async function ownership(): Promise<Model> {
   };
 }
 
+async function packagePlans(): Promise<Model> {
+  const { packages, replayPackages } = await import("./probes/packages.js");
+  const offers = probe("packages", packages);
+  return {
+    name: "packages",
+    dependency: "/verification/probes/packages.ts",
+    original: offers(),
+    actions: [
+      ...["empty", "one", "two", "three"].map((key) => `configure("${key}")`),
+      ...["a", "b", "c"].flatMap((name) => [`add("${name}")`, `remove("${name}")`]),
+    ],
+    minStates: 50,
+    replay: replayPackages,
+    witnesses: [
+      { manifest: "empty", a: true, b: true, c: false, requested: "c", outcome: "blocked" },
+      { manifest: "empty", a: true, b: false, c: true, outcome: "dev", majors: "1" },
+      { manifest: "empty", a: false, b: true, c: true, outcome: "runtime", majors: "3" },
+      { manifest: "one", a: true, c: true, outcome: "keep" },
+      { manifest: "two", a: true, b: true, outcome: "keep" },
+      { manifest: "three", b: true, c: true, outcome: "keep" },
+    ],
+    controls: {
+      jointCompatibility: offers((p) => {
+        p.empty.abc.outcome = "runtime";
+      }),
+      effectiveDeclaration: offers((p) => {
+        p.two.ab.outcome = "blocked";
+      }),
+      packageSection: offers((p) => {
+        p.empty.ab.outcome = "dev";
+      }),
+      sharedRange: offers((p) => {
+        p.empty.ac.majors = "13";
+      }),
+    },
+  };
+}
+
 const models = new Map<string, () => Model | Promise<Model>>([
   ["transaction", transaction],
   ["write-session", writeSession],
   ["ownership", ownership],
+  ["packages", packagePlans],
 ]);
 const names = process.argv.slice(2);
 for (const name of names.length ? names : models.keys()) {
