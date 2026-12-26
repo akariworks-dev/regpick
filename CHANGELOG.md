@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.94.1](https://github.com/akariworks-dev/regpick/compare/v0.94.0...v0.94.1) (2026-12-26)
+
+### Bug Fixes
+
+* harden resource ownership, reviewed writes and Effect cancellation ([b353169](https://github.com/akariworks-dev/regpick/commit/b353169b9f40cccd584ecef7876ddbea5d76b414))
+
+### Documentation
+
+* update the installation and document review guides for Regpick 0.94.0 ([a524cfd](https://github.com/akariworks-dev/regpick/commit/a524cfd7b2be1e08454fbd092c9ffbd59b9c324e))
+
 ## [0.94.0](https://github.com/akariworks-dev/regpick/compare/v0.93.0...v0.94.0) (2026-12-26)
 
 ### Features
