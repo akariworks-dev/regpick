@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.96.5](https://github.com/akariworks-dev/regpick/compare/v0.96.4...v0.96.5) (2026-12-26)
+
+### Bug Fixes
+
+* verify the project lock before each backup restore ([d212303](https://github.com/akariworks-dev/regpick/commit/d212303665dd6f80f187a4a4563f7af8e337530d))
+
+### Documentation
+
+* include the TLA-ts releases in the catalog summaries ([1211491](https://github.com/akariworks-dev/regpick/commit/1211491323b346f1ee4efb4e6a77a8c49ff68d65))
+* pin Regpick 0.96.4 and explain write verification ([fc38334](https://github.com/akariworks-dev/regpick/commit/fc38334e2f167743a4379183522932bdb21a2f9d))
+* rehearse shared JSON ownership against the published CLI ([e5a5596](https://github.com/akariworks-dev/regpick/commit/e5a559609bf3b99c3ce11258b8115221d7112279))
+
+### Tests
+
+* check lock loss between two restores in transaction replay ([0a40aae](https://github.com/akariworks-dev/regpick/commit/0a40aae7904c20f4753800605aa17bad68c72adf))
+* keep locally restored JSON through the final CLI removal ([38f52ae](https://github.com/akariworks-dev/regpick/commit/38f52ae957d7e03fafd5310e54fe2e17a607363f))
+* stop a cancelled rollback after the active restore settles ([c72ea1b](https://github.com/akariworks-dev/regpick/commit/c72ea1bc7a03b225a097d0f298c2791fd32d92cf))
+
 ## [0.96.4](https://github.com/akariworks-dev/regpick/compare/v0.96.3...v0.96.4) (2026-12-26)
 
 ### Tests
