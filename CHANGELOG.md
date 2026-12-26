@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.96.4](https://github.com/akariworks-dev/regpick/compare/v0.96.3...v0.96.4) (2026-12-26)
+
+### Tests
+
+* replay write approvals and shared member removals through the SDK ([a9c38ab](https://github.com/akariworks-dev/regpick/commit/a9c38ab71f4a01dadf1c4e72735dec3e5d841129))
+* retry mixed removals across interrupted CLI rollbacks ([39f4226](https://github.com/akariworks-dev/regpick/commit/39f422683cba519563fb4dc87fabb64fd467cae0))
+
 ## [0.96.3](https://github.com/akariworks-dev/regpick/compare/v0.96.2...v0.96.3) (2026-12-26)
 
 ### Tests
