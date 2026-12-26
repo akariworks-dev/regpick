@@ -1,13 +1,21 @@
 ---
 title: Changelog
-description: Check the Node.js requirement for Regpick 0.96.0, keep your v5 lockfile and browse previous releases.
+description: See what npm downloads for Regpick 0.96.1, check Node.js and lockfile compatibility and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
+## Regpick 0.96.1
+
+[Install 0.96.1](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.1) · [Compare with 0.96.0](https://github.com/akariworks-dev/regpick/compare/v0.96.0...v0.96.1)
+
+- A clean npm install now downloads three packages, down from 49 in 0.96.0. Regpick bundles the other libraries it uses and includes their licenses.
+- Commands with `--json` skip the interactive prompt library. `validate --format shadcn` uses validators compiled when the CLI is built.
+- Keep your existing configuration and v5 lockfile. The CLI and SDK still require Node.js 24 or newer.
+
 ## Regpick 0.96.0
 
-[Install 0.96.0](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.0) · [Compare with 0.95.0](https://github.com/akariworks-dev/regpick/compare/v0.95.0...v0.96.0)
+[npm](https://www.npmjs.com/package/regpick/v/0.96.0) · [Compare with 0.95.0](https://github.com/akariworks-dev/regpick/compare/v0.95.0...v0.96.0)
 
 **The CLI and SDK now require Node.js 24 or newer.** Check `node --version` in your shell and CI before upgrading. If you still need Node.js 22.x, use `npx regpick@0.95.0` on 22.13.0 or later until you can upgrade Node.js.
 
@@ -559,7 +567,7 @@ With the default policy, `add --yes` now stops before writing any file if it fin
 Regpick 0.22.0 can ignore unknown flags. A command with `--dry-run` or `--diff` can still write files in that version.
 :::
 
-Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.0. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
+Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.1. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
 
 ## Development build
 
