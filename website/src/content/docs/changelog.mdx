@@ -1,13 +1,20 @@
 ---
 title: Changelog
-description: Review the changes in Regpick 0.95.0, check lockfile compatibility and browse previous releases.
+description: Check the Node.js requirement for Regpick 0.96.0, keep your v5 lockfile and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
-## Regpick 0.95.0
+## Regpick 0.96.0
 
-[Install 0.95.0](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.95.0) · [Compare with 0.94.1](https://github.com/akariworks-dev/regpick/compare/v0.94.1...v0.95.0)
+[Install 0.96.0](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.0) · [Compare with 0.95.0](https://github.com/akariworks-dev/regpick/compare/v0.95.0...v0.96.0)
+
+**The CLI and SDK now require Node.js 24 or newer.** Check `node --version` in your shell and CI before upgrading. If you still need Node.js 22.x, use `npx regpick@0.95.0` on 22.13.0 or later until you can upgrade Node.js.
+
+- Keep your existing v5 lockfile and configuration. Finish any interrupted write with the CLI that started it.
+- New registries and plugins created with `regpick create` include the Node.js requirement in both `package.json` and the generated README.
+
+## Regpick 0.95.0
 
 - Run `npx regpick@0.95.0 add ../demo.json button` in a React TypeScript project. [See which two files to commit](/getting-started/#run-without-adding-regpick-to-your-project). Interactive installs still ask before adding packages.
 - On `add` and `update`, [use `--no-install`](/commands_stories/#manage-packages-yourself) to fetch registry files and skip package installation, even with `--yes`. Regpick checks for version conflicts and rejects registry writes to package manifests, supported package manager lockfiles and `node_modules`.
@@ -552,7 +559,7 @@ With the default policy, `add --yes` now stops before writing any file if it fin
 Regpick 0.22.0 can ignore unknown flags. A command with `--dry-run` or `--diff` can still write files in that version.
 :::
 
-Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.95.0. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
+Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.0. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
 
 ## Development build
 

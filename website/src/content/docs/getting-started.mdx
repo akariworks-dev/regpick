@@ -22,12 +22,12 @@ If you maintain a registry, [try the two-file example](/registry_format/#try-a-b
 
 ## Run without adding Regpick to your project
 
-Use Node.js 24 or newer. Check with `node --version` in the terminal where you run `npx`.
+Run `node --version` in the terminal where you use `npx`. Regpick requires Node.js 24 or newer. If your app runs on an older version, you can run the CLI in a separate Node.js 24 shell or CI step.
 
 For a React TypeScript app that already declares `react` and `@types/react`, save <a href="/demo.json" download>demo.json</a> one directory above the project. From the project folder, run this command in a terminal.
 
 ```bash frame=none wrap
-npx regpick@0.95.0 add ../demo.json button
+npx regpick@0.96.0 add ../demo.json button
 ```
 
 npm can download the CLI to its cache. Review the file and confirm the write. With default paths, commit two files.
@@ -39,20 +39,20 @@ No Regpick config is required. The original source stays in your user cache. Kee
 
 If a package is missing, Regpick asks before installing it. For scripts, [manage packages yourself](/commands_stories/#manage-packages-yourself). To follow the full walkthrough below, start with a fresh project.
 
-## Install Regpick 0.95.0
+## Install Regpick 0.96.0
 
-Upgrading an existing project? [Check for lockfile v5](/roadmap/#check-the-lockfile-before-upgrading) and finish pending writes with the original CLI before installing. Generate fresh plan IDs after upgrading. [Review configuration and plugin changes](/changelog/#regpick-0921).
+Upgrading an existing project? [Check Node.js in development and CI](/changelog/#regpick-0960), [check for lockfile v5](/roadmap/#check-the-lockfile-before-upgrading) and finish pending writes with the original CLI before installing. Generate fresh plan IDs after upgrading. [Review configuration and plugin changes](/changelog/#regpick-0921).
 
 To pin the CLI in your project, install it as a development dependency. In an empty project folder, run `npm init -y` first.
 
 ```bash frame=none wrap
-npm install --save-dev --save-exact regpick@0.95.0
+npm install --save-dev --save-exact regpick@0.96.0
 npm ls regpick --depth=0
 ```
 
-Confirm `npx regpick --version` prints `0.95.0`. For a local archive, run `npm pack regpick@0.95.0 --ignore-scripts`.
+Confirm `npx regpick --version` prints `0.96.0`. For a local archive, run `npm pack regpick@0.96.0 --ignore-scripts`.
 
-:::caution[Check for regpick@0.95.0]
+:::caution[Check for regpick@0.96.0]
 On [0.22.0](/changelog/#upgrading-from-0220), `--dry-run` and `--diff` can still write files.
 :::
 
