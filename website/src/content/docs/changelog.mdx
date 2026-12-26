@@ -1,13 +1,21 @@
 ---
 title: Changelog
-description: Check what changed in Regpick 0.96.4, review CLI and lockfile compatibility and browse previous releases.
+description: Check what changed in Regpick 0.96.5, review CLI and lockfile compatibility and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
+## Regpick 0.96.5
+
+[Install 0.96.5](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.5) · [Compare with 0.96.4](https://github.com/akariworks-dev/regpick/compare/v0.96.4...v0.96.5)
+
+- Recovery now stops before restoring another file if Regpick loses the project lock or you cancel the command.
+- A write already in progress can finish. Keep the journal and backups, check for another writer and [review the interrupted operation](/how_to/#recover-after-an-interrupted-write) before retrying.
+- The CLI and SDK still require Node.js 24 or newer. Keep your configuration and v5 lockfile.
+
 ## Regpick 0.96.4
 
-[Install 0.96.4](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.4) · [Compare with 0.96.3](https://github.com/akariworks-dev/regpick/compare/v0.96.3...v0.96.4)
+[npm](https://www.npmjs.com/package/regpick/v/0.96.4) · [Compare with 0.96.3](https://github.com/akariworks-dev/regpick/compare/v0.96.3...v0.96.4)
 
 - The test suite replays 98 approval and ownership scenarios through the SDK. It also checks that the CLI can resume an interrupted rollback of a source file, a CSS declaration and a JSON property.
 - [Try the shared ownership example](/production/#remove-and-restore-the-radius) to see how Regpick handles a value that disappears and comes back before the last owner is removed.
@@ -587,7 +595,7 @@ With the default policy, `add --yes` now stops before writing any file if it fin
 Regpick 0.22.0 can ignore unknown flags. A command with `--dry-run` or `--diff` can still write files in that version.
 :::
 
-Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.4. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
+Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.5. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
 
 ## Development build
 
