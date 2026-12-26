@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.96.3](https://github.com/akariworks-dev/regpick/compare/v0.96.2...v0.96.3) (2026-12-26)
+
+### Tests
+
+* check interrupted rollbacks and changes of ownership ([73b1680](https://github.com/akariworks-dev/regpick/commit/73b168090792951de95a6c0d908ae14213b8f4d0))
+
 ## [0.96.2](https://github.com/akariworks-dev/regpick/compare/v0.96.1...v0.96.2) (2026-12-26)
 
 ### Documentation
