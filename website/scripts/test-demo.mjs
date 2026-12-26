@@ -255,18 +255,24 @@ async function testOwnership({ root, cli }) {
   assert.equal(commands.length, 5);
   await writeFile(join(cwd, "regpick.config.json"), docs[0][1]);
   await writeFile(join(cwd, "catalog.json"), docs[1][1]);
-  await writeFile(join(cwd, "tokens.json"), section.match(/containing `([^`]+)`/)[1]);
+  const tokensPath = join(cwd, "tokens.json");
+  const original = section.match(/containing `([^`]+)`/)[1];
+  await writeFile(tokensPath, original);
   const state = () => Promise.all(["regpick.lock.json", "tokens.json", "src/label.ts"].map(read));
-  for (const [i, [, args]] of commands.entries()) {
-    const before = i === 1 && (await state());
-    await exec(process.execPath, [cli, ...args.trim().split(/\s+/)], {
+  const run = (args) =>
+    exec(process.execPath, [cli, ...args.trim().split(/\s+/)], {
       cwd,
       timeout: 30000,
       env: { ...process.env, CI: "1", REGPICK_CACHE_DIR: join(root, "migration-cache") },
     });
+  let saved;
+  for (const [i, [, args]] of commands.entries()) {
+    const before = i === 1 && (await state());
+    await run(args);
     const after = await state();
     if (before) assert.deepEqual(after, before);
     const [lock, tokens, source] = after;
+    if (i === 2) saved = tokens;
     const { lockfileVersion, components } = JSON.parse(lock);
     const owners = [[], [], ["button", "card"], ["card"], []][i];
     assert.equal(lockfileVersion, 5);
@@ -278,7 +284,28 @@ async function testOwnership({ root, cli }) {
     });
     assert.equal(source, "export const label = 'Item';\n");
   }
-  console.log("Verified the production guide v5 lockfile and shared ownership records.");
+  // Repeat the guide's final three commands with the same value and
+  // different ownership histories. Only the initial document changes.
+  const [add, first, last] = commands.slice(-3).map(([, args]) => args);
+  for (const managed of [true, false]) {
+    await writeFile(tokensPath, managed ? original : saved);
+    await run(add);
+    assert.equal(await read("tokens.json"), saved);
+    await writeFile(tokensPath, original);
+    await run(first);
+    const [remaining, edited] = await state();
+    assert.equal(edited, original);
+    const { components } = JSON.parse(remaining);
+    assert.deepEqual(Object.keys(components).sort(), ["card", "label"]);
+    assert.equal(components.card.jsonProperties[0].managed, managed);
+    await writeFile(tokensPath, saved);
+    await run(last);
+    const [lock, tokens, source] = await state();
+    assert.deepEqual(Object.keys(JSON.parse(lock).components), ["label"]);
+    assert.equal(tokens, managed ? original : saved);
+    assert.equal(source, "export const label = 'Item';\n");
+  }
+  console.log("Verified lockfile v5 and both histories of the restored JSON property.");
 }
 
 // Use the guide's own snippets so edits to the example are exercised too.
