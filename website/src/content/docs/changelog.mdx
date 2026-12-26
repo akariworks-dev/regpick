@@ -1,13 +1,21 @@
 ---
 title: Changelog
-description: Review the changes in Regpick 0.94.0, check lockfile compatibility and browse previous releases.
+description: Review the changes in Regpick 0.94.1, check lockfile compatibility and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
-## Regpick 0.94.0
+## Regpick 0.94.1
 
-[Install 0.94.0](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.94.0) · [Compare with 0.93.0](https://github.com/akariworks-dev/regpick/compare/v0.93.0...v0.94.0)
+[Install 0.94.1](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.94.1) · [Compare with 0.94.0](https://github.com/akariworks-dev/regpick/compare/v0.94.0...v0.94.1)
+
+- Regpick checks dependencies across different paths to the same registry. For example, removing a component from `./ui` now accounts for dependents recorded against `./ui/registry.json`. If two entries claim the same component, [compare their ownership records](/commands_stories/#older-lockfiles-and-duplicate-names) before retrying.
+- In the [Node.js API](/commands_stories/#plan-a-project-operation), `merge: true` now honors `saveBase: false`. You can merge using an existing original and decline a new private copy. Portable projects still keep required originals in the project.
+- Source plugins share a limit of eight HTTP requests per client. Await `getText()` before returning the manifest. Regpick [cancels outstanding reads](/architecture/#registry-reads-and-cancellation) when a load finishes.
+- If a package command fails after Regpick commits project files and the lock cannot be released, Regpick reports both failures. [Preserve the journal and backups](/how_to/#recover-after-an-interrupted-write) before retrying.
+- Projects on 0.94.0 keep lockfile v5. Finish pending writes with the original CLI and regenerate saved plan IDs after upgrading.
+
+## Regpick 0.94.0
 
 - Interactive `add` and guided `update` let you [review shared CSS variables and JSON properties](/commands_stories/#review-shared-values). Keep a local value, accept a compatible registry value or skip a component. `--overwrite` still applies only to whole files.
 - In the Node.js API, pass `reviewDocuments: true` to [answer document questions](/commands_stories/#resolve-css-and-json-conflicts-in-nodejs) after file conflicts. Existing callers keep the default behavior.
@@ -538,7 +546,7 @@ With the default policy, `add --yes` now stops before writing any file if it fin
 Regpick 0.22.0 can ignore unknown flags. A command with `--dry-run` or `--diff` can still write files in that version.
 :::
 
-Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.94.0. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
+Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.94.1. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
 
 ## Development build
 
