@@ -3,7 +3,7 @@ import { ConfigTag } from "@/configuration/port.js";
 import { ProjectInputs } from "@/adapters/fs/snapshot.js";
 import { Effect } from "effect";
 import { ValidationError } from "@/core/errors.js";
-import type { Conflict, Decision } from "@/engine/review.js";
+import type { Conflict, Decision, DecisionGroup } from "@/engine/review.js";
 import { fileDiff } from "@/planning/diff.js";
 import { fingerprint } from "@/planning/approval.js";
 import {
@@ -17,7 +17,7 @@ import { loadUpdate } from "@/planning/update.js";
 
 export type Resume = {
   draftId: string;
-  answers: readonly Decision[];
+  answers: readonly (Decision | DecisionGroup)[];
 };
 
 export function fileQuestion({ id, component, file }: Conflict) {

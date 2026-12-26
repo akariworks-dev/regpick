@@ -146,6 +146,30 @@ it("prunes an entirely rejected component and its package-only dependency", asyn
   expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 });
 
+it("drops an update that depends on a new component when all its files are declined", async () => {
+  const project = openProject({ cwd });
+  expect(await apply(ready(await project.plan(add)).ref)).toMatchObject({ status: "applied" });
+  const before = await workspace.lock();
+  await write("part.ts", "mine");
+  await manifest(component("card", "next", ["part"]), {
+    ...component("part", "incoming"),
+    dependencies: ["zod"],
+  });
+  const draft = await project.plan({ kind: "update", ...request });
+  if (draft.status !== "needs_decision") throw new Error(JSON.stringify(draft));
+  expect(draft.questions.map((q) => q.path)).toEqual(["part.ts"]);
+  const answer = { id: draft.questions[0].id, choice: "local" } as const;
+  const result = await project.resolve(draft, [answer]);
+  expect(result).toMatchObject({
+    status: "unchanged",
+    view: { components: [], packages: { dependencies: [] } },
+  });
+  expect(result).not.toHaveProperty("ref");
+  expect(await workspace.lock()).toEqual(before);
+  expect(await read("card.ts")).toBe("base");
+  expect(await read("part.ts")).toBe("mine");
+});
+
 it("invalidates an add draft when its source or conflicting file changes", async () => {
   const project = openProject({ cwd });
   await write("card.ts", "personal");
