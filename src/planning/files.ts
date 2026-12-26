@@ -1,3 +1,4 @@
+import { registryConcurrency } from "@/core/concurrency.js";
 import { InvalidTransformResult, runTransform } from "@/domain/transform.js";
 import { Effect } from "effect";
 import { ConfigTag } from "@/configuration/port.js";
@@ -51,7 +52,7 @@ const hydrateFiles = (
               }),
           });
         }),
-      { concurrency: 8 },
+      { concurrency: registryConcurrency },
     );
   });
 

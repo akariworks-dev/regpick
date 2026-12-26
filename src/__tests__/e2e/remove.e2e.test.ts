@@ -1,7 +1,8 @@
+import { pathToFileURL } from "node:url";
 import { useProject } from "../helpers/project.js";
 import { interruptAfter } from "../helpers/interrupt.js";
 import { execa } from "execa";
-import { chmod, mkdir, readFile, rm, stat, symlink } from "node:fs/promises";
+import { chmod, mkdir, readFile, realpath, rm, stat, symlink } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { readResult } from "../helpers/jsonResult.js";
@@ -517,3 +518,48 @@ it("does not restore a deleted file without its recorded permissions", async () 
   expect(await read("button.ts")).toBe("original");
   await clean();
 }, 15000);
+
+it.each([
+  ["file URL", "local ui/registry.json", undefined],
+  ["directory", "local ui/registry.json", "./local ui"],
+  ["shadcn shorthand", "https://ui.shadcn.com/r/button.json", "shadcn://button.json"],
+  [
+    "GitHub shadcn item",
+    "https://raw.githubusercontent.com/acme/ui/main/r/button.json",
+    "https://github.com/acme/ui/blob/main/r/button.json",
+  ],
+] as const)("protects a dependency recorded through a %s", async (_, manifest, alias) => {
+  const source = alias ?? pathToFileURL(path.join(await realpath(cwd), manifest)).href;
+  await save({
+    button: component("button.ts", { source: manifest }),
+    toolbar: component("other.ts", { source, registryDependencies: ["button"] }),
+  });
+  const before = await read(LOCKFILE_NAME);
+  await expect(command("remove", "button", "--registry", manifest, "--yes")).rejects.toThrow(
+    /toolbar requires button/,
+  );
+  expect(await read(LOCKFILE_NAME)).toBe(before);
+  expect(await read("button.ts")).toBe("original");
+  await clean();
+});
+
+it("does not redirect a plain HTTP filter to a distinct raw GitHub registry", async () => {
+  await save({
+    button: component("button.ts", {
+      source: "https://raw.githubusercontent.com/acme/ui/main/plain.json",
+    }),
+  });
+  const before = await read(LOCKFILE_NAME);
+  await expect(
+    command(
+      "remove",
+      "button",
+      "--registry",
+      "https://github.com/acme/ui/blob/main/plain.json",
+      "--yes",
+    ),
+  ).rejects.toThrow(/No installed components/);
+  expect(await read(LOCKFILE_NAME)).toBe(before);
+  expect(await read("button.ts")).toBe("original");
+  await clean();
+});

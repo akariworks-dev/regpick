@@ -1,5 +1,7 @@
 import { Result, Schema as S } from "effect";
 import { ValidationError } from "@/core/errors.js";
+import { savePrivateBases, validateUpdateSelection } from "@/domain/selection.js";
+import type { InstallationInput } from "@/planning/installation.js";
 import { sha256 } from "@/core/digest.js";
 
 const name = S.NonEmptyString.check(S.isTrimmed());
@@ -72,6 +74,28 @@ export const planInput = S.Union([
     display,
   }),
 ]);
+
+export function installationFlags(
+  context: { cwd: string; offline: boolean },
+  request: Omit<typeof update.Type, "kind">,
+  diff = false,
+): InstallationInput {
+  const components = [...new Set(request.components)];
+  const exclude = [...new Set(request.exclude)];
+  validateUpdateSelection(components, exclude, request);
+  return {
+    cwd: context.cwd,
+    offline: context.offline,
+    registry: request.registry,
+    components,
+    exclude,
+    merge: request.merge,
+    overwrite: request.overwrite,
+    portable: request.portable,
+    saveBase: savePrivateBases(request),
+    diff,
+  };
+}
 
 export function decode<A, I>(schema: S.Codec<A, I>, value: unknown) {
   const result = S.decodeUnknownResult(schema, { onExcessProperty: "error" })(value);

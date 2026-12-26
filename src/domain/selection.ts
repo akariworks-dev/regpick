@@ -1,5 +1,14 @@
 import { ValidationError } from "@/core/errors.js";
+import type { UpdateIntent } from "@/domain/models/intent.js";
 import type { AddFlags, RegistryItem } from "@/domain/models/index.js";
+
+// Explicit merge requests default to retaining the next original. A guided
+// update enables merging separately, after the CLI has resolved this choice.
+export function savePrivateBases(
+  flags: Pick<UpdateIntent["flags"], "saveBase" | "merge" | "portable">,
+) {
+  return flags.saveBase ?? !!(flags.merge || flags.portable);
+}
 
 export function validateUpdateSelection(
   components: string[],

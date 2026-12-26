@@ -1,10 +1,14 @@
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 import { RegistryError } from "@/core/errors.js";
 import { decodeUtf8 } from "@/core/text.js";
 import type { RegistryFile, RegistryItem } from "@/domain/models/registry.js";
-import { relativeRegistryPath, shadcnUrl } from "@/domain/registrySource.js";
+import {
+  builtInRegistryType,
+  localPath,
+  manifestLocation,
+  relativeRegistryPath,
+} from "@/domain/registrySource.js";
 import type { SourcePlugin } from "@/sdk/extensions.js";
 import { parseManifest, readManifest } from "./manifest.js";
 import type { RegistryContext } from "./port.js";
@@ -15,26 +19,11 @@ export type SourceOptions = {
   offline?: boolean;
 };
 
-export function localPath(source: string) {
-  return source.startsWith("file://") ? fileURLToPath(source) : relativeRegistryPath(source);
-}
-
-export function isLocalSource(source: string) {
-  return source.startsWith("file://") || !/^[a-z][\w+.-]*:\/\//i.test(source);
-}
-
 function reader(source: string, sources: readonly SourcePlugin[]) {
   const plugin = sources.find((entry) => source.startsWith(entry.scheme + "://"));
   if (plugin) return { type: "source:" + plugin.name, plugin };
-  if (isLocalSource(source)) return { type: source.endsWith(".json") ? "file" : "directory" };
-  if (source.startsWith("shadcn://")) return { type: "shadcn-v4" };
-  if (source.startsWith("http://") || source.startsWith("https://"))
-    return {
-      type:
-        source.includes("ui.shadcn.com") || (source.includes("/r/") && source.endsWith(".json"))
-          ? "shadcn-v4"
-          : "http",
-    };
+  const type = builtInRegistryType(source);
+  if (type) return { type };
 }
 
 function message(error: unknown) {
@@ -55,16 +44,14 @@ export function registryReader(
       const raw = yield* readSource(plugin, source, http, offline);
       return { raw, type };
     }
+    const file = yield* attempt(() => manifestLocation(source));
     if (type === "http" || type === "shadcn-v4") {
-      const url = type === "http" ? source : yield* attempt(() => shadcnUrl(source));
-      const data = yield* http.getJson(url);
-      return { raw: yield* attempt(() => readManifest(data, url)), type };
+      const data = yield* http.getJson(file);
+      return { raw: yield* attempt(() => readManifest(data, file)), type };
     }
-    const local = yield* attempt(() => localPath(source));
-    const file = type === "directory" ? path.join(local, "registry.json") : local;
     const absolute = path.resolve(cwd, file);
     if (type === "directory" && !fs.existsSync(absolute))
-      return yield* Effect.fail("No registry.json found in directory: " + local);
+      return yield* Effect.fail("No registry.json found in directory: " + path.dirname(file));
     const bytes = yield* fs.readFile(absolute);
     return { raw: yield* attempt(() => parseManifest(bytes, file)), type };
   });

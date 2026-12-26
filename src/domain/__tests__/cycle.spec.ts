@@ -86,3 +86,29 @@ test("isolates unknown dependency lists by registry and by reachability", () => 
   expect(graph.unresolved).toEqual(["label"]);
   expect(graph.missing).toEqual([]);
 });
+
+test("follows retained dependencies across manifest aliases without crossing registry boundaries", () => {
+  const common = { files: [], installedAt: "before" };
+  const toolbar = { ...common, name: "toolbar", source: "./ui", registryDependencies: ["button"] };
+  const button = {
+    ...common,
+    name: "button",
+    source: "ui/registry.json",
+    registryDependencies: ["toolbar"],
+  };
+  const state = {
+    components: {
+      button: { ...common, name: "button", source: "other.json", registryDependencies: [] },
+      toolbar,
+      "button#2": button,
+    },
+  };
+  const graph = installedGraph(process.cwd(), {
+    previous: state,
+    next: state,
+    changedOwners: new Map([["toolbar", toolbar]]),
+  });
+  expect(graph.missing).toEqual([]);
+  expect(graph.required).toEqual([button, toolbar]);
+  expect(graph.cycles).toEqual([{ source: "./ui", cycle: ["toolbar", "button", "toolbar"] }]);
+});

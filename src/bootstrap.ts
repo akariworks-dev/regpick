@@ -9,7 +9,6 @@ import {
   conflictsForProject,
   type ReadIntent,
 } from "@/application/read.js";
-import { createProjectCache } from "@/adapters/cache.js";
 import type { ProjectServices } from "@/adapters/projectLayer.js";
 import { presentCommand } from "@/interfaces/cli/output.js";
 import { showExtraBases } from "@/interfaces/cli/checks.js";
@@ -49,7 +48,6 @@ function writeCommand<R>(intent: WriteIntent, program: Effect.Effect<void, AppEr
 export function commandProgram(
   intent: CommandIntent,
 ): Effect.Effect<CliResult, AppError, ProjectServices | PromptPort> {
-  const { cwd } = intent.flags;
   switch (intent.command) {
     case "completion":
       return Effect.gen(function* () {
@@ -83,7 +81,7 @@ export function commandProgram(
       );
     }
     case "cache":
-      return manageCache(intent, createProjectCache(cwd));
+      return manageCache(intent);
     case "status":
     case "doctor":
     case "list":

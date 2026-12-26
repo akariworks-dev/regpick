@@ -9,6 +9,7 @@ import { selectUpdateRoots } from "@/domain/updatePlan.js";
 import { readProjectState } from "@/adapters/lockfile/reader.js";
 import { RegistryPort } from "@/registry/port.js";
 import { type CandidateReview, noChanges, prepareChanges } from "./changes.js";
+import { makeBaseReader } from "./bases.js";
 import { mergeUpdates } from "./merge.js";
 import { openReview, type InstallationInput as UpdateInput } from "./installation.js";
 import { readCandidate } from "./candidate.js";
@@ -45,12 +46,13 @@ const detectUpdates = (
         : undefined;
     let review: CandidateReview | undefined;
     const filter = installedNameFilter(flags.exclude ?? [], flags.registry);
-    for (const [source, keys] of groups) {
+    const readBase = flags.merge ? yield* makeBaseReader(flags.cwd) : undefined;
+    for (const { source, entries } of groups.values()) {
       const installed = bySource(source);
       const excluded = (name: string) => filter(source, name);
       const retained = new Set([...installed.keys()].filter(excluded));
       const manifest = yield* registry.loadManifest(source, {
-        names: keys.map((key) => lockfile.components[key].name),
+        names: entries.map(([, record]) => record.name),
         retained,
         previous: (name) => installed.get(name)?.record,
         candidate,
@@ -63,8 +65,7 @@ const detectUpdates = (
       }
       const items = new Map(manifest.items.map((item) => [item.name, item]));
       const roots = [];
-      for (const key of keys) {
-        const name = lockfile.components[key].name;
+      for (const [, { name }] of entries) {
         const item = items.get(name);
         if (!item)
           return yield* new RegistryError({
@@ -84,9 +85,7 @@ const detectUpdates = (
       const plan = buildInstallPlan(resolvedItems, flags.cwd, config);
       if (plan instanceof Error) return yield* plan;
       const prepared = yield* prepareChanges("update", flags, installed, source, plan);
-      const changes = flags.merge
-        ? yield* mergeUpdates(flags.cwd, prepared, !!flags.diff)
-        : prepared;
+      const changes = readBase ? yield* mergeUpdates(readBase, prepared, !!flags.diff) : prepared;
       candidates.push(...changes);
       const names = new Set(roots.map((root) => root.name));
       selectedRoots.push(...changes.filter((change) => names.has(change.item.name)));

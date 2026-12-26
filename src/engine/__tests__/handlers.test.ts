@@ -46,7 +46,7 @@ const removed = indexResources(fullProposal(installed, empty));
 it("uses the reviewed merge bytes while keeping the upstream hash and exact owner", () => {
   const mutations = planFileResources(added.files, [candidate]);
   expect(mutations).toEqual(new Map([[file.id, { file, content: "upstream + local" }]]));
-  expect(added.files.get(path)!.next[0].file.hash).toBe(computeHash("upstream"));
+  expect(added.files.get(path)!.next[0].hash).toBe(computeHash("upstream"));
   for (const invalid of [
     { ...candidate, owner: "card" },
     { ...candidate, file: { ...file, hash: computeHash("different") } },

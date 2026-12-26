@@ -458,3 +458,35 @@ it("reports independent conflicts in the same JSON document together", async () 
   expect(result.stdout).toContain("/theme/radius (button, card)");
   expect(result.stdout).toContain("/theme/spacing (button, card)");
 });
+
+it("releases one of two same-named owners and preserves the remaining owner's annotations", async () => {
+  await commit("add", "button");
+  const shared = await read(file);
+  const second = "./other.json";
+  await write(second, {
+    items: [
+      { ...item("button"), files: [{ path: "second.ts", target: "second.ts", content: "second" }] },
+    ],
+  });
+  const project = openProject(options());
+  const other = { registry: second, components: ["button"] };
+  const add = ready(await project.plan({ kind: "add", ...other }));
+  expect(add.view.jsonProperties?.[0]).toMatchObject({
+    action: "share",
+    owners: ["button", "button#2"],
+  });
+  expect(await apply(add.ref)).toMatchObject({ status: "applied" });
+  const lock = JSON.parse(await read(LOCKFILE_NAME));
+  const retained = lock.components["button#2"];
+  retained.jsonProperties[0].annotation = { note: "private metadata" };
+  await write(LOCKFILE_NAME, lock);
+  const removal = await commit("remove", "button");
+  expect(removal.jsonProperties?.[0]).toMatchObject({ action: "release", owners: ["button#2"] });
+  expect(JSON.stringify(removal)).not.toContain("private metadata");
+  expect(JSON.parse(await read(LOCKFILE_NAME)).components).toEqual({ "button#2": retained });
+  expect(await read("second.ts")).toBe("second");
+  expect(await read(file)).toBe(shared);
+  const last = ready(await project.plan({ kind: "remove", ...other }));
+  expect(await apply(last.ref)).toMatchObject({ status: "applied" });
+  expect(await read(file)).toBe(original);
+});

@@ -5,8 +5,7 @@ import { commandResults } from "@/domain/models/results.js";
 import { validationDetails } from "@/domain/models/resultFields.js";
 import { schemaVersion } from "@/application/result.js";
 
-// Schema generation and tests only. Runtime output uses the corresponding
-// TypeScript model, without a second encoding or a schema dependency at startup.
+// Schema generation and tests only. Only validation details need runtime decoding.
 function resultSchema() {
   const error = S.Struct({
     status: S.Literal("error"),

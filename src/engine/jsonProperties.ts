@@ -13,10 +13,9 @@ export function decideProperty(
     resource,
     local && {
       raw: local.raw,
-      matchesOld: local.value === previous[0]?.property.value,
-      matchesNext: local.value === next[0]?.property.value,
+      matchesOld: local.value === previous[0]?.value,
+      matchesNext: local.value === next[0]?.value,
     },
-    (value) => JSON.stringify(value),
   );
   if (!decision)
     return new ValidationError({

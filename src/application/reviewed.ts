@@ -1,4 +1,5 @@
-import { Effect } from "effect";
+import { operationError, PackageCommandError } from "@/core/errors.js";
+import { Cause, Effect } from "effect";
 import type { reference } from "./contract.js";
 import { planOperation } from "./operations.js";
 import type { ProjectContext } from "./context.js";
@@ -19,13 +20,19 @@ export const applyReviewed = (
         return { status: "stale" } as const;
       const operation =
         result.kind === "track" || result.kind === "remove" ? result : { ...result, packages };
-      return yield* applyOperation(operation).pipe(
-        Effect.map(
-          (outcome) => ({ status: "applied", planId: ref.planId, packages: outcome }) as const,
-        ),
-        Effect.catchTag("InstallError", (error) =>
-          Effect.succeed({ status: "packages_failed", planId: ref.planId, error } as const),
-        ),
-      );
+      const outcome = yield* applyOperation(operation);
+      return { status: "applied", planId: ref.planId, packages: outcome } as const;
     }),
+  ).pipe(
+    // Wait for the lock finalizer before converting post-commit failures
+    // into receipts. Planning failures still go to the normal SDK boundary.
+    Effect.catchCauseIf(
+      (cause) => Cause.squash(cause) instanceof PackageCommandError,
+      (cause) =>
+        Effect.succeed({
+          status: "packages_failed",
+          planId: ref.planId,
+          error: operationError(cause),
+        } as const),
+    ),
   );

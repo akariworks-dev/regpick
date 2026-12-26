@@ -25,12 +25,15 @@ type Building<R extends Resource> = Omit<R, "previous" | "next" | "affected"> & 
   affected: boolean;
 };
 
-type FileClaim = Claim & { file: InstalledComponent["files"][number] };
-type VariableClaim = Claim & { variable: CssVariable; source: string | undefined };
+// Snapshot only the evidence needed for a decision. A claim must never
+// retain a mutable lockfile record or its arbitrary extension fields.
+type FileClaim = Claim & { hash: string | undefined };
+type MemberClaim<T extends CssVariable | OwnedJsonProperty> = Claim & Pick<T, "value" | "managed">;
+type VariableClaim = MemberClaim<CssVariable> & { source: string | undefined };
 type PropertyIdentity = Pick<OwnedJsonProperty, "path" | "pointer">;
 export type PropertyResource = ResourceState<
   { kind: "json-property" } & PropertyIdentity,
-  Claim & { property: OwnedJsonProperty }
+  MemberClaim<OwnedJsonProperty>
 >;
 export const propertyKey = (v: PropertyIdentity) => JSON.stringify([v.path, v.pointer]);
 
@@ -48,7 +51,8 @@ export type VariableResource = ResourceState<
   VariableClaim
 >;
 export type PackageResource = ResourceState<{ kind: "package"; name: string }, PackageClaim>;
-export type Resource = FileResource | VariableResource | PropertyResource | PackageResource;
+export type MemberResource = VariableResource | PropertyResource;
+export type Resource = FileResource | MemberResource | PackageResource;
 
 // A package can be required by the same component in both dependency sections.
 // Use lockfile keys so equal display names across sources remain distinct.
@@ -157,7 +161,7 @@ function collectProperties(
       propertyKey(property),
       { kind: "json-property", path, pointer },
       side,
-      { owner, property },
+      { owner, value: property.value, managed: property.managed },
       changed,
     );
   }
@@ -178,7 +182,7 @@ function collectVariables(
       cssKey(variable),
       { kind: "css-variable", path, selector, name },
       side,
-      { owner, variable, source },
+      { owner, value: variable.value, managed: variable.managed, source },
       changed,
     );
   }
@@ -225,7 +229,7 @@ export function indexResources(proposal: StateProposal): ResourceIndex {
           file.path,
           { kind: "file", path: file.path },
           side,
-          { owner, file },
+          { owner, hash: file.hash },
           changed,
         );
       }

@@ -1,25 +1,35 @@
-import { Effect } from "effect";
+import { Effect, FiberSet } from "effect";
 import type { RegistryContext } from "./port.js";
 import type { SourceContext, SourcePlugin } from "@/sdk/extensions.js";
 import { parseManifest } from "./manifest.js";
 
 // Only the public SourceContext callback needs an Effect-to-Promise bridge.
-// Forward interruption of this specific load, including failure of a sibling reference.
+// A plugin can return early or race several reads. Close outstanding requests
+// on every exit and prevent a retained callback from starting new fibers.
 export const readSource = (
   plugin: SourcePlugin,
   locator: string,
   http: RegistryContext["http"],
   offline: boolean,
 ) =>
-  Effect.tryPromise({
-    try: (signal) =>
-      loadSource(plugin, locator, {
-        offline,
-        signal,
-        getText: (url) => Effect.runPromise(http.getText(url), { signal }),
-      }),
-    catch: (cause) => (cause instanceof Error ? cause.message : "Cannot load registry."),
-  });
+  Effect.gen(function* () {
+    const run = yield* FiberSet.makeRuntimePromise();
+    return yield* Effect.tryPromise({
+      try: (signal) =>
+        loadSource(plugin, locator, {
+          offline,
+          signal,
+          getText: (url) => {
+            const request = run(http.getText(url));
+            // Closing the scope rejects even a read the plugin abandoned.
+            // Observe it here and keep the original rejection for callers.
+            void request.catch(() => undefined);
+            return request;
+          },
+        }),
+      catch: (cause) => (cause instanceof Error ? cause.message : "Cannot load registry."),
+    });
+  }).pipe(Effect.scoped);
 
 // Keep the format boundary on the host. A source cannot ask the host to
 // follow extra paths or URLs from untrusted manifest data.

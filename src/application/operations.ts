@@ -4,9 +4,9 @@ import type { Decision } from "@/engine/review.js";
 import type { ProjectContext } from "./context.js";
 import { registryLayer } from "./registry.js";
 import { removalPlanId, trackingPlanId } from "@/planning/approval.js";
-import type { Operation } from "./contract.js";
+import { installationFlags, type Operation } from "./contract.js";
 import { trackingForProject, removalForProject } from "./read.js";
-import { replayInstallation, installationInput, type Resume } from "./replay.js";
+import { replayInstallation, type Resume } from "./replay.js";
 
 // Both the reader and the writer rebuild the same operation. Keep private
 // snapshots, file contents and executable configuration on this side of the API.
@@ -49,16 +49,8 @@ export const planOperation = (
       const planId = trackingPlanId(request, pending);
       return { kind: "track", status: "ready", planId, pending, answers } as const;
     }
-    const input = installationInput(context, request, diff);
-    return yield* Effect.gen(function* () {
-      const result = yield* replayInstallation(request, input, answers, resume);
-      if (result.status === "stale") return result;
-      if (result.status === "needs_decision") return { ...result, request };
-      if (result.status === "unchanged") return { ...result, kind: request.kind };
-      return {
-        ...result,
-        kind: request.kind,
-        planId: result.pending.planId,
-      };
-    }).pipe(Effect.provide(registryLayer(context)));
+    const input = installationFlags(context, request, diff);
+    return yield* replayInstallation(request, input, answers, resume).pipe(
+      Effect.provide(registryLayer(context)),
+    );
   });

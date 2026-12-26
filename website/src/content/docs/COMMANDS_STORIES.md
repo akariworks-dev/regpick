@@ -329,7 +329,9 @@ In JSON previews, inspect `error.details.unverifiedComponents`. A named source i
 
 Regpick 0.94.0 [requires a v5 lockfile](/roadmap/#check-the-lockfile-before-upgrading) for existing projects. Components with the same name from different registries need separate target files. The first entry keeps its key. Later ones may use a suffix like `button#2`.
 
-In Regpick 0.94.0, two entries for the same component in the same registry stop planning. For example, `button` and `button#2` conflict if both name `button` and point to `ui.json` and `./ui.json`. Regpick resolves local paths from the project directory and compares URL strings exactly. Regpick 0.94.0 requires an explicit component `name` in every v5 entry. A storage key such as `button#2` may include a suffix. If the name is missing, preserve the project files and recover the original record from a trusted checkpoint.
+Two entries for the same component in the same registry stop planning. For example, `button` and `button#2` conflict if both name `button` and point to `ui.json` and `./ui.json`. Regpick resolves local paths from the project directory. A directory, its `registry.json` and a file URL for that manifest identify the same registry. The shadcn adapter expands shorthand and supported GitHub links before comparison. Other HTTP URLs and plugin locators keep their original spelling.
+
+Every v5 entry needs an explicit component `name`. A storage key such as `button#2` may include a suffix. If the name is missing, preserve the project files and recover the original record from a trusted checkpoint.
 
 If you see `Duplicate component identity`, save a copy of the project and compare both keys with a known good commit. Check the registry, tracked paths and shared CSS or JSON claims before repairing a merge. The suffix alone cannot tell you which record to keep. Run `regpick status` and `regpick update --diff` after the repair.
 
@@ -790,6 +792,13 @@ Each row below is an independent example for a project with a configured `ui` re
 | Update | `{ kind: "update", components: ["button"], merge: true }` | Reconcile local changes with the registry. Omit the selection to check all installed components. |
 | Track | `{ kind: "track", registry: "ui", components: ["button"], from: "HEAD" }` | Store verified originals and tracking metadata. Preserve the working copy. |
 | Remove | `{ kind: "remove", components: ["button"] }` | Drop the lock records and delete files and CSS declarations marked `delete`. Package declarations remain in place. |
+
+With `project.plan()`, an update with `merge: true` reads verified originals
+and defaults to saving the next originals, just like `update --merge`.
+Pass `saveBase: false` to use existing originals without adding private copies.
+A future merge may then report a missing base. Portable components still
+store required originals in the project. Changing the storage decision
+requires a new approval.
 
 Add, track and remove require explicit component names. Pass an optional
 `registry` on removal to disambiguate a name. Removal checks dependents before

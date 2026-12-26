@@ -32,6 +32,26 @@ export function indexComponents(state: ProjectState, cwd: string) {
   return bySource;
 }
 
+// Keep the first source spelling for loading and diagnostics. Storage keys
+// remain attached to the records so graph roots can be selected by ownership.
+type Entry = [string, InstalledComponent];
+export function groupBySource(entries: Entry[], cwd: string) {
+  const groups = new Map<string, { source: string; entries: Entry[] }>();
+  const unknownOwners = new Set<string>();
+  for (const entry of entries) {
+    const { source, name } = entry[1];
+    if (!source) {
+      unknownOwners.add(name);
+      continue;
+    }
+    const id = registryId(source, cwd);
+    const group = groups.get(id);
+    if (group) group.entries.push(entry);
+    else groups.set(id, { source, entries: [entry] });
+  }
+  return { groups, unknownOwners };
+}
+
 // A name without a source cannot be assigned to any one registry. Keep it
 // visible to inspection, but never silently add a second owner or delete it.
 export function unresolvedOwnership(names: readonly string[]) {

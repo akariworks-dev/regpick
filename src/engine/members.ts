@@ -3,15 +3,10 @@ import {
   cssKey,
   proposedOwners,
   propertyKey,
-  type PropertyResource,
-  type VariableResource,
+  type MemberResource as Member,
 } from "@/domain/resources.js";
 import type { MemberAction } from "@/domain/models/preview.js";
 import { ValidationError } from "@/core/errors.js";
-
-type Member = VariableResource | PropertyResource;
-type Claim = Member["previous"][number];
-const requirement = (claim: Claim) => ("variable" in claim ? claim.variable : claim.property);
 
 // Validate both complete sets before reading a document. A newly proposed
 // owner starts unmanaged, then inherits the decision for the shared member.
@@ -44,19 +39,18 @@ export function inspectMembers<R extends Member>(
     for (const claims of [resource.previous, resource.next]) {
       let conflict = false;
       const owners = new Set<string>();
+      const first = claims[0];
       for (const claim of claims) {
         if (owners.has(claim.owner))
           report(`Duplicate ${label} claim for ${key} in ${claim.owner} (${path}).`);
         owners.add(claim.owner);
-        const first = requirement(claims[0]);
-        const member = requirement(claim);
-        if (onDisagreement && claims === resource.next && member.value !== first.value) {
+        if (onDisagreement && claims === resource.next && claim.value !== first.value) {
           disagreement = true;
           continue;
         }
         if (
-          member.value !== first.value ||
-          (claims === resource.previous && member.managed !== first.managed)
+          claim.value !== first.value ||
+          (claims === resource.previous && claim.managed !== first.managed)
         )
           conflict = true;
       }
@@ -116,27 +110,29 @@ export function resolveMember(
     : { action: "replace", owners, managed: true, content, diff: "- " + raw + "\n+ " + content };
 }
 
-export function incomingContent(resource: Member) {
+function memberContent(resource: Member, side: "previous" | "next") {
   return resource.kind === "css-variable"
-    ? resource.name + ": " + resource.next[0].variable.value + ";"
-    : JSON.stringify(resource.next[0].property.value);
+    ? resource.name + ": " + resource[side][0].value + ";"
+    : JSON.stringify(resource[side][0].value);
 }
+
+export const incomingContent = (resource: Member) => memberContent(resource, "next");
 
 // Editors supply semantic equality and the exact source representation.
 // Only an intact member created by Regpick can be replaced or deleted.
 export function decideMember(
   resource: Member,
   local: Evidence | undefined,
-  render: (value: ReturnType<typeof requirement>["value"]) => string,
 ): MemberDecision | undefined {
   const { previous, next } = resource;
   const owners = proposedOwners(resource);
   const former = new Set(previous.map((c) => c.owner));
   const added = owners.some((owner) => !former.has(owner));
-  const old = previous.length ? requirement(previous[0]) : undefined;
-  const incoming = next.length ? requirement(next[0]) : undefined;
+  const old = previous[0];
+  const incoming = next[0];
   const managed = old?.managed ?? false;
-  const intact = old?.managed && local && local.raw === render(old.value);
+  const intact =
+    old?.managed && local?.matchesOld && local.raw === memberContent(resource, "previous");
   const keep = (action: Retained, owned = managed): MemberDecision => ({
     action,
     owners,
@@ -147,7 +143,7 @@ export function decideMember(
     return keep(managed ? "keep_modified" : "keep_existing", false);
   }
   if (!old && !local) {
-    const content = render(incoming.value);
+    const content = incomingContent(resource);
     return { action: "create", owners, managed: true, content, diff: "+ " + content };
   }
   if (old && old.value === incoming.value && !added) {
@@ -156,7 +152,7 @@ export function decideMember(
   }
   if (local?.matchesNext) return intact ? keep("share") : keep("keep_existing", false);
   if (!intact) return undefined;
-  const content = render(incoming.value);
+  const content = incomingContent(resource);
   return {
     action: "replace",
     owners,

@@ -13,11 +13,44 @@ export function relativeRegistryPath(source: string) {
   return path.win32.isAbsolute(source) ? source : source.replaceAll("\\", "/");
 }
 
-export function registryId(source: string, cwd: string) {
-  return remote.test(source) ? source : path.resolve(cwd, relativeRegistryPath(source));
+export function isLocalSource(source: string) {
+  return source.startsWith("file://") || !remote.test(source);
 }
 
-export function shadcnUrl(source: string) {
+export function localPath(source: string) {
+  return source.startsWith("file://") ? fileURLToPath(source) : relativeRegistryPath(source);
+}
+
+export function builtInRegistryType(source: string) {
+  if (isLocalSource(source)) return source.endsWith(".json") ? "file" : "directory";
+  if (source.startsWith("shadcn://")) return "shadcn-v4";
+  if (source.startsWith("http://") || source.startsWith("https://"))
+    return source.includes("ui.shadcn.com") || (source.includes("/r/") && source.endsWith(".json"))
+      ? "shadcn-v4"
+      : "http";
+}
+
+// Resolve the same manifest for loading and ownership, without I/O.
+// Keep custom plugin locators opaque and never follow registry symlinks.
+export function manifestLocation(source: string) {
+  switch (builtInRegistryType(source)) {
+    case "file":
+      return localPath(source);
+    case "directory":
+      return path.join(localPath(source), "registry.json");
+    case "shadcn-v4":
+      return shadcnUrl(source);
+    default:
+      return source;
+  }
+}
+
+export function registryId(source: string, cwd: string) {
+  const manifest = manifestLocation(source);
+  return isLocalSource(source) ? path.resolve(cwd, manifest) : manifest;
+}
+
+function shadcnUrl(source: string) {
   if (source.startsWith("shadcn://"))
     return "https://ui.shadcn.com/r/" + source.slice("shadcn://".length);
   const url = new URL(source);
@@ -27,18 +60,4 @@ export function shadcnUrl(source: string) {
     return url.toString();
   }
   return source;
-}
-
-// Match both direct adapter sources and the manifest locations saved by the
-// built-in directory, file-URL and shadcn adapters. No registry I/O is needed.
-export function registryFilterIds(source: string, cwd: string) {
-  const ids = new Set([registryId(source, cwd)]);
-  if (source.startsWith("file://")) source = fileURLToPath(source);
-  if (!remote.test(source)) {
-    const file = source.endsWith(".json") ? source : path.join(source, "registry.json");
-    ids.add(registryId(file, cwd));
-  } else if (/^(shadcn|https?):\/\//.test(source)) {
-    ids.add(shadcnUrl(source));
-  }
-  return ids;
 }

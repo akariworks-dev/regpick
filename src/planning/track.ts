@@ -16,7 +16,7 @@ import { loadSelection } from "./selection.js";
 import { planInstallation, prepareChanges } from "./changes.js";
 import { documentView } from "./documents.js";
 import { fileDiff } from "./diff.js";
-import { inspectBases } from "./bases.js";
+import { makeBaseReader, inspectBases } from "./bases.js";
 import { inspectTargets } from "@/adapters/fs/targets.js";
 
 export const planTracking = (intent: TrackIntent, history?: InstallationHistory) =>
@@ -54,6 +54,7 @@ export const planTracking = (intent: TrackIntent, history?: InstallationHistory)
     if ((yield* (yield* ProjectReader).inspectPath(cwd)).resolved !== root)
       return yield* new ValidationError({ message: "Project directory changed while planning." });
     const changes: ComponentChange[] = [];
+    const readBase = yield* makeBaseReader(cwd);
     const components: TrackingResult["components"] = [];
     for (const change of candidates) {
       const { item, previous: existing } = change;
@@ -78,7 +79,7 @@ export const planTracking = (intent: TrackIntent, history?: InstallationHistory)
         files,
         action,
         ...(blockReason && { blockReason }),
-        ...(existing && { existingBases: yield* inspectBases(cwd, existing, flags.bases) }),
+        ...(existing && { existingBases: yield* inspectBases(readBase, existing, flags.bases) }),
         dependencies: item.dependencies ?? [],
         devDependencies: item.devDependencies ?? [],
         registryDependencies: item.registryDependencies ?? [],

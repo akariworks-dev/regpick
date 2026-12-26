@@ -1,3 +1,4 @@
+import * as cacheStore from "@/adapters/cache.js";
 import { useProject } from "../helpers/project.js";
 import { ready } from "../helpers/sdk.js";
 import { Effect } from "effect";
@@ -6,13 +7,19 @@ import { planCliUpdate } from "@/interfaces/cli/update.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 import { ProjectLive } from "@/adapters/projectLayer.js";
 import { registryLayer } from "@/application/registry.js";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, it, expect } from "vitest";
-import { openProject, type UpdatePlan } from "@/config.js";
+import { beforeEach, it, expect, vi } from "vitest";
+import { summarizeUpdate } from "@/review.js";
+import { createRegpick, openProject, type UpdatePlan } from "@/config.js";
 import { openWriter } from "@/write.js";
 import { computeHash } from "@/core/hash.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import {
+  BASE_DIRECTORY,
+  JOURNAL_NAME,
+  LOCKFILE_NAME,
+  PROJECT_LOCK,
+} from "@/domain/models/state.js";
 
 const workspace = useProject();
 const { read, write, cli, command, manifest } = workspace;
@@ -343,25 +350,51 @@ it("binds exact manager arguments, executes once and handles separate package co
   expect(await read("calls")).toBe("second,zod");
 });
 
-it("reports an install failure after committing files and requires recovery before another write", async () => {
-  await write(
-    "regpick.config.mjs",
-    `
-    export default {plugins:[{type: "package-manager", apiVersion: 1, version: "1",name:"broken",
-      detect:()=>true, buildInstallCommands:()=>[{command:process.execPath,args:["-e","process.exit(1)"]}]}]}`,
-  );
-  await manifest({ ...item("card", "new"), dependencies: ["zod"] }, item("other", "next"));
-  const plan = ready(await openProject({ cwd }).plan(request));
-  const writer = openWriter({ cwd });
-  expect(await writer.apply(plan.ref, { project: true, packages: "allow" })).toMatchObject({
-    status: "packages_failed",
-    planId: plan.ref.planId,
-    error: { code: "InstallError" },
-  });
-  expect(await read("card.ts")).toBe("new");
-  expect(JSON.parse(await read(JOURNAL_NAME)).lastCompletedStep).toBe("commit_lockfile");
-  expect(await writer.apply(plan.ref, consent)).toEqual({ status: "recovery_required" });
-});
+it.each(["released", "blocked"])(
+  "reports a package failure after commit when lock release is %s",
+  async (release) => {
+    await write(
+      "regpick.config.mjs",
+      `
+      export default {plugins:[{type:"package-manager", apiVersion:1, version:"1",name:"broken",
+        detect:()=>true, buildInstallCommands:()=>[{command:process.execPath,args:["broken.cjs"]}]}]}`,
+    );
+    await write(
+      "broken.cjs",
+      release === "released"
+        ? "process.exit(1)"
+        : `
+      const fs = require("node:fs");
+      const lock = "${PROJECT_LOCK}";
+      const marker = lock + "/" + fs.readdirSync(lock)[0];
+      fs.unlinkSync(marker);
+      fs.mkdirSync(marker);
+      process.exit(1);
+    `,
+    );
+    await manifest({ ...item("card", "new"), dependencies: ["zod"] }, item("other", "next"));
+    const plan = ready(await openProject({ cwd }).plan(request));
+    const writer = openWriter({ cwd });
+    const result = await writer.apply(plan.ref, { project: true, packages: "allow" });
+    expect(result).toMatchObject({
+      status: "packages_failed",
+      planId: plan.ref.planId,
+      error: { code: "InstallError", message: expect.stringMatching(/^Failed to execute /) },
+    });
+    expect(await read("card.ts")).toBe("new");
+    expect(JSON.parse(await read(JOURNAL_NAME)).lastCompletedStep).toBe("commit_lockfile");
+    if (release === "blocked") {
+      expect(result).toMatchObject({
+        error: { message: expect.stringContaining("Cannot unlock project") },
+      });
+      expect(JSON.stringify(result)).not.toContain(PROJECT_LOCK);
+      expect(await readdir(workspace.file(PROJECT_LOCK))).toHaveLength(1);
+    } else {
+      expect(await workspace.files()).not.toContain(PROJECT_LOCK);
+      expect(await writer.apply(plan.ref, consent)).toEqual({ status: "recovery_required" });
+    }
+  },
+);
 
 it("rejects ambiguous source registrations across inline and module plugins", async () => {
   await write(
@@ -610,4 +643,70 @@ it("binds the ordered plugin configuration across two registries even with ident
   expect(await read("card.ts")).toBe("new");
   expect(await read("other.ts")).toBe("next");
   expect(await project.plan({ kind: "update" })).toMatchObject({ status: "unchanged" });
+});
+
+it("classifies dependency conflicts identically before and after JSON serialization", async () => {
+  await manifest(
+    { ...item("card", "new"), dependencies: ["react@18"] },
+    { ...item("other", "next"), dependencies: ["react@19"] },
+  );
+  const result = await createRegpick({ cwd }).planUpdate({ registry: "registry.json" });
+  expect(result).toMatchObject({
+    status: "error",
+    error: { code: "ValidationError", details: { conflicts: [{ package: "react" }] } },
+  });
+  expect(summarizeUpdate(result).outcome).toBe("dependency_conflict");
+  expect(summarizeUpdate(JSON.parse(JSON.stringify(result)))).toEqual(summarizeUpdate(result));
+});
+
+it("binds an explicit private base opt-out to a reviewed merge", async () => {
+  const original = "first\nmiddle\nlast\n";
+  const incoming = "first\nmiddle\nnew\n";
+  await manifest(item("card", original), item("other", "base"));
+  await command("update", "card", "--yes", "--save-base");
+  await write("card.ts", "local\nmiddle\nlast\n");
+  await manifest(item("card", incoming), item("other", "base"));
+  const project = openProject({ cwd });
+  const update = { kind: "update", components: ["card"], merge: true } as const;
+  const implicit = ready(await project.plan(update));
+  const explicit = ready(await project.plan({ ...update, saveBase: true }));
+  const declined = ready(await project.plan({ ...update, saveBase: false }));
+  expect(implicit.ref.planId).toBe(explicit.ref.planId);
+  expect(declined.ref.planId).not.toBe(explicit.ref.planId);
+  const writer = openWriter({ cwd });
+  expect(await writer.apply({ ...declined.ref, request: explicit.ref.request }, consent)).toEqual({
+    status: "stale",
+  });
+  expect(await read("card.ts")).toBe("local\nmiddle\nlast\n");
+  expect(await writer.apply(declined.ref, consent)).toMatchObject({ status: "applied" });
+  expect(await read("card.ts")).toBe("local\nmiddle\nnew\n");
+  const cache = cacheStore.createProjectCache(cwd);
+  expect(await cache.read("base", computeHash(original))).toBe(original);
+  expect(await cache.read("base", computeHash(incoming))).toBeUndefined();
+});
+
+it("shares the private base reader across registries within one update", async () => {
+  const second = (content: string) => write("second.json", { items: [item("third", content)] });
+  await second("base");
+  await command("add", "second.json", "third", "--yes");
+  await second("next");
+  await write("card.ts", "local");
+  await write("third.ts", "local");
+  const open = vi.spyOn(cacheStore, "createProjectCache");
+  try {
+    const plan = draft(await openProject({ cwd }).plan({ kind: "update", merge: true }));
+    expect(plan.questions.map(({ component }) => component).sort()).toEqual(["card", "third"]);
+    expect(open).toHaveBeenCalledTimes(1);
+  } finally {
+    open.mockRestore();
+  }
+});
+
+it("keeps required portable originals when private storage is declined", async () => {
+  const plan = ready(
+    await openProject({ cwd }).plan({ ...request, portable: true, saveBase: false }),
+  );
+  expect(await openWriter({ cwd }).apply(plan.ref, consent)).toMatchObject({ status: "applied" });
+  expect(await read(path.join(BASE_DIRECTORY, computeHash("new")))).toBe("new");
+  expect(await cacheStore.createProjectCache(cwd).list()).toEqual([]);
 });

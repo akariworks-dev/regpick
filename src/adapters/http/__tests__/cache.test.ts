@@ -1,3 +1,5 @@
+import { Cause, Effect, Exit } from "effect";
+import { createFetchHttp } from "../fetch.js";
 import { copyFile, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -169,3 +171,35 @@ it("replaces a malformed JSON body from an older cache without sending its valid
   expect(await read(true)).toEqual({ items: [] });
   expect(get).toHaveBeenCalledOnce();
 });
+
+it.each(["write", "forget"] as const)(
+  "waits for a pending HTTP cache %s on cancellation",
+  async (method) => {
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const cancel = new AbortController();
+    const events: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      async () => new Response("contents", { status: method === "write" ? 200 : 404 }),
+    );
+    vi.spyOn(cache, method).mockImplementation(async () => {
+      started.resolve();
+      await finish.promise;
+      events.push("settled");
+    });
+    const result = Effect.runPromiseExit(createFetchHttp({ cache }).getText(url), {
+      signal: cancel.signal,
+    }).then((exit) => {
+      events.push("exit");
+      return exit;
+    });
+    await started.promise;
+    cancel.abort();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    finish.resolve();
+    const exit = await result;
+    expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+    expect(events).toEqual(["settled", "exit"]);
+  },
+);

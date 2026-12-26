@@ -1,3 +1,4 @@
+import { registryConcurrency } from "@/core/concurrency.js";
 import { Effect } from "effect";
 import type { Registry, RegistryItem } from "@/domain/models/registry.js";
 import { componentsSource, isQualified, itemPattern, namespaceOf } from "@/domain/namespaces.js";
@@ -74,7 +75,7 @@ export const loadNamespacedRegistry = Effect.fnUntraced(function* (
   while (pending.size) {
     if (pending.size + items.size > 2000)
       return yield* invalid("Registry graph exceeds 2000 items.");
-    const batch = [...pending].slice(0, 8);
+    const batch = pending.values().take(registryConcurrency).toArray();
     const results = yield* Effect.forEach(
       batch,
       Effect.fnUntraced(function* (name: string) {
@@ -92,7 +93,7 @@ export const loadNamespacedRegistry = Effect.fnUntraced(function* (
           };
         });
       }),
-      { concurrency: 8 },
+      { concurrency: registryConcurrency },
     );
     for (const item of results) {
       pending.delete(item.name);

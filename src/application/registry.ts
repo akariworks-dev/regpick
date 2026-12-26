@@ -3,7 +3,7 @@ import { shadcnIntegration } from "@/integrations/shadcn/index.js";
 import { Effect, Layer } from "effect";
 import type { RegistryFlags } from "@/domain/models/intent.js";
 import type { InstallationHistory } from "@/adapters/history.js";
-import { createProjectCache } from "@/adapters/cache.js";
+import { openProjectCache } from "@/adapters/cacheEffect.js";
 import { InputLayer, ProjectInputs } from "@/adapters/fs/snapshot.js";
 import { createFetchHttp } from "@/adapters/http/fetch.js";
 import { ConfigTag } from "@/configuration/port.js";
@@ -20,7 +20,7 @@ export function registryLayer(
     RegistryPort,
     Effect.gen(function* () {
       const http = createFetchHttp(
-        cache || offline ? { cache: createProjectCache(cwd), offline } : undefined,
+        cache || offline ? { cache: yield* openProjectCache(cwd), offline } : undefined,
       );
       const { reader: fs } = yield* ProjectInputs;
       const config = yield* ConfigTag;

@@ -2,7 +2,7 @@ import { isSha256 } from "@/core/digest.js";
 import { ValidationError } from "@/core/errors.js";
 import type { CommandIntent } from "@/domain/models/intent.js";
 import { isQualified } from "@/domain/namespaces.js";
-import { validateUpdateSelection } from "@/domain/selection.js";
+import { savePrivateBases, validateUpdateSelection } from "@/domain/selection.js";
 import {
   componentNames,
   previewOptions,
@@ -81,7 +81,11 @@ export function projectArgs(
   const network = { cache: values.cache, offline: values.offline };
   const preview = {
     ...network,
-    saveBase: values["save-base"] || values.merge || values.portable,
+    saveBase: savePrivateBases({
+      saveBase: values["save-base"],
+      merge: values.merge,
+      portable: values.portable,
+    }),
     portable: values.portable,
     json,
     dryRun: previewOptions[command].some((name) => values[name]) || undefined,

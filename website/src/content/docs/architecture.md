@@ -227,20 +227,23 @@ compiler settings.
 | `src/integrations/shadcn` | Resolve a namespaced graph using project settings, then transform files and CSS variables. |
 | `src/adapters/fs/project.ts` and `src/adapters/history.ts` | Supply live files and the Git overlay. |
 
-Built-in readers compose Effect operations directly. Native references and
-namespaced items each allow up to eight concurrent reads per batch. If one
-request fails, Effect interrupts its siblings. The HTTP client combines the
-individual read's interruption signal with the request timeout. Each Git blob
-read also receives its own signal, so a failed read can cancel the other Git
-processes in that batch while preserving the original error.
+Built-in readers compose Effect operations directly. If one request fails,
+Effect interrupts the other reads in the batch. Each registry HTTP client
+allows eight concurrent requests across JSON, text and plugin reads. A queued
+request can be cancelled before it starts. Its timeout starts when it gets
+a slot. A cached request holds the slot until any pending cache write or
+eviction finishes. Git blob reads have separate signals so a failed read can
+cancel the other Git processes in the batch and preserve the original error.
 
 Local roster reviews run the preview and doctor checks sequentially in the
 same Effect program. They use the same versioned results as the SDK. Interrupting
 a preview stops the review before the next check or checkout.
 
 The CLI, SDK and plugin test helpers run Effect programs at their entry
-points. The source v1 callback `getText` also returns a Promise, so its
-bridge passes the individual load's cancellation signal to the HTTP effect.
+points. Each source v1 load owns a scoped Effect `FiberSet` for its
+`getText` requests. Returning, throwing or cancelling the load interrupts
+outstanding reads and waits for pending cache writes or evictions to settle.
+Calling a retained `getText` callback cannot start another request.
 Plugin code that starts its own requests must honor `context.signal`.
 Interruption cannot undo completed I/O or force third-party code to stop.
 
@@ -251,6 +254,13 @@ an active prompt and gives finalizers time to run. When interruption is the
 only cause of failure, the CLI exits with code 1 and reports `UserCancelled`
 in JSON mode. The SDK uses the same rule for a caller's `AbortSignal`.
 A forced termination such as `SIGKILL` bypasses finalizers.
+
+If an operation and lock release both fail, the diagnostic keeps the
+operation's error code and validation details and includes an unlock warning.
+An interruption followed by a failed unlock reports a `FileSystemError`.
+When a package command fails after commit, the SDK still returns
+`packages_failed` with the approved plan ID. Check the lock and preserve
+the journal and backups before retrying.
 
 The project lock uses `Effect.acquireUseRelease`. An interrupted fiber can
 finish before a Node.js Promise settles. Releasing the lock at that point
@@ -297,6 +307,13 @@ The internal `Resource` union has four cases. Each records previous and
 proposed requirements with stable lockfile keys, including keys such as
 `button#2` when two registries supply the same name. The index is derived
 in memory. The lockfile remains the only persisted ownership record.
+
+Each claim copies the scalar evidence needed for planning. Files carry
+the recorded hash. CSS and JSON members share a value and a management
+flag. CSS also records the source for access checks. Package claims retain
+the dependency section, component, source and version requirement. Later
+edits to the input records cannot grant deletion rights through an existing
+index. Extension fields stay on the lockfile records.
 
 | Resource | Identity | Decision |
 | --- | --- | --- |
@@ -648,6 +665,12 @@ any file that appeared after the prompt. Settings edits use the same writer.
 
 The CLI adds a prompt service to the shared project layer. Each operation
 loads its own registry and configuration services when it needs them.
+
+Merge, tracking and inspection each resolve the private cache location
+on the first private base read and reuse it across files and components.
+Every read verifies the current content against the tracked hash. Portable
+reads use the project store exclusively. A later operation resolves its
+own cache location, including any change to `REGPICK_CACHE_DIR`.
 
 | Command | Additional work |
 | --- | --- |
@@ -1014,6 +1037,15 @@ on the filesystem and file sizes. They do not measure network or write speed.
 The planner indexes installed components by normalized registry source and
 name. It keeps the original storage key for updates and the previous record
 for previews, avoiding repeated scans of the full lockfile.
+
+Registry filters, ownership checks and dependency traversal use the same
+manifest location as the built-in reader. A directory, its `registry.json`
+and a file URL for that manifest identify one local registry. The shadcn
+adapter also resolves its shorthand and supported GitHub links to their
+download URLs. Plain HTTP URLs and plugin locators retain their own identity.
+These checks require no registry access and do not follow registry symlinks.
+Two lockfile keys for the same source and name block planning before any
+component is selected.
 
 The planner records the storage keys of the components it changes, including
 components without files. Dependency validation starts at these keys and

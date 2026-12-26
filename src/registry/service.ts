@@ -1,11 +1,12 @@
+import { registryConcurrency } from "@/core/concurrency.js";
 import { RegistryError } from "../core/errors.js";
 import path from "node:path";
 import { itemReference, normalizeItem } from "../domain/registryModel.js";
-import { relativeRegistryPath } from "../domain/registrySource.js";
+import { isLocalSource, localPath, relativeRegistryPath } from "../domain/registrySource.js";
 import type { ResourceDefinition } from "../sdk/extensions.js";
 import { Effect } from "effect";
 import { createResourceResolver } from "./resources.js";
-import { registryReader, isLocalSource, localPath, type SourceOptions } from "./read.js";
+import { registryReader, type SourceOptions } from "./read.js";
 import {
   RegistryPort,
   type RegistryContext,
@@ -71,7 +72,7 @@ export const createRegistryService = (
             nested.meta,
           );
         }),
-        { concurrency: 8 },
+        { concurrency: registryConcurrency },
       ).pipe(
         Effect.mapError(
           (error) =>

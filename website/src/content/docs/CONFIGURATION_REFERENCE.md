@@ -209,7 +209,10 @@ export default defineConfig({
 Choose distinct extension names and lowercase schemes. A duplicate scheme
 fails configuration. Built-in schemes are reserved. Sources also receive
 `signal` and `offline`. The host's `getText` follows its cache and offline
-settings. Node.js plugins have the permissions of the process, so only run
+settings. Each registry client runs up to eight host requests at once.
+Await the reads you need inside `load`. When the load ends, Regpick
+cancels outstanding host requests and later calls to that `getText` reject.
+Node.js plugins have the permissions of the process, so only run
 trusted code even in offline mode.
 
 Transforms receive the component name, relative destination and current text.

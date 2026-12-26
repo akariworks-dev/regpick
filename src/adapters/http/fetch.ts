@@ -1,4 +1,6 @@
-import { Effect } from "effect";
+import { registryConcurrency } from "@/core/concurrency.js";
+import { projectMutation } from "../mutation.js";
+import { Effect, Semaphore } from "effect";
 import { NetworkError } from "@/core/errors.js";
 import { parseJsonText } from "@/core/text.js";
 import { readRegistryBody } from "./body.js";
@@ -7,13 +9,18 @@ import { readCached } from "./cache.js";
 import type { HttpPort } from "./port.js";
 
 export function createFetchHttp(options?: { cache: ProjectCache; offline?: boolean }): HttpPort {
+  // Plugin calls can bypass the registry reader's batched traversal.
+  const requests = Semaphore.makeUnsafe(registryConcurrency);
   function request<T>(
     url: string,
     timeoutMs: number,
     kind: "JSON" | "text",
     decode: (body: string) => T,
   ) {
-    return Effect.tryPromise({
+    // A cached GET can publish or evict an entry. Forward cancellation to
+    // fetch and wait for any filesystem operation already in flight.
+    const run = options ? projectMutation : Effect.tryPromise;
+    return run({
       try: async (interrupted) => {
         const signal = AbortSignal.any([interrupted, AbortSignal.timeout(timeoutMs)]);
         if (options) return readCached(options.cache, url, signal, !!options.offline, decode);
@@ -25,7 +32,7 @@ export function createFetchHttp(options?: { cache: ProjectCache; offline?: boole
           message: `Failed to fetch ${kind} from: ${url}${cause instanceof Error ? ". " + cause.message : ""}`,
           cause,
         }),
-    });
+    }).pipe(requests.withPermit);
   }
 
   return {

@@ -3,7 +3,14 @@ import { expect, expectTypeOf, it } from "vitest";
 import type { RegpickResult } from "@/config.js";
 import type { CommandResult } from "@/domain/models/results.js";
 import { resultSchema, validResult } from "@/__tests__/helpers/jsonResult.js";
-import { appError, appErrorKinds, toAppError, type AppErrorKind } from "@/core/errors.js";
+import { failureResult } from "@/application/result.js";
+import {
+  ValidationError,
+  appError,
+  appErrorKinds,
+  toAppError,
+  type AppErrorKind,
+} from "@/core/errors.js";
 import { createResultJsonSchema, createResultTypes } from "../resultSchema.js";
 
 it("publishes the schema generated from every result model and known error code", () => {
@@ -96,4 +103,19 @@ it("limits errors to recognized codes and structured details", () => {
   expect(validResult(error({ code: "Unknown" }))).toBe(false);
   expect(validResult(error({ cause: "stack" }))).toBe(false);
   expect(validResult(error({ details: { conflicts: ["react"] } }))).toBe(false);
+});
+
+it("only exposes schema fields from validation details", () => {
+  const dependent = { name: "card", source: null, dependency: "button" };
+  const failure = (dependents: unknown[]) =>
+    failureResult(
+      new ValidationError({
+        message: "In use",
+        details: { dependents },
+      }),
+    );
+  expect(failure([{ ...dependent, extra: "private" }]).error.details).toStrictEqual({
+    dependents: [dependent],
+  });
+  expect(failure([1]).error).not.toHaveProperty("details");
 });

@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { unresolvedOwnership } from "./componentIndex.js";
+import { groupBySource, unresolvedOwnership } from "./componentIndex.js";
 import { ValidationError } from "@/core/errors.js";
 import type { UpdateIntent } from "@/domain/models/intent.js";
 import type { InstalledComponent, ProjectState } from "@/domain/models/state.js";
@@ -9,7 +9,7 @@ import {
   isQualified,
   namespacePattern,
 } from "./namespaces.js";
-import { registryFilterIds, registryId, resolveRegistrySource } from "./registrySource.js";
+import { registryId, resolveRegistrySource } from "./registrySource.js";
 
 // Scope the root selection before contacting any registry. Keep the full
 // lockfile for dependency checks, ownership checks and the eventual commit.
@@ -27,14 +27,14 @@ export const selectInstalled = (
         ? registry
         : undefined;
     if (registry) {
-      const ids = yield* Effect.try({
-        try: () => registryFilterIds(resolveRegistrySource(registry, sources), cwd),
+      const id = yield* Effect.try({
+        try: () => registryId(resolveRegistrySource(registry, sources), cwd),
         catch: () => new ValidationError({ message: `Invalid registry: ${registry}.` }),
       });
       entries = entries.filter(([, record]) =>
         scope
           ? record.source === componentsSource && record.name.startsWith(registry + "/")
-          : record.source && ids.has(registryId(record.source, cwd)),
+          : record.source && registryId(record.source, cwd) === id,
       );
       if (!entries.length)
         return yield* new ValidationError({
@@ -101,23 +101,8 @@ export const selectUpdateRoots = (
 ) =>
   Effect.gen(function* () {
     const selected = yield* selectInstalled(lockfile, flags, sources);
-    return groupBySource({ ...lockfile, components: Object.fromEntries(selected) }, flags.cwd);
+    return groupBySource(selected, flags.cwd).groups;
   });
-
-export function groupBySource(lockfile: ProjectState, cwd: string): Map<string, string[]> {
-  const groups = new Map<string, string[]>();
-  const sources = new Map<string, string>();
-  for (const [name, { source }] of Object.entries(lockfile.components)) {
-    if (!source) continue;
-    const identity = registryId(source, cwd);
-    const first = sources.get(identity) ?? source;
-    sources.set(identity, first);
-    const names = groups.get(first) ?? [];
-    names.push(name);
-    groups.set(first, names);
-  }
-  return groups;
-}
 
 export function hasFileChanges(
   stored: InstalledComponent,
