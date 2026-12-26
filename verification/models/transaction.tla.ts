@@ -1,6 +1,6 @@
 import { transactionState, type TransactionStep } from "../../src/domain/transaction.js";
 
-// Two replacements and one new file. Every action boundary is a possible crash,
+// Two replacements and two new files. Every action boundary is a possible crash,
 // including the gap between publishing new bytes and advancing the journal.
 let phase: "idle" | "writing" | "interrupted" | "recovering" | "done" | "blocked" = "idle";
 let lastCompletedStep: TransactionStep = "write_journal";
@@ -8,6 +8,7 @@ let installDependencies = false;
 let replaced = false;
 let secondReplaced = false;
 let created = false;
+let secondCreated = false;
 let published = false;
 let installed = false;
 let warned = false;
@@ -25,6 +26,7 @@ export function advance() {
     if (!replaced) replaced = true;
     else if (!secondReplaced) secondReplaced = true;
     else if (!created) created = true;
+    else if (!secondCreated) secondCreated = true;
     else lastCompletedStep = next;
   } else if (next === "commit_lockfile") {
     if (!published) published = true;
@@ -55,6 +57,7 @@ export function recover() {
     if (replaced) replaced = false;
     else if (secondReplaced) secondReplaced = false;
     else if (created) created = false;
+    else if (secondCreated) secondCreated = false;
     else if (recover === "rollback_full" && published) published = false;
     else phase = "done";
   } else {
@@ -74,10 +77,11 @@ export const consistentRecovery = () =>
     (replaced === committed() &&
       secondReplaced === committed() &&
       created === committed() &&
+      secondCreated === committed() &&
       published === committed()));
 
 export const committedBytesSurvive = () =>
-  !committed() || (replaced && secondReplaced && created && published);
+  !committed() || (replaced && secondReplaced && created && secondCreated && published);
 
 export const dependenciesAfterCommit = () => !installed || (committed() && installDependencies);
 
