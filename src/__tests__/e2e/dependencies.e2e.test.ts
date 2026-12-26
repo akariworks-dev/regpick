@@ -107,6 +107,22 @@ describe("package manager integration", () => {
     expect(await project.files()).toEqual(["package.json", "registry.json", "regpick.config.mjs"]);
   });
 
+  it("blocks registry writes to package files with --no-install before applying any source", async () => {
+    for (const target of ["package.json", "app/yarn.lock", "node_modules/lib/index.js"]) {
+      await project.manifest({
+        name: "button",
+        files: [
+          { path: "button.ts", content: "generated" },
+          { path: "extra", target, content: "{}" },
+        ],
+      });
+      await expect(run("add", "registry.json", "button", "--yes", "--no-install")).rejects.toThrow(
+        /Cannot write package files with --no-install/,
+      );
+    }
+    expect(await project.files()).toEqual(["registry.json"]);
+  });
+
   it("rejects command-line options in registry dependencies before writing", async () => {
     await registry(["react"], ["--help"]);
     for (const flags of [["--dry-run"], ["--offline"], []])
@@ -131,7 +147,7 @@ describe("package manager integration", () => {
     );
     await write("regpick.config.mjs", 'export default {install:{packageManager:"not-installed"}}');
     const before = await project.files();
-    for (const flag of ["--dry-run", "--overwrite"]) {
+    for (const flag of ["--dry-run", "--overwrite", "--no-install"]) {
       const { exitCode, stderr } = await execa(
         "node",
         [cli, "add", "registry.json", "button", "--yes", flag],

@@ -1,19 +1,50 @@
 import { Array as Arr, Effect } from "effect";
+import type { AddFlags } from "@/domain/models/intent.js";
 import type { DependencyPlan } from "@/domain/models/plan.js";
 import path from "node:path";
+import { ValidationError } from "@/core/errors.js";
+import type { TargetOperation } from "@/engine/operationPlan.js";
+import { ProjectReader } from "@/adapters/fs/port.js";
 import { ProjectInputs } from "@/adapters/fs/snapshot.js";
 import { resolvePackageManager } from "@/adapters/packageManagers/resolver.js";
 import { builtIns, planInstallCommands } from "@/adapters/packageManagers/strategy.js";
 import { ConfigTag } from "@/configuration/port.js";
 
+// A registry can also target a manifest or lockfile as a regular source file.
+const packagePaths = new Set([
+  "node_modules",
+  "package.json",
+  "npm-shrinkwrap.json",
+  ...builtIns.flatMap((manager) => manager.lockfiles),
+]);
+const isPackagePath = (file: string) =>
+  file
+    .toLowerCase()
+    .split(/[\\/]/)
+    .some((part) => packagePaths.has(part));
+
+export const checkPackageTargets = Effect.fnUntraced(function* (
+  cwd: string,
+  targets: readonly TargetOperation[],
+) {
+  const { resolved: root } = yield* (yield* ProjectReader).inspectPath(cwd);
+  for (const target of targets) {
+    if (target.kind !== "write") continue;
+    if (isPackagePath(target.path) || isPackagePath(path.relative(root, target.before.resolved)))
+      return yield* new ValidationError({
+        message: "Cannot write package files with --no-install: " + target.path,
+      });
+  }
+});
+
 // Materialize commands once. The writer uses the same arguments that were
 // fingerprinted, even for custom managers with non-deterministic callbacks.
 export const preparePackages = (
   plan: DependencyPlan,
-  options: { cwd: string; offline?: boolean },
+  options: Pick<AddFlags, "cwd" | "offline" | "noInstall">,
 ) =>
   Effect.gen(function* () {
-    if (!plan.dependencies.length && !plan.devDependencies.length)
+    if (options.noInstall || (!plan.dependencies.length && !plan.devDependencies.length))
       return { kind: "none", commands: [] } as const;
     const { reader: fs } = yield* ProjectInputs;
     // Lockfiles affect both manager selection and the package operation.

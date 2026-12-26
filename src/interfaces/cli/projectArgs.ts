@@ -81,6 +81,7 @@ export function projectArgs(
   const network = { cache: values.cache, offline: values.offline };
   const preview = {
     ...network,
+    noInstall: values["no-install"],
     saveBase: savePrivateBases({
       saveBase: values["save-base"],
       merge: values.merge,

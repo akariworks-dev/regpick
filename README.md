@@ -9,8 +9,12 @@ Customize a component, preview the next upstream update and choose which edits t
 
 ## Installation
 
-Use Node.js 22.13.0 or newer. From a project with a `package.json`, install
-[Regpick from npm](https://www.npmjs.com/package/regpick) as a development dependency.
+Use Node.js 22.13.0 or newer. To try [Regpick from npm](https://www.npmjs.com/package/regpick)
+without adding it to your project, use `npx regpick@latest`. npm downloads
+the CLI and its dependencies to its own cache on first use.
+
+To pin the CLI as a development dependency, run the following in a project
+with a `package.json`.
 
 ```bash
 npm install --save-dev --save-exact regpick@latest
@@ -32,7 +36,7 @@ and backups before retrying.
 Try a complete update without changing your project or connecting to a registry.
 
 ```bash
-npx regpick demo
+npx regpick@latest demo
 ```
 
 The demo edits a greeting in a temporary project. It merges a punctuation change,
@@ -42,32 +46,39 @@ the component preserves your work. It then deletes the temporary project.
 ### Install a component
 
 Download `demo.json` from the [sample registry walkthrough](https://akariworks.dev/regpick/getting-started/#want-the-button-from-the-demo)
-and save it next to `package.json`. List the available components and preview
-the files and dependencies that the button would add.
+and save it one directory above your project as `../demo.json`. Keep that file
+available for updates. You can also use a registry URL. From your project,
+list the available components and preview the button.
 
 ```bash
-npx regpick list ./demo.json
-npx regpick preview add ./demo.json button --diff
+npx regpick@latest list ../demo.json
+npx regpick@latest preview add ../demo.json button --diff
 ```
 
-If the preview looks right, install the button and save its original source
-for future merges.
+In a React TypeScript project with `react` and `@types/react` already declared,
+run this command in a terminal and confirm the file preview.
 
 ```bash
-npx regpick add ./demo.json button --save-base
+npx regpick@latest add ../demo.json button
 ```
 
-Commit `regpick.lock.json` with the component. The original source stays in
-your local cache. For a shared project, see [sharing merge bases](https://github.com/akariworks-dev/regpick/blob/main/website/CLI.md#share-merge-bases-with-a-team).
+With the default paths, commit these two files.
+
+- `src/components/ui/button.tsx` contains the component.
+- `regpick.lock.json` records its source, file hash and package requirements.
+
+No Regpick configuration is required. If packages are missing, Regpick asks
+before installing them. Interactive `add` saves a private original in your local
+cache for future merges. For a shared project, see [sharing merge bases](https://github.com/akariworks-dev/regpick/blob/main/website/CLI.md#share-merge-bases-with-a-team).
 
 ### Review an update
 
 In `src/components/ui/button.tsx`, change `px-3` to `px-5`. Follow the
 [update walkthrough](https://akariworks.dev/regpick/getting-started/#review-updates)
-to replace `demo.json` with the height update. Preview the merge without writing files.
+to replace `../demo.json` with the height update. Preview the merge without writing files.
 
 ```bash
-npx regpick update button --merge --diff
+npx regpick@latest update button --merge --diff
 ```
 
 The diff should show `minHeight` changing from 40 to 44 while keeping `px-5`.
@@ -80,6 +91,9 @@ Try the padding update from the same walkthrough to see a conflict. Run
   of a [customized shadcn component](https://akariworks.dev/regpick/preview/#track-interactively).
 - **Registry authors.** Run `npx regpick create` to start a
   [registry or plugin](https://akariworks.dev/regpick/commands_stories/#create-a-registry-or-plugin).
+- **Scripts.** On `add` and `update`, `--yes` approves package installs. Use
+  `--yes --no-install` to manage packages yourself. Add `--save-base` to keep
+  private originals. [Check what gets written](https://github.com/akariworks-dev/regpick/blob/main/website/CLI.md#manage-package-dependencies-yourself).
 - **CI.** Use `npx regpick update --check --json` to distinguish available
   updates from errors. Check the reported scope. An empty project can pass
   without checking any components.

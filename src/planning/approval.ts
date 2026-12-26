@@ -142,6 +142,7 @@ export const installationPlanId = (
         merge: !!flags.merge,
         overwrite: !!flags.overwrite,
         portable: !!flags.portable,
+        ...(flags.noInstall && { noInstall: true }),
         registry: operation.kind === "add" ? operation.registry : (flags.registry ?? null),
         components: [...(flags.components ?? [])].sort(),
         exclude: [...(flags.exclude ?? [])].sort(),

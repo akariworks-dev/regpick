@@ -164,6 +164,8 @@ const options: Record<OptionName, string> = {
   portable:
     "--portable             Save verified registry originals in .regpick/bases for the team",
   "http-only": "--http-only            Clear HTTP responses and keep private originals",
+  "no-install":
+    "--no-install           Skip package installs even with --yes. Allow online registries.",
   "no-save-base": "--no-save-base         Skip automatic private originals on interactive add",
   "save-base": "--save-base            Store registry files for future merges",
   "max-rows": "--max-rows=<n>         Limit Markdown rows, showing problems first",
@@ -244,6 +246,7 @@ First time here?
 New component from a local registry
   regpick list ./registry.json
   regpick preview add ./registry.json button --diff
+  regpick add ./registry.json button
   Replace button with a name from the list. Configuration is optional.
 
 Existing shadcn component
@@ -271,7 +274,8 @@ Shell completion
 
 After review, use regpick help <command> for write options.
 For example, regpick add ./registry.json button --save-base installs
-the component and saves the original for future merges.`;
+the component and saves the original for future merges.
+On add and update, --yes approves package installs unless you pass --no-install.`;
   if (command === "preview")
     return `Usage: regpick preview <add|track|update|remove> [arguments] [options]
 

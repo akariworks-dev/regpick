@@ -16,6 +16,7 @@ export type RegistryFlags = {
 export type AddFlags = PlanFlags &
   RegistryFlags & {
     yes?: boolean;
+    noInstall?: boolean;
     overwrite?: boolean;
     saveBase?: boolean;
     autoBase?: boolean;
