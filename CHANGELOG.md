@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.94.0](https://github.com/akariworks-dev/regpick/compare/v0.93.0...v0.94.0) (2026-12-26)
+
+### Features
+
+* **planning:** unify reviewed operations and resolve CSS and JSON conflicts in the SDK ([d43f835](https://github.com/akariworks-dev/regpick/commit/d43f8358f778dd0e4f3ed56613e193c7d29c93b7))
+
+### Documentation
+
+* update installation and recovery guidance for Regpick 0.93.0 ([fa77bb4](https://github.com/akariworks-dev/regpick/commit/fa77bb44f8d650d77ccc7036c73344737c5a01cf))
+
 ## [0.93.0](https://github.com/akariworks-dev/regpick/compare/v0.92.2...v0.93.0) (2026-12-21)
 
 ### Features
