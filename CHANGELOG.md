@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.95.0](https://github.com/akariworks-dev/regpick/compare/v0.94.1...v0.95.0) (2026-12-26)
+
+### Features
+
+* skip package installation when adding or updating components ([7b45328](https://github.com/akariworks-dev/regpick/commit/7b4532866a991c270cf521a8fb82ebdc5b62923a))
+
+### Documentation
+
+* keep interactive add simple and explain package controls for scripts ([19c4eba](https://github.com/akariworks-dev/regpick/commit/19c4eba64685da947a9ebefc6b7a4c6ccc650c32))
+* update the installation and recovery guides for Regpick 0.94.1 ([30f7a82](https://github.com/akariworks-dev/regpick/commit/30f7a82ee91ca82b5900a1b9f86b1e3c3331b544))
+
 ## [0.94.1](https://github.com/akariworks-dev/regpick/compare/v0.94.0...v0.94.1) (2026-12-26)
 
 ### Bug Fixes
