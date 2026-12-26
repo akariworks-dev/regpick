@@ -3,7 +3,7 @@ title: Road to 1.0
 description: How Regpick will evaluate API stability, migration safety and documentation before 1.0.
 ---
 
-[Regpick 0.94.1](/changelog/) includes a [production rollout guide](/production/) and checks for lockfile migrations and application readiness. Each stage has a concrete check to complete before the next release. Dates and version numbers for intermediate releases are open.
+[Regpick 0.95.0](/changelog/) includes a [production rollout guide](/production/) and checks for lockfile migrations and application readiness. Each stage has a concrete check to complete before the next release. Dates and version numbers for intermediate releases are open.
 
 ## Review foundations before freezing contracts
 
@@ -38,9 +38,9 @@ The following scope is proposed for 1.x. Regpick is still on 0.x. Experimental i
 
 **Proposed deprecation policy for 1.x** — Announce a replacement in the changelog and mark deprecated TypeScript declarations with `@deprecated`. Keep the old form working through the rest of the major version. Document the migration before removing it in a new major. A breaking change to default JSON results also requires a new schema version. Diagnostics must keep JSON stdout machine-readable.
 
-### Compatibility audit for 0.94.1
+### Compatibility audit for 0.95.0
 
-Regpick 0.94.1 exposes 24 JavaScript values and 69 type-only exports across four import paths. Review the [plugin migration](/configuration_reference/#migrate-unversioned-plugins) before upgrading.
+Regpick 0.95.0 exposes 24 JavaScript values and 69 type-only exports across four import paths. Review the [plugin migration](/configuration_reference/#migrate-unversioned-plugins) before upgrading.
 
 | Import | Values / types | Decision |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ The packed consumer test compares three exports of the same current candidate. O
 
 ### Plugin compatibility before 1.0
 
-Regpick 0.94.1 requires versioned plugins and direct module exports.
+Regpick 0.95.0 requires versioned plugins and direct module exports.
 [Follow the migration guide](/configuration_reference/#migrate-unversioned-plugins)
 before loading a project with these hooks. Compatibility tests below exercise
 versioned sources, file transforms and resource definitions.
@@ -84,7 +84,7 @@ The package suite also compares runtime exports with declarations. The consumer 
 
 ## Verify upgrades and recovery
 
-Regpick 0.94.1 reads and writes only v5. The CLI rejects v1–v4
+Regpick 0.95.0 reads and writes only v5. The CLI rejects v1–v4
 and unknown versions before applying changes. A journal that embeds a
 retired lockfile also stops recovery. Run `npm test -- src/__tests__/e2e/upgrade.e2e.test.ts`
 to check rejection, local edits, dependency identity and interrupted v5 updates.
@@ -117,11 +117,11 @@ and local edits before using this build. Never rely on preview flags in 0.22.0.
 
 ### Review the lockfile diff
 
-Regpick 0.94.1 requires v5 for every resource combination.
+Regpick 0.95.0 requires v5 for every resource combination.
 [Check the format](#check-the-lockfile-before-upgrading) before switching versions.
 Previews leave the lockfile untouched.
 
-Regpick 0.94.1 requires valid UTF-8 and unique JSON keys in lockfiles, journals and lockfile backups. A repeated key can hide an earlier file hash or ownership record. If you see `Duplicate JSON property`, preserve the original bytes before opening the file in a formatter. Compare the raw text with a verified checkpoint. For an interrupted operation, keep the journal and backups together and follow the [recovery guidance](/architecture/#recovery-limits).
+Regpick 0.95.0 requires valid UTF-8 and unique JSON keys in lockfiles, journals and lockfile backups. A repeated key can hide an earlier file hash or ownership record. If you see `Duplicate JSON property`, preserve the original bytes before opening the file in a formatter. Compare the raw text with a verified checkpoint. For an interrupted operation, keep the journal and backups together and follow the [recovery guidance](/architecture/#recovery-limits).
 
 `add`, `update`, `track` and `remove` always write v5. Check the records when removing an owner. The released claim should disappear and other owners should retain their records. Never edit the version number to force an older CLI to accept a newer file.
 

@@ -3,8 +3,8 @@ title: Commands
 description: Find the Regpick command you need, preview changes and check what each flag does.
 ---
 
-:::caution[Use Regpick 0.94.1 for previews]
-[Install it locally](/getting-started/) first. Version 0.22.0 can ignore `--dry-run` and `--diff` and still write files.
+:::caution[Use Regpick 0.95.0 for previews]
+[Use a pinned version with npx or install it locally](/getting-started/). Version 0.22.0 can ignore `--dry-run` and `--diff` and still write files.
 :::
 
 Run `npx regpick --version` to check your local installation. Use `npx regpick track --help` or `npx regpick update --help` for command-specific examples. The [shadcn guide](/preview/) covers tracking, portable originals, approved plans and release candidates.
@@ -127,7 +127,7 @@ Install the button, or leave out `button` to choose in the terminal.
 npx regpick add ./demo.json button
 ```
 
-Regpick copies the source and any required components, rewrites imports, runs transforms and records the result in `regpick.lock.json`. It installs npm packages you approve.
+Regpick copies the source and any required components, rewrites imports, runs transforms and records the result in `regpick.lock.json`. It installs npm packages you approve. To handle those yourself, [skip package installation](#manage-packages-yourself).
 
 By default, you can skip or replace existing files one at a time or apply a choice to all remaining conflicts. With the default policy, **`add --yes` stops before writing files if it finds a conflict.** See [unattended installs](/how_to/#install-selected-components-in-ci) and [overwrite settings](/configuration_reference/#installation).
 
@@ -189,7 +189,7 @@ Missing or invalid CI summaries produce a diagnostic on stderr with the row numb
 
 `update --check` returns 1 for a pending update, including a clean merge. Read the file actions to distinguish a proposal from a conflict. With `--json`, `scope.components` and `scope.registries` count the components and registries compared, including selected dependencies. Each shadcn namespace counts separately. An empty selection gives no coverage.
 
-Run `npx regpick doctor` to check the local project even when the registry has no changes. Add [`--bases`](/preview/#check-merge-bases-in-another-checkout) to see which originals are available in this checkout and in Git HEAD. The [CI examples](https://github.com/akariworks-dev/regpick/tree/v0.94.1/examples/ci) require both checks. For an unpublished candidate, [compare external revisions](/preview/#compare-external-revisions) even when every project is current.
+Run `npx regpick doctor` to check the local project even when the registry has no changes. Add [`--bases`](/preview/#check-merge-bases-in-another-checkout) to see which originals are available in this checkout and in Git HEAD. The [CI examples](https://github.com/akariworks-dev/regpick/tree/v0.95.0/examples/ci) require both checks. For an unpublished candidate, [compare external revisions](/preview/#compare-external-revisions) even when every project is current.
 
 <details>
 <summary>Explain the origin of an update</summary>
@@ -263,7 +263,7 @@ When both copies changed, choose what happens before Regpick writes any files or
 
 A new target you keep stays untracked. Use `add --overwrite` to track it later. Tracked edits still show as modified in `status`. Regpick asks again when the registry file changes.
 
-In scripts, select names or use `--all` or `--yes`. Use `--yes` to approve new packages. Unresolved file conflicts block the update unless you explicitly pass `--overwrite`, which replaces local file changes. Missing components and unreachable registries stop the update before writes.
+In scripts, select names or use `--all` or `--yes`. Use `--yes` to approve new packages or `--yes --no-install` to manage them yourself. Unresolved file conflicts block the update unless you explicitly pass `--overwrite`, which replaces local file changes. Missing components and unreachable registries stop the update before writes.
 
 ### Merge local edits
 
@@ -312,7 +312,7 @@ Updates include required components, even through unchanged ones. Repeat `--excl
 
 ### Verify a dependency kept by an exclusion
 
-In Regpick 0.94.1, a changed component can use an installed dependency only if Regpick can follow its recorded requirements. An explicit `registryDependencies: []` confirms that the component needs no other registry items. An omitted list leaves that question open, even in a v5 lockfile.
+In Regpick 0.95.0, a changed component can use an installed dependency only if Regpick can follow its recorded requirements. An explicit `registryDependencies: []` confirms that the component needs no other registry items. An omitted list leaves that question open, even in a v5 lockfile.
 
 Suppose `button` needs `label`, and the installed `label` needs `text`. You want to keep your current `label`. If the lockfile has no dependency list for `text`, the first preview below stops before writing anything.
 
@@ -327,7 +327,7 @@ In JSON previews, inspect `error.details.unverifiedComponents`. A named source i
 
 ### Older lockfiles and duplicate names
 
-Regpick 0.94.1 [requires a v5 lockfile](/roadmap/#check-the-lockfile-before-upgrading) for existing projects. Components with the same name from different registries need separate target files. The first entry keeps its key. Later ones may use a suffix like `button#2`.
+Regpick 0.95.0 [requires a v5 lockfile](/roadmap/#check-the-lockfile-before-upgrading) for existing projects. Components with the same name from different registries need separate target files. The first entry keeps its key. Later ones may use a suffix like `button#2`.
 
 Two entries for the same component in the same registry stop planning. For example, `button` and `button#2` conflict if both name `button` and point to `ui.json` and `./ui.json`. Regpick resolves local paths from the project directory. A directory, its `registry.json` and a file URL for that manifest identify the same registry. The shadcn adapter expands shorthand and supported GitHub links before comparison. Other HTTP URLs and plugin locators keep their original spelling.
 
@@ -339,7 +339,7 @@ The first update may record missing dependency information even when files haven
 
 ### Check proposed TypeScript changes
 
-Regpick 0.47.0 and later can check changes directly. For earlier releases, use the [standalone CI script](https://github.com/akariworks-dev/regpick/tree/v0.94.1/examples/ci#check-proposed-typescript-in-memory).
+Regpick 0.47.0 and later can check changes directly. For earlier releases, use the [standalone CI script](https://github.com/akariworks-dev/regpick/tree/v0.95.0/examples/ci#check-proposed-typescript-in-memory).
 
 ```bash frame=none wrap
 npx regpick add ./catalog button --typecheck
@@ -348,7 +348,7 @@ npx regpick update --merge --typecheck --tsconfig tsconfig.app.json --json
 
 Use this option only in trusted projects. It loads the project's installed TypeScript and checks existing callers against the planned files in memory, including merged edits. It always previews, even with `--yes`. The default is `tsconfig.json`. Choose one project-relative config without project references.
 
-Read `typecheck.status` in JSON. Both `failed` (compiler diagnostics) and `incomplete` (for example, conflicts or pending package installs) exit 1. A clean check reports `passed`. When tracked components are already current, `no_changes` means compilation was skipped. Use the result schema shipped with 0.94.1 for these previews. Existing errors count. CSS is ignored. Run the application build and tests separately.
+Read `typecheck.status` in JSON. Both `failed` (compiler diagnostics) and `incomplete` (for example, conflicts or pending package installs) exit 1. A clean check reports `passed`. When tracked components are already current, `no_changes` means compilation was skipped. Use the result schema shipped with 0.95.0 for these previews. Existing errors count. CSS is ignored. Run the application build and tests separately.
 
 ## Shared CSS variables
 
@@ -586,6 +586,22 @@ npx regpick list ui
 
 `registry list` shows aliases. `list ui` loads the registry and lists its components.
 See [editable settings and file formats](/configuration_reference/#manage-settings-from-the-terminal) before changing an existing configuration.
+
+## Manage packages yourself
+
+Use `--no-install` on `add` or `update` to download components without running a package manager in the project. You can use a registry URL or a local file like <a href="/demo.json" download>demo.json</a>.
+
+```bash frame=none wrap
+npx --yes regpick@0.95.0 preview add ./demo.json button --no-install --diff
+npx --yes regpick@0.95.0 add ./demo.json button --no-install --save-base --yes
+npx --yes regpick@0.95.0 doctor
+```
+
+The first `--yes` lets npm fetch the CLI. The last `--yes` approves the Regpick operation. Put `--no-install` after `add` or `update`. If a preview used `--no-install`, repeat it when applying the update with `--expect-plan`.
+
+- Review the files and package requirements first. The CLI still checks version conflicts, copies required registry components, applies approved CSS or JSON edits and writes `regpick.lock.json`.
+- Regpick skips package manager detection and commands. Registry writes to `package.json`, supported package manager lockfiles or `node_modules` stop the operation. Only use trusted configurations and plugins.
+- The component may need the skipped packages to build. `doctor` exits 1 for missing declarations in `package.json`, including requirements skipped earlier. It does not check the contents of `node_modules`.
 
 ## Work offline
 
@@ -1010,7 +1026,7 @@ for proposed releases. It returns a read-only update result without an applicabl
 
 ## Choose a review summary
 
-In Regpick 0.94.1, choose the exporter by the decision your CI job needs to make. Summary versions are independent of CLI JSON `schemaVersion`.
+In Regpick 0.95.0, choose the exporter by the decision your CI job needs to make. Summary versions are independent of CLI JSON `schemaVersion`.
 
 | Goal | Export from each project | Collect in CI |
 | --- | --- | --- |
