@@ -1,19 +1,5 @@
-import { Ajv } from "ajv";
 import type { RegistryIssue, ValidationResult } from "@/domain/models/results.js";
-import registry from "./schema/registry.json" with { type: "json" };
-import item from "./schema/registry-item.json" with { type: "json" };
-
-// Vendored verbatim from shadcn-ui/ui at a3ba5d44947e53034ac124f728e20b3b5b20e53f,
-// apps/v4/public/schema. Only resolve the two bundled schemas. A document's
-// $schema, includes and references never supply code or trigger network I/O.
-const ajv = new Ajv({ strict: true, strictRequired: false, allErrors: true, ownProperties: true });
-const draft = "http://json-schema.org/draft-07/schema#";
-const itemSchema = ajv.compile({
-  ...item,
-  $schema: draft,
-  $id: "https://ui.shadcn.com/schema/registry-item.json",
-});
-const registrySchema = ajv.compile({ ...registry, $schema: draft });
+import { itemSchema, registrySchema } from "./validators.js";
 
 function isObject(input: unknown): input is Record<string, unknown> {
   return !!input && typeof input === "object" && !Array.isArray(input);

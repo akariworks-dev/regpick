@@ -68,8 +68,7 @@ function capture(fs: typeof ProjectReader.Service) {
       record(files, file, before);
       record(locations, file, { resolved: before.resolved, exists: true, regular: true });
     },
-    // unconfig and jiti consume promises. Capture exactly the bytes passed
-    // to their parsers without evaluating a module again during verification.
+    // Capture the exact bytes parsed so verification never runs project code twice.
     async readModule(file: string, signal: AbortSignal, specifier?: string) {
       if (specifier !== undefined) modules.push({ specifier, file });
       const resolved = await realpath(file);

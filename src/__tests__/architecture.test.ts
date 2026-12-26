@@ -15,7 +15,7 @@ it("keeps decisions independent of I/O, terminal code and persistence versions",
     expect(file).toMatch(/^(?:domain|engine|review|core|sdk)\//);
     for (const name of external.get(file)!)
       expect(name, file).not.toMatch(
-        /^(?:(?:node:)?(?:fs|child_process|https?|net|tls|worker_threads)|execa|undici)(?:\/|$)/,
+        /^(?:(?:node:)?(?:fs|child_process|https?|net|tls|worker_threads)|execa|nano-spawn|undici)(?:\/|$)/,
       );
   }
   for (const file of modules(/^(?:domain|engine|planning)\//))

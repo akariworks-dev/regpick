@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises";
 import { modulePathsMatch } from "./module.js";
 import path from "node:path";
 import { Effect } from "effect";
@@ -10,12 +11,42 @@ const extensions = ["json", "js", "ts", "mjs", "cjs"];
 const supported = new Set(extensions.map((ext) => "regpick.config." + ext));
 
 // Discover retired names so that a project cannot silently lose its settings.
-export const configSources = {
-  files: ["regpick.config", "regpick", ".regpickrc", "regpickrc"],
-  extensions: [...extensions, ""],
-};
+const names = ["regpick.config", "regpick", ".regpickrc", "regpickrc"].flatMap((stem) => [
+  ...extensions.map((ext) => stem + "." + ext),
+  stem,
+]);
 
-export const packageSource = { files: "package.json", extensions: [] };
+// Probe known names instead of listing potentially large directories. stat
+// follows file symlinks. Keep declaration order regardless of I/O order.
+async function filesIn(directory: string, candidates: string[]) {
+  const paths = candidates.map((name) => path.join(directory, name));
+  const present = await Promise.all(
+    paths.map((file) =>
+      stat(file).then(
+        (entry) => entry.isFile(),
+        () => false,
+      ),
+    ),
+  );
+  return paths.filter((_, index) => present[index]);
+}
+
+// Nearer files win. All standalone configs precede all package settings,
+// even a parent's config and a child's package.json.
+export async function discoverConfigFiles(cwd: string, localOnly = false) {
+  const configs: string[] = [];
+  const packages: string[] = [];
+  const candidates = localOnly ? names : [...names, "package.json"];
+  for (let dir = path.resolve(cwd); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    const files = await filesIn(dir, candidates);
+    if (localOnly) return files;
+    for (const file of files) {
+      if (path.basename(file) === "package.json") packages.push(file);
+      else configs.push(file);
+    }
+  }
+  return configs.concat(packages);
+}
 
 // Repeat discovery only. Re-evaluating the configuration could run project
 // code a second time and change the plan being verified.
@@ -25,14 +56,7 @@ export const verifyProjectInputs = Effect.fnUntraced(function* (
 ) {
   if (snapshot.configSources) {
     const current = yield* Effect.tryPromise({
-      try: async () => {
-        const { createConfigLoader } = await import("unconfig");
-        return createConfigLoader({
-          cwd,
-          sources: [configSources, packageSource],
-          merge: true,
-        }).findConfigs();
-      },
+      try: () => discoverConfigFiles(cwd),
       catch: inputsChanged,
     });
     if (!isDeepStrictEqual(current, snapshot.configSources)) return yield* inputsChanged();
@@ -72,13 +96,7 @@ export function checkConfigFiles(files: string[]) {
 export function localConfigFile(directory: string) {
   return Effect.tryPromise({
     try: async () => {
-      const { createConfigLoader } = await import("unconfig");
-      const files = await createConfigLoader({
-        sources: [configSources],
-        merge: true,
-        cwd: directory,
-        stopAt: path.dirname(directory),
-      }).findConfigs();
+      const files = await discoverConfigFiles(directory, true);
       checkConfigFiles(files);
       return files[0];
     },

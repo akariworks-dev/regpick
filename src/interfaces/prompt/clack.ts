@@ -1,8 +1,8 @@
 import { UserCancelled } from "@/core/errors.js";
 import { Effect, Layer } from "effect";
-import pc from "picocolors";
+import { styleText } from "node:util";
 import { PromptPort } from "./port.js";
-import { countLabel, terminalLabel, terminalText } from "../terminal.js";
+import { countLabel, hasInteractiveTerminal, terminalLabel, terminalText } from "../terminal.js";
 
 import * as p from "@clack/prompts";
 
@@ -21,8 +21,6 @@ const callPrompt = <T extends string | boolean | string[]>(
       return Effect.succeed(result);
     }),
   );
-
-export const hasInteractiveTerminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
 
 function choice({ value, label, hint }: { value: string; label: string; hint?: string }) {
   return { value, label: terminalLabel(label), hint: hint && terminalLabel(hint) };
@@ -79,7 +77,7 @@ export const createClackPromptLive = () =>
       }),
 
     intro: (message) => Effect.sync(() => p.intro(terminalText(message))),
-    outro: (message) => Effect.sync(() => p.outro(pc.green(terminalText(message)))),
+    outro: (message) => Effect.sync(() => p.outro(styleText("green", terminalText(message)))),
     info: (message) => Effect.sync(() => p.log.info(terminalText(message))),
     warn: (message) => Effect.sync(() => p.log.warn(terminalText(message))),
     error: (message) => Effect.sync(() => p.log.error(terminalText(message))),

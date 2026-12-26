@@ -11,10 +11,15 @@ the [read-only Node.js client](/commands_stories/#plan-from-nodejs). The client
 loads its query implementation on first use. Configuration imports stay small
 and also work in older CommonJS templates loaded by Regpick.
 
-The CLI uses Effect 4. The build bundles the parts it uses and copies the
-upstream license and notices into `dist/licenses/effect`. Consumers do not
-need Effect to run Regpick or to type-check their configuration. The packed
-package test checks both use cases outside the development checkout.
+Regpick has two runtime dependencies. `jiti` loads project modules and
+`semver` checks Node.js versions and package ranges. The build bundles the
+parts of Effect 4 and other libraries used by the CLI and SDK, with their
+licenses in `dist/licenses`. It compiles the two shadcn schemas into JavaScript
+validators with Ajv. The CLI loads these validators on demand and skips
+the interactive prompts in JSON mode.
+
+The packed package test checks the complete dependency tree, runs the CLI
+and type-checks a consumer project outside the development checkout.
 
 ## Project operations
 
@@ -934,17 +939,17 @@ registries serve the same source code. The split registry uses a separate
 HTTP request for each file. The script measures the first cache fill separately,
 then compares warm and offline reads against the same split registry.
 
-For a local comparison, extract a trusted earlier package under the repository
-so its CLI can use the installed dependencies. The following commands assume
-a clean benchmark directory and the dependencies installed by `npm ci`.
+For a local comparison, install the reference CLI in a clean benchmark
+directory. Earlier releases depend on packages the current checkout no longer
+uses. Run `npm ci` and `npm run build` in the checkout first.
 
 ```bash
 mkdir dist-preview
 curl -fsSL https://registry.npmjs.org/regpick/-/regpick-0.76.0.tgz -o dist-preview/baseline.tgz
 echo '376a935c3a9834141808fc943eb7e138bffef156ff2f3f0c7439c123c40fed92  dist-preview/baseline.tgz' | shasum -a 256 -c - &&
-  tar -xzf dist-preview/baseline.tgz -C dist-preview
+  (cd dist-preview && npm install --prefix . --ignore-scripts --no-audit --no-fund ./baseline.tgz)
 npm run --silent benchmark:registry -- --local --workspace --size=1000 --runs=5 \
-  --compare dist-preview/package/bin/regpick.js \
+  --compare dist-preview/node_modules/regpick/bin/regpick.js \
   --max-regression=25 --max-rss-regression=20 --json > results.json
 ```
 

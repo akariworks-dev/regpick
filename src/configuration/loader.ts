@@ -1,3 +1,4 @@
+import { defu } from "defu";
 import type { ProjectInputs } from "@/adapters/fs/snapshot.js";
 import { projectMutation } from "@/adapters/mutation.js";
 import { ConfigError } from "@/core/errors.js";
@@ -7,11 +8,12 @@ import {
   RegpickConfigSchema,
   configOptions,
   type RegpickConfig,
+  type RegpickConfigInput,
 } from "@/domain/configModel.js";
 import { decodeUtf8 } from "@/core/text.js";
 import { configJson, packageSettings } from "./json.js";
 import { pluginMigration } from "./plugins.js";
-import { checkConfigFiles, configSources, packageSource } from "./sources.js";
+import { checkConfigFiles, discoverConfigFiles } from "./sources.js";
 import { Context, Effect, Schema as S } from "effect";
 import fs from "node:fs/promises";
 import { readProjectModule } from "./module.js";
@@ -38,7 +40,6 @@ async function readJsonSource(
   file: string,
   signal: AbortSignal,
   inputs?: typeof ProjectInputs.Service,
-  fromPackage = false,
 ) {
   const bytes = inputs
     ? await inputs.readModule(file, signal)
@@ -46,7 +47,7 @@ async function readJsonSource(
   let input: unknown;
   try {
     const text = decodeUtf8(bytes);
-    input = fromPackage ? packageSettings(text) : configJson(text).value;
+    input = path.basename(file) === "package.json" ? packageSettings(text) : configJson(text).value;
   } catch {
     throw new ConfigError({
       message: `Invalid config in ${file}. Use strict UTF-8 JSON with unique keys in Regpick settings.`,
@@ -54,17 +55,6 @@ async function readJsonSource(
   }
   return input === undefined ? undefined : validateSource(input, file);
 }
-
-const configFiles = (signal: AbortSignal, inputs?: typeof ProjectInputs.Service) => ({
-  async parser(file: string) {
-    const ext = path.extname(file);
-    if (ext === ".json") {
-      return readJsonSource(file, signal, inputs);
-    }
-    return validateSource(await readProjectModule(path.dirname(file), file, signal, inputs), file);
-  },
-  ...configSources,
-});
 
 // Scope isolated runs to built-in defaults even if TMPDIR is inside another project.
 export const defaultsOnly = Context.Reference<boolean>("regpick/config/defaultsOnly", {
@@ -77,27 +67,32 @@ export function readConfig(
 ): Effect.Effect<{ config: RegpickConfig; configPath: string | null }, ConfigError> {
   return Effect.gen(function* () {
     if (yield* defaultsOnly) return { config: DEFAULT_CONFIG, configPath: null };
-    const { config: loadedConfig, sources } = yield* projectMutation({
+    const { config: loadedConfig, configPath } = yield* projectMutation({
       try: async (signal) => {
-        const { createConfigLoader } = await import("unconfig");
-        const loader = createConfigLoader<unknown>({
-          sources: [
-            configFiles(signal, inputs),
-            {
-              ...packageSource,
-              parser: (file: string) => readJsonSource(file, signal, inputs, true),
-            },
-          ],
-          defaults: DEFAULT_CONFIG,
-          merge: true,
-          cwd,
-        });
-        // Check the entire discovery list before evaluating any project module.
-        const paths = await loader.findConfigs();
+        const paths = await discoverConfigFiles(cwd);
+        // Reject ambiguous or retired names before executing any project code.
         checkConfigFiles(paths);
         inputs?.discovered(paths);
-        signal.throwIfAborted();
-        return loader.load();
+        const layers: RegpickConfigInput[] = [];
+        let configPath: string | null = null;
+        for (const file of paths) {
+          signal.throwIfAborted();
+          const layer =
+            path.extname(file) === ".json"
+              ? await readJsonSource(file, signal, inputs)
+              : validateSource(
+                  await readProjectModule(path.dirname(file), file, signal, inputs),
+                  file,
+                );
+          if (layer === undefined) continue;
+          configPath ??= file;
+          layers.push(layer);
+        }
+        const [first, ...rest] = layers;
+        return {
+          config: first ? defu(first, ...rest, DEFAULT_CONFIG) : DEFAULT_CONFIG,
+          configPath,
+        };
       },
       catch: (e) =>
         e instanceof ConfigError
@@ -114,9 +109,6 @@ export function readConfig(
       ),
     );
 
-    return {
-      config: validConfig,
-      configPath: sources[0] || null,
-    };
+    return { config: validConfig, configPath };
   });
 }

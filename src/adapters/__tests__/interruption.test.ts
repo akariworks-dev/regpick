@@ -16,7 +16,7 @@ import * as files from "../fs/files.js";
 import { guardedWriter } from "../fs/writer.js";
 
 const execute = vi.hoisted(() => vi.fn());
-vi.mock("execa", () => ({ execa: execute }));
+vi.mock("nano-spawn", () => ({ default: execute }));
 
 let cwd: string;
 beforeEach(async () => {
@@ -39,15 +39,13 @@ it.each(["target", "state", "base", "package manager"])(
       await finish.promise;
       events.push("settled");
     });
-    execute.mockImplementationOnce(
-      async (_command, _args, { cancelSignal }: { cancelSignal: AbortSignal }) => {
-        cancelSignal.addEventListener("abort", () => events.push("cancelled"), { once: true });
-        started.resolve();
-        await finish.promise;
-        events.push("settled");
-        cancelSignal.throwIfAborted();
-      },
-    );
+    execute.mockImplementationOnce(async (_command, _args, { signal }: { signal: AbortSignal }) => {
+      signal.addEventListener("abort", () => events.push("cancelled"), { once: true });
+      started.resolve();
+      await finish.promise;
+      events.push("settled");
+      signal.throwIfAborted();
+    });
     const cancel = new AbortController();
     const file = path.join(cwd, "target");
     const change = (fs: ReturnType<typeof guardedWriter>) =>
