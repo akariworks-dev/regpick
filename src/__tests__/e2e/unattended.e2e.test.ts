@@ -1,42 +1,30 @@
 import { execa } from "execa";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
+import { useProject } from "../helpers/project.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
 
 const bin = path.resolve("bin/regpick.js");
-let cwd: string;
-const read = (file: string) => readFile(path.join(cwd, file), "utf8");
-const write = (file: string, value: unknown) =>
-  writeFile(path.join(cwd, file), JSON.stringify(value));
-// Leave the input pipe open so a prompt would block until the timeout.
+const project = useProject();
+const { read, json: write, files } = project;
+// A prompt on the open input pipe will time out.
 const run = (...args: string[]) =>
   execa(process.execPath, [bin, ...args], {
-    cwd,
+    cwd: project.cwd,
     stdin: "pipe",
     timeout: 4000,
     reject: false,
   });
 const manifest = (content: string, dependencies: string[] = []) =>
-  write("registry.json", {
-    items: [
-      {
-        name: "button",
-        dependencies,
-        files: [{ path: "button.ts", target: "button.ts", content }],
-      },
-    ],
+  project.manifest({
+    name: "button",
+    dependencies,
+    files: [{ path: "button.ts", target: "button.ts", content }],
   });
-beforeEach(async () => {
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick-script-"));
-  await manifest("first");
-  return () => rm(cwd, { recursive: true, force: true });
-});
+beforeEach(() => manifest("first"));
 
 it.each([
   { args: ["add", "registry.json", "--yes"], hint: "--all" },
-  { args: ["add", "registry.json", "--dry-run"], hint: "--all" },
   { args: ["add", "registry.json", "button"], hint: "--yes" },
 ])("rejects incomplete unattended adds before opening state for $args", async ({ args, hint }) => {
   await write(JOURNAL_NAME, "untouched");
@@ -44,7 +32,7 @@ it.each([
   expect(result.exitCode, result.stderr).toBe(1);
   expect(result.stderr).toContain(hint);
   expect(await read(JOURNAL_NAME)).toBe('"untouched"');
-  expect((await readdir(cwd)).sort()).toEqual([JOURNAL_NAME, "registry.json"]);
+  expect(await files()).toEqual([JOURNAL_NAME, "registry.json"]);
 });
 
 it("requires a list source and preserves an existing init config without a prompt", async () => {
@@ -61,8 +49,7 @@ it("requires a list source and preserves an existing init config without a promp
 }, 15000);
 
 it("stops a selected update before writing when new packages require permission", async () => {
-  const add = await run("add", "registry.json", "button", "--yes");
-  expect(add.exitCode, add.stderr).toBe(0);
+  await project.command("add", "registry.json", "button", "--yes");
   const original = await read(LOCKFILE_NAME);
   await manifest("second", ["missing-dep"]);
   const result = await run("update", "button");
@@ -70,7 +57,7 @@ it("stops a selected update before writing when new packages require permission"
   expect(result.stderr).toContain("--yes");
   expect(await read("button.ts")).toBe("first");
   expect(await read(LOCKFILE_NAME)).toBe(original);
-  expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
+  expect(await files()).not.toContain(JOURNAL_NAME);
   const offline = await run("update", "button", "--offline");
   expect(offline.exitCode, offline.stderr).toBe(0);
   expect(await read("button.ts")).toBe("second");

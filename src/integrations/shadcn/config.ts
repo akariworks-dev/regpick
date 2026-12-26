@@ -1,6 +1,5 @@
 import path from "node:path";
 import { parse as parseJsonc, type ParseError } from "jsonc-parser";
-import { computeHash } from "@/core/hash.js";
 import { decodeUtf8, parseJsonText } from "@/core/text.js";
 import { isGitMetadata, isProjectFile } from "@/domain/pathPolicy.js";
 import { itemPattern } from "@/domain/namespaces.js";
@@ -44,7 +43,6 @@ export function safeRelative(file: string) {
 // Read data only. Don't import project code to resolve paths or guess
 // whether a missing alias should point at the project root or at src.
 const readPaths = Effect.fnUntraced(function* (ctx: SettingsContext) {
-  const inherited = new Map<string, string>();
   let external = false;
   type Paths = { base?: string; paths?: Record<string, unknown>; origin?: string };
   const settings = Effect.fnUntraced(function* (
@@ -64,7 +62,6 @@ const readPaths = Effect.fnUntraced(function* (ctx: SettingsContext) {
             ),
           )
       : yield* readFile(ctx, file);
-    if (chain.length) inherited.set(file, computeHash(bytes));
     const { base, paths, dir, parent } = yield* checked(() => {
       const errors: ParseError[] = [];
       const config: unknown = parseJsonc(decodeUtf8(bytes).replace(/^\uFEFF/, ""), errors, {
@@ -105,7 +102,6 @@ const readPaths = Effect.fnUntraced(function* (ctx: SettingsContext) {
       return {
         base: base ?? origin ?? ".",
         paths,
-        ...(inherited.size && { inheritedHash: computeHash(JSON.stringify([...inherited])) }),
       };
   }
   if (external)
@@ -201,7 +197,7 @@ function parseSettings(ctx: SettingsContext, config: unknown) {
   };
   const layout = Effect.fnUntraced(function* () {
     const aliases = yield* checked(readAliases);
-    const { base, paths, inheritedHash } = yield* readPaths(ctx);
+    const { base, paths } = yield* readPaths(ctx);
     return yield* checked(() => {
       const keys = Object.keys(paths).sort((a, b) => b.length - a.length);
       function expand(value: string) {
@@ -236,7 +232,6 @@ function parseSettings(ctx: SettingsContext, config: unknown) {
         aliases,
         directory,
         src,
-        ...(inheritedHash && { inheritedHash }),
         rsc: config.rsc !== false,
         resolveAlias,
       };

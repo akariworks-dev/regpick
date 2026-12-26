@@ -1,31 +1,10 @@
-import { LockfileReader } from "@/execution/lockfile/reader.js";
+import { LockfileReader } from "@/adapters/lockfile/reader.js";
 import { Effect } from "effect";
 import { FileSystemError } from "@/core/errors.js";
-import { JournalPort } from "@/execution/journal/port.js";
-import type { JournalEntry } from "@/execution/journal/schema.js";
-import { LockfileWriter } from "@/execution/lockfile/service.js";
-import { FileSystemPort } from "@/execution/fs/port.js";
-
-type RecoveryAction =
-  | "rollback_files"
-  | "rollback_full"
-  | "warn_deps_incomplete"
-  | "cleanup_journal";
-
-function determineRecoveryAction(
-  entry: Pick<JournalEntry, "lastCompletedStep" | "installDependencies">,
-): RecoveryAction {
-  switch (entry.lastCompletedStep) {
-    case "write_journal":
-      return "rollback_files";
-    case "commit_files":
-      return "rollback_full";
-    case "commit_lockfile":
-      return entry.installDependencies ? "warn_deps_incomplete" : "cleanup_journal";
-    case "reconcile_deps":
-      return "cleanup_journal";
-  }
-}
+import { JournalPort } from "@/adapters/journal/port.js";
+import { transactionState } from "@/domain/transaction.js";
+import { LockfileWriter } from "@/adapters/lockfile/service.js";
+import { ProjectWriter } from "@/adapters/fs/port.js";
 
 export type RecoveryReporter = {
   warn: (message: string) => Effect.Effect<void>;
@@ -43,10 +22,10 @@ export const recoverPending = (
     if (!pending) return;
     const { entry, revision } = pending;
 
-    const fs = yield* FileSystemPort;
+    const fs = yield* ProjectWriter;
     const reader = yield* LockfileReader;
     const lockfile = yield* LockfileWriter;
-    const action = determineRecoveryAction(entry);
+    const { recover: action } = transactionState(entry);
     yield* report.warn(`Previous incomplete operation detected. Recovering (${action})...`);
     const before = entry.lockfileWasAbsent ? null : entry.lockfileBeforeHash;
     const rollback = action === "rollback_files" || action === "rollback_full";

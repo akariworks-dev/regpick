@@ -322,7 +322,7 @@ async function installPackage() {
     ]});
     const reader = openProject();
     const writer = openWriter();
-    const review = await reader.reviewConflicts({kind:"update",components:["button"]});
+    const review = await reader.reviewConflicts({kind:"update",components:["button"],reviewDocuments:true});
     if (review.status === "reviewed") {
       const report: import("regpick").ConflictReport = review;
       const conflicts: readonly import("regpick").ResourceConflict[] = report.conflicts;
@@ -335,7 +335,15 @@ async function installPackage() {
       }
       if (review.draft) {
         const ids = review.draft.questions.map((q) => q.id);
-        const plan: import("regpick").UpdatePlan = await reader.resolve(review.draft, [{ids,choice:"local"}]);
+        if (ids.length) {
+          const plan: import("regpick").UpdatePlan = await reader.resolve(review.draft, [{ids,choice:"local"}]);
+        }
+        const question: import("regpick").DocumentQuestion | undefined = review.draft.documents?.[0];
+        if (question?.allowLocal) {
+          const plan: import("regpick").UpdatePlan = await reader.resolve(review.draft, [{id:question.id,choice:"local"}]);
+          // @ts-expect-error Raw document values are private.
+          question.local;
+        }
       }
       // @ts-expect-error A review cannot authorize a write.
       writer.apply(review,{project:true,packages:"deny"});

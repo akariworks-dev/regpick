@@ -1,23 +1,21 @@
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import path from "node:path";
 import { ConfigError } from "@/core/errors.js";
 import { DEFAULT_CONFIG } from "@/domain/configModel.js";
-import { readProjectJson } from "@/execution/fs/project.js";
-import { FileSystemPort } from "@/execution/fs/port.js";
+import { readProjectJson } from "@/adapters/fs/project.js";
+import { InputLayer, ProjectInputs } from "@/adapters/fs/snapshot.js";
 import { generateConfigCode, type ConfigFormat } from "./generator.js";
-import { InitConfigPort } from "./port.js";
 import { computeHash } from "@/core/hash.js";
 import { localConfigFile } from "./sources.js";
 
-type FileSystem = typeof FileSystemPort.Service;
+type FileSystem = typeof ProjectInputs.Service.reader;
 
 function defaultFormat(fs: FileSystem, cwd: string) {
   return Effect.gen(function* () {
     if (yield* fs.pathExists(path.join(cwd, "tsconfig.json"))) return "ts";
-    const pkg = yield* readProjectJson(fs, path.join(cwd, "package.json")).pipe(
-      Effect.map(({ value }) => value),
-      Effect.catch(() => Effect.succeed(null)),
-    );
+    const file = path.join(cwd, "package.json");
+    if (!(yield* fs.pathExists(file))) return "mjs";
+    const pkg = yield* readProjectJson(fs, file).pipe(Effect.catch(() => Effect.succeed(null)));
     return pkg && typeof pkg === "object" && "type" in pkg && pkg.type === "commonjs"
       ? "cjs"
       : "mjs";
@@ -32,48 +30,26 @@ function formatOf(filePath: string): ConfigFormat {
   return "mjs";
 }
 
-function createInitConfig(fs: FileSystem) {
-  return InitConfigPort.of({
-    prepare: (cwd) =>
-      Effect.gen(function* () {
-        // Only discover the local file. Init must work even when loading it would fail.
-        const directory = path.resolve(cwd);
-        const existing = yield* localConfigFile(directory);
-        const filePath =
-          existing ?? path.join(directory, `regpick.config.${yield* defaultFormat(fs, directory)}`);
-        const exists = Boolean(existing);
-        const content = generateConfigCode(DEFAULT_CONFIG, formatOf(filePath));
-        const root = (yield* fs.inspectPath(directory)).resolved;
-        const target = path.join(root, path.basename(filePath));
-        if ((yield* fs.inspectPath(target)).resolved !== target)
-          return yield* new ConfigError({
-            message: "Use a regular local config without symlinks.",
-          });
-        const expectedHash = existing ? computeHash(yield* fs.readFile(target)) : null;
-        const write = Effect.gen(function* () {
-          if (
-            (yield* fs.inspectPath(directory)).resolved !== root ||
-            (yield* localConfigFile(directory)) !== existing
-          )
-            return yield* new ConfigError({
-              message: "Config files changed during review. Retry the command.",
-            });
-          yield* fs.writeFile(target, content, { expectedHash }).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ConfigError({
-                  message: `Failed to write config to ${filePath}. Check for changes and retry.`,
-                  cause,
-                }),
-            ),
-          );
-        });
-        return { filePath, exists, write };
-      }),
-  });
-}
-
-export const InitConfigLive = Layer.effect(
-  InitConfigPort,
-  Effect.map(FileSystemPort, createInitConfig),
-);
+export const prepareInit = (cwd: string) =>
+  Effect.gen(function* () {
+    const inputs = yield* ProjectInputs;
+    const fs = inputs.reader;
+    // Init can replace a broken config, so only discover the local file.
+    const root = (yield* fs.inspectPath(cwd)).resolved;
+    const existing = yield* localConfigFile(root);
+    const filePath =
+      existing ?? path.join(root, `regpick.config.${yield* defaultFormat(fs, root)}`);
+    const target = yield* fs.inspectPath(filePath);
+    if (target.resolved !== filePath || (target.exists && !target.regular))
+      return yield* new ConfigError({ message: "Use a regular local config without symlinks." });
+    const expectedHash = existing ? computeHash(yield* fs.readFile(filePath)) : null;
+    const content = generateConfigCode(DEFAULT_CONFIG, formatOf(filePath));
+    return {
+      cwd,
+      filePath,
+      exists: Boolean(existing),
+      expectedHash,
+      content,
+      inputs: yield* inputs.snapshot,
+    };
+  }).pipe(Effect.provide(InputLayer));

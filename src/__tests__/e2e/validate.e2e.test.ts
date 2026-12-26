@@ -1,23 +1,18 @@
+import { useProject } from "../helpers/project.js";
 import { execa } from "execa";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { readResult } from "../helpers/jsonResult.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
 
 const bin = path.resolve("bin/regpick.js");
+const workspace = useProject();
+const { write, json, read, command } = workspace;
 let cwd: string;
-const write = (file: string, value: string) => writeFile(path.join(cwd, file), value);
-const json = (file: string, value: unknown) => write(file, JSON.stringify(value));
-const run = (source: string, ...args: string[]) =>
-  execa(process.execPath, [bin, "validate", source, ...args], {
-    cwd,
-    reject: false,
-    timeout: 8000,
-  });
+const run = (source: string, ...args: string[]) => workspace.attempt("validate", source, ...args);
 async function validate(code: number, source = "registry.json") {
   const { stdout, stderr, exitCode } = await run(source, "--json");
   expect(exitCode, stderr || stdout).toBe(code);
@@ -25,8 +20,7 @@ async function validate(code: number, source = "registry.json") {
 }
 
 beforeEach(async () => {
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick-validate-"));
-  return () => rm(cwd, { force: true, recursive: true });
+  cwd = workspace.cwd;
 });
 
 it("separates the published shadcn JSON Schema from installing a whole registry", async () => {
@@ -76,7 +70,7 @@ it("checks one local document without loading configuration, includes or schema 
       },
     ],
   });
-  const original = await readdir(cwd);
+  const original = await workspace.files();
   expect((await run("registry.json", "--format", "shadcn", "--offline")).exitCode).toBe(0);
   for (const [source, ...args] of [
     ["https://example.org/key.json", "--format", "shadcn"],
@@ -91,7 +85,7 @@ it("checks one local document without loading configuration, includes or schema 
       error: { code: "ValidationError" },
     });
   }
-  expect(await readdir(cwd)).toEqual(original);
+  expect(await workspace.files()).toEqual(original);
 }, 15000);
 
 it("reports schema paths without exposing document data or environment keys", async () => {
@@ -127,7 +121,7 @@ it("reports schema paths without exposing document data or environment keys", as
 });
 
 it("checks aliases, references and packages without using project state, transforms or installs", async () => {
-  await mkdir(path.join(cwd, "catalog"));
+  await mkdir(workspace.file("catalog"));
   await json("catalog/registry.json", {
     items: [
       { name: "button", href: "./nested.json" },
@@ -166,8 +160,8 @@ it("checks aliases, references and packages without using project state, transfo
   expect(result.stdout).toContain("(2 components, 2 files)");
   expect(result.stdout).toMatch(/Registry checks passed/);
   expect(await readdir(cwd, { recursive: true })).toEqual(before);
-  expect(await readFile(path.join(cwd, JOURNAL_NAME), "utf8")).toBe("untouched journal");
-  expect(await readFile(path.join(cwd, LOCKFILE_NAME), "utf8")).toBe("untouched state");
+  expect(await read(JOURNAL_NAME)).toBe("untouched journal");
+  expect(await read(LOCKFILE_NAME)).toBe("untouched state");
 });
 
 it("detects colliding basenames in mixed Windows and POSIX registry paths", async () => {
@@ -175,7 +169,7 @@ it("detects colliding basenames in mixed Windows and POSIX registry paths", asyn
     { name: "one", files: [{ path: "one\\button.ts", content: "a" }] },
     { name: "two", files: [{ path: "two/button.ts", content: "b" }] },
   ]);
-  expect(await validate(1)).toMatchObject({
+  expect(await command("validate", "registry.json")).toMatchObject({
     issues: [{ code: "invalid_target", message: expect.stringContaining("same path") }],
   });
 });
@@ -249,13 +243,13 @@ it("reports independent graph, destination, file and package findings in one run
   expect(output).toMatch(/Cannot read a.ts for a/);
   expect(output).toMatch(/No compatible version found for react/);
   expect(output).not.toContain("secret");
-  expect(await readdir(cwd)).toEqual(["registry.json"]);
+  expect(await workspace.files()).toEqual(["registry.json"]);
 });
 
 it("keeps blank dependency references visible and rejects them before add or update", async () => {
   const component = { name: "button", files: [{ target: "button.ts", content: "original" }] };
-  const install = (...args: string[]) =>
-    execa(process.execPath, [bin, ...args, "--yes"], { cwd, reject: false });
+  const install = (...args: string[]) => command(...args, "--yes");
+  const missing = 'Missing registry dependencies in registry.json: "", "  "';
   const invalid = { ...component, registryDependencies: ["", "", "  "] };
   await json("registry.json", invalid);
   expect((await run("registry.json")).stdout).toContain('Missing registry dependency: ""');
@@ -265,20 +259,16 @@ it("keeps blank dependency references visible and rejects them before add or upd
       { code: "missing_registry_dependency", dependency: "  " },
     ],
   });
-  const add = await install("add", "registry.json", "button");
-  expect(add.exitCode).toBe(1);
-  expect(add.stderr).toContain('Missing registry dependencies in registry.json: "", "  "');
-  expect(await readdir(cwd)).toEqual(["registry.json"]);
+  await expect(install("add", "registry.json", "button")).rejects.toThrow(missing);
+  expect(await workspace.files()).toEqual(["registry.json"]);
 
   await json("registry.json", component);
-  expect((await install("add", "registry.json", "button")).exitCode).toBe(0);
-  const lock = await readFile(path.join(cwd, LOCKFILE_NAME), "utf8");
+  await install("add", "registry.json", "button");
+  const lock = await read(LOCKFILE_NAME);
   await json("registry.json", { ...invalid, version: "2.0.0" });
-  const update = await install("update", "button");
-  expect(update.exitCode).toBe(1);
-  expect(update.stderr).toContain('Missing registry dependencies in registry.json: "", "  "');
-  expect(await readFile(path.join(cwd, LOCKFILE_NAME), "utf8")).toBe(lock);
-  expect(await readFile(path.join(cwd, "button.ts"), "utf8")).toBe("original");
+  await expect(install("update", "button")).rejects.toThrow(missing);
+  expect(await read(LOCKFILE_NAME)).toBe(lock);
+  expect(await read("button.ts")).toBe("original");
 });
 
 it("requires a real identity only for the selected installation graph", async () => {
@@ -294,16 +284,12 @@ it("requires a real identity only for the selected installation graph", async ()
       { code: "invalid_name", index: 2 },
     ],
   });
-  const install = (name: string) =>
-    execa(process.execPath, [bin, "add", "registry.json", name, "--yes"], { cwd, reject: false });
-  for (const name of ["bad", "--all"]) {
-    const result = await install(name);
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("Missing component name or title at items[1]");
-  }
-  expect(await readdir(cwd)).toEqual(["registry.json"]);
-  expect((await install("icon")).exitCode).toBe(0);
-  expect(await readFile(path.join(cwd, "icon.ts"), "utf8")).toBe("icon");
+  const install = (name: string) => command("add", "registry.json", name, "--yes");
+  for (const name of ["bad", "--all"])
+    await expect(install(name)).rejects.toThrow("Missing component name or title at items[1]");
+  expect(await workspace.files()).toEqual(["registry.json"]);
+  await install("icon");
+  expect(await read("icon.ts")).toBe("icon");
 });
 
 it.each([
@@ -313,9 +299,9 @@ it.each([
   { value: [{ href: "./missing.json" }], error: /missing.json/ },
 ])("rejects malformed or unavailable entries $value", async ({ value, error }) => {
   await json("registry.json", value);
-  expect(await validate(1)).toMatchObject({
-    status: "error",
-    error: { code: "RegistryError", message: expect.stringMatching(error) },
+  await expect(command("validate", "registry.json")).rejects.toMatchObject({
+    _tag: "RegistryError",
+    message: expect.stringMatching(error),
   });
 });
 
@@ -328,7 +314,7 @@ it.each([
     name: "button",
     files: targets.map((target) => ({ target, content: "" })),
   });
-  expect(await validate(1)).toMatchObject({
+  expect(await command("validate", "registry.json")).toMatchObject({
     issues: [{ code: "invalid_target", message: expect.stringMatching(error) }],
   });
 });
@@ -390,7 +376,7 @@ it("validates relative imports against each component's reachable output files",
   const dialog = item("dialog", 'export {Button} from "./button.js"');
   const command = item("command", "", ["dialog"]);
   const complete = item("complete", "", ["dialog", "button"]);
-  await mkdir(path.join(cwd, "src"));
+  await mkdir(workspace.file("src"));
   await write("src/button.ts", "export const Button=2");
   await json("registry.json", [button, middle, dialog, command, complete]);
   expect(await validate(1)).toMatchObject({

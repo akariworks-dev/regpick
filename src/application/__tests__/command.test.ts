@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, expect, it, vi } from "vitest";
 import { JOURNAL_NAME } from "@/domain/models/state.js";
-import { ProjectLive } from "@/execution/projectLayer.js";
-import { JournalService } from "@/execution/journal/service.js";
+import { ProjectLive } from "@/adapters/projectLayer.js";
+import { JournalService } from "@/adapters/journal/service.js";
 import { runWriteCommand, type WriteIntent } from "../command.js";
 
 let cwd: string;

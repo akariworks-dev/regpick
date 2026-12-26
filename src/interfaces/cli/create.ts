@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { UserCancelled, ValidationError } from "@/core/errors.js";
 import type { CreateIntent } from "@/domain/models/intent.js";
 import { starterFiles } from "@/domain/starters.js";
-import { prepareStarter } from "@/execution/starter.js";
+import { prepareStarter } from "@/adapters/starter.js";
 import { PromptPort } from "../prompt/port.js";
 import { terminalLabel } from "../terminal.js";
 

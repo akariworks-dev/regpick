@@ -1,5 +1,9 @@
+import { modulePathsMatch } from "./module.js";
 import path from "node:path";
 import { Effect } from "effect";
+import { isDeepStrictEqual } from "node:util";
+import type { InputSnapshot } from "@/domain/models/plan.js";
+import { inputsChanged, verifyInputFiles } from "@/adapters/fs/snapshot.js";
 import { ConfigError } from "@/core/errors.js";
 
 const extensions = ["json", "js", "ts", "mjs", "cjs"];
@@ -10,6 +14,38 @@ export const configSources = {
   files: ["regpick.config", "regpick", ".regpickrc", "regpickrc"],
   extensions: [...extensions, ""],
 };
+
+export const packageSource = { files: "package.json", extensions: [] };
+
+// Repeat discovery only. Re-evaluating the configuration could run project
+// code a second time and change the plan being verified.
+export const verifyProjectInputs = Effect.fnUntraced(function* (
+  cwd: string,
+  snapshot: InputSnapshot,
+) {
+  if (snapshot.configSources) {
+    const current = yield* Effect.tryPromise({
+      try: async () => {
+        const { createConfigLoader } = await import("unconfig");
+        return createConfigLoader({
+          cwd,
+          sources: [configSources, packageSource],
+          merge: true,
+        }).findConfigs();
+      },
+      catch: inputsChanged,
+    });
+    if (!isDeepStrictEqual(current, snapshot.configSources)) return yield* inputsChanged();
+  }
+  yield* verifyInputFiles(snapshot);
+  if (snapshot.modules.length) {
+    const current = yield* Effect.tryPromise({
+      try: () => modulePathsMatch(cwd, snapshot.modules),
+      catch: inputsChanged,
+    });
+    if (!current) return yield* inputsChanged();
+  }
+});
 
 export function checkConfigFiles(files: string[]) {
   const directories = new Map<string, string>();

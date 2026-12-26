@@ -1,23 +1,25 @@
+import { useProject } from "./helpers/project.js";
+import { openProject } from "@/config.js";
+import { openWriter } from "@/write.js";
+import { planCliUpdate } from "@/interfaces/cli/update.js";
+import { registryLayer } from "@/application/registry.js";
 import { Effect } from "effect";
-import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { cp, rm } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, expect, it, vi } from "vitest";
-import { createProjectCache } from "@/execution/cache.js";
+import { beforeEach, expect, it } from "vitest";
+import { createProjectCache } from "@/adapters/cache.js";
 import { commandProgram } from "@/bootstrap.js";
 import { computeHash } from "@/core/hash.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
-import { type RegpickLockfile } from "@/execution/lockfile/schema.js";
-import { ProjectLive } from "@/execution/projectLayer.js";
+import { ProjectLive } from "@/adapters/projectLayer.js";
 import { parseCliArgs } from "@/interfaces/cli/parser.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 import { createMockPrompt } from "./helpers/integration.js";
 
 let cwd: string;
 let prompt: ReturnType<typeof createMockPrompt>;
-const write = (file: string, value: string) => writeFile(path.join(cwd, file), value);
-const read = (file: string) => readFile(path.join(cwd, file), "utf8");
-const state = async (): Promise<RegpickLockfile> => JSON.parse(await read(LOCKFILE_NAME));
+const workspace = useProject();
+const { read, write, manifest, lock: state } = workspace;
 const item = (
   name: string,
   files: Record<string, string>,
@@ -27,12 +29,6 @@ const item = (
   registryDependencies,
   files: Object.entries(files).map(([target, content]) => ({ path: target, target, content })),
 });
-const manifest = (
-  ...items: (ReturnType<typeof item> & {
-    dependencies?: string[];
-    jsonProperties?: { path: string; pointer: string; value: number }[];
-  })[]
-) => write("registry.json", JSON.stringify({ items }));
 const run = (...args: string[]) =>
   Effect.runPromise(
     commandProgram(parseCliArgs([...args, "--cwd", cwd])!).pipe(
@@ -45,7 +41,7 @@ beforeEach(async () => {
   prompt = createMockPrompt();
   // Never default to "Show diff" in a test. It returns to the same menu.
   prompt.select.mockReturnValue(Effect.succeed("abort"));
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick-conflicts-"));
+  cwd = workspace.cwd;
   await manifest(
     item("card", { "card.ts": "base", "label.ts": "base" }),
     item("other", { "other.ts": "base" }),
@@ -56,7 +52,6 @@ beforeEach(async () => {
     item("card", { "card.ts": "remote", "label.ts": "remote" }),
     item("other", { "other.ts": "remote" }),
   );
-  return () => rm(cwd, { force: true, recursive: true });
 });
 
 it("shows a diff, keeps edits against the new base and accepts another registry file", async () => {
@@ -95,7 +90,7 @@ it("never claims a new path when the local copy wins", async () => {
 });
 
 it.each(["local", "registry"])("handles a local deletion with choice %s", async (choice) => {
-  await rm(path.join(cwd, "card.ts"));
+  await rm(workspace.file("card.ts"));
   prompt.select
     .mockReturnValueOnce(Effect.succeed("diff"))
     .mockReturnValueOnce(Effect.succeed(choice));
@@ -115,22 +110,17 @@ it("skips a root and its now unused dependencies before planning package install
   );
   const before = await state();
   prompt.select.mockReturnValueOnce(Effect.succeed("skip"));
-  vi.stubEnv("REGPICK_CACHE_DIR", path.join(cwd, "cache"));
-  try {
-    await run("update", "card", "other", "--save-base");
-    const cache = createProjectCache(cwd);
-    expect(await cache.read("base", computeHash("new"))).toBe("new");
-    expect(await cache.read("base", computeHash("shared"))).toBe("shared");
-    expect(await cache.read("base", computeHash("unused"))).toBeUndefined();
-    expect(await cache.read("base", computeHash("changed"))).toBeUndefined();
-  } finally {
-    vi.unstubAllEnvs();
-  }
+  await run("update", "card", "other", "--save-base");
+  const cache = createProjectCache(cwd);
+  expect(await cache.read("base", computeHash("new"))).toBe("new");
+  expect(await cache.read("base", computeHash("shared"))).toBe("shared");
+  expect(await cache.read("base", computeHash("unused"))).toBeUndefined();
+  expect(await cache.read("base", computeHash("changed"))).toBeUndefined();
   expect((await state()).components.card).toEqual(before.components.card);
   expect(await read("card.ts")).toBe("my card");
   expect(await read("other.ts")).toBe("new");
   expect(await read("shared.ts")).toBe("shared");
-  expect(await readdir(cwd)).not.toContain("orphan.ts");
+  expect(await workspace.files()).not.toContain("orphan.ts");
   expect(prompt.confirmDependencyInstall).not.toHaveBeenCalled();
 });
 
@@ -148,7 +138,7 @@ it("skips transitive consumers of a skipped dependency and keeps unrelated updat
   expect((await state()).components.card).toEqual(before.components.card);
   expect(await read("other.ts")).toBe("new");
   expect(await read("leaf.ts")).toBe("mine");
-  expect(await readdir(cwd)).not.toContain("middle.ts");
+  expect(await workspace.files()).not.toContain("middle.ts");
   expect(prompt.warn).toHaveBeenCalledWith(expect.stringMatching(/Skipped.*leaf.*middle.*card/));
 });
 
@@ -164,7 +154,7 @@ it("discards earlier approvals on abort, before creating the journal", async () 
   expect(await read("label.ts")).toBe("custom");
   expect(await read("other.ts")).toBe("base");
   expect(await read(LOCKFILE_NAME)).toBe(before);
-  expect((await readdir(cwd)).filter((name) => name.startsWith(".regpick-"))).toEqual([]);
+  expect((await workspace.files()).filter((name) => name.startsWith(".regpick-"))).toEqual([]);
 });
 
 it.each(["diff", "registry", "local"])("detects an edit during the %s decision", async (choice) => {
@@ -262,7 +252,10 @@ it("rejects a stale group after an edit during confirmation", async () => {
       return true;
     }),
   );
-  await expect(run("update", "card")).rejects.toThrow(/Target changed while planning/);
+  await expect(run("update", "card", "--portable")).rejects.toThrow(
+    /Target changed while planning: card.ts/,
+  );
+  expect(await workspace.files()).not.toContain(".regpick");
   expect(await read("card.ts")).toBe("concurrent");
   expect(await read("label.ts")).toBe("my label");
   expect(await read(LOCKFILE_NAME)).toBe(before);
@@ -324,30 +317,25 @@ it("shows missing originals and allows cancellation after inspecting only planne
 it.each(["save", "apply"])(
   "reviews the actual merge and respects private original choice %s",
   async (choice) => {
-    vi.stubEnv("REGPICK_CACHE_DIR", path.join(cwd, "cache"));
-    try {
-      const cache = createProjectCache(cwd);
-      const original = "first\nmiddle\nlast\n";
-      await manifest(item("card", { "card.ts": original }), item("other", { "other.ts": "base" }));
-      await run("update", "card", "--overwrite", "--yes", "--save-base");
-      await write("card.ts", "local\nmiddle\nlast\n");
-      const incoming = "first\nmiddle\nnew\n";
-      await manifest(item("card", { "card.ts": incoming }), item("other", { "other.ts": "base" }));
-      prompt.select
-        .mockReturnValueOnce(Effect.succeed("diff"))
-        .mockReturnValueOnce(Effect.succeed(choice));
-      await guidedUpdate();
-      expect(prompt.info).toHaveBeenCalledWith(expect.stringContaining("1 automatic merge"));
-      expect(prompt.log).toHaveBeenCalledWith(expect.stringMatching(/ local[\s\S]*\+new/));
-      expect(await read("card.ts")).toBe("local\nmiddle\nnew\n");
-      expect(await cache.read("base", computeHash(incoming))).toBe(
-        choice === "save" ? incoming : undefined,
-      );
-      await guidedUpdate();
-      expect(prompt.select).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    const cache = createProjectCache(cwd);
+    const original = "first\nmiddle\nlast\n";
+    await manifest(item("card", { "card.ts": original }), item("other", { "other.ts": "base" }));
+    await run("update", "card", "--overwrite", "--yes", "--save-base");
+    await write("card.ts", "local\nmiddle\nlast\n");
+    const incoming = "first\nmiddle\nnew\n";
+    await manifest(item("card", { "card.ts": incoming }), item("other", { "other.ts": "base" }));
+    prompt.select
+      .mockReturnValueOnce(Effect.succeed("diff"))
+      .mockReturnValueOnce(Effect.succeed(choice));
+    await guidedUpdate();
+    expect(prompt.info).toHaveBeenCalledWith(expect.stringContaining("1 automatic merge"));
+    expect(prompt.log).toHaveBeenCalledWith(expect.stringMatching(/ local[\s\S]*\+new/));
+    expect(await read("card.ts")).toBe("local\nmiddle\nnew\n");
+    expect(await cache.read("base", computeHash(incoming))).toBe(
+      choice === "save" ? incoming : undefined,
+    );
+    await guidedUpdate();
+    expect(prompt.select).toHaveBeenCalledTimes(2);
   },
 );
 
@@ -359,7 +347,7 @@ it("does not recover an interrupted write while opening the guide", async () => 
 });
 
 async function documentFixture() {
-  await rm(path.join(cwd, LOCKFILE_NAME));
+  await rm(workspace.file(LOCKFILE_NAME));
   await cp(path.resolve("examples/resource-plugin"), cwd, { recursive: true });
   await run("add", "registry.json", "--all", "--yes");
   await write(
@@ -535,4 +523,66 @@ it("explains incompatible ranges and retains package declarations", async () => 
   );
   expect(await read("package.json")).toBe(pkg);
   expect(await read("other.ts")).toBe("base");
+});
+
+it("replays CSS and JSON answers through the same review as the guided terminal", async () => {
+  await documentFixture();
+  const project = openProject({ cwd });
+  const request = { kind: "update", reviewDocuments: true } as const;
+  const draft = await project.plan(request);
+  if (draft.status !== "needs_decision" || !draft.documents) throw new Error(JSON.stringify(draft));
+  expect(draft.questions).toEqual([]);
+  expect(await project.reviewConflicts(request)).toMatchObject({ draft });
+  expect(JSON.stringify(draft)).not.toContain("hidden");
+  const [css, json] = draft.documents;
+  const first = await project.resolve(draft, [{ id: css.id, choice: "local" }]);
+  if (first.status !== "needs_decision") throw new Error(JSON.stringify(first));
+  expect(first.documents).toEqual([json]);
+  const answer = { id: json.id, choice: "registry" } as const;
+  const ready = await project.resolve(first, [answer]);
+  if (ready.status !== "ready") throw new Error(JSON.stringify(ready));
+  prompt.select
+    .mockReturnValueOnce(Effect.succeed("local"))
+    .mockReturnValueOnce(Effect.succeed("registry"));
+  const cli = await Effect.runPromise(
+    planCliUpdate({ flags: { cwd, guidedUpdate: true } }).pipe(
+      Effect.provideService(PromptPort, prompt),
+      Effect.provide(registryLayer({ cwd })),
+      Effect.provide(ProjectLive),
+    ),
+  );
+  expect(cli).toMatchObject({ planId: ready.ref.planId });
+  const original = await read("tokens.json");
+  await write("tokens.json", original + "\n");
+  expect(await project.resolve(first, [answer])).toEqual({ status: "stale" });
+  const apply = () => openWriter({ cwd }).apply(ready.ref, { project: true, packages: "deny" });
+  expect(await apply()).toEqual({ status: "stale" });
+  await write("tokens.json", original);
+  expect(await apply()).toMatchObject({ status: "applied" });
+  expect(await read("theme.css")).toContain("9px !important");
+  expect(await read("tokens.json")).toBe(original.replace("9", "12"));
+});
+
+it("rechecks the active document owners after a skip and rejects forged choices", async () => {
+  await documentFixture();
+  const project = openProject({ cwd });
+  const draft = await project.plan({ kind: "update", reviewDocuments: true });
+  if (draft.status !== "needs_decision" || !draft.documents) throw new Error(JSON.stringify(draft));
+  const [css, json] = draft.documents;
+  const skipped = await project.resolve(draft, [
+    { id: css.id, choice: "registry" },
+    { id: json.owners[0].id, choice: "skip-component" },
+  ]);
+  if (skipped.status !== "needs_decision" || !skipped.documents)
+    throw new Error(JSON.stringify(skipped));
+  expect(skipped.documents[0].allowRegistry).toBe(false);
+  const old = skipped.documents[0];
+  const forged = { ...skipped, documents: [{ ...old, allowRegistry: true }] };
+  expect(await project.resolve(forged, [{ id: old.id, choice: "registry" }])).toMatchObject({
+    status: "error",
+  });
+  expect(
+    await project.resolve(skipped, [{ id: old.owners[0].id, choice: "skip-component" }]),
+  ).toMatchObject({ status: "unchanged" });
+  expect(await read("theme.css")).toContain("9px !important");
 });

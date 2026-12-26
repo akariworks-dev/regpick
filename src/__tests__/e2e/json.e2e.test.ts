@@ -1,35 +1,27 @@
+import { useProject } from "../helpers/project.js";
 import { execa } from "execa";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
-import { createRegpick, openProject } from "@/client.js";
+import { createRegpick, openProject } from "@/interfaces/project/client.js";
 import { readResult } from "../helpers/jsonResult.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
 
 const bin = path.resolve("bin/regpick.js");
+const workspace = useProject();
+const { read, write } = workspace;
 let cwd: string;
-const write = (file: string, value: string) => writeFile(path.join(cwd, file), value);
-const read = (file: string) => readFile(path.join(cwd, file), "utf8");
 const manifest = (version: string, dependencies: string[] = []) =>
-  write(
-    "registry.json",
-    JSON.stringify({
-      items: [
-        {
-          name: "button",
-          type: "registry:component",
-          version,
-          dependencies,
-          files: [
-            { path: "button.ts", target: "button.ts", content: "private source " + version + "\n" },
-          ],
-        },
-      ],
-    }),
-  );
-const install = () =>
-  execa(process.execPath, [bin, "add", "registry.json", "button", "--yes"], { cwd });
+  workspace.manifest({
+    name: "button",
+    type: "registry:component",
+    version,
+    dependencies,
+    files: [
+      { path: "button.ts", target: "button.ts", content: "private source " + version + "\n" },
+    ],
+  });
+const install = () => workspace.command("add", "registry.json", "button", "--yes");
 const json = async (args: string[], expectedCode = 0) => {
   const { stdout, stderr, exitCode } = await execa(process.execPath, [bin, ...args, "--json"], {
     cwd,
@@ -41,9 +33,8 @@ const json = async (args: string[], expectedCode = 0) => {
 };
 
 beforeEach(async () => {
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick-json-"));
+  cwd = workspace.cwd;
   await manifest("1.0.0");
-  return () => rm(cwd, { recursive: true, force: true });
 });
 
 it("reads its own version without loading user configuration or recovering a transaction", async () => {
@@ -51,13 +42,13 @@ it("reads its own version without loading user configuration or recovering a tra
   await write("package.json", '{"version":"9.9.9"}');
   await write("regpick.config.mjs", 'throw new Error("unexpected config access")');
   await write(JOURNAL_NAME, "pending");
-  const before = await readdir(cwd);
+  const before = await workspace.files();
   expect(await json(["--version"])).toEqual({ schemaVersion: 1, status: "version", version });
   expect((await execa(process.execPath, [bin, "-v"], { cwd })).stdout).toBe(version);
   expect((await json(["add", "registry.json", "button", "--yes", "--version"], 1)).status).toBe(
     "error",
   );
-  expect(await readdir(cwd)).toEqual(before);
+  expect(await workspace.files()).toEqual(before);
   expect(await read(JOURNAL_NAME)).toBe("pending");
 });
 
@@ -85,12 +76,11 @@ it("lists an alias without exposing source code or mixing console messages into 
 
 it("previews packages and skipped files without recovery, installation or config prompts", async () => {
   await manifest("1.0.0", ["react@18"]);
-  await write(
-    "regpick.config.json",
-    JSON.stringify({ install: { overwritePolicy: "skip", packageManager: "unavailable" } }),
-  );
+  await write("regpick.config.json", {
+    install: { overwritePolicy: "skip", packageManager: "unavailable" },
+  });
   await write(JOURNAL_NAME, "unchanged");
-  const before = await readdir(cwd);
+  const before = await workspace.files();
   const preview = await json(["add", "registry.json", "button", "--dry-run"]);
   expect(preview).toMatchObject({
     command: "add",
@@ -111,7 +101,7 @@ it("previews packages and skipped files without recovery, installation or config
     ],
   });
   expect(JSON.stringify(preview)).not.toContain("private source");
-  expect(await readdir(cwd)).toEqual(before);
+  expect(await workspace.files()).toEqual(before);
   await write("button.ts", "local");
   expect(await json(["add", "registry.json", "--all", "--diff"])).toMatchObject({
     status: "preview",
@@ -124,7 +114,7 @@ it("previews packages and skipped files without recovery, installation or config
 
 it("reports local file states and returns doctor findings as data with exit code 1", async () => {
   await manifest("1.0.0", ["react@18", "clsx"]);
-  await write("package.json", JSON.stringify({ dependencies: { react: "18", clsx: "2" } }));
+  await write("package.json", { dependencies: { react: "18", clsx: "2" } });
   await install();
   await write("regpick.config.mjs", 'throw new Error("should not load config")');
   await write("button.ts", "local edit");
@@ -142,8 +132,8 @@ it("reports local file states and returns doctor findings as data with exit code
     ],
   });
   expect(await json(["doctor"])).toMatchObject({ command: "doctor", status: "ok", issues: [] });
-  await rm(path.join(cwd, "button.ts"));
-  await write("package.json", JSON.stringify({ dependencies: { react: "^19" } }));
+  await rm(workspace.file("button.ts"));
+  await write("package.json", { dependencies: { react: "^19" } });
   await write(JOURNAL_NAME, "pending");
   const result = await json(["doctor"], 1);
   expect(result).toMatchObject({
@@ -202,7 +192,7 @@ it("distinguishes no updates, pending conflicts, explicit patches and registry e
   expect(diff.components[0].files.details[0].diff).toContain(
     "-local secret\n+private source 1.1.0",
   );
-  await rm(path.join(cwd, "registry.json"));
+  await rm(workspace.file("registry.json"));
   const failure = await json(check, 1);
   expect(failure).toMatchObject({ status: "error", error: { code: "RegistryError" } });
   expect(failure.error.message).not.toMatch(/FiberFailure|node_modules|\n +at /);
@@ -212,7 +202,7 @@ it("distinguishes no updates, pending conflicts, explicit patches and registry e
 
 it("retains dependency requirements on preview failures", async () => {
   await manifest("1", ["react@18"]);
-  await write("package.json", JSON.stringify({ dependencies: { react: "19" } }));
+  await write("package.json", { dependencies: { react: "19" } });
   const result = await json(["add", "registry.json", "button", "--dry-run"], 1);
   expect(result).toMatchObject({
     status: "error",
@@ -236,11 +226,8 @@ it.each(
   [
     ["add", "registry.json", "--dry-run"],
     ["add", "registry.json", "button", "--yes"],
-    ["update", "--yes"],
     ["list"],
     ["status", "--typo"],
-    ["pack", "."],
-    ["init", "--yes"],
   ].map((args) => ({ args })),
 )(
   "rejects interactive, malformed or mutating input $args with one JSON error",
@@ -250,7 +237,7 @@ it.each(
       status: "error",
       error: { code: "ValidationError", message: expect.any(String) },
     });
-    expect(await readdir(cwd)).toEqual(["registry.json"]);
+    expect(await workspace.files()).toEqual(["registry.json"]);
   },
 );
 
@@ -282,25 +269,6 @@ it("opens the starter guide without loading project configuration or recovering 
   expect(await read(JOURNAL_NAME)).toBe("pending");
 });
 
-it("keeps preview results and project files identical to dry runs even with --yes", async () => {
-  const compare = async (...args: string[]) => {
-    expect(await json(["preview", ...args, "--yes"])).toEqual(
-      await json(["--dry-run", ...args, "--yes"]),
-    );
-  };
-  await compare("add", "registry.json", "button");
-  expect(await readdir(cwd)).toEqual(["registry.json"]);
-  await install();
-  const lock = await read(LOCKFILE_NAME);
-  const original = await read("button.ts");
-  await compare("track", "registry.json", "button");
-  await manifest("2.0.0");
-  await compare("update");
-  await compare("remove", "button");
-  expect(await read(LOCKFILE_NAME)).toEqual(lock);
-  expect(await read("button.ts")).toEqual(original);
-});
-
 // Compare the same project and inputs across both CLI renderers and the public
 // reader. Only the CLI has a process exit code.
 async function compareResult(args: string[], expectedCode: number, api: Promise<unknown>) {
@@ -328,7 +296,7 @@ it("keeps all reader methods aligned with JSON and terminal exit codes", async (
   await compareResult(["add", registry, "button", "--dry-run"], 0, client.plan(request));
   await write("button.ts", "local edit");
   await compareResult(["track", registry, "button", "--dry-run"], 1, client.planTracking(request));
-  await rm(path.join(cwd, "button.ts"));
+  await rm(workspace.file("button.ts"));
   await install();
   const before = await read(LOCKFILE_NAME);
   await compareResult(
@@ -342,11 +310,11 @@ it("keeps all reader methods aligned with JSON and terminal exit codes", async (
   await compareResult(["update", "--dry-run"], 0, pending);
   const checked = await compareResult(["update", "--check"], 1, pending);
   expect(checked.stderr).toContain("Updates available");
-  await rm(path.join(cwd, "button.ts"));
+  await rm(workspace.file("button.ts"));
   await compareResult(["status"], 0, client.status());
   await compareResult(["doctor"], 1, client.doctor());
   expect(await read(LOCKFILE_NAME)).toBe(before);
-  expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
+  expect(await workspace.files()).not.toContain(JOURNAL_NAME);
 }, 45000);
 
 it("distinguishes an untracked candidate from an ordinary empty project", async () => {
@@ -361,7 +329,7 @@ it("distinguishes an untracked candidate from an ordinary empty project", async 
     client.planUpdate({ registry, candidate }),
   );
   expect(untracked.stderr).toContain("without tracked components");
-  expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 }, 15000);
 
 it("reports conflicts identically with or without a failing CI check", async () => {

@@ -1,31 +1,19 @@
-import { execa } from "execa";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { computeHash } from "@/core/hash.js";
 import { LOCKFILE_NAME } from "@/domain/models/state.js";
-import { type RegpickLockfile } from "@/execution/lockfile/schema.js";
+import { useProject } from "../helpers/project.js";
 
-const entry = path.resolve("dist/index.mjs");
-let cwd: string;
-const run = (...args: string[]) => execa("node", [entry, ...args], { cwd });
+const { command: run, read, write, json, lock, cli } = useProject();
 const add = (source = "a.json", name = "card") => run("add", source, name, "--yes");
 const update = (...args: string[]) => run("update", "--yes", ...args);
-const read = (file: string) => readFile(path.join(cwd, file), "utf8");
-const write = (file: string, value: string) => writeFile(path.join(cwd, file), value);
-const lock = async (): Promise<RegpickLockfile> => JSON.parse(await read(LOCKFILE_NAME));
 const item = (files: Record<string, string>, props: Record<string, unknown> = {}) => ({
   name: "card",
   files: Object.entries(files).map(([target, content]) => ({ path: target, target, content })),
   ...props,
 });
-const manifest = (source: string, ...items: ReturnType<typeof item>[]) =>
-  write(source, JSON.stringify({ items }));
+const manifest = (source: string, ...items: ReturnType<typeof item>[]) => json(source, { items });
 beforeEach(async () => {
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick-update-"));
   await manifest("a.json", item({ "card.ts": "one", "label.ts": "initial" }));
-  return () => rm(cwd, { force: true, recursive: true });
 });
 
 it("preserves edits to sibling files and keeps the original update base", async () => {
@@ -44,7 +32,7 @@ it("preserves edits to sibling files and keeps the original update base", async 
   expect(await lock()).toEqual(saved);
   await update("--overwrite");
   expect(await read("label.ts")).toBe("remote");
-}, 15000);
+});
 
 it("does not claim a file excluded by add, even after an upstream change", async () => {
   await write("regpick.config.json", JSON.stringify({ install: { overwritePolicy: "skip" } }));
@@ -57,7 +45,7 @@ it("does not claim a file excluded by add, even after an upstream change", async
   await update("--overwrite");
   expect(await read("label.ts")).toBe("local only");
   expect((await lock()).components.card.files.map((f) => f.path)).toEqual(["card.ts"]);
-}, 15000);
+});
 
 it("reports detached paths and requires approval for a new file over local code", async () => {
   await add();
@@ -65,10 +53,10 @@ it("reports detached paths and requires approval for a new file over local code"
   await manifest("a.json", item({ "new.ts": "remote" }));
   await expect(update()).rejects.toThrow(/conflict.*new.ts/);
   expect(await read("new.ts")).toBe("local only");
-  const result = await update("--overwrite");
+  const result = await cli("update", "--yes", "--overwrite");
   expect(result.stdout + result.stderr).toMatch(/left on disk.*card.ts/);
   expect(await read("card.ts")).toBe("one");
-}, 15000);
+});
 
 it("tracks the same name from different registries and rejects competing owners", async () => {
   await add();
@@ -85,7 +73,7 @@ it("tracks the same name from different registries and rejects competing owners"
   await manifest("c.json", item({ "card.ts": "wrong" }, { name: "other" }));
   await expect(add("c.json", "other")).rejects.toThrow(/already owned/);
   expect(await read("card.ts")).toBe("updated");
-}, 15000);
+});
 
 it("applies v5 metadata, packages and registry dependencies once", async () => {
   await write(
@@ -142,12 +130,12 @@ it("applies v5 metadata, packages and registry dependencies once", async () => {
   await update();
   expect(await lock()).toEqual(state);
   expect(await read("calls")).toBe("demo,types");
-}, 15000);
+});
 
 it("propagates unavailable sources instead of reporting a clean update", async () => {
   await add();
   await write("a.json", "invalid");
-  await expect(update()).rejects.toThrow(/RegistryError/);
+  await expect(update()).rejects.toMatchObject({ _tag: "RegistryError" });
 });
 
 it("handles dependency-only items without a perpetual update", async () => {
@@ -157,7 +145,9 @@ it("handles dependency-only items without a perpetual update", async () => {
     item({ "label.ts": "ok" }, { name: "label" }),
   );
   await add();
-  expect((await update()).stdout).toContain("No updates found");
+  const first = await lock();
+  await update();
+  expect(await lock()).toEqual(first);
 });
 
 it("installs and updates referenced components using their own relative paths", async () => {
@@ -175,7 +165,7 @@ it("installs and updates referenced components using their own relative paths", 
   expect((await lock()).components.card.source).toBe("a.json");
   await write("card.json", JSON.stringify({ items: [{ path: "a.json" }] }));
   await expect(update()).rejects.toThrow(/single inline component/);
-}, 15000);
+});
 
 it("rejects ambiguous owners before selecting components or changing local files", async () => {
   await add();
@@ -201,7 +191,7 @@ it("rejects ambiguous owners before selecting components or changing local files
     expect(await read(LOCKFILE_NAME)).toBe(raw);
     expect(await read("card.ts")).toBe("local edit");
   }
-}, 30000);
+});
 
 it("never guesses a missing component name from its storage key", async () => {
   await add();

@@ -3,7 +3,7 @@ import { PromptPort } from "@/interfaces/prompt/port.js";
 import type { BaseReport, InspectionResult } from "@/domain/models/inspection.js";
 import type { RegistryIssue, ValidationResult } from "@/domain/models/results.js";
 import { countLabel, terminalField, terminalLabel } from "../terminal.js";
-import { describeDependency } from "@/workflows/dependencies.js";
+import { describeDependency } from "@/planning/dependencies.js";
 
 export const showBases = Effect.fnUntraced(function* (report: BaseReport) {
   const prompt = yield* PromptPort;

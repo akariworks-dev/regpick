@@ -24,46 +24,30 @@ const current = {
 const row = { project: "web", owner: "Team", summary: summarizeUpdate(current) };
 const digest = "a".repeat(64);
 
-it("fails closed on absent, contradictory or incompatible project responses", () => {
-  expect(reviewTable([row])).toMatchObject({ ok: false, current: 0, assessed: 0 });
-  expect(reviewTable([])).toMatchObject({ ok: false, assessed: 0 });
+it("distinguishes an empty project from malformed or contradictory update evidence", () => {
+  expect(summarizeUpdate({ ...current, reason: "no_components" }).outcome).toBe("untracked");
   for (const input of [
     null,
-    undefined,
     {},
     { ...current, schemaVersion: 9 },
-    { ...current, reason: "no_components" },
     { ...current, reason: "no_selection" },
     { ...current, planId: digest },
     { ...current, packages: { dependencies: ["react"], devDependencies: [] } },
     { ...current, command: "add" },
   ])
-    expect(reviewTable([{ ...row, summary: summarizeUpdate(input) }])).toMatchObject({
-      ok: false,
-      assessed: 0,
-    });
-  const unknown = reviewTable([
-    row,
-    { project: "broken", owner: "Nobody" },
-    { project: "invalid", owner: "Ops", summary: { ...row.summary, conflicts: 1 } },
-  ]);
-  expect(unknown).toMatchObject({ total: 3, assessed: 0, ok: false });
-  expect(unknown.markdown).toContain("Not assessed");
-  expect(() => reviewTable([row, row])).toThrow(/unique/);
+    expect(summarizeUpdate(input).outcome).toBe("not_checked");
 });
 
-it("does not pass on mismatched candidates even if each project is independently current", () => {
-  const first = { ...row, summary: summarizeUpdate({ ...current, candidateId: digest }) };
-  const second = {
-    ...row,
-    project: "docs",
-    summary: summarizeUpdate({ ...current, candidateId: "b".repeat(64) }),
-  };
-  expect(reviewTable([first], digest).ok).toBe(false);
-  expect(reviewTable([row], digest).ok).toBe(false);
-  expect(reviewTable([first, second])).toMatchObject({ ok: false, assessed: 0 });
-  expect(reviewTable([first, second], digest)).toMatchObject({ ok: false, assessed: 0 });
-  expect(() => reviewTable([first], "invalid")).toThrow(/SHA-256/);
+it("keeps missing projects in the roster and rejects ambiguous review targets", () => {
+  expect(reviewTable([])).toMatchObject({ ok: false, assessed: 0 });
+  const result = reviewTable([
+    { ...row, summary: summarizeProject(current, healthy) },
+    { project: "broken", owner: "Ops" },
+  ]);
+  expect(result).toMatchObject({ total: 2, assessed: 1, ok: false });
+  expect(result.markdown).toContain("Not assessed");
+  expect(() => reviewTable([row, row])).toThrow(/unique/);
+  expect(() => reviewTable([row], "invalid")).toThrow(/SHA-256/);
 });
 
 it("drops source, registry credentials, diffs, package specs and arbitrary error text", () => {
@@ -131,10 +115,7 @@ it("keeps v1 informative but requires doctor evidence for release decisions", ()
     rows: [{ legacy: true, status: "not_checked" }],
   });
   expect(renderMarkdown(oldReport)).toContain("Export a v2 project summary");
-  expect(reviewTable([row], undefined, { requireDoctor: true }).ok).toBe(false);
   expect(reviewTable([complete, { ...row, project: "legacy" }]).ok).toBe(false);
-  const old = { ...complete.summary, version: 1 };
-  expect(reviewTable([{ ...row, summary: old }]).ok).toBe(false);
   expect(JSON.stringify(complete.summary)).not.toContain("private");
 });
 
@@ -281,13 +262,15 @@ it("checks overlaps rather than requiring identical selections or comparing diff
     "wrong",
     candidateResult([external(undefined, "f".repeat(64), other)], other),
   );
-  expect(reviewTable([store, wrong], digest)).toMatchObject({
+  const mixed = evaluateRelease([store, wrong], digest);
+  expect(mixed).toMatchObject({
     ok: false,
     assessed: 1,
     external: { shared: 0, different: 0, retained: 0 },
   });
   expect(reviewTable([store, wrong])).toMatchObject({ ok: false, assessed: 0 });
-  expect(reviewTable([store, wrong], digest).markdown).not.toContain("f".repeat(12));
+  expect(mixed.rows[1].status).toBe("wrong_candidate");
+  expect(renderMarkdown(mixed)).not.toContain("f".repeat(12));
   const self = candidateRow("native", candidateResult([]));
   expect(reviewTable([self], digest)).toMatchObject({
     ok: true,

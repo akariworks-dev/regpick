@@ -1,15 +1,16 @@
+import { sourceWrites } from "@/engine/operationPlan.js";
 import { Effect } from "effect";
 import type { PlannedPackages } from "@/domain/models/plan.js";
-import { documentView } from "@/workflows/documents.js";
+import { documentView } from "@/planning/documents.js";
 import { showDocumentChanges } from "./preview.js";
 import { UserCancelled, ValidationError } from "@/core/errors.js";
 import type { DependencyPlan, UpdateIntent } from "@/domain/models/index.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 import { countLabel, terminalLabel } from "@/interfaces/terminal.js";
-import { checkInstallation, prepareExecution } from "@/project/installation.js";
-import type { Installation, PreparedInstallation } from "@/workflows/changes.js";
-import { describeDependency } from "@/workflows/dependencies.js";
-import { fileDiff } from "@/workflows/diff.js";
+import { checkInstallation, prepareExecution } from "@/planning/installation.js";
+import type { Installation, PreparedInstallation } from "@/planning/changes.js";
+import { describeDependency } from "@/planning/dependencies.js";
+import { fileDiff } from "@/planning/diff.js";
 
 export const approveDependencies = (
   plan: DependencyPlan,
@@ -47,7 +48,8 @@ export const approveDependencies = (
 const reviewUpdate = (pending: Installation) =>
   Effect.gen(function* () {
     const prompt = yield* PromptPort;
-    const { changes, mutations } = pending.plan;
+    const { changes } = pending;
+    const mutations = new Map(sourceWrites(pending.targets).map((file) => [file.id, file]));
     const privateWrites = changes.some(
       (change) =>
         !change.record.portableBases && change.files.some((file) => mutations.has(file.id)),
@@ -76,7 +78,7 @@ const reviewUpdate = (pending: Installation) =>
       if (answer === "apply" || (privateWrites && answer === "save")) return answer === "save";
       if (answer !== "diff" || !mutations.size)
         return yield* new UserCancelled({ message: "Update cancelled." });
-      for (const { file } of mutations.values())
+      for (const file of mutations.values())
         yield* prompt.log(
           (yield* fileDiff(file)) ??
             `Diff too large for ${terminalLabel(file.path)}. Review separately.`,
@@ -91,16 +93,12 @@ export const reviewInstallation = (
 ) =>
   Effect.gen(function* () {
     const prompt = yield* PromptPort;
-    const {
-      plan: { changes },
-      packages,
-      warnings,
-    } = pending;
+    const { changes, packages, warnings } = pending;
     for (const issue of warnings) yield* prompt.warn(describeDependency(issue));
     const checked = yield* checkInstallation(pending);
-    yield* showDocumentChanges(documentView(pending.documents, prompt.interactive && !flags.yes));
+    yield* showDocumentChanges(documentView(pending.targets, prompt.interactive && !flags.yes));
     if (
-      pending.documents.some((doc) => doc.content !== undefined) &&
+      pending.targets.some((doc) => doc.resource !== "file" && doc.kind === "write") &&
       !flags.yes &&
       !("expectPlan" in flags && flags.expectPlan)
     ) {
@@ -125,7 +123,7 @@ export const reviewInstallation = (
       checked.stage === "unprepared" ? yield* prepareExecution(checked, flags) : checked;
     const autoBase =
       command === "update" && flags.guidedUpdate ? yield* reviewUpdate(pending) : flags.autoBase;
-    const consent = yield* approveDependencies(packages, flags, prepared.executionPlan.packages);
+    const consent = yield* approveDependencies(packages, flags, prepared.packageExecution);
     return { kind: command, pending: prepared, autoBase, packages: consent };
   });
 
@@ -137,7 +135,7 @@ export const reportInstallation = (
 ) =>
   Effect.gen(function* () {
     const prompt = yield* PromptPort;
-    const { changes } = pending.plan;
+    const { changes } = pending;
     if (cached === "failed")
       yield* prompt.warn(
         "Installation succeeded but some private originals could not be saved. Check cache permissions and run regpick doctor --bases before editing.",
@@ -145,9 +143,7 @@ export const reportInstallation = (
     else if (cached)
       yield* prompt.info(`Saved ${countLabel(cached, "private original")} for future merges.`);
     if (command === "add" && prompt.interactive && !flags.yes) {
-      const written = pending.executionPlan.targets.filter(
-        (target) => target.resource === "file" && target.kind === "write",
-      );
+      const written = sourceWrites(pending.targets);
       yield* prompt.success(
         `Processed ${countLabel(changes.length, "component")}. Wrote ${countLabel(written.length, "source file")}.`,
       );

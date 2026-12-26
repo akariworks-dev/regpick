@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { computeHash } from "../src/core/hash.js";
 import { LOCKFILE_NAME } from "../src/domain/models/state.js";
-import { type RegpickLockfile } from "../src/execution/lockfile/schema.js";
-import { LockfileReader, LockfileReaderLive } from "../src/execution/lockfile/reader.js";
+import { type RegpickLockfile } from "../src/adapters/lockfile/schema.js";
+import { LockfileReader, LockfileReaderLive } from "../src/adapters/lockfile/reader.js";
 
 function fixture(size: number, resources: "files" | "css" | "json"): RegpickLockfile {
   const components: RegpickLockfile["components"] = {};

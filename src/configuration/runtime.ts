@@ -1,5 +1,6 @@
 import { Effect, Layer, Schema as S } from "effect";
-import type { InstallationHistory } from "@/execution/history.js";
+import { ProjectInputs } from "@/adapters/fs/snapshot.js";
+import type { InstallationHistory } from "@/adapters/history.js";
 import { ConfigTag } from "./port.js";
 import { ConfigError } from "@/core/errors.js";
 import { decodeUtf8 } from "@/core/text.js";
@@ -36,8 +37,9 @@ export const configurationLayer = (cwd: string, history?: InstallationHistory) =
             ),
           )
         : undefined;
-      const { config } = yield* readConfig(cwd);
-      const plugins = yield* loadPlugins(config.plugins, cwd);
+      const inputs = yield* ProjectInputs;
+      const { config } = yield* readConfig(cwd, inputs);
+      const plugins = yield* loadPlugins(config.plugins, cwd, inputs);
       return { ...config, resolve: layout ?? config.resolve, plugins };
     }),
   );

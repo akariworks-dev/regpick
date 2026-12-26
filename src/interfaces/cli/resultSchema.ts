@@ -3,7 +3,7 @@ import { format } from "oxfmt";
 import { appErrorKinds } from "@/core/errors.js";
 import { commandResults } from "@/domain/models/results.js";
 import { validationDetails } from "@/domain/models/resultFields.js";
-import { schemaVersion } from "../result.js";
+import { schemaVersion } from "@/application/result.js";
 
 // Schema generation and tests only. Runtime output uses the corresponding
 // TypeScript model, without a second encoding or a schema dependency at startup.

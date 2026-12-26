@@ -1,17 +1,22 @@
+import { InputLayer } from "@/adapters/fs/snapshot.js";
+import { readSnapshot } from "@/adapters/fs/targets.js";
+import { sourceWrites, type TargetOperation } from "@/engine/operationPlan.js";
 import { Effect } from "effect";
+import { verifyProjectInputs } from "@/configuration/sources.js";
 import { isPlannedPackages } from "@/domain/models/plan.js";
 import { isSha256 } from "@/core/digest.js";
 import { ValidationError } from "@/core/errors.js";
-import { readExpectedLockfile } from "@/execution/lockfile/reader.js";
-import { installPackages } from "@/execution/exec/service.js";
-import type { Removal } from "@/project/remove.js";
-import type { ReadyTracking } from "@/project/track.js";
-import { assertNoPendingOperation, verifyWriteSession } from "@/transactions/session.js";
-import type { PreparedInstallation, noChanges } from "@/workflows/changes.js";
-import { saveBases } from "@/writer/bases.js";
-import { writeInstallation } from "@/writer/installation.js";
-import { writeRemoval } from "@/writer/remove.js";
-import { writeTracking } from "@/writer/track.js";
+import { readExpectedLockfile } from "@/adapters/lockfile/reader.js";
+import type { Removal } from "@/planning/remove.js";
+import type { ReadyTracking } from "@/planning/track.js";
+import { verifyIdleSession } from "@/transactions/session.js";
+import type { PreparedInstallation, NoChanges } from "@/planning/changes.js";
+import { commitChanges, commitTracking } from "@/transactions/commit.js";
+import { saveBases } from "@/transactions/bases.js";
+import { checkInstallation } from "@/planning/installation.js";
+import { recheckRemoval } from "@/planning/remove.js";
+import { readPackageDeclarations } from "@/planning/dependencies.js";
+import { isDeepStrictEqual } from "node:util";
 
 type ApprovedInstallation = {
   kind: "add" | "update";
@@ -24,40 +29,64 @@ type ApprovedOperation =
   | { kind: "remove"; pending: Removal }
   | ApprovedInstallation;
 
-const checkWriteSession = Effect.fnUntraced(function* (plannedCwd: string) {
-  yield* verifyWriteSession(plannedCwd);
-  // Review can run project code. Recheck before saving originals or writing files.
-  yield* assertNoPendingOperation(plannedCwd);
-  return plannedCwd;
-});
+// Commit checks source targets itself. When saving originals first, check
+// them before even the immutable base store can change.
+const verifyBeforeBases = (targets: readonly Pick<TargetOperation, "path" | "id" | "before">[]) =>
+  Effect.forEach(
+    targets,
+    (op) =>
+      readSnapshot(
+        op.id,
+        op.before,
+        "Target changed while planning: " + op.path + ". Retry the command.",
+      ),
+    { concurrency: 8, discard: true },
+  );
 
 // Only internal plans rebuilt under the lock reach the writers. A declined
 // optional CLI install differs from refusing a required package command.
 export const applyOperation = Effect.fnUntraced(function* (operation: ApprovedOperation) {
-  const plannedCwd =
-    operation.kind === "track" || operation.kind === "remove"
-      ? operation.pending.cwd
-      : operation.pending.plan.cwd;
-  const cwd = yield* checkWriteSession(plannedCwd);
-  if (operation.kind === "track" || operation.kind === "remove") {
-    if (operation.kind === "track") yield* writeTracking(operation.pending);
-    else yield* writeRemoval(operation.pending);
+  const cwd = yield* verifyIdleSession(operation.pending.cwd);
+  if (operation.kind === "remove") {
+    const { pending } = operation;
+    yield* readExpectedLockfile(cwd, pending.lockHash);
+    yield* verifyProjectInputs(cwd, pending.inputs);
+    yield* recheckRemoval(pending);
+    yield* commitChanges(pending);
+    return "none" as const;
+  }
+  if (operation.kind === "track") {
+    const { pending } = operation;
+    if (
+      pending.result.status !== "ready" ||
+      !pending.next ||
+      pending.command !== "track" ||
+      !pending.changes.length
+    )
+      return yield* new ValidationError({
+        message: "Only verified, new components can be tracked.",
+      });
+    yield* readExpectedLockfile(cwd, pending.lockHash);
+    yield* verifyProjectInputs(cwd, pending.inputs);
+    yield* verifyBeforeBases(pending.targets);
+    yield* saveBases(cwd, pending.changes);
+    yield* verifyProjectInputs(cwd, pending.inputs);
+    yield* commitTracking(pending);
     return "none" as const;
   }
   const { pending } = operation;
   if (
-    (pending.stage !== "prepared" && pending.stage !== "reviewed") ||
+    pending.stage !== "reviewed" ||
     pending.candidate ||
-    pending.executionPlan?.kind !== "installation" ||
-    !isPlannedPackages(pending.executionPlan.packages) ||
-    typeof pending.executionPlan.saveBase !== "boolean" ||
-    typeof pending.executionPlan.allowOutside !== "boolean" ||
-    (pending.stage === "reviewed"
-      ? typeof pending.planId !== "string" || !isSha256(pending.planId)
-      : operation.kind !== "add" || pending.planId !== undefined)
+    pending.command !== operation.kind ||
+    !isPlannedPackages(pending.packageExecution) ||
+    typeof pending.saveBase !== "boolean" ||
+    typeof pending.allowOutside !== "boolean" ||
+    typeof pending.planId !== "string" ||
+    !isSha256(pending.planId)
   )
     return yield* new ValidationError({ message: "Invalid installation plan." });
-  const { packages } = pending.executionPlan;
+  const packages = pending.packageExecution;
   if (
     packages.kind === "install" &&
     operation.packages !== "allow" &&
@@ -66,20 +95,40 @@ export const applyOperation = Effect.fnUntraced(function* (operation: ApprovedOp
     return yield* new ValidationError({
       message: "Package installation was not approved. Nothing was applied.",
     });
-  const install =
-    operation.packages === "allow" && packages.kind === "install"
-      ? installPackages(cwd, packages.commands)
-      : undefined;
-  yield* writeInstallation(operation.kind, pending, install);
+  const install = operation.packages === "allow" && packages.kind === "install";
+  yield* checkInstallation(pending);
+  // The snapshot already covers the full manifest. Parse it again only to
+  // explain an invalid file or changed declarations after a failed check.
+  yield* verifyProjectInputs(cwd, pending.inputs).pipe(
+    Effect.catch((mismatch) =>
+      Effect.gen(function* () {
+        const declarations = yield* readPackageDeclarations(cwd).pipe(Effect.provide(InputLayer));
+        if (!isDeepStrictEqual(pending.declarations, declarations))
+          return yield* new ValidationError({
+            message: "Project package declarations changed while planning. Retry the command.",
+          });
+        return yield* mismatch;
+      }),
+    ),
+  );
+  if (pending.saveBase || pending.bases.some((change) => change.record.portableBases)) {
+    yield* readExpectedLockfile(cwd, pending.lockHash);
+    yield* verifyBeforeBases(pending.targets);
+    yield* saveBases(cwd, pending.bases, pending.saveBase);
+    yield* verifyProjectInputs(cwd, pending.inputs);
+  }
+  yield* commitChanges(pending, install);
   if (install) return "installed" as const;
   return packages.kind === "none" ? ("none" as const) : ("deferred" as const);
 });
 
-export const saveOriginals = Effect.fnUntraced(function* (pending: ReturnType<typeof noChanges>) {
+export const saveOriginals = Effect.fnUntraced(function* (pending: NoChanges) {
   if (pending.candidate)
     return yield* new ValidationError({ message: "Candidates are read-only." });
-  const cwd = yield* checkWriteSession(pending.cwd);
+  const cwd = yield* verifyIdleSession(pending.cwd);
   yield* readExpectedLockfile(cwd, pending.lockHash);
+  yield* verifyProjectInputs(cwd, pending.inputs);
+  yield* verifyBeforeBases(pending.bases.flatMap((change) => change.files));
   return yield* saveBases(cwd, pending.bases);
 });
 
@@ -90,21 +139,26 @@ export const applyCommandInstallation = Effect.fnUntraced(function* (
 ) {
   yield* applyOperation(review);
   const { pending, autoBase } = review;
-  if (!autoBase || !pending.plan.mutations.size) return 0;
-  return yield* cachePrivateOriginals(pending).pipe(
+  if (!autoBase) return 0;
+  const writes = new Set(sourceWrites(pending.targets).map(({ id }) => id));
+  if (!writes.size) return 0;
+  return yield* cachePrivateOriginals(pending, writes).pipe(
     Effect.catch(() => Effect.succeed("failed" as const)),
   );
 });
 
-const cachePrivateOriginals = Effect.fnUntraced(function* (pending: PreparedInstallation) {
-  const cwd = yield* checkWriteSession(pending.plan.cwd);
+const cachePrivateOriginals = Effect.fnUntraced(function* (
+  pending: PreparedInstallation,
+  writes: ReadonlySet<string>,
+) {
+  const cwd = yield* verifyIdleSession(pending.cwd);
   return yield* saveBases(
     cwd,
-    pending.plan.changes
+    pending.changes
       .filter((change) => !change.record.portableBases)
       .map((change) => ({
         ...change,
-        files: change.files.filter((file) => pending.plan.mutations.has(file.id)),
+        files: change.files.filter((file) => writes.has(file.id)),
       })),
   );
 });

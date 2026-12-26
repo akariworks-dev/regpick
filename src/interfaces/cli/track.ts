@@ -5,7 +5,7 @@ import { showBases } from "./checks.js";
 import { Effect } from "effect";
 import { UserCancelled, ValidationError } from "@/core/errors.js";
 import type { TrackIntent } from "@/domain/models/intent.js";
-import type { TrackingPlan } from "@/project/track.js";
+import type { TrackingPlan } from "@/planning/track.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 import { countLabel, terminalField } from "@/interfaces/terminal.js";
 export const confirmTracking = ({ flags: { yes } }: TrackIntent, pending: TrackingPlan) =>

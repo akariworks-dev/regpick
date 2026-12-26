@@ -1,31 +1,19 @@
 import type { UserCancelled } from "@/core/errors.js";
 import type { AddIntent } from "@/domain/models/intent.js";
-import type { InstallPlan, OverwritePolicy, PlannedWrite } from "@/domain/models/plan.js";
 import type { RegistryItem } from "@/domain/models/registry.js";
 import { Context, Effect } from "effect";
-
-type ResolvedConflicts = {
-  writes: PlannedWrite[];
-  skipped: PlannedWrite[];
-};
 
 export class PromptPort extends Context.Service<
   PromptPort,
   {
     readonly interactive: boolean;
 
-    // SEMANTYCZNE
     selectItems(
       items: RegistryItem[],
       intent: AddIntent,
     ): Effect.Effect<RegistryItem[], UserCancelled>;
 
-    resolveConflicts(
-      conflicts: PlannedWrite[],
-      policy: OverwritePolicy,
-    ): Effect.Effect<ResolvedConflicts, UserCancelled>;
-
-    confirmInstall(plan: InstallPlan): Effect.Effect<void, UserCancelled>;
+    confirmInstall(paths: readonly string[]): Effect.Effect<void, UserCancelled>;
 
     confirmDependencyInstall(
       deps: string[],
@@ -33,7 +21,6 @@ export class PromptPort extends Context.Service<
       packageManager: string,
     ): Effect.Effect<boolean, UserCancelled>;
 
-    // GENERYCZNE
     intro(message: string): Effect.Effect<void, never>;
     outro(message: string): Effect.Effect<void, never>;
     info(message: string): Effect.Effect<void, never>;

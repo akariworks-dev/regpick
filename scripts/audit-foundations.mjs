@@ -1,14 +1,17 @@
 // Source inventory for architecture reviews. Includes type-only and literal dynamic imports.
-import { readFileSync, readdirSync } from "node:fs";
-import path from "node:path";
-import ts from "typescript";
+import { readFileSync } from "node:fs";
 
-const files = readdirSync("src", { recursive: true, encoding: "utf8" })
-  .map((file) => file.split(path.sep).join("/"))
-  .filter((file) => file.endsWith(".ts"))
-  .sort();
-const production = files.filter((file) => !file.includes("__tests__/"));
-const graph = new Map(production.map((file) => [file, new Set()]));
+import { sourceGraph } from "./source-graph.mjs";
+const {
+  files,
+  production,
+  graph,
+  external: packages,
+  sources,
+  entryPoints,
+  outsideEntries,
+  unreachable,
+} = sourceGraph();
 const modules = Object.create(null);
 const dependencies = new Map();
 const inventory = [];
@@ -17,7 +20,7 @@ const testVersionSites = [];
 let testLines = 0;
 const group = (file) => (file.includes("/") ? file.split("/")[0] : "(root)");
 for (const file of files) {
-  const text = readFileSync("src/" + file, "utf8");
+  const text = sources.get(file) ?? readFileSync("src/" + file, "utf8");
   const sourceLines = text.trimEnd().split(/\r?\n/);
   const lines = sourceLines.length;
   if (!graph.has(file)) {
@@ -31,15 +34,8 @@ for (const file of files) {
   bucket.files++;
   bucket.lines += lines;
   const external = new Set();
-  for (const { fileName: spec } of ts.preProcessFile(text, true, true).importedFiles) {
-    if (spec.startsWith("@/") || spec.startsWith(".")) {
-      const local = spec.startsWith("@/")
-        ? spec.slice(2)
-        : path.posix.join(path.posix.dirname(file), spec);
-      const target = local.replace(/\.js$/, ".ts");
-      if (graph.has(target)) graph.get(file).add(target);
-      else if (!target.endsWith(".json")) throw Error(file + " unresolved import " + spec);
-    } else if (!spec.startsWith("node:")) {
+  for (const spec of packages.get(file)) {
+    if (!spec.startsWith("node:")) {
       external.add(
         spec
           .split("/")
@@ -63,27 +59,6 @@ for (const file of files) {
 const incoming = new Map(production.map((file) => [file, 0]));
 for (const targets of graph.values())
   for (const file of targets) incoming.set(file, incoming.get(file) + 1);
-const entryPoints = ["index.ts", "config.ts", "plugin.ts", "write.ts", "review.ts"];
-const reachable = new Set();
-const stack = new Set();
-function visit(file) {
-  if (stack.has(file)) throw Error("Cycle through " + file);
-  if (reachable.has(file)) return;
-  reachable.add(file);
-  stack.add(file);
-  for (const target of graph.get(file)) visit(target);
-  stack.delete(file);
-}
-for (const file of entryPoints) visit(file);
-const outsideEntries = production.filter((file) => !reachable.has(file));
-// The generator is a separate build-time consumer of source files.
-const generator = "scripts/generate-schemas.ts";
-const imports = ts.preProcessFile(readFileSync(generator, "utf8"), true, true).importedFiles;
-for (const { fileName } of imports) {
-  if (fileName.startsWith("../src/")) visit(fileName.slice(7).replace(/\.js$/, ".ts"));
-}
-const unreachable = production.filter((file) => !reachable.has(file));
-for (const file of unreachable) visit(file);
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const unusedCandidates = Object.keys(pkg.dependencies).filter((name) => !dependencies.has(name));
 const totals = {

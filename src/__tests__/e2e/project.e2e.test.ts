@@ -1,51 +1,38 @@
+import { useProject } from "../helpers/project.js";
+import { ready } from "../helpers/sdk.js";
 import { Effect } from "effect";
 import { createMockPrompt } from "@/__tests__/helpers/integration.js";
 import { planCliUpdate } from "@/interfaces/cli/update.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
-import { ProjectLive } from "@/execution/projectLayer.js";
-import { registryLayer } from "@/registryLayer.js";
-import { execa } from "execa";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { ProjectLive } from "@/adapters/projectLayer.js";
+import { registryLayer } from "@/application/registry.js";
+import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, it, expect, vi } from "vitest";
+import { beforeEach, it, expect } from "vitest";
 import { openProject, type UpdatePlan } from "@/config.js";
 import { openWriter } from "@/write.js";
 import { computeHash } from "@/core/hash.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
 
+const workspace = useProject();
+const { read, write, cli, command, manifest } = workspace;
 let cwd: string;
-const bin = path.resolve("bin/regpick.js");
-const cli = (...args: string[]) => execa(process.execPath, [bin, ...args], { cwd });
-const read = (file: string) => readFile(path.join(cwd, file), "utf8");
-const write = (file: string, value: string) => writeFile(path.join(cwd, file), value);
 const item = (name: string, content: string, registryDependencies: string[] = []) => ({
   name,
   registryDependencies,
   files: [{ path: name + ".ts", target: name + ".ts", content }],
 });
-const manifest = (...items: (ReturnType<typeof item> & { dependencies?: string[] })[]) =>
-  write("registry.json", JSON.stringify({ items }));
 const consent = { project: true, packages: "deny" } as const;
 const request = { kind: "update", components: ["card", "other"] } as const;
-function ready(plan: UpdatePlan) {
-  if (plan.status !== "ready") throw new Error(JSON.stringify(plan));
-  return plan;
-}
 function draft(plan: UpdatePlan) {
   if (plan.status !== "needs_decision") throw new Error(JSON.stringify(plan));
   return plan;
 }
 beforeEach(async () => {
-  cwd = await mkdtemp(path.join(tmpdir(), "regpick-project-"));
-  vi.stubEnv("REGPICK_CACHE_DIR", path.join(cwd, "cache"));
+  cwd = workspace.cwd;
   await manifest(item("card", "base"), item("other", "base"));
-  await cli("add", "registry.json", "--all", "--offline", "--yes");
+  await command("add", "registry.json", "--all", "--offline", "--yes");
   await manifest(item("card", "new"), item("other", "next"));
-  return () => {
-    vi.unstubAllEnvs();
-    return rm(cwd, { recursive: true, force: true });
-  };
 });
 
 it.each([3, 4])("rejects v%i on planning and replay of a v5 approval", async (version) => {
@@ -54,7 +41,7 @@ it.each([3, 4])("rejects v%i on planning and replay of a v5 approval", async (ve
   const previous =
     version === 3
       ? await readFile(path.resolve("src/__tests__/fixtures/lock-0.35.0.json"), "utf8")
-      : JSON.stringify({ ...JSON.parse(await read(LOCKFILE_NAME)), lockfileVersion: version });
+      : JSON.stringify({ ...(await workspace.lock()), lockfileVersion: version });
   await write(LOCKFILE_NAME, previous);
   const rejected = {
     status: "error",
@@ -65,7 +52,7 @@ it.each([3, 4])("rejects v%i on planning and replay of a v5 approval", async (ve
   expect(await read("card.ts")).toBe("base");
   expect(await read("other.ts")).toBe("base");
   expect(await read(LOCKFILE_NAME)).toBe(previous);
-  expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
+  expect(await workspace.files()).not.toContain(JOURNAL_NAME);
 });
 
 it("invalidates an update approval even when only the lockfile formatting changes", async () => {
@@ -75,11 +62,11 @@ it("invalidates an update approval even when only the lockfile formatting change
   expect(await openWriter({ cwd }).apply(plan.ref, consent)).toEqual({ status: "stale" });
   expect(await read("card.ts")).toBe("base");
   expect(await read(LOCKFILE_NAME)).toBe(edited);
-  expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
+  expect(await workspace.files()).not.toContain(JOURNAL_NAME);
 });
 
 it("distinguishes an absent lockfile from an empty one during add approval", async () => {
-  await rm(path.join(cwd, LOCKFILE_NAME));
+  await rm(workspace.file(LOCKFILE_NAME));
   await manifest(item("fresh", "new"));
   const plan = await openProject({ cwd }).plan({
     kind: "add",
@@ -91,7 +78,7 @@ it("distinguishes an absent lockfile from an empty one during add approval", asy
   await write(LOCKFILE_NAME, empty);
   expect(await openWriter({ cwd }).apply(plan.ref, consent)).toEqual({ status: "stale" });
   expect(await read(LOCKFILE_NAME)).toBe(empty);
-  expect(await readdir(cwd)).not.toContain("fresh.ts");
+  expect(await workspace.files()).not.toContain("fresh.ts");
 });
 
 it("uses the CLI plan, including merge bases, without taking a write lock for previews", async () => {
@@ -157,9 +144,7 @@ it("round trips decisions, preserving a local edit against the new upstream orig
   ).toMatchObject({ status: "applied" });
   expect(await read("card.ts")).toBe("my card");
   expect(await read("other.ts")).toBe("next");
-  expect(JSON.parse(await read(LOCKFILE_NAME)).components.card.files[0].hash).toBe(
-    computeHash("new"),
-  );
+  expect((await workspace.lock()).components.card.files[0].hash).toBe(computeHash("new"));
 });
 
 const interactivePlan = (prompt: ReturnType<typeof createMockPrompt>) =>
@@ -233,7 +218,7 @@ it("removes orphaned packages after skip and keeps a second root's shared depend
   expect(await openWriter({ cwd }).apply(plan.ref, consent)).toMatchObject({ status: "applied" });
   expect(await read("card.ts")).toBe("my card");
   expect(await read("shared.ts")).toBe("shared");
-  expect(await readdir(cwd)).not.toContain("orphan.ts");
+  expect(await workspace.files()).not.toContain("orphan.ts");
 });
 
 it("refuses duplicate, unknown and stale answers and rechecks the resolved plan on apply", async () => {
@@ -337,12 +322,12 @@ it("binds exact manager arguments, executes once and handles separate package co
   const allow = { ...consent, packages: "allow" } as const;
   expect(await writer.apply(first.ref, allow)).toEqual({ status: "stale" });
   // A builder failure during replay precedes the commit and needs no recovery.
-  await rm(path.join(cwd, "mode"));
+  await rm(workspace.file("mode"));
   expect(await writer.apply(second.ref, allow)).toMatchObject({
     status: "error",
     error: { code: "InstallError" },
   });
-  expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
+  expect(await workspace.files()).not.toContain(JOURNAL_NAME);
   await write("mode", "second");
   expect(await writer.apply(second.ref, consent)).toMatchObject({ status: "error" });
   // @ts-expect-error Skipping a planned command is only available to the interactive CLI.
@@ -350,7 +335,7 @@ it("binds exact manager arguments, executes once and handles separate package co
     status: "error",
   });
   expect(await read("card.ts")).toBe("base");
-  expect(await readdir(cwd)).not.toContain("calls");
+  expect(await workspace.files()).not.toContain("calls");
   expect(await writer.apply(second.ref, allow)).toMatchObject({
     status: "applied",
     packages: "installed",
@@ -455,7 +440,7 @@ it.each(["export const plugin = ", "export default { plugin: "])(
   async (prefix) => {
     const plugin =
       '{type:"file-transform",apiVersion:1,name:"banner",version:"1",transform:()=>null}';
-    await write("regpick.config.json", JSON.stringify({ plugins: ["./banner.mjs"] }));
+    await write("regpick.config.json", { plugins: ["./banner.mjs"] });
     await write("banner.mjs", prefix + plugin + (prefix.includes("{") ? "}" : ""));
     const before = await read(LOCKFILE_NAME);
     expect(await openProject({ cwd }).plan(request)).toMatchObject({
@@ -470,7 +455,7 @@ it.each(["mjs", "cjs"])(
   "rechecks the configured .%s plugin entry when applying in the same process",
   async (ext) => {
     const name = "banner." + ext;
-    await write("regpick.config.json", JSON.stringify({ plugins: ["./" + name] }));
+    await write("regpick.config.json", { plugins: ["./" + name] });
     const plugin = (version: string) =>
       write(
         name,
@@ -519,7 +504,7 @@ it("lists unverified project dependencies separately from blocking conflicts", a
     { ...item("card", "next"), dependencies: ["react@^18.0.0"] },
     item("other", "next"),
   );
-  await write("package.json", JSON.stringify({ dependencies: { react: "workspace:*" } }));
+  await write("package.json", { dependencies: { react: "workspace:*" } });
   const project = openProject({ cwd, offline: true });
   expect(await project.reviewConflicts(request)).toEqual({
     status: "reviewed",
@@ -588,8 +573,7 @@ it("binds the ordered plugin configuration across two registries even with ident
       export default {plugins:[${plugins.join(",")}]}`,
     );
   };
-  const publish = (content: string) =>
-    write("studio.json", JSON.stringify([item("badge", content)]));
+  const publish = (content: string) => write("studio.json", [item("badge", content)]);
   await configure("1");
   await publish("old");
   await cli("add", "studio://ui", "badge", "--yes", "--offline");

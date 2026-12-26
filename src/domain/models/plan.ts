@@ -38,3 +38,16 @@ const plannedPackages = S.Union([
 ]);
 export type PlannedPackages = typeof plannedPackages.Type;
 export const isPlannedPackages = S.is(plannedPackages);
+
+export type InputLocation = { resolved: string; exists: boolean; regular: boolean };
+export type FileInput = { resolved: string; hash: string };
+
+// Only immutable evidence leaves a planning run. No executable config, file
+// contents or callbacks are needed to verify it after an interactive prompt.
+export type InputSnapshot = {
+  readonly files: Readonly<Record<string, FileInput>>;
+  readonly locations: Readonly<Record<string, InputLocation>>;
+  readonly probes: Readonly<Record<string, boolean>>;
+  readonly configSources?: readonly string[];
+  readonly modules: readonly { specifier: string; file: string }[];
+};

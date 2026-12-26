@@ -1,0 +1,64 @@
+import { Effect } from "effect";
+import { ValidationError } from "@/core/errors.js";
+import type { Decision } from "@/engine/review.js";
+import type { ProjectContext } from "./context.js";
+import { registryLayer } from "./registry.js";
+import { removalPlanId, trackingPlanId } from "@/planning/approval.js";
+import type { Operation } from "./contract.js";
+import { trackingForProject, removalForProject } from "./read.js";
+import { replayInstallation, installationInput, type Resume } from "./replay.js";
+
+// Both the reader and the writer rebuild the same operation. Keep private
+// snapshots, file contents and executable configuration on this side of the API.
+export const planOperation = (
+  context: ProjectContext,
+  request: Operation,
+  answers: readonly Decision[],
+  resume?: Resume,
+  diff = false,
+) =>
+  Effect.gen(function* () {
+    const { cwd, offline } = context;
+    if ((request.kind === "track" || request.kind === "remove") && (answers.length || resume))
+      return yield* new ValidationError({
+        message: "Tracking and removal cannot accept file answers.",
+      });
+    if (request.kind === "remove") {
+      const pending = yield* removalForProject({
+        flags: { cwd, registry: request.registry, components: [...new Set(request.components)] },
+      });
+      const planId = removalPlanId(request, pending);
+      return { kind: "remove", status: "ready", planId, pending, answers } as const;
+    }
+    if (request.kind === "track") {
+      const pending = yield* trackingForProject({
+        source: request.registry,
+        flags: {
+          cwd,
+          offline,
+          diff,
+          components: [...new Set(request.components)],
+          portable: request.portable,
+          from: request.from,
+        },
+      });
+      if (!pending.next)
+        return pending.result.status === "unverified"
+          ? ({ kind: "track", status: "blocked", pending } as const)
+          : ({ kind: "track", status: "unchanged", pending } as const);
+      const planId = trackingPlanId(request, pending);
+      return { kind: "track", status: "ready", planId, pending, answers } as const;
+    }
+    const input = installationInput(context, request, diff);
+    return yield* Effect.gen(function* () {
+      const result = yield* replayInstallation(request, input, answers, resume);
+      if (result.status === "stale") return result;
+      if (result.status === "needs_decision") return { ...result, request };
+      if (result.status === "unchanged") return { ...result, kind: request.kind };
+      return {
+        ...result,
+        kind: request.kind,
+        planId: result.pending.planId,
+      };
+    }).pipe(Effect.provide(registryLayer(context)));
+  });

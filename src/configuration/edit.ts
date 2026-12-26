@@ -7,7 +7,7 @@ import { decodeUtf8 } from "@/core/text.js";
 import { decodeConfigInput } from "@/domain/configModel.js";
 import { itemPattern } from "@/domain/namespaces.js";
 import type { SettingsIntent } from "@/domain/models/intent.js";
-import { FileSystemPort } from "@/execution/fs/port.js";
+import { InputLayer, ProjectInputs } from "@/adapters/fs/snapshot.js";
 import { editableSettings, settingChoices } from "./settings.js";
 import { localConfigFile } from "./sources.js";
 import { configJson } from "./json.js";
@@ -69,7 +69,8 @@ function replacement(intent: EditIntent) {
 
 export const prepareEdit = (intent: EditIntent) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystemPort;
+    const inputs = yield* ProjectInputs;
+    const fs = inputs.reader;
     const cwd = (yield* fs.inspectPath(intent.flags.cwd)).resolved;
     const existing = yield* localConfigFile(cwd);
     const file = existing ?? path.join(cwd, "regpick.config.json");
@@ -101,7 +102,7 @@ export const prepareEdit = (intent: EditIntent) =>
           intent.key +
           ". Inherited settings must be removed at their source.",
       });
-    const { config } = yield* readConfig(cwd);
+    const { config } = yield* readConfig(cwd, inputs);
     if (intent.operation === "add" && (local || Object.hasOwn(config.registry.sources, intent.key)))
       return yield* new ValidationError({
         message: "Registry alias already exists. Use regpick registry set to replace it.",
@@ -125,12 +126,14 @@ export const prepareEdit = (intent: EditIntent) =>
         new ConfigError({ message: "Invalid configuration change. Check the key and value." }),
     });
     const expectedHash = target.exists ? computeHash(bytes) : null;
-    const write = Effect.gen(function* () {
-      if ((yield* localConfigFile(cwd)) !== existing)
-        return yield* new ConfigError({
-          message: "Config files changed during review. Retry the command.",
-        });
-      yield* fs.writeFile(file, content, { expectedHash });
-    });
-    return { file, old: local?.value, value, write };
-  });
+    return {
+      cwd: intent.flags.cwd,
+      filePath: file,
+      exists: Boolean(existing),
+      expectedHash,
+      content,
+      inputs: yield* inputs.snapshot,
+      old: local?.value,
+      value,
+    };
+  }).pipe(Effect.provide(InputLayer));
