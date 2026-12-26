@@ -418,6 +418,26 @@ The format-specific handler tests live in `src/engine/__tests__/handlers.test.ts
 The packed consumer test also checks that a JSON null survives until the
 final owner releases it.
 
+### Checking sequences of writes
+
+Two components can share the same JSON property. After a local edit and
+the removal of one component, the surviving claim still determines whether
+Regpick can remove the original value. [Try both ownership histories](/production/#remove-and-restore-the-radius)
+with the same registry and document.
+
+The [TLA-ts models](https://github.com/akariworks-dev/regpick/tree/main/verification/models)
+explore sequences like this one. They check ownership, approval of a write
+and recovery after an interruption. The runner follows selected paths in
+temporary projects and compares the SDK results, files and lockfile with
+the model. It also stops and restarts the CLI during rollback.
+
+To run these checks offline, use `npm run verify:formal` in a repository
+checkout after `npm ci`. The published CLI has no dependency on TLA-ts.
+The models cover a fixed set of actions and inputs. Filesystem failures
+within a single action and arbitrary process schedules still need separate
+tests. See the [developer guide](https://github.com/akariworks-dev/regpick/blob/main/website/DEVELOPMENT.md#check-the-write-protocols)
+for the scenarios and how to reproduce a failure.
+
 ## Execution plans
 
 A resource handler decides what should happen to one resource. The engine

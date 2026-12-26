@@ -62,6 +62,18 @@ npx regpick remove card --yes
 | Remove button | v5 | Card still owns the radius. |
 | Remove card | v5 | The managed radius disappears. The original density and utility remain. |
 
+### Remove and restore the radius
+
+Repeat the last three commands in the same disposable project. Pause between commands to simulate a local edit.
+
+1. After adding both owners, save a copy of `tokens.json`. Replace the working file's contents with the original `{"theme":{"density":"compact"}}`. Only the `radius` property should disappear.
+2. Remove `button`. The radius stays absent. In `regpick.lock.json`, check that `components.card.jsonProperties[0].managed` is still `true`. Restore the saved copy of `tokens.json`.
+3. Remove `card`. The restored value exactly matches the one Regpick created, so the radius disappears. Density and the label file remain intact.
+
+Now restore that saved copy **before** adding both owners and repeat the same steps. The radius belongs to the project from the start. The entry for `card` records `managed: false`, and the restored radius survives the final removal. The [write checks](/architecture/#checking-sequences-of-writes) exercise both histories.
+
+### Upgrade a shared project
+
 Upgrade all writers and CI jobs together. Resolve pending operations with the original CLI first. [Check the lockfile](/roadmap/#check-the-lockfile-before-upgrading) before switching. Regpick 0.96.1 requires v5. Recreate approvals after switching versions or reformatting the lockfile. [Review the format and resource identities](/roadmap/#review-the-lockfile-diff) after an applied change. Moving a pointer can orphan custom annotations. Save those separately before moving it.
 
 ## Review a private release across applications
