@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { verify, type Model } from "./check.js";
+import { replayRecovery } from "./probes/recovery.js";
+
+function transaction(): Model {
+  const original = readFileSync(new URL("../src/domain/transaction.ts", import.meta.url), "utf8");
+  function change(from: string, to: string) {
+    assert.equal(original.split(from).length, 2, `Expected one occurrence of ${from}`);
+    return original.replace(from, to);
+  }
+  return {
+    name: "transaction",
+    dependency: "/src/domain/transaction.ts",
+    original,
+    actions: ["begin(TRUE)", "begin(FALSE)", "advance", "crash", "recover"],
+    minStates: 71,
+    replay: replayRecovery,
+    witnesses: [
+      { phase: "done", published: true, installDependencies: false },
+      { phase: "done", installed: true, warned: false },
+      { phase: "done", installed: false, warned: true },
+      {
+        phase: "interrupted",
+        lastCompletedStep: "commit_files",
+        published: true,
+        replaced: false,
+        created: true,
+      },
+      { phase: "done", lastCompletedStep: "commit_files", published: false },
+    ],
+    controls: {
+      consistentRecovery: change('"rollback_full"', '"rollback_files"'),
+      committedBytesSurvive: change('"warn_deps_incomplete"', '"rollback_full"'),
+      dependenciesAfterCommit: change('next: "commit_lockfile"', 'next: "reconcile_deps"'),
+      incompleteInstallReported: change('"warn_deps_incomplete"', '"cleanup_journal"'),
+    },
+  };
+}
+
+// Pass only the finite outcomes of production calls to the in-memory compiler.
+// No Effect runtime, host file paths or Node services enter the state graph.
+function probe<T>(name: string, data: T) {
+  return (mutate?: (copy: T) => void) => {
+    const copy = structuredClone(data);
+    mutate?.(copy);
+    return `export const ${name} = ${JSON.stringify(copy)};`;
+  };
+}
+
+async function writeSession(): Promise<Model> {
+  const { session } = await import("./probes/session.js");
+  const guards = probe("session", session);
+  return {
+    name: "write-session",
+    dependency: "/verification/probes/session.ts",
+    original: guards(),
+    actions: [
+      "leaveJournal",
+      "reviseLockfile",
+      "admit",
+      "edit",
+      "loseLock(TRUE)",
+      "loseLock(FALSE)",
+      "compete",
+      "publish",
+    ],
+    minStates: 30,
+    witnesses: [
+      { stage: "published", lock: "original" },
+      { stage: "blocked", pending: true, revised: false },
+      { stage: "blocked", pending: false, revised: true },
+      { stage: "blocked", lock: "original", pending: false, revised: false, edited: true },
+      { stage: "blocked", lock: "lostMarker", edited: false },
+      { stage: "blocked", lock: "vacant", edited: false },
+      { stage: "blocked", lock: "replacement", contender: true, edited: false },
+    ],
+    controls: {
+      exclusiveSession: guards((s) => {
+        s.contended = true;
+      }),
+      pendingStopsApproval: guards((s) => {
+        s.pending = true;
+      }),
+      reviewedRevisionOnly: guards((s) => {
+        s.revised = true;
+      }),
+      currentOwnerOnly: guards((s) => {
+        s.replaced = true;
+      }),
+      approvedBytesOnly: guards((s) => {
+        s.stale = true;
+      }),
+    },
+  };
+}
+
+async function ownership(): Promise<Model> {
+  const { ownership } = await import("./probes/ownership.js");
+  const decisions = probe("ownership", ownership);
+  return {
+    name: "ownership",
+    dependency: "/verification/probes/ownership.ts",
+    original: decisions(),
+    actions: [
+      ...[
+        "clean",
+        "edited",
+        "missing",
+        "unknown",
+        "unread",
+        "unowned",
+        "wrongOwner",
+        "retained",
+        "transfer",
+        "duplicate",
+        "unaffected",
+      ].map((kind) => `removeFile("${kind}")`),
+      'share("css",TRUE)',
+      'share("css",FALSE)',
+      'share("json",TRUE)',
+      'share("json",FALSE)',
+      ...["clean", "edited", "formatted", "missing"].map((text) => `change("${text}")`),
+      "keepLocal",
+      "release",
+    ],
+    minStates: 60,
+    witnesses: [
+      { resource: "file", fileEvidence: "clean" },
+      { resource: "file", fileEvidence: "edited" },
+      ...["css", "json"].flatMap((resource): Model["witnesses"] => [
+        { resource, owners: 1, managed: true },
+        { resource, owners: 0, deleted: true },
+        { resource, owners: 0, projectOwned: true, local: "clean", deleted: false },
+        { resource, owners: 0, projectOwned: false, local: "formatted", deleted: false },
+      ]),
+    ],
+    controls: {
+      verifiedFileOnly: decisions((o) => {
+        o.file.edited = "delete";
+      }),
+      retainedMemberSurvives: decisions((o) => {
+        o.css.managed.shared.clean.action = "delete";
+      }),
+      localMemberSurvives: decisions((o) => {
+        o.json.unmanaged.last.clean.action = "delete";
+      }),
+      managementStaysReleased: decisions((o) => {
+        o.css.keepLocal = true;
+      }),
+      intactLastMemberRemoved: decisions((o) => {
+        o.json.managed.last.clean.action = "preserve";
+      }),
+    },
+  };
+}
+
+const models = new Map<string, () => Model | Promise<Model>>([
+  ["transaction", transaction],
+  ["write-session", writeSession],
+  ["ownership", ownership],
+]);
+const names = process.argv.slice(2);
+for (const name of names.length ? names : models.keys()) {
+  const build = models.get(name);
+  assert(build, `Unknown model ${name}. Choose from ${[...models.keys()].join(", ")}`);
+  console.log(`Checking ${name}...`);
+  await verify(await build());
+}
