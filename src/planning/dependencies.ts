@@ -46,7 +46,9 @@ export const readPackageDeclarations = Effect.fnUntraced(function* (cwd: string)
       () => new ValidationError({ message: `Invalid package declarations in ${file}` }),
     ),
   );
-  for (const group of [data.devDependencies, data.optionalDependencies, data.dependencies])
+  // Runtime declarations take priority over development ones. npm lets an
+  // optional dependency override the same name in dependencies.
+  for (const group of [data.devDependencies, data.dependencies, data.optionalDependencies])
     for (const [name, version] of Object.entries(group ?? {})) declared.set(name, version);
   return declared;
 });

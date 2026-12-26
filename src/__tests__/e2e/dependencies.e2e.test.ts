@@ -188,6 +188,39 @@ describe("package manager integration", () => {
     ]);
   });
 
+  it("checks the optional override before writing any component files", async () => {
+    await registry(["semver@^7"]);
+    await write("package.json", {
+      dependencies: { semver: "7.8.6" },
+      optionalDependencies: { semver: "6.3.2" },
+    });
+    const before = await project.files();
+    for (const flag of ["--dry-run", "--no-install"]) {
+      await expect(run("add", "registry.json", "button", "--yes", flag)).rejects.toThrow(
+        "Project: 6.3.2",
+      );
+      expect(await project.files()).toEqual(before);
+    }
+  });
+
+  it("accepts a compatible optional override and rechecks it in doctor", async () => {
+    await registry(["semver@^7"]);
+    const manifest = (optional: string, regular: string) => ({
+      optionalDependencies: { semver: optional },
+      dependencies: { semver: regular },
+    });
+    await write("package.json", manifest("7.8.6", "6.3.2"));
+    await run("add", "registry.json", "button", "--yes", "--no-install");
+    const original = await project.read("regpick.lock.json");
+    await project.cli("doctor");
+    await write("package.json", manifest("6.3.2", "7.8.6"));
+    const { exitCode, stdout, stderr } = await project.attempt("doctor");
+    expect(exitCode).toBe(1);
+    expect(stdout + stderr).toContain("No compatible version found for semver");
+    expect(stdout + stderr).toContain("Project: 6.3.2");
+    expect(await project.read("regpick.lock.json")).toBe(original);
+  });
+
   it("distinguishes an undeclared package from an incompatible version in doctor", async () => {
     await registry(["@org/ui@^2", "react@18"]);
     await write("package.json", { dependencies: { "@org/ui": "2.1.0", react: "18.2.0" } });
