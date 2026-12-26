@@ -17,13 +17,13 @@ import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
 [npm](https://www.npmjs.com/package/regpick/v/0.96.3) · [Compare with 0.96.2](https://github.com/akariworks-dev/regpick/compare/v0.96.2...v0.96.3)
 
-Tests now stop and restart the CLI during rollback, check competing writers and distinguish components that share a display name across registries.
+- Tests now interrupt a rollback and check that the next CLI process can finish it. They also cover competing writers and components that share a display name across registries.
 
 ## Regpick 0.96.2
 
 [npm](https://www.npmjs.com/package/regpick/v/0.96.2) · [Compare with 0.96.1](https://github.com/akariworks-dev/regpick/compare/v0.96.1...v0.96.2)
 
-The repository adds [bounded checks for write operations](/architecture/#checking-sequences-of-writes) with TLA-ts. The checks cover transaction recovery, write sessions and resource ownership.
+- TLA-ts models check transaction recovery, write sessions and resource ownership. See [which sequences of writes they cover](/architecture/#checking-sequences-of-writes).
 
 ## Regpick 0.96.1
 
