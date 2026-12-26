@@ -12,7 +12,7 @@
 
 ## Quick start
 
-Use Node.js 22.13.0 or newer. Try `npx regpick@latest demo` to run the CLI
+Use Node.js 24 or newer. Try `npx regpick@latest demo` to run the CLI
 from npm's cache. npm downloads the CLI and its dependencies on first use.
 To pin a version for the project instead, run these commands.
 
@@ -815,6 +815,13 @@ jobs to 0.44.0 or later before publishing such items.
 ## Upgrade notes
 
 For the full release history, see the [changelog](https://akariworks.dev/regpick/changelog/).
+
+### Moving to Node.js 24
+
+Update Node.js on development machines and CI runners before upgrading the CLI
+or importing the SDK. Check `node --version` in the same shell you use for
+`npx`. If you need to stay on Node.js 22.13 or later in the 22.x line, use
+`npx regpick@0.95.0` temporarily. Keep your v5 lockfile.
 
 ### What's new in 0.63.0
 

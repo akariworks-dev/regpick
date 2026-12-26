@@ -40,9 +40,10 @@ it.each(["registry", "source", "transform", "resource"])(
     const read = (file: string) => readFile(path.join(dir, file), "utf8");
     const pkg = JSON.parse(await read("package.json"));
     expect(pkg.private).toBe(true);
-    expect(pkg.devDependencies.regpick).toBe(
-      JSON.parse(await readFile("package.json", "utf8")).version,
-    );
+    const regpick = JSON.parse(await readFile("package.json", "utf8"));
+    expect(pkg.devDependencies.regpick).toBe(regpick.version);
+    expect(pkg.engines.node).toBe(regpick.engines.node);
+    expect(await read("README.md")).toContain(regpick.engines.node);
     await run(dir, "validate", "demo", "--offline");
     const planned = await run(dir, "preview", "add", "demo", "label", "--diff", "--offline");
     expect(planned.stdout).toContain("label.ts");

@@ -17,7 +17,9 @@ lockfile experiments and extension boundaries. Run
 `npm run --silent audit:foundations` to print the current source inventory as
 JSON. The command operates offline and needs no previous build.
 
-Use Node.js 24 and npm. Checks on pull requests and pushes to `main` also exercise the CLI on Node.js 22.
+Use Node.js 24 and npm. With nvm, run `nvm install` from the repository root
+to select the latest patch of the version in `.nvmrc`. Pull requests and pushes
+to `main` run the CLI suite on Node.js 24 and 26.
 
 ```bash
 npm ci
@@ -69,7 +71,7 @@ projects and compile their source with strict TypeScript.
 This additional check downloads the examples' dependencies with lifecycle
 scripts disabled.
 CI tests the packed CLI on Linux, Windows and macOS, including a separate
-Linux check on the minimum supported runtime, Node.js 22.13.0.
+Linux check on the minimum supported runtime, Node.js 24.0.0.
 The release command also runs `npm run test:package` with npm after setting
 the new version and before publishing. A failed installation, type check
 or CLI test stops the release.

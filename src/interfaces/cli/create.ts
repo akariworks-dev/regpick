@@ -59,11 +59,12 @@ export const createProject = (intent: CreateIntent) =>
         defaultValue: "my-" + template,
         placeholder: "my-" + template,
       })).trim();
-    const { version } = createRequire(import.meta.url)("regpick/package.json") as {
+    const { version, engines } = createRequire(import.meta.url)("regpick/package.json") as {
       version: string;
+      engines: { node: string };
     };
     const files = yield* Effect.try({
-      try: () => starterFiles(template, name, version),
+      try: () => starterFiles(template, name, version, engines.node),
       catch: (cause) =>
         cause instanceof ValidationError
           ? cause

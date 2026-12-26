@@ -104,7 +104,7 @@ const guides = {
     "The resolver maps a radius to a CSS variable and a JSON property. Edit the value in registry.json. The project allows writes to theme.css and tokens.json in regpick.config.json.",
 };
 
-export function starterFiles(kind: Template, name: string, version: string) {
+export function starterFiles(kind: Template, name: string, version: string, nodeRange: string) {
   if (
     !/^[a-z][a-z0-9-]{0,63}$/.test(name) ||
     /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]|regpick|shadcn|http|https|file|components)$/.test(name)
@@ -121,6 +121,7 @@ export function starterFiles(kind: Template, name: string, version: string) {
       name,
       private: true,
       type: "module",
+      engines: { node: nodeRange },
       scripts: {
         test: (plugin ? "node plugin.test.mjs && " : "") + "regpick validate demo --offline",
         preview: "regpick preview add demo label --diff --offline",
@@ -158,7 +159,7 @@ ${guides[kind]}
 
 ## Run locally
 
-Requires Node.js 22.13.0 or later. Run these commands in this directory.
+Requires Node.js \`${nodeRange}\`. Run these commands in this directory.
 
     npm install
     npm test
