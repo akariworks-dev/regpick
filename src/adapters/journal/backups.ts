@@ -116,23 +116,15 @@ export async function checkRollback(cwd: string, entry: JournalEntry) {
   }
 }
 
-export async function restoreBackups(cwd: string, entry: JournalEntry) {
-  if (!entry.backups.length) return;
-  const root = await realpath(cwd);
-  for (const file of entry.backups) {
-    const { target, data } = await inspectRestore(root, entry.id, file);
-    if (!data) {
-      if (file.after === null) await discardLinkedTemp(target, entry.id);
-      continue;
-    }
-    if (file.after === null)
-      await writeAtomic(target, data, {
-        mode: file.mode,
-        expectedHash: null,
-        journalId: entry.id,
-      });
-    else await writeAtomic(target, data, { expectedHash: file.after });
-  }
+// Read and verify one backup before the session checks ownership for its write.
+export async function prepareRestore(root: string, id: string, file: FileBackup) {
+  const { target, data } = await inspectRestore(root, id, file);
+  if (!data) return file.after === null ? () => discardLinkedTemp(target, id) : undefined;
+  const options =
+    file.after === null
+      ? { mode: file.mode, expectedHash: null, journalId: id }
+      : { expectedHash: file.after };
+  return () => writeAtomic(target, data, options);
 }
 
 export async function discardBackups(cwd: string, entry: JournalEntry) {

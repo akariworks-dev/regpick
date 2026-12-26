@@ -70,7 +70,7 @@ export const recoverPending = (
         yield* journal.checkRollback(revision, cwd);
         yield* checkLock(current.hash);
         if (entry.backups.length) {
-          yield* journal.restore(entry, cwd);
+          yield* journal.restore(entry, cwd, verify);
           if (entry.plannedFiles.length) yield* checkRevision();
         }
         for (const file of entry.plannedFiles)
