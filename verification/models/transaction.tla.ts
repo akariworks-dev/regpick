@@ -1,11 +1,12 @@
 import { transactionState, type TransactionStep } from "../../src/domain/transaction.js";
 
-// One replacement and one new file. Every action boundary is a possible crash,
+// Two replacements and one new file. Every action boundary is a possible crash,
 // including the gap between publishing new bytes and advancing the journal.
 let phase: "idle" | "writing" | "interrupted" | "recovering" | "done" | "blocked" = "idle";
 let lastCompletedStep: TransactionStep = "write_journal";
 let installDependencies = false;
 let replaced = false;
+let secondReplaced = false;
 let created = false;
 let published = false;
 let installed = false;
@@ -22,6 +23,7 @@ export function advance() {
   const { next } = transactionState({ lastCompletedStep, installDependencies });
   if (next === "commit_files") {
     if (!replaced) replaced = true;
+    else if (!secondReplaced) secondReplaced = true;
     else if (!created) created = true;
     else lastCompletedStep = next;
   } else if (next === "commit_lockfile") {
@@ -51,6 +53,7 @@ export function recover() {
     // A retry skips already restored bytes. Restore backups before removing
     // created files, then put back the old lockfile if publication raced us.
     if (replaced) replaced = false;
+    else if (secondReplaced) secondReplaced = false;
     else if (created) created = false;
     else if (recover === "rollback_full" && published) published = false;
     else phase = "done";
@@ -68,9 +71,13 @@ function committed() {
 export const consistentRecovery = () =>
   phase !== "blocked" &&
   (phase !== "done" ||
-    (replaced === committed() && created === committed() && published === committed()));
+    (replaced === committed() &&
+      secondReplaced === committed() &&
+      created === committed() &&
+      published === committed()));
 
-export const committedBytesSurvive = () => !committed() || (replaced && created && published);
+export const committedBytesSurvive = () =>
+  !committed() || (replaced && secondReplaced && created && published);
 
 export const dependenciesAfterCommit = () => !installed || (committed() && installDependencies);
 
