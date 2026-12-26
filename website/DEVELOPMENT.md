@@ -85,6 +85,8 @@ or CLI test stops the release.
 After `npm ci`, run the bounded [TLA-ts](https://github.com/aidenybai/tla-ts)
 checks from the repository root. They run offline without a build, Java or a
 solver. The Node 24 CLI job runs them on pull requests and pushes to `main`.
+Changes confined to `verification/` still run the checks and skip npm
+publication. A change to the CLI or SDK in the same push triggers release.
 
 ```bash
 npm run verify:formal
