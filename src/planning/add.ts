@@ -29,11 +29,16 @@ export const loadAdd = (intent: AddIntent, choose?: ChooseItems) =>
     // before content loading. Interactive answers use the review below.
     const policy = resolveOverwritePolicy(flags, config.install.overwritePolicy);
     const excluded: PlannedWrite[] = [];
-    if (policy === "skip") {
+    if (policy !== "overwrite") {
       const inputs = yield* ProjectInputs;
       for (const write of plan.plannedWrites) {
         const { hash, resolved } = snapshots.get(write.absoluteTarget)!;
-        if (hash === null) continue;
+        // A missing file normally needs no prompt. For an excluded path
+        // only an explicit overwrite can authorize creating it again.
+        if (hash === null) {
+          const stored = installed.get(write.item.name)?.record;
+          if (!stored?.skippedPaths?.includes(write.relativeTarget)) continue;
+        } else if (policy !== "skip") continue;
         inputs.skippedTarget(write.absoluteTarget, { hash, resolved });
         excluded.push(write);
       }

@@ -210,6 +210,56 @@ it("reviews selected diffs across components and keeps the remaining choice indi
   expect((await state()).components.card.files[0].hash).toBe(computeHash("remote"));
 });
 
+it("keeps local files together when rejecting a dependency also removes other questions", async () => {
+  await write("part.ts", "my part");
+  await write("leaf.ts", "my leaf");
+  await manifest(
+    item("card", { "card.ts": "base" }, ["part"]),
+    item("part", { "part.ts": "incoming" }, ["leaf"]),
+    { ...item("leaf", { "leaf.ts": "incoming" }), dependencies: ["react@1"] },
+    item("other", { "other.ts": "new" }),
+  );
+  const project = openProject({ cwd });
+  const draft = await project.plan({ kind: "update", components: ["card", "other"] });
+  if (draft.status !== "needs_decision") throw new Error(JSON.stringify(draft));
+  const ids = draft.questions.map((q) => q.id);
+  expect(draft.questions.map((q) => q.path)).toEqual(["part.ts", "leaf.ts"]);
+  const choice = "local";
+  for (const order of [ids, ids.toReversed()]) {
+    const plan = await project.resolve(draft, [{ ids: order, choice }]);
+    if (plan.status !== "ready") throw new Error(JSON.stringify(plan));
+    expect(plan.view.components.map((c) => c.name)).toEqual(["other"]);
+    expect(plan.ref.answers).toEqual([{ id: order[0], choice }]);
+    expect(plan.execution.kind).toBe("none");
+  }
+  // Only an ID that was active at the beginning of this group may be dropped.
+  for (const invalid of [
+    [{ ids: [...ids, ids[1]], choice }],
+    [{ ids: [...ids, "0".repeat(64)], choice }],
+    [
+      { id: ids[0], choice },
+      { ids: [ids[1]], choice },
+    ],
+    [
+      { ids, choice },
+      { id: ids[1], choice },
+    ],
+  ] as const)
+    expect(await project.resolve(draft, invalid)).toMatchObject({ status: "error" });
+
+  const before = await state();
+  prompt.select
+    .mockReturnValueOnce(Effect.succeed("group"))
+    .mockReturnValueOnce(Effect.succeed("local"));
+  await run("update", "card", "other");
+  expect(prompt.warn).toHaveBeenCalledWith(expect.stringMatching(/Skipped.*leaf.*part.*card/));
+  expect(prompt.confirmDependencyInstall).not.toHaveBeenCalled();
+  expect((await state()).components.card).toEqual(before.components.card);
+  expect(await read("part.ts")).toBe("my part");
+  expect(await read("leaf.ts")).toBe("my leaf");
+  expect(await read("other.ts")).toBe("new");
+});
+
 it("requires explicit consent before accepting a group of incoming files", async () => {
   await write("label.ts", "my label");
   prompt.select

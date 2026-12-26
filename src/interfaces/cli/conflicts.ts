@@ -116,7 +116,7 @@ const chooseGroup = (questions: readonly FileQuestion[]) =>
         }))
       )
         return;
-      return files.map(({ id }) => ({ id, choice }) as const);
+      return { ids: files.map(({ id }) => id), choice } as const;
     }
   });
 

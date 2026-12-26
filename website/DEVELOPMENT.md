@@ -93,11 +93,12 @@ npm run verify:formal
 npm run verify:formal -- transaction
 npm run verify:formal -- write-session ownership
 npm run verify:formal -- packages
+npm run verify:formal -- skipped review
 ```
 
-The four models in `verification/models` explore separate finite state graphs.
+The six models in `verification/models` explore separate finite state graphs.
 
-- **Transaction.** One installation replaces two files, creates a third and can
+- **Transaction.** One installation replaces two files, creates two more and can
   request dependencies. The model imports `src/domain/transaction.ts` and
   separates each write from its journal marker. Crashes can interrupt commit
   or recovery. From every interrupted state, following recovery alone must
@@ -105,13 +106,16 @@ The four models in `verification/models` explore separate finite state graphs.
   and without a previous lockfile, runs real recovery twice and compares the
   files, lockfile, journal cleanup and dependency warnings with the model.
   It also checks that a local edit to a file awaiting restoration stops rollback.
-  For each lockfile variant the longest rollback runs in four successive CLI
+  For each lockfile variant the longest rollback runs in five successive CLI
   processes. Each exits immediately after one change on disk. The next one
   continues with the same files, backups, journal and abandoned lock. The
   runner checks each intermediate state against the graph and verifies that
-  recovery reports success once, after clearing the journal. A separate run
-  replaces the project lock after the first restore. The next file must stay
-  untouched and the interrupted state must match the same crash boundary.
+  recovery reports success once, after clearing the journal. Separate runs
+  replace the project lock after the first restore. Others edit the journal
+  or lockfile between two replacements, creations, restores or deletions.
+  The next file must stay untouched. The runner compares each interrupted
+  operation with the corresponding crash boundary and retries recovery
+  after undoing only the outside change.
 - **Write session.** A reviewed writer and a contender exercise pending journals,
   changed lockfile bytes, local edits, marker loss and lock replacement.
   The runner measures the guards in a temporary project and passes their
@@ -156,6 +160,21 @@ The four models in `verification/models` explore separate finite state graphs.
   unchanged `package.json`. Adding whitespace to the manifest must
   invalidate an approved addition. These offline projects never run
   a package manager.
+- **Skipped files.** A partial installation leaves one local file untracked.
+  The registry can omit the path for a revision and offer it again. The
+  user can delete the local file. The model checks the next `add` or
+  `update` with and without `--overwrite`. The runner captures previews
+  after an interactive add decision and replays 48 histories starting
+  with an update decision or the configured skip policy. It compares
+  file contents and ownership after installation and removal.
+- **File decisions.** Two roots share a dependency. One also needs a
+  component with two conflicting files. The model checks either answer
+  order, a skip after an earlier decision and the difference between
+  introducing a component and updating an installed one. A group can
+  include a third conflict in a dependency that becomes unnecessary.
+  The runner applies 48 plans in temporary projects and checks the new
+  files, retained records and requested packages. Only the surviving
+  decisions may appear in a replayable reference.
 
 These checks cover the listed inputs and transition boundaries. Filesystem
 calls within a transition, arbitrary process schedules, package manager

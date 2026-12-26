@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { ValidationError, type AppError } from "@/core/errors.js";
 import type { ComponentChange } from "@/domain/changeSet.js";
-import type { Conflict, Decision } from "@/engine/review.js";
+import type { Conflict, Decision, DecisionGroup } from "@/engine/review.js";
 import type { openReview } from "./installation.js";
 
 type Review = ReturnType<typeof openReview>;
@@ -17,7 +17,7 @@ export type ReviewChoices<R> = {
     ) => Effect.Effect<Decision["choice"] | "group", AppError, R>;
     group: (
       questions: readonly FileQuestion[],
-    ) => Effect.Effect<readonly Decision[] | undefined, AppError, R>;
+    ) => Effect.Effect<DecisionGroup | undefined, AppError, R>;
   };
   document?: (
     question: DocumentQuestion,
@@ -33,17 +33,13 @@ const reviewFiles = <R>(review: Review, choices: ReviewChoices<R>) =>
     while (pending.length) {
       const question = pending.pop()!;
       const choice = yield* choices.files.choose(question, pending.length + 1);
-      if (choice === "group") {
-        const decisions = yield* choices.files.group(review.questions());
-        for (const decision of decisions ?? []) yield* review.answer(decision);
-        pending = review.questions().reverse();
-        continue;
-      }
-      const removed = yield* review.answer({ id: question.id, choice });
-      if (removed.length) {
-        pending = review.questions().reverse();
-        yield* choices.skipped(removed);
-      }
+      const decision =
+        choice === "group"
+          ? yield* choices.files.group(review.questions())
+          : { id: question.id, choice };
+      const removed = decision ? yield* review.answer(decision) : [];
+      if (choice === "group" || removed.length) pending = review.questions().reverse();
+      if (removed.length) yield* choices.skipped(removed);
     }
   });
 

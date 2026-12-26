@@ -48,14 +48,24 @@ function scenario(change: Partial<typeof entry> = {}) {
       hash = null;
     }),
   );
-  const journal = {
+  const journal = JournalPort.of({
     ...JournalService,
     read: () => Effect.succeed({ entry: pending, revision }),
     checkRollback,
     restore,
     clear,
     verify: () => (replaced ? failure("changed journal") : Effect.void),
-  };
+    verifyFileRevision: (journalHash, expected, cwd, phase) =>
+      Effect.suspend(() =>
+        replaced ||
+        journalHash !== revision.hash ||
+        hash !== expected ||
+        cwd !== "/test" ||
+        phase !== "rollback"
+          ? failure("changed rollback revision")
+          : Effect.void,
+      ),
+  });
   const run = () =>
     Effect.runPromise(
       recoverPending("/test", { warn, success }, verify).pipe(
@@ -111,13 +121,18 @@ describe("transaction recovery", () => {
       expect(s.clear).not.toHaveBeenCalled();
     },
   );
-  it("keeps the lockfile when the journal changes during deletion", async () => {
-    const s = scenario();
-    s.remove.mockReturnValueOnce(Effect.sync(s.replaceJournal));
-    await expect(s.run()).rejects.toThrow(/changed/);
-    expect(s.removeCreated).not.toHaveBeenCalled();
-    expect(s.clear).not.toHaveBeenCalled();
-  });
+  it.each(["replaceJournal", "editLock", "loseLock"] as const)(
+    "stops before the second deletion after %s",
+    async (change) => {
+      const s = scenario();
+      s.remove.mockReturnValueOnce(Effect.sync(s[change]));
+      await expect(s.run()).rejects.toThrow(/changed/);
+      expect(s.remove).toHaveBeenCalledTimes(1);
+      expect(s.removeCreated).not.toHaveBeenCalled();
+      expect(s.clear).not.toHaveBeenCalled();
+      expect(s.success).not.toHaveBeenCalled();
+    },
+  );
   it.each(["write_journal", "commit_files"] as const)(
     "rolls back after %s",
     async (lastCompletedStep) => {

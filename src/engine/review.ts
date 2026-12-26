@@ -7,6 +7,10 @@ import {
 } from "@/domain/updateChanges.js";
 
 export type Decision = { readonly id: string; readonly choice: ConflictChoice | "skip-component" };
+export type DecisionGroup = {
+  readonly ids: readonly string[];
+  readonly choice: Decision["choice"];
+};
 export type Conflict = { id: string; component: ComponentChange; file: FileChange };
 
 // Only the host sees the original file and component. Public questions contain
@@ -73,10 +77,9 @@ export function beginReview(
       files.set(file, choice);
       choices.set(component, files);
     }
-    // Declining every file of a new component cannot establish ownership.
-    // Drop its orphaned dependencies and packages together with the component.
+    // Both add and update can introduce a new component. Declining all
+    // its files also drops its consumers, orphan dependencies and packages.
     const allLocal =
-      operation === "add" &&
       !component.previous &&
       files.size === component.files.length &&
       component.files.every((file) => files.get(file) === "local");
@@ -87,6 +90,12 @@ export function beginReview(
   }
   return {
     decide,
+    keepGroup(ids: readonly string[]) {
+      // Validate the entire selection before a rejection can remove a later
+      // question. Record only decisions that the writer can replay in order.
+      if (new Set(ids).size !== ids.length || ids.some((id) => !pending.has(id))) return undefined;
+      return ids.flatMap((id) => decide({ id, choice: "local" }) ?? []);
+    },
     skip(change: ComponentChange) {
       // File answers produce a new record but retain the resolved registry item.
       const component = scope.find((c) => c.item === change.item && c.source === change.source);

@@ -23,14 +23,7 @@ export function readPlan(context: ProjectContext, input: unknown): Promise<Proje
     const request = "draft" in args ? args.draft.replay.request : args.request;
     const answers = "draft" in args ? args.draft.replay.answers : [];
     const resume =
-      "draft" in args
-        ? {
-            draftId: args.draft.draftId,
-            answers: args.answers.flatMap((answer) =>
-              "ids" in answer ? answer.ids.map((id) => ({ id, choice: answer.choice })) : [answer],
-            ),
-          }
-        : undefined;
+      "draft" in args ? { draftId: args.draft.draftId, answers: args.answers } : undefined;
     return Effect.gen(function* () {
       const result = yield* planOperation(context, request, answers, resume, args.display.diff);
       if (result.status === "stale") return result;

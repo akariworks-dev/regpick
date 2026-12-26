@@ -6,7 +6,7 @@ import { computeHash } from "@/core/hash.js";
 import { documentQuestions } from "./documents.js";
 import type { ComponentChange } from "@/domain/changeSet.js";
 import type { InstallationPlan } from "@/engine/operationPlan.js";
-import { beginReview, type Decision } from "@/engine/review.js";
+import { beginReview, type Decision, type DecisionGroup } from "@/engine/review.js";
 import { noChanges, planInstallation, proposeInstallation } from "./changes.js";
 import type { UpdateIntent } from "@/domain/models/intent.js";
 import type { ProjectState } from "@/domain/models/state.js";
@@ -123,9 +123,19 @@ export function openReview(
     review.decisions.push(decision);
     return [];
   }
-  const answer = (decision: Decision) =>
+  function decideGroup({ ids, choice }: DecisionGroup) {
+    if (!members && choice === "local") return review.keepGroup(ids);
+    const removed: ComponentChange[] = [];
+    for (const id of ids) {
+      const result = decide({ id, choice });
+      if (!result || result instanceof ValidationError) return result;
+      removed.push(...result);
+    }
+    return removed;
+  }
+  const answer = (decision: Decision | DecisionGroup) =>
     Effect.gen(function* () {
-      const removed = decide(decision);
+      const removed = "ids" in decision ? decideGroup(decision) : decide(decision);
       if (removed instanceof ValidationError) return yield* removed;
       if (!removed)
         return yield* new ValidationError({

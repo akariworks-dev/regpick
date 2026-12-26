@@ -14,13 +14,15 @@ function transaction(): Model {
     dependency: "/src/domain/transaction.ts",
     original,
     actions: ["begin(TRUE)", "begin(FALSE)", "advance", "crash", "recover"],
-    minStates: 93,
+    minStates: 119,
     replay: replayRecovery,
     witnesses: [
       { phase: "done", published: true, installDependencies: false },
       { phase: "done", installed: true, warned: false },
       { phase: "done", installed: false, warned: true },
       { phase: "interrupted", replaced: true, secondReplaced: false, created: false },
+      { phase: "interrupted", created: true, secondCreated: false, published: false },
+      { phase: "interrupted", created: false, secondCreated: true, published: true },
       {
         phase: "interrupted",
         lastCompletedStep: "commit_files",
@@ -224,11 +226,96 @@ async function packagePlans(): Promise<Model> {
   };
 }
 
+async function skippedPaths(): Promise<Model> {
+  const { skipped, replaySkipped } = await import("./probes/skipped.js");
+  const plans = probe("skipped", skipped);
+  return {
+    name: "skipped",
+    dependency: "/verification/probes/skipped.ts",
+    original: plans(),
+    actions: [
+      'withdraw("add")',
+      'withdraw("update")',
+      "erase",
+      ...["update", "overwriteUpdate", "add", "overwriteAdd"].map((key) => `offer("${key}")`),
+    ],
+    minStates: 30,
+    replay: replaySkipped,
+    witnesses: [
+      { gap: "add", missing: true, request: "add", proposal: "skip" },
+      { gap: "direct", missing: false, request: "add", proposal: "ask" },
+      { gap: "update", missing: false, request: "overwriteUpdate", proposal: "skip" },
+      { gap: "update", missing: true, request: "overwriteAdd", proposal: "create" },
+    ],
+    controls: {
+      rememberedExclusion: plans((p) => {
+        p.update.excluded = false;
+      }),
+      updatesLeaveSkipped: plans((p) => {
+        p.add.present.overwriteUpdate = "replace";
+      }),
+      addRequiresConsent: plans((p) => {
+        p.direct.missing.add = "create";
+      }),
+      explicitAddResumes: plans((p) => {
+        p.update.missing.overwriteAdd = "skip";
+      }),
+    },
+  };
+}
+
+async function reviewChoices(): Promise<Model> {
+  const { review, replayReview } = await import("./probes/review.js");
+  const plans = probe("review", review);
+  return {
+    name: "review",
+    dependency: "/verification/probes/review.ts",
+    original: plans(),
+    actions: [
+      ...["add", "update", "installed"].map((kind) => `start("${kind}")`),
+      'keepGroup("forward")',
+      'keepGroup("reverse")',
+      ...["left", "right"].flatMap((file) =>
+        ["local", "registry", "skip"].map((choice) => `answer("${file}","${choice}")`),
+      ),
+    ],
+    minStates: 52,
+    replay: replayReview,
+    witnesses: [
+      { origin: "update", left: "local", right: "local", part: false },
+      { origin: "installed", left: "local", right: "local", part: true },
+      { origin: "add", left: "registry", right: "local", requested: true },
+      { origin: "installed", left: "skip", right: "registry", card: false, shared: true },
+      { origin: "update", group: "forward", shared: true, card: false },
+      { origin: "installed", group: "reverse", shared: true, requested: false },
+    ],
+    controls: {
+      activeGroupsResolve: plans((p) => {
+        p.add.forward.shared = false;
+      }),
+      dependencyChoice: plans((p) => {
+        p.update.neither.part = true;
+      }),
+      consumerChoice: plans((p) => {
+        p.add.skip.card = true;
+      }),
+      onlyRequiredPackages: plans((p) => {
+        p.update.neither.requested = true;
+      }),
+      sharedBranchSurvives: plans((p) => {
+        p.installed.skip.shared = false;
+      }),
+    },
+  };
+}
+
 const models = new Map<string, () => Model | Promise<Model>>([
   ["transaction", transaction],
   ["write-session", writeSession],
   ["ownership", ownership],
   ["packages", packagePlans],
+  ["skipped", skippedPaths],
+  ["review", reviewChoices],
 ]);
 const names = process.argv.slice(2);
 for (const name of names.length ? names : models.keys()) {

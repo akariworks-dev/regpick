@@ -57,10 +57,6 @@ export const recoverPending = (
       }
     }
 
-    // Recheck the transaction between mutation phases. Individual file
-    // operations still guard their own target bytes.
-    const checkRevision = () =>
-      journal.verify(revision, cwd).pipe(Effect.andThen(checkLock(current.hash)));
     yield* Effect.gen(function* () {
       if (rollback) {
         if (entry.hasExternalFiles)
@@ -69,16 +65,25 @@ export const recoverPending = (
           );
         yield* journal.checkRollback(revision, cwd);
         yield* checkLock(current.hash);
+        // A previous restore or deletion can outlive the revision that allowed
+        // it. Recheck both state files and the project lock before each change.
+        const checkRevision = journal
+          .verifyFileRevision(revision.hash, current.hash, cwd, "rollback")
+          .pipe(Effect.andThen(verify));
         if (entry.backups.length) {
-          yield* journal.restore(entry, cwd, verify);
-          if (entry.plannedFiles.length) yield* checkRevision();
+          yield* journal.restore(entry, cwd, checkRevision);
+          // Revalidate the recorded project directory across phases too.
+          if (entry.plannedFiles.length) yield* journal.verify(revision, cwd);
         }
-        for (const file of entry.plannedFiles)
+        for (const file of entry.plannedFiles) {
+          yield* checkRevision;
           yield* fs.removeProjectFile(cwd, file, entry.plannedHashes[file], {
             journalId: entry.id,
           });
+        }
         if (current.hash !== expected) {
-          yield* checkRevision();
+          yield* journal.verify(revision, cwd);
+          yield* checkLock(current.hash);
           yield* restoreLockfile;
         }
       } else if (action === "warn_deps_incomplete") {

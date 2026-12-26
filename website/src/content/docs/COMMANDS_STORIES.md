@@ -224,7 +224,9 @@ npx regpick update button
 
 Use [`--expect-plan`](/preview/#apply-a-reviewed-update) to apply a specific reviewed update. A changed input invalidates the plan. Use [`--candidate`](/preview/#review-a-candidate) with `--registry` and a preview flag to check an unpublished release. A candidate is read-only.
 
-Regpick compares the installed hash, your copy and the incoming file after transforms. Edits and deletions survive updates to other files. Files skipped at install stay excluded until you use `add --overwrite`. If the registry drops a file, Regpick stops tracking it and leaves it on disk.
+Regpick compares the installed hash, your copy and the incoming file after transforms. Edits and deletions survive updates to other files. If the registry drops a tracked file, Regpick stops tracking it and leaves it on disk.
+
+A file you skipped stays excluded from updates, even if the registry removes it and later brings it back. With the default overwrite policy, `add` leaves a missing skipped file absent. To track it again, use `add --overwrite` or accept the registry version when `add` asks about an existing file.
 
 ### Review updates interactively
 
@@ -831,7 +833,8 @@ Git reference or an edited working file invalidates a ready tracking plan.
 
 Add and update can return `needs_decision`. Keeping an unmanaged file leaves
 it outside Regpick ownership. Declining every file of a new component drops
-that component and dependencies that no other selected component needs.
+that component, updates that require it and dependencies that no other
+selection needs. This also applies when an update introduces a new dependency.
 A project configured to skip existing files applies that policy automatically.
 
 ## Review resource conflicts
@@ -914,7 +917,10 @@ if (report.draft) {
 ```
 
 By default, only files accept answers. You can mix groups and single answers in one call.
-Use each active ID once. For `skip-component`, answer one question per skipped
+Use each active ID once. When you keep a group of local files, a component
+may drop out of the plan before Regpick reaches its last question. Regpick
+skips the remaining questions for that component within the same group.
+For `skip-component`, answer one question per skipped
 component and refresh the remaining questions. Reconcile conflicting document
 values and package requirements in the project or registry and repeat the check.
 Invalid documents and disallowed targets return errors.

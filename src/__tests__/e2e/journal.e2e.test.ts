@@ -314,9 +314,43 @@ describe("CLI recovery", () => {
     15000,
   );
 
+  it.each(["editJournal", "editLockfile"] as const)(
+    "stops before deleting another file during remove after %s",
+    async (edit) => {
+      await project.manifest({
+        name: "button",
+        files: ["a.ts", "b.ts"].map((target) => ({ path: target, target, content: "installed" })),
+      });
+      await command("add", "registry.json", "button", "--yes", "--offline");
+      const original = await read(LOCKFILE_NAME);
+      await write("interrupt.mjs", interruptAfter("a.ts", edit));
+      const failed = await invoke("--import", "./interrupt.mjs", cli, "remove", "button", "--yes");
+      expect(failed.exitCode).toBe(1);
+      expect(failed.stderr).toContain(
+        edit === "editJournal" ? "Journal changed" : "lockfile changed",
+      );
+      await missing("a.ts");
+      expect(await read("b.ts")).toBe("installed");
+      const edited = edit === "editJournal" ? JOURNAL_NAME : LOCKFILE_NAME;
+      const bytes = await read(edited);
+      expect(bytes.endsWith("\n")).toBe(true);
+      expect(JSON.parse(await read(JOURNAL_NAME)).lastCompletedStep).toBe("write_journal");
+      await write(edited, bytes.slice(0, -1));
+      const retry = await invoke(cli, "init", "--yes");
+      expect(retry.exitCode, retry.stderr).toBe(0);
+      expect(retry.stdout).toContain("Recovery completed.");
+      expect(await read("a.ts")).toBe("installed");
+      expect(await read("b.ts")).toBe("installed");
+      expect(await read(LOCKFILE_NAME)).toBe(original);
+      await missing(JOURNAL_NAME);
+    },
+  );
+
   it.each([
     ["overwrite", "replaceLock"],
     ["remove", "replaceLock"],
+    ["overwrite", "editJournal"],
+    ["remove", "editLockfile"],
     ["overwrite", "SIGINT"],
     ["remove", "SIGTERM"],
   ] as const)(
@@ -353,6 +387,14 @@ describe("CLI recovery", () => {
         const [marker] = await readdir(project.file("old-lock"));
         expect(await read(path.join(PROJECT_LOCK, marker))).toBe("replacement");
         await rename(project.file(PROJECT_LOCK), project.file("replacement-lock"));
+      } else if (interruption === "editJournal" || interruption === "editLockfile") {
+        const editingJournal = interruption === "editJournal";
+        const file = editingJournal ? JOURNAL_NAME : LOCKFILE_NAME;
+        const before = editingJournal ? pending : lockfile;
+        expect(before).not.toBeNull();
+        expect(failed.stderr).toContain(editingJournal ? "Journal changed" : "lockfile changed");
+        expect(await read(file)).toBe(before + "\n");
+        await write(file, before);
       } else {
         expect(failed.stderr).toContain("Operation cancelled.");
         expect(await readdir(cwd)).not.toContain(PROJECT_LOCK);

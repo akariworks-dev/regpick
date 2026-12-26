@@ -1,10 +1,10 @@
-import { JOURNAL_NAME, PROJECT_LOCK } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "@/domain/models/state.js";
 
 // Preload this module only in a test child. Act after the real filesystem
 // operation completes, with no production failure hooks or timing assumptions.
 export const interruptAfter = (
   step: string,
-  action: "exit" | "replaceLock" | "SIGINT" | "SIGTERM" = "exit",
+  action: "exit" | "replaceLock" | "editJournal" | "editLockfile" | "SIGINT" | "SIGTERM" = "exit",
 ) => `
   import fs from "node:fs/promises";
   import path from "node:path";
@@ -13,8 +13,13 @@ export const interruptAfter = (
   const action = ${JSON.stringify(action)};
   async function interrupt(target) {
     if (action === "exit") process.exit(86);
-    // These fixtures restore a top-level file.
+    // These fixtures restore or remove a top-level file.
     const root = path.dirname(target);
+    if (action === "editJournal" || action === "editLockfile") {
+      const file = action === "editJournal" ? "${JOURNAL_NAME}" : "${LOCKFILE_NAME}";
+      await fs.appendFile(path.join(root, file), "\\n");
+      return;
+    }
     const lock = path.join(root, "${PROJECT_LOCK}");
     if (action !== "replaceLock") {
       // Enter the CLI's cancellation handler while the write is still pending.

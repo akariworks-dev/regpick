@@ -7,7 +7,7 @@ import { computeHash } from "@/core/hash.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
 import { transactionState } from "@/domain/transaction.js";
 import { JournalSchema } from "./schema.js";
-import { checkedBytes, readState, writeState } from "../stateFile.js";
+import { checkedBytes, readState, stateRevisionMatches, writeState } from "../stateFile.js";
 import { discardLinkedTemp } from "../fs/files.js";
 import {
   checkRollback,
@@ -110,6 +110,29 @@ export const JournalService = JournalPort.of({
       });
       yield* current(cwd, revision);
     }),
+  // Both documents have already been validated. Guard each file operation
+  // without decoding the entire installation graph again.
+  verifyFileRevision: (journalHash, lockfileHash, cwd, phase) => {
+    const journalMatches = stateRevisionMatches(journalPath(cwd), journalHash, phase);
+    const lockMatches = stateRevisionMatches(path.join(cwd, LOCKFILE_NAME), lockfileHash, phase);
+    return Effect.tryPromise({
+      try: async () => {
+        if (!(await journalMatches()))
+          throw new Error(
+            "Journal changed during the operation. Preserve the journal and backups for review.",
+          );
+        if (!(await lockMatches()))
+          throw new Error(
+            "Project lockfile changed while writing. Review the change before retrying.",
+          );
+      },
+      catch: (cause) =>
+        new FileSystemError({
+          message: cause instanceof Error ? cause.message : String(cause),
+          cause,
+        }),
+    });
+  },
   readLockfileBackup: (entry, cwd) =>
     Effect.tryPromise({
       try: () => readLockfileBackup(cwd, entry),

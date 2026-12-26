@@ -1,7 +1,7 @@
 import { useProject } from "../helpers/project.js";
 import { ready } from "../helpers/sdk.js";
 import { execa } from "execa";
-import { readdir } from "node:fs/promises";
+import { readdir, unlink } from "node:fs/promises";
 import { beforeEach, it, expect } from "vitest";
 import { openProject, type ProjectReference } from "@/config.js";
 import { openWriter } from "@/write.js";
@@ -73,6 +73,58 @@ it("keeps local files unowned during partial addition and removal", async () => 
   expect(await workspace.files()).not.toContain("part.ts");
 });
 
+it("remembers a skipped target when it disappears from the registry and returns", async () => {
+  const { command, lock } = workspace;
+  const publish = (content: string, offered: boolean) => {
+    const item = component("card", content);
+    if (offered) item.files.push({ path: "local.ts", target: "local.ts", content });
+    return manifest(item);
+  };
+  await write("regpick.config.json", { install: { overwritePolicy: "skip" } });
+  await write("local.ts", "mine");
+  await publish("first", true);
+  await command("add", registry, "card", "--yes");
+  await publish("second", false);
+  await command("update", "card", "--yes");
+  expect((await lock()).components.card.skippedPaths).toEqual(["local.ts"]);
+
+  await publish("third", true);
+  await command("update", "card", "--yes", "--overwrite");
+  expect(await read("card.ts")).toBe("third");
+  expect(await read("local.ts")).toBe("mine");
+  expect((await lock()).components.card.skippedPaths).toEqual(["local.ts"]);
+  await command("add", registry, "card", "--yes", "--overwrite");
+  expect(await read("local.ts")).toBe("third");
+  expect((await lock()).components.card.skippedPaths).toEqual([]);
+});
+
+it("binds a missing skipped file to an add approval without silently reclaiming it", async () => {
+  const project = openProject({ cwd });
+  const item = component("card", "first");
+  item.files.push({ path: "local.ts", target: "local.ts", content: "registry" });
+  await manifest(item);
+  await write("local.ts", "personal");
+  const draft = await project.plan(add);
+  if (draft.status !== "needs_decision") throw new Error(JSON.stringify(draft));
+  const answer = { id: draft.questions[0].id, choice: "local" } as const;
+  const first = ready(await project.resolve(draft, [answer]));
+  expect(await apply(first.ref)).toMatchObject({ status: "applied" });
+  await unlink(workspace.file("local.ts"));
+  item.files[0].content = "second";
+  await manifest(item);
+  const retry = ready(await project.plan(add));
+  expect(retry.view.skipped).toEqual(["local.ts"]);
+  await write("local.ts", "returned");
+  expect(await apply(retry.ref)).toEqual({ status: "stale" });
+  expect(await read("card.ts")).toBe("first");
+  expect(await read("local.ts")).toBe("returned");
+  await unlink(workspace.file("local.ts"));
+  expect(await apply(retry.ref)).toMatchObject({ status: "applied" });
+  expect(await read("card.ts")).toBe("second");
+  expect(await workspace.files()).not.toContain("local.ts");
+  expect((await workspace.lock()).components.card.skippedPaths).toEqual(["local.ts"]);
+});
+
 it("prunes an entirely rejected component and its package-only dependency", async () => {
   const project = openProject({ cwd });
   await write("card.ts", "mine");
@@ -92,6 +144,30 @@ it("prunes an entirely rejected component and its package-only dependency", asyn
     expect(plan).not.toHaveProperty("ref");
   }
   expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
+});
+
+it("drops an update that depends on a new component when all its files are declined", async () => {
+  const project = openProject({ cwd });
+  expect(await apply(ready(await project.plan(add)).ref)).toMatchObject({ status: "applied" });
+  const before = await workspace.lock();
+  await write("part.ts", "mine");
+  await manifest(component("card", "next", ["part"]), {
+    ...component("part", "incoming"),
+    dependencies: ["zod"],
+  });
+  const draft = await project.plan({ kind: "update", ...request });
+  if (draft.status !== "needs_decision") throw new Error(JSON.stringify(draft));
+  expect(draft.questions.map((q) => q.path)).toEqual(["part.ts"]);
+  const answer = { id: draft.questions[0].id, choice: "local" } as const;
+  const result = await project.resolve(draft, [answer]);
+  expect(result).toMatchObject({
+    status: "unchanged",
+    view: { components: [], packages: { dependencies: [] } },
+  });
+  expect(result).not.toHaveProperty("ref");
+  expect(await workspace.lock()).toEqual(before);
+  expect(await read("card.ts")).toBe("base");
+  expect(await read("part.ts")).toBe("mine");
 });
 
 it("invalidates an add draft when its source or conflicting file changes", async () => {
