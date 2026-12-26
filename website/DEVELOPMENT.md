@@ -102,14 +102,25 @@ The three models in `verification/models` explore separate finite state graphs.
   and without a previous lockfile, runs real recovery twice and compares the
   files, lockfile, journal cleanup and dependency warnings with the model.
   It also checks that a local edit to a file awaiting restoration stops rollback.
+  For each lockfile variant the longest rollback runs in three successive CLI
+  processes. Each exits immediately after one change on disk. The next one
+  continues with the same files, backups, journal and abandoned lock. The
+  runner checks each intermediate state against the graph and verifies that
+  recovery reports success once, after clearing the journal.
 - **Write session.** A reviewed writer and a contender exercise pending journals,
   changed lockfile bytes, local edits, marker loss and lock replacement.
   The runner measures the guards in a temporary project and passes their
   outcomes to the model. The model explores orderings at guard boundaries.
+  A child process runs `init` while the parent holds the project lock and
+  tries again after release. The parent then reacquires the lock and tries
+  to write against its old snapshot. The child's edit must survive.
 - **Ownership.** The removal planner checks a single whole file. For a CSS
   variable or JSON property, two owners release the same member in sequence.
   The model uses decisions from the resource engine and explores edits,
   formatting changes, missing values and an explicit choice to keep local work.
+  For file updates, two lockfile keys share one display name. The model checks
+  that a second owner can claim the path only after a separate release and
+  rejects two logical names for the same physical file in a single update.
 
 These checks cover the listed inputs and transition boundaries. Filesystem
 calls within a transition, arbitrary process schedules, package manager
