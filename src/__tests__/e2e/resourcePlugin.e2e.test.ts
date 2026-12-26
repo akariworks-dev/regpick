@@ -22,7 +22,7 @@ const schema = new Ajv2020({ strict: true }).compile(createRegistryJsonSchema())
 const workspace = useProject();
 const { read, write, attempt: cli } = workspace;
 let cwd: string;
-const { plan, apply } = offlineProject(workspace, registry);
+const { plan, apply, commit } = offlineProject(workspace, registry);
 const original = async () => {
   for (const file of [css, json])
     expect(await read(file)).toEqual(await readFile(path.join(example, file), "utf8"));
@@ -232,6 +232,76 @@ it("recovers both documents without executing a missing resource module", async 
   expect(await workspace.files()).not.toContain(JOURNAL_NAME);
   expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 });
+
+it("retries a mixed removal after interrupted restores without losing the reviewed project", async () => {
+  const file = "button.ts";
+  const catalog = JSON.parse(await read(registry));
+  catalog.items[0].files = [{ path: file, target: file, content: "export const id = 1;" }];
+  await write(registry, catalog);
+  await commit("add", "button", "card");
+  await commit("remove", "card");
+  const { ref } = ready(await plan("remove", "button"));
+  const snapshot = async () => {
+    const files = [file, css, json, LOCKFILE_NAME];
+    return Object.fromEntries(
+      await Promise.all(files.map(async (name) => [name, await read(name)] as const)),
+    );
+  };
+  const before = await snapshot();
+  async function interrupt(stop: string, ...args: string[]) {
+    await write("interrupt.mjs", interruptAfter(stop));
+    const result = await execa(
+      process.execPath,
+      ["--import", "./interrupt.mjs", bin, ...args, "--yes"],
+      {
+        cwd,
+        reject: false,
+      },
+    );
+    expect(result.exitCode, result.stderr).toBe(86);
+  }
+
+  // The new lockfile is visible, but its commit marker is not durable yet.
+  await interrupt(LOCKFILE_NAME, "remove", "button");
+  const pending = await read(JOURNAL_NAME);
+  const { backups, lastCompletedStep } = JSON.parse(pending);
+  expect(lastCompletedStep).toBe("commit_files");
+  const targets: string[] = backups.map((b: { path: string }) => b.path);
+  expect([...targets].sort()).toEqual([file, css, json].sort());
+  expect(await apply(ref)).toEqual({ status: "recovery_required" });
+  expect(await workspace.files()).not.toContain(file);
+  expect((await workspace.lock()).components).toEqual({});
+  await original();
+
+  // A local edit must stop the entire rollback before restoring even one backup.
+  const removed = await read(json);
+  await write(json, removed + " ");
+  const blocked = await cli("init", "--yes");
+  expect(blocked.exitCode).toBe(1);
+  expect(blocked.stderr + blocked.stdout).toMatch(/file has changed since installation/i);
+  expect(await read(json)).toBe(removed + " ");
+  expect(await read(css)).toBe(await readFile(path.join(example, css), "utf8"));
+  expect(await workspace.files()).not.toContain(file);
+  expect((await workspace.lock()).components).toEqual({});
+  expect(await read(JOURNAL_NAME)).toBe(pending);
+  await write(json, removed);
+
+  for (const target of [...targets, LOCKFILE_NAME]) {
+    await interrupt(target, "init");
+    expect(await read(target)).toBe(before[target]);
+    expect(await read(JOURNAL_NAME)).toBe(pending);
+  }
+  const recovered = await cli("init", "--yes");
+  expect(recovered.exitCode, recovered.stderr).toBe(0);
+  expect(await snapshot()).toEqual(before);
+  const restored = await workspace.files();
+  expect(restored).not.toContain(JOURNAL_NAME);
+  expect(restored.filter((name) => name.endsWith(".tmp"))).toEqual([]);
+  expect(await apply(ref)).toMatchObject({ status: "applied" });
+  expect(await workspace.files()).not.toContain(file);
+  expect((await workspace.lock()).components).toEqual({});
+  await original();
+}, 20000);
 
 it("tracks existing members alongside a verified source file without taking ownership", async () => {
   const component = JSON.parse(await read(registry)).items[0];
