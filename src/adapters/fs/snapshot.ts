@@ -62,11 +62,12 @@ function capture(fs: typeof ProjectReader.Service) {
   };
   return {
     reader,
-    // These files were already inspected and hashed as regular targets.
-    // Once skipped, their existence is an input to the selection instead.
-    skippedTarget(file: string, before: FileInput) {
-      record(files, file, before);
-      record(locations, file, { resolved: before.resolved, exists: true, regular: true });
+    // Both existing files and previously excluded missing paths influence
+    // selection. Only existing targets have bytes to check again.
+    skippedTarget(file: string, { resolved, hash }: { resolved: string; hash: string | null }) {
+      const exists = hash !== null;
+      if (exists) record(files, file, { resolved, hash });
+      record(locations, file, { resolved, exists, regular: exists });
     },
     // Capture the exact bytes parsed so verification never runs project code twice.
     async readModule(file: string, signal: AbortSignal, specifier?: string) {

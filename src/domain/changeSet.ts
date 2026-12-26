@@ -146,7 +146,11 @@ export function planComponent(
     version: item.version ?? stored?.version ?? "0.0.0",
     installedAt: stored?.installedAt ?? "",
     files: tracked,
-    skippedPaths: skipped.filter((p) => !previous.has(p)),
+    // An upstream revision can omit a skipped path and bring it back later.
+    // Only tracking the path again ends the user's exclusion.
+    skippedPaths: [...new Set([...(stored?.skippedPaths ?? []), ...skipped])].filter(
+      (path) => !paths.has(path),
+    ),
     dependencies: item.dependencies ?? [],
     devDependencies: item.devDependencies ?? [],
     registryDependencies: item.registryDependencies ?? [],
