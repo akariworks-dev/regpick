@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-    # Skip site, README, banner and related CI edits unless other files change.
+    # Skip documentation, assets and these CI-only edits unless other files change.
     paths-ignore:
       - 'website/**'
       - 'README.md'
@@ -13,6 +13,7 @@ on:
       - '.github/workflows/package-docs.yml'
       - '.github/workflows/release.yml'
       - '.github/workflows/audit-release.yml'
+      - '.github/workflows/benchmark.yml'
       - '.github/package_sizes.py'
       - '.github/test_sizes.py'
       - '.github/workflows/package-sizes.yml'
@@ -136,7 +137,7 @@ jobs:
 
       - name: Retain the archive tested before publication
         if: steps.published.outputs.sha != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tested-regpick-${{ steps.published.outputs.version }}
           path: ${{ runner.temp }}/tested/regpick-${{ steps.published.outputs.version }}.tgz
@@ -203,7 +204,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tested-regpick-${{ needs.release.outputs.version }}
           path: ${{ runner.temp }}/tested

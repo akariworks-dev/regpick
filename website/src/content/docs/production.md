@@ -3,14 +3,14 @@ title: Roll out Regpick to a team
 description: Adopt an existing component, rehearse shared ownership, check a private release in CI and restore a verified checkpoint.
 ---
 
-Start with one application and a component whose local behavior you can test. This guide uses Regpick 0.95.0 and npm. Run commands in the package that owns the components. In a workspace, run dependency installation where the package manager keeps its lockfile.
+Start with one application and a component whose local behavior you can test. This guide uses Regpick 0.96.0, Node.js 24 or newer and npm. Run commands in the package that owns the components. In a workspace, run dependency installation where the package manager keeps its lockfile.
 
 ## Establish a checkpoint
 
 1. Record the current Git commit and inspect both staged and unstaged changes with `git status --short`. Save local work, including untracked files, in a private checkpoint. Run the application tests and record any existing failures.
 2. Keep the corresponding registry revision, project configuration, plugin versions, package manager lockfile, `regpick.lock.json` and any `.regpick/bases` together with the source. Back up ignored local inputs separately. Check that you can build a second checkout before changing the first.
 3. Review configuration and plugin code before running even a preview. Both can run JavaScript with your account's permissions. If a journal is pending, [handle the interrupted operation first](/how_to/#recover-after-an-interrupted-write).
-4. [Install the exact CLI version](/getting-started/) on a migration branch. Check `npx regpick --version` in the package and in CI. Older clients such as 0.22.0 can write during previews.
+4. [Install the exact CLI version](/getting-started/) on a migration branch. Check `node --version` and `npx regpick --version` in the package and in CI. Older clients such as 0.22.0 can write during previews.
 
 | Starting point | First review |
 | --- | --- |
@@ -62,7 +62,7 @@ npx regpick remove card --yes
 | Remove button | v5 | Card still owns the radius. |
 | Remove card | v5 | The managed radius disappears. The original density and utility remain. |
 
-Upgrade all writers and CI jobs together. Resolve pending operations with the original CLI first. [Check the lockfile](/roadmap/#check-the-lockfile-before-upgrading) before switching. Regpick 0.95.0 requires v5. Recreate approvals after switching versions or reformatting the lockfile. [Review the format and resource identities](/roadmap/#review-the-lockfile-diff) after an applied change. Moving a pointer can orphan custom annotations. Save those separately before moving it.
+Upgrade all writers and CI jobs together. Resolve pending operations with the original CLI first. [Check the lockfile](/roadmap/#check-the-lockfile-before-upgrading) before switching. Regpick 0.96.0 requires v5. Recreate approvals after switching versions or reformatting the lockfile. [Review the format and resource identities](/roadmap/#review-the-lockfile-diff) after an applied change. Moving a pointer can orphan custom annotations. Save those separately before moving it.
 
 ## Review a private release across applications
 

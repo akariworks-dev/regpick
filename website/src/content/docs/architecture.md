@@ -526,7 +526,7 @@ for a JSON null and `remove()` for an explicit deletion. Other actions leave
 the document unchanged. The public review projects only the location, action,
 owners and an optional diff. The writer never receives raw handler decisions.
 
-Lockfile version 5 records both JSON and CSS claims. Regpick 0.95.0
+Lockfile version 5 records both JSON and CSS claims. Regpick 0.96.0
 keeps version 5 when the last owner leaves. See `src/__tests__/e2e/jsonProperties.e2e.test.ts` for combined
 updates, interrupted writes and recovery.
 
@@ -648,7 +648,7 @@ components sharing one plugin, local `summarizeReadiness` time fell from
 of nine runs after three warm-ups. Each component had one TypeScript file
 and a portable original. The measurement excludes disk access and compilation.
 
-The 0.95.0 SDK exports `PluginConfig`, `PackageManagerPlugin` and
+The 0.96.0 SDK exports `PluginConfig`, `PackageManagerPlugin` and
 `RegpickPlugin` as types from `regpick`. File transforms receive `TransformInput`
 from `regpick/plugin`.
 Type tests compare `RegpickConfigInput` and `RegpickConfig` with the schema's
@@ -700,7 +700,7 @@ installation separately. Each walk visits dependencies before their consumers
 using an explicit stack. The second walk starts at changed records and follows
 references within each registry, including older versions retained by the
 user. It catches missing dependencies and cycles introduced by mixing versions.
-Regpick 0.95.0 also checks that each reachable installed component
+Regpick 0.96.0 also checks that each reachable installed component
 has a recorded dependency list. A retained version can have different edges
 from the latest manifest. Its missing list cannot be inferred from that manifest.
 A record without a registry makes ownership of its name ambiguous across
@@ -819,7 +819,7 @@ keeps private copies of overwritten project files and the original lockfile
 in the system temporary directory until cleanup. Retry from the same project
 with the same temporary directory.
 
-Regpick 0.95.0 validates the same transaction format on write and recovery. Each new file must have exactly one checksum. Missing or extra hash entries, duplicate file names and unknown steps stop recovery before rollback or cleanup.
+Regpick 0.96.0 validates the same transaction format on write and recovery. Each new file must have exactly one checksum. Missing or extra hash entries, duplicate file names and unknown steps stop recovery before rollback or cleanup.
 The four steps are `write_journal`, `commit_files`, `commit_lockfile` and,
 when installing packages, `reconcile_deps`. Finish pending operations with
 the CLI that started them. Older CLIs cannot read the new transaction marker.
@@ -873,7 +873,7 @@ the user explicitly passes `--overwrite`.
 ### Unsupported recovery journal
 
 A backup in a journal must be v5 even when the current lockfile is already v5.
-Regpick 0.95.0 requires `currentStep` to be `transaction`. A journal
+Regpick 0.96.0 requires `currentStep` to be `transaction`. A journal
 from 0.78.0 can have `currentStep` set to `write_journal` even after the
 component files have been committed. This older marker stops recovery.
 The same string remains valid in `lastCompletedStep` for a new transaction.
@@ -1079,7 +1079,7 @@ including the schema generator. The inventory found imports for every
 runtime dependency. Static reachability alone cannot establish that every
 branch of a module is still useful.
 
-Regpick 0.95.0 uses a single v5 schema for reads, writes and
+Regpick 0.96.0 uses a single v5 schema for reads, writes and
 lockfile backups in journals. During alpha we have no known installations
 that require the old formats. The same v5 record supports files, CSS and
 JSON ownership. A new disk format would add no capability here. Installed package tests exercise public declarations and plugins using v5 data.
@@ -1099,7 +1099,7 @@ to protect the same behavior if their fixtures change.
 
 The 0.89.0 reader accepted v3 through v5 because the 0.78.0 writer can produce all three formats. Since 0.92.0, only v5 is supported. A journal containing a retired backup format stops recovery before file restoration. Preserve that journal and use the original CLI. See the [migration steps](/roadmap/#migrate-a-v1-or-v2-lockfile).
 
-Regpick 0.95.0 maps a missing file to a null snapshot. The planner
+Regpick 0.96.0 maps a missing file to a null snapshot. The planner
 receives empty ownership records in that case. It never picks a storage
 version. Add and update approvals include the SHA-256 of the original bytes
 or null for absence. Creating an empty file or changing only whitespace
@@ -1114,7 +1114,7 @@ configuration hooks. Source and file transforms use protocol 1. Resources use
 protocol 2. These numbers identify different contracts. Removing all protocol
 1 extensions would also remove the current source and transform helpers.
 
-Regpick 0.95.0 accepts source, file-transform and package-manager v1
+Regpick 0.96.0 accepts source, file-transform and package-manager v1
 plus resource v2. Internal registry adapters still read built-in formats.
 The [migration guide](/configuration_reference/#migrate-unversioned-plugins)
 covers removed callbacks, path selection and custom managers.

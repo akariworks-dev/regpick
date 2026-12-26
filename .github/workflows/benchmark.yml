@@ -50,7 +50,7 @@ jobs:
           node scripts/benchmark-registry.mjs --local --workspace --pnpm --json \
             --compare dist-preview/package/bin/regpick.js --size=${{ matrix.size }} --runs=5 \
             --max-regression=25 --max-rss-regression=20 > benchmark.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: registry-${{ matrix.size }}
