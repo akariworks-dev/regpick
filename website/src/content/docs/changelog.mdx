@@ -1,13 +1,33 @@
 ---
 title: Changelog
-description: See what npm downloads for Regpick 0.96.1, check Node.js and lockfile compatibility and browse previous releases.
+description: Check what changed in Regpick 0.96.4, review CLI and lockfile compatibility and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
+## Regpick 0.96.4
+
+[Install 0.96.4](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.4) · [Compare with 0.96.3](https://github.com/akariworks-dev/regpick/compare/v0.96.3...v0.96.4)
+
+- The test suite replays 98 approval and ownership scenarios through the SDK. It also checks that the CLI can resume an interrupted rollback of a source file, a CSS declaration and a JSON property.
+- [Try the shared ownership example](/production/#remove-and-restore-the-radius) to see how Regpick handles a value that disappears and comes back before the last owner is removed.
+- The CLI and SDK work as in 0.96.1. Keep Node.js 24 or newer, your configuration and your v5 lockfile. These tests run in the repository and add no packages to your installation.
+
+## Regpick 0.96.3
+
+[npm](https://www.npmjs.com/package/regpick/v/0.96.3) · [Compare with 0.96.2](https://github.com/akariworks-dev/regpick/compare/v0.96.2...v0.96.3)
+
+Tests now stop and restart the CLI during rollback, check competing writers and distinguish components that share a display name across registries.
+
+## Regpick 0.96.2
+
+[npm](https://www.npmjs.com/package/regpick/v/0.96.2) · [Compare with 0.96.1](https://github.com/akariworks-dev/regpick/compare/v0.96.1...v0.96.2)
+
+The repository adds [bounded checks for write operations](/architecture/#checking-sequences-of-writes) with TLA-ts. The checks cover transaction recovery, write sessions and resource ownership.
+
 ## Regpick 0.96.1
 
-[Install 0.96.1](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.1) · [Compare with 0.96.0](https://github.com/akariworks-dev/regpick/compare/v0.96.0...v0.96.1)
+[npm](https://www.npmjs.com/package/regpick/v/0.96.1) · [Compare with 0.96.0](https://github.com/akariworks-dev/regpick/compare/v0.96.0...v0.96.1)
 
 - A clean npm install now downloads three packages, down from 49 in 0.96.0. Regpick bundles the other libraries it uses and includes their licenses.
 - Commands with `--json` skip the interactive prompt library. `validate --format shadcn` uses validators compiled when the CLI is built.
@@ -567,7 +587,7 @@ With the default policy, `add --yes` now stops before writing any file if it fin
 Regpick 0.22.0 can ignore unknown flags. A command with `--dry-run` or `--diff` can still write files in that version.
 :::
 
-Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.1. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
+Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.4. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
 
 ## Development build
 
