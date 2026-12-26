@@ -15,6 +15,7 @@ let url: string;
 let policy: string;
 let malformed: boolean;
 let fileStatus: number;
+let devDependencies: string[];
 let fileBody: string | Buffer | undefined;
 let version: number;
 let requests: Array<{ url: string; headers: IncomingHttpHeaders }>;
@@ -30,6 +31,7 @@ beforeEach(async () => {
   version = 1;
   malformed = false;
   fileStatus = 200;
+  devDependencies = [];
   fileBody = undefined;
   policy = "max-age=0";
   const server = createServer((request, response) => {
@@ -73,6 +75,7 @@ beforeEach(async () => {
           name: "card",
           version: String(version),
           dependencies: ["demo-package@1"],
+          devDependencies,
           files: [{ path: "card.ts", target: "card.ts" }],
         }),
       );
@@ -188,6 +191,22 @@ it("warms all referenced files, skips package commands offline and keeps output 
   );
   expect(requests).toHaveLength(6);
   expect(await list()).toEqual(loaded);
+}, 15000);
+
+it("fetches and updates source with --no-install without resolving a package manager", async () => {
+  await write("regpick.config.json", { install: { packageManager: "not-installed" } });
+  const added = await run("add", url, "card", "--yes", "--no-install");
+  expect(added.stdout + added.stderr).toMatch(/--no-install.*demo-package@1/);
+  expect(await read("card.ts")).toBe("private source 1");
+  expect((await project.lock()).components.card.dependencies).toEqual(["demo-package@1"]);
+  version++;
+  devDependencies = ["demo-types@2"];
+  const preview = await run("preview", "update", "card", "--no-install", "--json");
+  const plan = readResult(preview.stdout);
+  expect(plan.packages.devDependencies).toEqual(["demo-types@2"]);
+  await command("update", "card", "--no-install", "--expect-plan", plan.planId, "--yes");
+  expect(await read("card.ts")).toBe("private source 2");
+  expect(await project.files()).toEqual(["card.ts", "regpick.config.json", "regpick.lock.json"]);
 }, 15000);
 
 it("retries an invalid JSON manifest even when the response advertised a long lifetime", async () => {

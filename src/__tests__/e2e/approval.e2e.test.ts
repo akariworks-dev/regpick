@@ -71,6 +71,7 @@ it("binds unchanged dependencies, declared versions, configuration, selected nam
   for (const flags of [
     ["--merge"],
     ["--overwrite"],
+    ["--no-install"],
     ["--exclude", "icon"],
     ["--registry", "registry.json"],
   ])

@@ -6,7 +6,7 @@ import { showDocumentChanges } from "./preview.js";
 import { UserCancelled, ValidationError } from "@/core/errors.js";
 import type { DependencyPlan, UpdateIntent } from "@/domain/models/index.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
-import { countLabel, terminalLabel } from "@/interfaces/terminal.js";
+import { countLabel, terminalField, terminalLabel } from "@/interfaces/terminal.js";
 import { checkInstallation, prepareExecution } from "@/planning/installation.js";
 import type { Installation, PreparedInstallation } from "@/planning/changes.js";
 import { describeDependency } from "@/planning/dependencies.js";
@@ -19,6 +19,14 @@ export const approveDependencies = (
 ) =>
   Effect.gen(function* () {
     const prompt = yield* PromptPort;
+    if (flags.noInstall) {
+      const required = [...plan.dependencies, ...plan.devDependencies];
+      if (required.length)
+        yield* prompt.warn(
+          `Skipped package installation (--no-install). Required packages: ${required.map(terminalField).join(", ")}. Run regpick doctor to review undeclared dependencies.`,
+        );
+      return "deny" as const;
+    }
     if (execution.kind === "offline")
       yield* prompt.warn(
         "Offline mode skipped package installation. Run regpick doctor to review undeclared dependencies.",
@@ -27,7 +35,7 @@ export const approveDependencies = (
     if (!flags.yes && !prompt.interactive)
       return yield* new ValidationError({
         message:
-          "New packages require approval. Review the plan with --dry-run, then pass --yes to install them in a non-interactive terminal.",
+          "New packages require approval. Review the plan with --dry-run, then pass --yes to install them or --yes --no-install to skip package installation.",
       });
     if (
       flags.yes === true ||

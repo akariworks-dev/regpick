@@ -12,8 +12,9 @@
 
 ## Quick start
 
-Use Node.js 22.13.0 or newer. Install the latest stable version in your project
-and check that the CLI reports 0.62.0 or newer for the guided commands below.
+Use Node.js 22.13.0 or newer. Try `npx regpick@latest demo` to run the CLI
+from npm's cache. npm downloads the CLI and its dependencies on first use.
+To pin a version for the project instead, run these commands.
 
 ```bash
 npm install --save-dev --save-exact regpick@latest
@@ -140,6 +141,31 @@ See [configuration](https://akariworks.dev/regpick/configuration_reference/#mana
   In 0.34.0, `add --yes` can overwrite an existing file.
 - An empty `status`, `doctor` or `update --check` explains that nothing is
   tracked. A successful empty check offers no coverage.
+
+### Manage package dependencies yourself
+
+For a project with an existing registry URL or local catalog, put
+`--no-install` **after** the Regpick command. Use the same flag on updates.
+
+```bash
+npx --yes regpick@latest preview add ./catalog button --no-install --diff
+npx --yes regpick@latest add ./catalog button --no-install --save-base --yes
+npx --yes regpick@latest doctor
+```
+
+The first `--yes` lets npm fetch the CLI. The last `--yes` approves the
+Regpick operation. With `--no-install`, Regpick skips package manager
+detection and commands, even when a component needs new dependencies.
+It also rejects registry writes to `package.json`, supported package manager
+lockfiles and `node_modules`. Only run trusted configuration and plugins.
+
+Registry downloads, required components, shared CSS or JSON edits and
+`regpick.lock.json` still apply. Use `--offline` to require local or cached
+registry data. Review the files with `preview` before applying changes.
+A version conflict still blocks writing. The preview lists proposed packages
+in `packages`. Check `doctor` for undeclared requirements, including ones
+skipped on earlier runs. It checks declarations in `package.json` and does
+not verify the contents of `node_modules`.
 
 ### Use a shadcn registry
 
@@ -387,7 +413,8 @@ regpick update button --merge --expect-plan <reviewed-plan-id>
 ```
 
 Copy `planId` from the reviewed result. Keep the same component selection,
-registry, exclusions, merge and base options. The CLI recomputes the plan under
+registry, exclusions, merge and base options. If you previewed with
+`--no-install`, repeat it when applying. The CLI recomputes the plan under
 the project lock and rejects changes to the inputs or file operations, including
 an update that has disappeared. Preview-only options do not affect the ID.
 In a non-interactive terminal, approval still requires `--yes`. A matching ID

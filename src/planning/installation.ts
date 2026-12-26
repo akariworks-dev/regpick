@@ -19,7 +19,7 @@ import type {
 } from "./changes.js";
 import { ProjectInputs } from "@/adapters/fs/snapshot.js";
 import { installationPlanId } from "./approval.js";
-import { preparePackages } from "./packages.js";
+import { checkPackageTargets, preparePackages } from "./packages.js";
 
 export type InstallationInput = Pick<
   UpdateIntent["flags"],
@@ -33,6 +33,7 @@ export type InstallationInput = Pick<
   | "portable"
   | "saveBase"
   | "offline"
+  | "noInstall"
   | "diff"
 >;
 
@@ -158,6 +159,7 @@ export function openReview(
         skipped,
         answers,
       );
+      if (flags.noInstall) yield* checkPackageTargets(cwd, data.targets);
       return {
         ...data,
         stage: "unprepared",
