@@ -133,10 +133,11 @@ async function ownership(): Promise<Model> {
       'share("json",TRUE)',
       'share("json",FALSE)',
       ...["clean", "edited", "formatted", "missing"].map((text) => `change("${text}")`),
-      "keepLocal",
+      'resolve("local")',
+      'resolve("registry")',
       "release",
     ],
-    minStates: 86,
+    minStates: 134,
     replay: replayReleases,
     witnesses: [
       { resource: "file", fileEvidence: "clean" },
@@ -147,6 +148,10 @@ async function ownership(): Promise<Model> {
       { before: "none", released: "first", holder: "second", accepted: true },
       ...["css", "json"].flatMap((resource): Model["witnesses"] => [
         { resource, owners: 1, managed: true },
+        { resource, owners: 2, choice: "local", local: "missing", managed: false },
+        { resource, owners: 1, choice: "registry", local: "clean", managed: true },
+        { resource, owners: 0, choice: "local", local: "clean", deleted: false },
+        { resource, owners: 0, choice: "registry", local: "clean", deleted: true },
         { resource, owners: 0, deleted: true },
         { resource, owners: 0, projectOwned: true, local: "clean", deleted: false },
         { resource, owners: 0, projectOwned: false, local: "formatted", deleted: false },
@@ -169,7 +174,10 @@ async function ownership(): Promise<Model> {
         o.json.unmanaged.last.clean.action = "delete";
       }),
       managementStaysReleased: decisions((o) => {
-        o.css.keepLocal = true;
+        o.css.managed.resolveOne.missing.local = true;
+      }),
+      registryChoiceManaged: decisions((o) => {
+        o.json.unmanaged.resolveBoth.edited.registry = false;
       }),
       intactLastMemberRemoved: decisions((o) => {
         o.json.managed.last.clean.action = "preserve";

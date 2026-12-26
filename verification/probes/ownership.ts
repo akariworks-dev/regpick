@@ -63,7 +63,7 @@ function file(localHash: string | null | undefined, change: Partial<FileResource
   return result.action;
 }
 
-function members(managed: boolean, operation: "shared" | "last" | "resolve") {
+function members(managed: boolean, operation: "shared" | "last" | "resolveOne" | "resolveBoth") {
   const component = (name: string, value: number): InstalledComponent => ({
     name,
     files: [],
@@ -73,11 +73,13 @@ function members(managed: boolean, operation: "shared" | "last" | "resolve") {
     ],
     jsonProperties: [{ path: "ui.json", pointer: "/gap", value, managed }],
   });
-  const a = component("a", 8);
-  const previous: ProjectState["components"] =
-    operation === "shared" ? { a, b: component("b", 8) } : { a };
-  const next: ProjectState["components"] =
-    operation === "last" ? {} : { a: operation === "resolve" ? component("a", 10) : a };
+  const claims = (both: boolean, value: number): ProjectState["components"] =>
+    both ? { a: component("a", value), b: component("b", value) } : { a: component("a", value) };
+  const previous = claims(operation === "shared" || operation === "resolveBoth", 8);
+  const next =
+    operation === "last"
+      ? {}
+      : claims(operation === "resolveBoth", operation === "shared" ? 8 : 10);
   const index = indexResources(fullProposal({ components: previous }, { components: next }));
   const [css] = index.variables.values();
   const [json] = index.properties.values();
@@ -112,17 +114,35 @@ function release(kind: Kind, managed: boolean, operation: "shared" | "last") {
   };
 }
 
-function member(kind: Kind) {
-  const decision = resolveMember(
-    members(true, "resolve")[kind],
-    kind === "css" ? "--gap: 9px;" : "9",
-    "local",
-  );
-  assert.equal(decision.action, "keep_modified");
+function resolution(kind: Kind, managed: boolean, operation: "resolveOne" | "resolveBoth") {
+  const resource = members(managed, operation)[kind];
+  const owners = operation === "resolveBoth" ? ["a", "b"] : ["a"];
+  function decide(raw: string | undefined): Record<"local" | "registry", boolean> {
+    const local = resolveMember(resource, raw, "local");
+    const registry = resolveMember(resource, raw, "registry");
+    assert.equal(local.action, "keep_modified");
+    assert.equal(registry.action, raw === undefined ? "create" : "replace");
+    assert.deepEqual(local.owners, owners);
+    assert.deepEqual(registry.owners, owners);
+    return { local: local.managed, registry: registry.managed };
+  }
   return {
-    keepLocal: decision.managed,
-    managed: { shared: release(kind, true, "shared"), last: release(kind, true, "last") },
-    unmanaged: { shared: release(kind, false, "shared"), last: release(kind, false, "last") },
+    edited: decide(kind === "css" ? "--gap: 9px;" : "9"),
+    formatted: decide(kind === "css" ? "--gap:8px;" : "8.0"),
+    missing: decide(undefined),
+  };
+}
+
+function member(kind: Kind) {
+  const policy = (managed: boolean) => ({
+    shared: release(kind, managed, "shared"),
+    last: release(kind, managed, "last"),
+    resolveOne: resolution(kind, managed, "resolveOne"),
+    resolveBoth: resolution(kind, managed, "resolveBoth"),
+  });
+  return {
+    managed: policy(true),
+    unmanaged: policy(false),
   };
 }
 

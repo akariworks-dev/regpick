@@ -7,6 +7,7 @@ let owners = 0;
 let local: "clean" | "edited" | "formatted" | "missing" = "clean";
 let managed = false;
 let projectOwned = false;
+let choice: "none" | "local" | "registry" = "none";
 let deleted = false;
 type Evidence =
   | "clean"
@@ -74,10 +75,16 @@ export function change(text: "clean" | "edited" | "formatted" | "missing") {
   if (owners > 0) local = text;
 }
 
-export function keepLocal() {
-  if (owners !== 1 || local !== "edited" || (resource !== "css" && resource !== "json")) return;
-  managed = ownership[resource].keepLocal;
-  projectOwned = true;
+// Review a single upstream change, either before or after the first release.
+// The choice applies to every owner, even for a missing local value.
+export function resolve(answer: "local" | "registry") {
+  if (!owners || choice !== "none" || local === "clean") return;
+  if (resource !== "css" && resource !== "json") return;
+  const policy = ownership[resource][managed ? "managed" : "unmanaged"];
+  managed = policy[owners === 2 ? "resolveBoth" : "resolveOne"][local][answer];
+  choice = answer;
+  projectOwned = answer === "local";
+  if (answer === "registry") local = "clean";
 }
 
 export function release() {
@@ -102,6 +109,7 @@ export function verifiedFileOnly() {
 export const retainedMemberSurvives = () => !deleted || owners === 0;
 export const localMemberSurvives = () => !deleted || (!projectOwned && local === "clean");
 export const managementStaysReleased = () => !projectOwned || !managed;
+export const registryChoiceManaged = () => choice !== "registry" || !owners || managed;
 export const intactLastMemberRemoved = () =>
   (resource !== "css" && resource !== "json") ||
   owners > 0 ||

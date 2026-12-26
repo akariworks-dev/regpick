@@ -123,15 +123,18 @@ The three models in `verification/models` explore separate finite state graphs.
   A pending journal takes precedence over a stale approval.
 - **Ownership.** The removal planner checks a single whole file. For a CSS
   variable or JSON property, two owners release the same member in sequence.
-  The model uses decisions from the resource engine and explores edits,
-  formatting changes, missing values and an explicit choice to keep local work.
-  The runner follows the graph through 66 offline projects using `openProject`
-  and `openWriter`. For each document type it installs two owners of a new or
-  pre-existing value and exercises all four local states at both removals.
+  The runner follows the graph through 112 offline projects using `openProject`
+  and `openWriter`. In 64 of them it installs two owners of a new or pre-existing
+  value and exercises all four local states at both removals.
   It compares the preview, exact document bytes and remaining lockfile claims
   after each step. A competing plan made before the first removal must return
-  `stale` without changing the project. Two more paths resolve a conflict with
-  `local`, restore the upstream value and check that the final removal keeps it.
+  `stale` without changing the project.
+  The other 48 paths review an edited, reformatted or missing value with one
+  or both owners present. An unrelated whitespace change must invalidate the
+  approval. After restoring the reviewed bytes, the runner applies the choice.
+  Choosing `local` and then manually restoring the incoming value leaves it
+  under project control. Choosing `registry` gives Regpick the same bytes to
+  manage. Only the latter value should disappear with the final owner.
   For file updates, two lockfile keys share one display name. The model checks
   that a second owner can claim the path only after a separate release and
   rejects two logical names for the same physical file in a single update.
