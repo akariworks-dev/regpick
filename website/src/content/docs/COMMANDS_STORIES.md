@@ -668,7 +668,7 @@ In Node.js, `client.planUpdate()` returns the preview data. Choose your own poli
 <details>
 <summary>Validate the result in JavaScript or TypeScript</summary>
 
-Use the schema bundled with your CLI version. This CommonJS example reads stdin and uses Ajv 8 with JSON Schema draft 2020-12.
+Use the schema bundled with your CLI version. This CommonJS example reads stdin and uses Ajv 8 with JSON Schema draft 2020-12. For this example, install Ajv in the project that runs the script with `npm install --save-dev ajv@8`. Regpick itself runs without a local Ajv installation.
 
 ```js
 const { readFileSync } = require("node:fs");

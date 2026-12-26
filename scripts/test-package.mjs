@@ -66,9 +66,13 @@ async function installPackage() {
   const fresh = values.published
     ? ["--prefer-online", "--cache", path.join(temp, "npm-cache")]
     : [];
-  await execa("npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts", ...fresh, source], {
-    cwd: consumer,
-  });
+  await execa(
+    "npm",
+    ["install", "--package-lock", "--no-audit", "--no-fund", "--ignore-scripts", ...fresh, source],
+    {
+      cwd: consumer,
+    },
+  );
   const installed = path.join(consumer, "node_modules", "regpick");
   const pkg = await readJson(path.join(installed, "package.json"));
   assert.equal(pkg.name, expected.name);
@@ -94,8 +98,14 @@ async function installPackage() {
     status: "version",
     version: expected.version,
   });
-  assert.equal(pkg.dependencies.effect, undefined);
-  assert.equal(pkg.dependencies["@babel/parser"], undefined);
+  // Count the whole install. A new transitive dependency also costs a download.
+  const lock = await readJson(path.join(consumer, "package-lock.json"));
+  assert.deepEqual(Object.keys(lock.packages).sort(), [
+    "",
+    "node_modules/jiti",
+    "node_modules/regpick",
+    "node_modules/semver",
+  ]);
   assert.match(
     await readFile(path.join(installed, "dist/licenses/babel-parser/LICENSE"), "utf8"),
     /Copyright/,

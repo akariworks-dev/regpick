@@ -110,6 +110,10 @@ describe("config discovery and initialization", () => {
     await write("regpick.config.json", text);
     const child = project.file("a", "b", "c");
     await fs.mkdir(child, { recursive: true });
+    await fs.writeFile(
+      path.join(child, "package.json"),
+      '{"regpick":{"install":{"overwritePolicy":"overwrite"}}}',
+    );
     const inherited = await Effect.runPromise(readConfig(child));
     expect(inherited.configPath).toBe(project.file("regpick.config.json"));
     expect(inherited.config.install.overwritePolicy).toBe("skip");

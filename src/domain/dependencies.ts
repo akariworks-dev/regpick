@@ -1,5 +1,5 @@
 import path from "node:path";
-import { Range } from "semver";
+import Range from "semver/classes/range.js";
 import type { DependencyPlan } from "./models/plan.js";
 import type { DependencyIssue } from "./models/resultFields.js";
 import { parseSpec, type PackageResource } from "./resources.js";

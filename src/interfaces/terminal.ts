@@ -3,6 +3,8 @@ import ansiRegex from "ansi-regex";
 // Node's stripVTControlCharacters leaves the payload of 8-bit OSC sequences.
 const ansi = ansiRegex();
 
+export const hasInteractiveTerminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
+
 // Only clean text at the terminal boundary. JSON, file contents and the
 // actual values returned by a picker must retain their exact bytes.
 export function terminalText(value: string) {

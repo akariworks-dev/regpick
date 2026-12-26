@@ -1,4 +1,7 @@
-import { Comparator, Range, minVersion, type SemVer } from "semver";
+import Comparator from "semver/classes/comparator.js";
+import Range from "semver/classes/range.js";
+import type SemVer from "semver/classes/semver.js";
+import minVersion from "semver/ranges/min-version.js";
 
 type Branch = readonly Comparator[];
 

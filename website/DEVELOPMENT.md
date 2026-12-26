@@ -58,6 +58,10 @@ The test setup runs type checking, linting and the build before the unit and end
 Use `npm run test:integration` to run the end-to-end CLI tests on their own.
 After `npm run build`, use `npm run test:package` to pack the CLI, install it in
 a temporary consumer project, check its public types and run it with npm.
+The test checks the entire npm installation, including transitive dependencies.
+Keep the bundle allowlist in `tsdown.config.ts` in sync with the libraries
+shipped in `dist`. The build copies their licenses and generates both shadcn
+validators from the vendored schemas in `src/integrations/shadcn/schema`.
 For each JavaScript entry point, the test compares runtime exports against the
 values declared by TypeScript. Missing and unexpected names both fail the test.
 Run `npm run --silent audit:api` after building to check names, export kinds and schema hashes against the [alpha snapshot](../scripts/public-api.json).

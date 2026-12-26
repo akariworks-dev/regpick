@@ -14,8 +14,7 @@ import { parseCliArgs } from "@/interfaces/cli/parser.js";
 import { writeJson, writeJsonError } from "@/interfaces/cli/output.js";
 import { schemaVersion } from "@/application/result.js";
 import { start, needsMenu } from "@/interfaces/cli/start.js";
-import { createClackPromptLive, hasInteractiveTerminal } from "@/interfaces/prompt/clack.js";
-import { terminalText } from "@/interfaces/terminal.js";
+import { hasInteractiveTerminal, terminalText } from "@/interfaces/terminal.js";
 
 const args = process.argv.slice(2);
 const separator = args.indexOf("--");
@@ -79,7 +78,9 @@ process.on("SIGTERM", interrupt);
 process.on("uncaughtException", fatal);
 process.on("unhandledRejection", fatal);
 try {
-  const prompts = json ? Layer.succeed(PromptPort, nonInteractive) : createClackPromptLive();
+  const prompts = json
+    ? Layer.succeed(PromptPort, nonInteractive)
+    : (await import("@/interfaces/prompt/clack.js")).createClackPromptLive();
   const { signal } = controller;
   const exit = await Effect.runPromiseExit(
     run().pipe(Effect.provide(Layer.merge(ProjectLive, prompts))),
