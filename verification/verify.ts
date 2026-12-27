@@ -535,6 +535,52 @@ async function mergeLines(): Promise<Model> {
   };
 }
 
+async function reviewRoster(): Promise<Model> {
+  const { roster } = await import("./probes/roster.js");
+  const results = probe("roster", roster);
+  return {
+    name: "roster",
+    dependency: "/verification/probes/roster.ts",
+    original: results(),
+    actions: [
+      ...Object.keys(roster).map((mode) => `list("${mode}")`),
+      ...Object.keys(roster.independent).map((report) => `supply("${report}")`),
+      "checkRoster",
+    ],
+    minStates: 38,
+    witnesses: [
+      { source: "independent", report: "current", result: "current" },
+      { source: "relative", result: "invalid" },
+      { source: "linked", result: "invalid" },
+      { source: "independent", report: "doctor", result: "incomplete" },
+      { source: "independent", report: "failed", result: "blocked" },
+    ],
+    controls: {
+      independentJobs: results((r) => {
+        r.independent.current = "invalid";
+      }),
+      distinctPaths: results((r) => {
+        r.relative.current = "current";
+      }),
+      distinctFiles: results((r) => {
+        r.linked.current = "current";
+      }),
+      unambiguousInputs: results((r) => {
+        r.roster.current = "current";
+      }),
+      missingOrWrong: results((r) => {
+        r.independent.wrong = "current";
+      }),
+      failedBlocks: results((r) => {
+        r.independent.failed = "current";
+      }),
+      unambiguousResult: results((r) => {
+        r.independent.doctor = "current";
+      }),
+    },
+  };
+}
+
 const models = new Map<string, () => Model | Promise<Model>>([
   ["transaction", transaction],
   ["write-session", writeSession],
@@ -547,6 +593,7 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["portable", portableBases],
   ["publication", publicationChecks],
   ["merge", mergeLines],
+  ["roster", reviewRoster],
 ]);
 const names = process.argv.slice(2);
 for (const name of names.length ? names : models.keys()) {

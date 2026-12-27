@@ -28,7 +28,7 @@ export const NodeFileSystemLive = Layer.succeed(ProjectReader, {
     }),
   stat: (path) =>
     Effect.tryPromise({
-      try: () => fsPromises.stat(path),
+      try: () => fsPromises.stat(path, { bigint: true }),
       catch: (cause) =>
         new FileSystemError({
           message: `Failed to stat path: ${path}`,

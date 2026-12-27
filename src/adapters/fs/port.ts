@@ -22,7 +22,10 @@ export class ProjectReader extends Context.Service<
     readFile(path: string): Effect.Effect<string | Uint8Array, FileSystemError>;
     stat(
       path: string,
-    ): Effect.Effect<{ isDirectory(): boolean; isFile(): boolean }, FileSystemError>;
+    ): Effect.Effect<
+      { dev: bigint; ino: bigint; isDirectory(): boolean; isFile(): boolean },
+      FileSystemError
+    >;
     readdir(path: string): Effect.Effect<string[], FileSystemError>;
   }
 >()("ProjectReader") {}

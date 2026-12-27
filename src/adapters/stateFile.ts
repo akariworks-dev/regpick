@@ -1,5 +1,5 @@
 import { projectMutation } from "./mutation.js";
-import { visit } from "jsonc-parser";
+import { parseUniqueJson } from "@/core/uniqueJson.js";
 import { decodeUtf8 } from "@/core/text.js";
 import { Effect, Schema as S } from "effect";
 import type { BigIntStats } from "node:fs";
@@ -9,9 +9,6 @@ import { computeHash } from "@/core/hash.js";
 import { isMissing, writeAtomic } from "@/adapters/fs/files.js";
 import { FileSystemError } from "@/core/errors.js";
 
-// JSON.parse keeps the last value of a repeated key. A second owner or hash
-// would disappear before the schema could inspect it. Scan decoded property
-// names without materializing another tree, including nested extension data.
 class InvalidState extends Error {}
 
 export function decodeState<A, I>(
@@ -19,29 +16,13 @@ export function decodeState<A, I>(
   bytes: Uint8Array,
   diagnose?: (raw: unknown) => string | undefined,
 ) {
-  const text = decodeUtf8(bytes);
-  const raw: unknown = JSON.parse(text);
-  // A byte-for-byte JSON round trip proves no key was discarded.
-  // Only nonstandard formatting and escapes need a second parser.
-  if (text !== JSON.stringify(raw, null, text.startsWith("{\n  ") ? 2 : undefined)) {
-    const stack: Set<string>[] = [];
-    visit(text, {
-      onObjectBegin() {
-        stack.push(new Set());
-      },
-      onObjectProperty(name) {
-        const keys = stack.at(-1)!;
-        if (keys.has(name))
-          throw new InvalidState(
-            "Duplicate JSON property. Preserve the file and compare it with a verified checkpoint.",
-          );
-        keys.add(name);
-      },
-      onObjectEnd() {
-        stack.pop();
-      },
-    });
-  }
+  const raw = parseUniqueJson(
+    decodeUtf8(bytes),
+    () =>
+      new InvalidState(
+        "Duplicate JSON property. Preserve the file and compare it with a verified checkpoint.",
+      ),
+  );
   const reason = diagnose?.(raw);
   if (reason) throw new InvalidState(reason);
   return S.decodeUnknownSync(schema)(raw);

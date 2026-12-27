@@ -1,9 +1,9 @@
-import { Effect, Result, Schema as S } from "effect";
+import { Effect, Option, Result, Schema as S } from "effect";
 import path from "node:path";
 import { reviewCheckout } from "@/application/read.js";
 import { projectPath } from "@/adapters/fs/projectPath.js";
 import { ValidationError } from "@/core/errors.js";
-import { decodeUtf8, parseJsonText } from "@/core/text.js";
+import { parseReviewJson } from "@/core/uniqueJson.js";
 import type { ReviewIntent } from "@/domain/models/intent.js";
 import { ProjectReader } from "@/adapters/fs/port.js";
 import { readSummary, summarizeReadiness } from "@/review/evidence.js";
@@ -19,7 +19,7 @@ const entry = S.Union([
 ]);
 const decodeEntry = S.decodeUnknownResult(entry, { onExcessProperty: "error" });
 
-function parseRoster(input: unknown) {
+function parseRoster(input: unknown, base: string) {
   if (!Array.isArray(input) || !input.length)
     throw new ValidationError({ message: "Expected a non-empty JSON array of projects." });
   const names = new Set<string>();
@@ -35,9 +35,43 @@ function parseRoster(input: unknown) {
         message: `Duplicate project at row ${i + 1}. Use unique project names.`,
       });
     names.add(row.project);
-    return row;
+    return "artifact" in row
+      ? { ...row, artifact: path.resolve(base, row.artifact) }
+      : { ...row, cwd: projectPath(path.resolve(base, row.cwd)) };
   });
 }
+
+// Do this before running any checkout's plugins. Independent jobs can produce
+// identical bytes, so compare paths and file identities instead of contents.
+const checkSources = Effect.fnUntraced(function* (projects: ReturnType<typeof parseRoster>) {
+  const fs = yield* ProjectReader;
+  const checkouts = new Set<string>();
+  const paths = new Set<string>();
+  const files = new Set<string>();
+  for (const [index, row] of projects.entries()) {
+    if ("cwd" in row) {
+      const key = JSON.stringify([row.cwd, row.registry]);
+      if (checkouts.has(key))
+        return yield* new ValidationError({
+          message: `Duplicate checkout and registry at row ${index + 1}. Check each pair once.`,
+        });
+      checkouts.add(key);
+      continue;
+    }
+    // Missing or unreadable files stay on the roster as incomplete checks.
+    const info = yield* Effect.option(fs.stat(row.artifact));
+    const id =
+      Option.isSome(info) && info.value.isFile() && info.value.ino !== 0n
+        ? `${info.value.dev}:${info.value.ino}`
+        : undefined;
+    if (paths.has(row.artifact) || (id && files.has(id)))
+      return yield* new ValidationError({
+        message: `Duplicate artifact at row ${index + 1}. Provide a distinct CI artifact for each project.`,
+      });
+    paths.add(row.artifact);
+    if (id) files.add(id);
+  }
+});
 
 function readJson(file: string) {
   return Effect.gen(function* () {
@@ -46,7 +80,7 @@ function readJson(file: string) {
     if (!target.exists || !target.regular) return yield* Effect.fail("unreadable" as const);
     const bytes = yield* fs.readFile(target.resolved);
     return yield* Effect.try({
-      try: () => parseJsonText(decodeUtf8(bytes)),
+      try: () => parseReviewJson(bytes),
       catch: () => "invalid-json" as const,
     });
   });
@@ -63,9 +97,10 @@ export function reviewProjects({ roster, flags }: ReviewIntent) {
       ),
     );
     const projects = yield* Effect.try({
-      try: () => parseRoster(input),
+      try: () => parseRoster(input, base),
       catch: (error) => error as ValidationError,
     });
+    yield* checkSources(projects);
     const candidate = path.resolve(flags.cwd, flags.candidate);
     const { id } = yield* readCandidateFile(flags.cwd, flags.candidate);
     const rows: CheckedProject[] = [];
@@ -77,7 +112,7 @@ export function reviewProjects({ roster, flags }: ReviewIntent) {
       const { project, owner, profile } = row;
       const summary =
         "artifact" in row
-          ? yield* readJson(path.resolve(base, row.artifact)).pipe(
+          ? yield* readJson(row.artifact).pipe(
               Effect.map((value) => {
                 const artifact = readSummary(value);
                 if (!artifact)
@@ -95,12 +130,7 @@ export function reviewProjects({ roster, flags }: ReviewIntent) {
                 }),
               ),
             )
-          : yield* reviewCheckout(
-              projectPath(path.resolve(base, row.cwd)),
-              row.registry,
-              candidate,
-              !!flags.offline,
-            ).pipe(
+          : yield* reviewCheckout(row.cwd, row.registry, candidate, !!flags.offline).pipe(
               Effect.map(({ preview, doctor }) => {
                 if (preview.status === "error")
                   warn(

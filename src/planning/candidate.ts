@@ -4,7 +4,7 @@ import { RegistryError, ValidationError } from "@/core/errors.js";
 import { computeHash } from "@/core/hash.js";
 import { ProjectReader } from "@/adapters/fs/port.js";
 import { readManifest } from "@/registry/manifest.js";
-import { decodeUtf8, parseJsonText } from "@/core/text.js";
+import { parseReviewJson } from "@/core/uniqueJson.js";
 
 // A candidate is one complete, self-contained publication artifact. References
 // would let an unrelated endpoint supply different bytes under the same ID.
@@ -20,7 +20,7 @@ export const readCandidateFile = (cwd: string, input: string) =>
     const bytes = yield* fs.readFile(target.resolved);
     const { raw, scope } = yield* Effect.try({
       try: () => {
-        const document = parseJsonText(decodeUtf8(bytes));
+        const document = parseReviewJson(bytes);
         return {
           raw: readManifest(document, input),
           scope:
