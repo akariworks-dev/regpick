@@ -148,4 +148,30 @@ await withProject("review roster", async ({ cwd, write, read, erase, project, co
     }
     roster[mode] = { current: result.exitCode === 1 ? "invalid" : "accepted" };
   }
+  // A checkout hook can regenerate an output file. Capture CI observations
+  // independently of the order in which the roster lists local projects.
+  await erase("regpick.config.json");
+  await write(
+    "regpick.config.mjs",
+    'import {writeFileSync} from "node:fs"; writeFileSync(new URL("./ci/second.json", import.meta.url), ' +
+      JSON.stringify(artifact) +
+      "); export default {};",
+  );
+  await write(
+    "projects.json",
+    JSON.stringify([
+      { project: "one", owner: "Team", cwd: ".", registry: "catalog.json" },
+      { project: "two", owner: "Team", artifact: second },
+    ]),
+  );
+  roster.during = {};
+  for (const report of ["failed", "missing"] as const) {
+    if (report === "failed") await write(second, reports.failed);
+    else await erase(second);
+    const result = await review(cwd);
+    assert.equal(await read(second), artifact);
+    const evaluation = JSON.parse(result.stdout);
+    assert.equal(evaluation.rows[1].project, "two");
+    roster.during[report] = evaluation.rows[1].decision;
+  }
 });

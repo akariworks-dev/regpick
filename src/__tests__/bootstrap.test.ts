@@ -323,9 +323,10 @@ it("interrupts a local roster preview before starting the doctor or another chec
   const projects = ["shop", "docs"].map((project) => ({
     project,
     owner: "team",
-    cwd: ".",
+    cwd: project,
     registry: "registry.json",
   }));
+  for (const project of projects) await mkdir(file(project.cwd));
   await writeFile(file("projects.json"), JSON.stringify(projects));
   const read = vi.fn(() =>
     Effect.sync(() => controller.abort()).pipe(Effect.andThen(Effect.never)),

@@ -1,6 +1,6 @@
 // Pipe the update result to stdin and pass a local doctor result with --doctor.
 // Only share the validated summary. Never upload either CLI result.
-import { readFile, stat } from "node:fs/promises";
+import { open, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { reviewTable, summarizeCandidate, summarizeProject } from "regpick/review";
@@ -79,19 +79,23 @@ async function aggregate(rosterFile) {
         )
           throw new Error("Expected project, owner and artifact for each project.");
         const file = path.resolve(path.dirname(rosterFile), artifact);
-        const info = await stat(file, { bigint: true }).catch(() => undefined);
-        const id =
-          info?.isFile() && info.ino !== 0n ? String(info.dev) + "/" + info.ino : undefined;
+        let handle, id, summary;
+        try {
+          if ((await stat(file)).isFile()) {
+            handle = await open(file, "r");
+            const info = await handle.stat({ bigint: true });
+            if (info.ino !== 0n) id = String(info.dev) + "/" + info.ino;
+            summary = parse(await handle.readFile());
+          }
+        } catch {
+          // Retain a row for each unavailable or malformed response.
+        } finally {
+          await handle?.close();
+        }
         if (paths.has(file) || (id && files.has(id)))
           throw new Error("Provide a distinct artifact for each project.");
         paths.add(file);
         if (id) files.add(id);
-        let summary;
-        try {
-          if (info?.isFile()) summary = parse(await readFile(file));
-        } catch {
-          // Retain a row for each unavailable or malformed response.
-        }
         return { project, owner, ...(readiness && { profile }), summary };
       }),
     );

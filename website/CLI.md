@@ -512,7 +512,8 @@ List each checkout and installed registry together only once, including
 aliases in project configuration. Separate shadcn namespaces may share a
 checkout. Give every CI job its own file. Reusing the same file through a
 second path or hard link makes the roster invalid. Two independent jobs may
-produce identical summaries.
+produce identical summaries. Regpick reads the CI files before running
+any checkout's configuration, regardless of roster order.
 
 Use unique JSON keys at every level. Duplicate keys invalidate a roster or
 candidate. A missing, malformed or ambiguous summary keeps its row and

@@ -9,7 +9,8 @@ type Source =
   | "roster"
   | "candidate"
   | "checkout"
-  | "configured";
+  | "configured"
+  | "during";
 type Report =
   | "current"
   | "missing"
@@ -32,6 +33,10 @@ export function list(mode: Source) {
 
 export function supply(value: Report) {
   if (source === "none" || report !== "none") return;
+  if (source === "during") {
+    if (value === "failed" || value === "missing") report = value;
+    return;
+  }
   if (source === "independent" || value === "current") report = value;
 }
 
@@ -52,9 +57,16 @@ export const distinctCheckouts = () =>
 export const unambiguousInputs = () =>
   result === "pending" || (source !== "roster" && source !== "candidate") || result === "invalid";
 export const missingOrWrong = () =>
-  result === "pending" || (report !== "missing" && report !== "wrong") || result === "incomplete";
+  result === "pending" ||
+  source === "during" ||
+  (report !== "missing" && report !== "wrong") ||
+  result === "incomplete";
 export const failedBlocks = () =>
-  result === "pending" || report !== "failed" || result === "blocked";
+  result === "pending" || source === "during" || report !== "failed" || result === "blocked";
+export const beforeCheckout = () =>
+  result === "pending" ||
+  source !== "during" ||
+  result === (report === "failed" ? "blocked" : "incomplete");
 export const unambiguousResult = () =>
   result === "pending" ||
   report === "current" ||

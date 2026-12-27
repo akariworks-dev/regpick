@@ -547,12 +547,14 @@ async function reviewRoster(): Promise<Model> {
       ...Object.keys(roster.independent).map((report) => `supply("${report}")`),
       "checkRoster",
     ],
-    minStates: 44,
+    minStates: 49,
     witnesses: [
       { source: "independent", report: "current", result: "current" },
       { source: "relative", result: "invalid" },
       { source: "linked", result: "invalid" },
       { source: "configured", result: "invalid" },
+      { source: "during", report: "failed", result: "blocked" },
+      { source: "during", report: "missing", result: "incomplete" },
       { source: "independent", report: "doctor", result: "incomplete" },
       { source: "independent", report: "failed", result: "blocked" },
     ],
@@ -577,6 +579,9 @@ async function reviewRoster(): Promise<Model> {
       }),
       failedBlocks: results((r) => {
         r.independent.failed = "current";
+      }),
+      beforeCheckout: results((r) => {
+        r.during.failed = "current";
       }),
       unambiguousResult: results((r) => {
         r.independent.doctor = "current";

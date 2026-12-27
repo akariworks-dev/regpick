@@ -210,6 +210,8 @@ The thirteen models in `verification/models` explore separate finite state graph
   must reject a repeated file, a link to it or an alias of the same installed
   registry in one checkout. Repeated JSON fields in a roster or candidate
   invalidate the input. A malformed summary leaves a visible incomplete row.
+  A local configuration that writes a fresh report must leave the collector's
+  original observation of a missing or failed job intact.
 - **Readiness evidence.** The preview and inspection can arrive in either
   order. The model combines six previews with nine inspection outcomes using
   the public review API. It covers a new dependency, a partial selection,
