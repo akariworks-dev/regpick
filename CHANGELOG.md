@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.96.10](https://github.com/akariworks-dev/regpick/compare/v0.96.9...v0.96.10) (2026-12-27)
+
+### Bug Fixes
+
+* keep the standalone CI collector consistent with candidate review ([2108d51](https://github.com/akariworks-dev/regpick/commit/2108d51bfa80f4f55bc2c17de7ebd0fefc2a4ab2))
+* read CI reports before running checkout configuration ([5efbbb7](https://github.com/akariworks-dev/regpick/commit/5efbbb7de08c0f3c8a4e7b7b3df2a243df793ce4))
+* reject reused review inputs and ambiguous candidate evidence ([2603bf6](https://github.com/akariworks-dev/regpick/commit/2603bf662305b59ecf5da2ef3690062c10f3b55f))
+* require evidence of the local edit behind a proposed merge ([b78470a](https://github.com/akariworks-dev/regpick/commit/b78470a529f3d5e0e1ee82ae609cbb7b61f9206a))
+* verify project and compiler evidence before exporting readiness ([11e0f46](https://github.com/akariworks-dev/regpick/commit/11e0f463aa95f20c1fdc4cda246982d261c1fea9))
+
+### Documentation
+
+* pin Regpick 0.96.9 and explain package and publication checks ([ecaf515](https://github.com/akariworks-dev/regpick/commit/ecaf5159b796eb3be1622e1f28fe7ba375f5095e))
+
 ## [0.96.9](https://github.com/akariworks-dev/regpick/compare/v0.96.8...v0.96.9) (2026-12-27)
 
 ### Bug Fixes
