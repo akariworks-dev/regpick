@@ -1,13 +1,21 @@
 ---
 title: Changelog
-description: Check what changed in Regpick 0.96.11, review CLI and lockfile compatibility and browse previous releases.
+description: Check what changed in Regpick 0.96.12, review CLI and lockfile compatibility and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
+## Regpick 0.96.12
+
+[Install 0.96.12](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.12) · [Compare with 0.96.11](https://github.com/akariworks-dev/regpick/compare/v0.96.11...v0.96.12)
+
+- If a local file at `ui` blocks a tracked `ui/card.ts`, `doctor` and `status` now identify the conflict. [Preview removal](/commands_stories/#recover-a-path-blocked-by-a-file) before retiring the old component. The `keep_unsafe` action preserves the blocking file. Other files marked `delete` will be removed.
+- Regpick checks the destination of a directory link again before creating directories and after syncing the temporary file. If the link points to a different destination, the write stops. See the [verification models](/architecture/#checking-sequences-of-writes) for the scenarios covered.
+- [Update CI validators](/commands_stories/#read-json-in-scripts) and exhaustive TypeScript handlers for the file status `blocked` and the issue code `path_conflict`. The 0.96.11 result schema rejects these findings. JSON results still use `schemaVersion: 1` and the lockfile remains at v5.
+
 ## Regpick 0.96.11
 
-[Install 0.96.11](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.11) · [Compare with 0.96.10](https://github.com/akariworks-dev/regpick/compare/v0.96.10...v0.96.11)
+[npm](https://www.npmjs.com/package/regpick/v/0.96.11) · [Compare with 0.96.10](https://github.com/akariworks-dev/regpick/compare/v0.96.10...v0.96.11)
 
 - Regpick now rejects a plan that would keep a file at `ui/card` and also install `ui/card/title.ts`. This includes missing files with a recorded owner, shared documents and updates across registries. See [installation targets](/registry_format/#key-properties).
 - `pack`, `validate`, `add` and `update` check explicit directory imports such as `.`, `..` and `./kit/` against the directory index. An in-project directory link can also provide a [planned import](/registry_format/#import-checks-before-writing).
@@ -646,7 +654,7 @@ With the default policy, `add --yes` now stops before writing any file if it fin
 Regpick 0.22.0 can ignore unknown flags. A command with `--dry-run` or `--diff` can still write files in that version.
 :::
 
-Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.11. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
+Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.12. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
 
 ## Development build
 
