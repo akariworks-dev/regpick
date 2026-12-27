@@ -95,9 +95,10 @@ npm run verify:formal -- write-session ownership
 npm run verify:formal -- packages manifest managers
 npm run verify:formal -- skipped review
 npm run verify:formal -- portable publication merge
+npm run verify:formal -- roster readiness
 ```
 
-The eleven models in `verification/models` explore separate finite state graphs.
+The thirteen models in `verification/models` explore separate finite state graphs.
 
 - **Transaction.** One installation replaces two files, creates two more and can
   request dependencies. The model imports `src/domain/transaction.ts` and
@@ -205,6 +206,15 @@ The eleven models in `verification/models` explore separate finite state graphs.
   outside the block can merge. The runner replays 18 distinct inputs with
   local and registry edits exchanged and checks the written bytes and the
   next comparison hash.
+- **Review roster.** Two projects may return identical summaries. The CLI
+  must reject a repeated file, a link to it or an alias of the same installed
+  registry in one checkout. Repeated JSON fields in a roster or candidate
+  invalidate the input. A malformed summary leaves a visible incomplete row.
+- **Readiness evidence.** The preview and inspection can arrive in either
+  order. The model combines six previews with nine inspection outcomes using
+  the public review API. It covers a new dependency, a partial selection,
+  mismatched projects and contradictory compiler and merge results. An
+  explicit failure must still block review when another check is missing.
 
 These checks cover the listed inputs and transition boundaries. Filesystem
 calls within a transition, arbitrary process schedules, package manager

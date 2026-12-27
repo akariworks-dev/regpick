@@ -478,6 +478,12 @@ a three-way merge. The same incoming file can result from moving a line
 or deleting it and keeping another copy. The model checks both histories
 and verifies that edits outside the ambiguous block still merge.
 
+Run `npm run verify:formal -- roster readiness` to check the candidate
+review across projects. The CLI model tries independent files, links,
+registry aliases and repeated JSON keys. The SDK model pairs each preview
+with several inspections in either order. The exporter checks the local
+evidence before removing component names, versions and paths.
+
 To run these checks offline, use `npm run verify:formal` in a repository
 checkout after `npm ci`. The published CLI has no dependency on TLA-ts.
 The models cover a fixed set of actions and inputs. Filesystem failures

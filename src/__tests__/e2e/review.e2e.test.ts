@@ -171,6 +171,36 @@ it("rejects two registry selectors that resolve to the same installed source", a
   }
 });
 
+it("keeps two shadcn namespaces in one checkout separate", async () => {
+  await write("components.json", {
+    aliases: { components: "@/components", utils: "@/lib/utils" },
+    registries: { "@team": "team-{name}.json", "@ui": "ui-{name}.json" },
+  });
+  await write("tsconfig.json", { compilerOptions: { paths: { "@/*": ["src/*"] } } });
+  const items = ["card", "badge"].map((name) => ({
+    name,
+    type: "registry:ui",
+    files: [{ path: name + ".tsx", type: "registry:ui", content: "export const size = 14" }],
+  }));
+  await write("team-card.json", items[0]);
+  await write("ui-badge.json", items[1]);
+  await write("release.json", { items });
+  await project.command("add", "@team/card", "--offline", "--yes");
+  await project.command("add", "@ui/badge", "--offline", "--yes");
+  await roster(
+    ["@team", "@ui"].map((registry) => ({ ...app, project: registry, cwd: "..", registry })),
+  );
+  const result = await review("--format", "json");
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    total: 2,
+    rows: [
+      { status: "current", doctor: "ok" },
+      { status: "current", doctor: "ok" },
+    ],
+  });
+});
+
 it("rejects duplicate keys at each input boundary, including escaped spellings", async () => {
   const repeated = (text: string, key: string, extra: string) =>
     text.replace(

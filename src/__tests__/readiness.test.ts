@@ -452,7 +452,7 @@ it("reports shared plugin drift across the entire roster even when only one row 
 
 it("exports v4 evidence and collects trusted files with bounded output and full JSON", async () => {
   const { execa } = await import("execa");
-  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { link, mkdtemp, writeFile, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join, resolve } = await import("node:path");
   const cwd = await mkdtemp(join(tmpdir(), "review-ci-"));
@@ -489,9 +489,44 @@ it("exports v4 evidence and collects trusted files with bounded output and full 
     expect(limited.stdout).not.toContain("`app0`");
     for (const row of projects.slice(32)) await writeFile(join(cwd, row.artifact), local.stdout);
     expect((await collect("--json")).exitCode).toBe(0);
+    await writeFile(
+      join(cwd, "33.json"),
+      local.stdout.replace('"typecheck":', '"typecheck":"failed","type\\u0063heck":'),
+    );
+    const ambiguous = await collect("--json");
+    expect(ambiguous.exitCode).toBe(1);
+    expect(JSON.parse(ambiguous.stdout)).toMatchObject({ total: 34, ready: 33, incomplete: 1 });
+    const extra = {
+      ...summary,
+      extra: ['escaped " : field', "backslash \\", { ":": "https://private-url" }],
+    };
+    await writeFile(join(cwd, "33.json"), "\uFEFF" + JSON.stringify(extra, null, 2));
+    const valid = await collect("--json");
+    expect(valid.exitCode).toBe(0);
+    expect(valid.stdout).not.toContain("private-url");
+    await link(join(cwd, "0.json"), join(cwd, "alias.json"));
+    projects[33].artifact = "alias.json";
+    await writeFile(join(cwd, "roster.json"), JSON.stringify(projects));
+    expect((await collect("--json")).stderr).toContain("distinct artifact");
+    projects[33].artifact = "33.json";
     projects[1].artifact = projects[0].artifact;
     await writeFile(join(cwd, "roster.json"), JSON.stringify(projects));
     expect((await collect("--json")).stderr).toContain("distinct artifact");
+    await writeFile(
+      join(cwd, "roster.json"),
+      JSON.stringify(projects).replace('"artifact":', '"artifact":"secret-file","artifact":'),
+    );
+    const invalid = await collect("--json");
+    expect(invalid.exitCode).toBe(1);
+    expect(invalid.stderr).toContain("unique JSON keys");
+    expect(invalid.stderr).not.toContain("secret-file");
+    await writeFile(
+      join(cwd, "doctor.json"),
+      JSON.stringify(doctor).replace('"status":', '"status":"issues_found","status":'),
+    );
+    const mixed = await run("--export", "--doctor", "doctor.json");
+    expect(mixed.exitCode).toBe(1);
+    expect(JSON.parse(mixed.stdout).candidate.doctor.status).toBe("not_checked");
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
