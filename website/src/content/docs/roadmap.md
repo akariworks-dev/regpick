@@ -133,7 +133,7 @@ If the process stops during migration, follow the [recovery guide](/architecture
 
 ## Test the documentation
 
-Run the [getting started guide](/getting-started/) and [local merge example](/how_to/#try-a-local-update) in clean projects using the packed release. Run the [ownership rehearsal](/production/#rehearse-shared-ownership), verify the CI checks against a blocked release and restore a pilot project from its checkpoint.
+Run the [getting started guide](/getting-started/) and [local merge example](/how_to/#try-a-local-update) in clean projects using the packed release. [Rehearse a lockfile migration](/production/#rehearse-a-lockfile-migration) and [check shared ownership](/production/#rehearse-shared-ownership). Verify the CI checks against a blocked release and restore a pilot project from its checkpoint.
 
 **Ready when** every documented example runs with the packaged CLI and readers can verify the outcome from the files and output shown in the guide.
 
