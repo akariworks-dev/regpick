@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.96.12](https://github.com/akariworks-dev/regpick/compare/v0.96.11...v0.96.12) (2026-12-27)
+
+### Bug Fixes
+
+* diagnose blocked legacy paths and release stale owners safely ([02d96ac](https://github.com/akariworks-dev/regpick/commit/02d96acb3ab71513a541556301e844cb7e9b0c2c))
+* recheck directory links before writing approved targets ([8874bc9](https://github.com/akariworks-dev/regpick/commit/8874bc9955b09b1afdad76f827293e9959986a98))
+
+### Documentation
+
+* pin Regpick 0.96.11 and explain checks for linked project paths ([60a60eb](https://github.com/akariworks-dev/regpick/commit/60a60eb9f388d30d91b1766054af4231d3d55169))
+* update CI validators for blocked files and path_conflict with the CLI ([25345f3](https://github.com/akariworks-dev/regpick/commit/25345f3fcbee243acbdb50e252748a5d91e98a46))
+
+### Tests
+
+* exercise stale plans, competing writers, rollback edits and partial updates ([d782429](https://github.com/akariworks-dev/regpick/commit/d782429525e6603bc76748ddfabe2daf07d30fb9))
+
 ## [0.96.11](https://github.com/akariworks-dev/regpick/compare/v0.96.10...v0.96.11) (2026-12-27)
 
 ### Bug Fixes
