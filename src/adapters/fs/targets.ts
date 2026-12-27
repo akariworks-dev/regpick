@@ -117,7 +117,12 @@ export const inspectTargets = <R>(
         snapshots.set(id, { resolved, hash });
         const write = byId.get(id);
         if (!write) continue;
-        checked.push({ id: resolved, content: write.content, expectedHash: hash });
+        checked.push({
+          id: path.resolve(cwd, id),
+          resolved,
+          content: write.content,
+          expectedHash: hash,
+        });
         // Only new files inside the project are eligible for automatic removal.
         if (!inside) hasExternalFiles = true;
         // Recovery can start through a different alias of this checkout.

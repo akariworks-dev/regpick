@@ -49,7 +49,7 @@ export class ProjectWriter extends Context.Service<
     writeFile(
       path: string,
       content: string | Uint8Array,
-      options: { expectedHash: string | null; journalId?: string },
+      options: { expectedHash: string | null; journalId?: string; logicalPath?: string },
     ): Effect.Effect<void, FileSystemError>;
   }
 >()("ProjectWriter") {}

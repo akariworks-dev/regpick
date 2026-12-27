@@ -90,7 +90,7 @@ export async function discardLinkedTemp(file: string, journalId: string) {
 export async function writeAtomic(
   file: string,
   content: string | Uint8Array,
-  options: { mode?: number; journalId?: string } & (
+  options: { mode?: number; journalId?: string; logicalPath?: string } & (
     | { expectedHash: string | null }
     | { replace: true }
   ),
@@ -127,10 +127,10 @@ export async function writeAtomic(
     } finally {
       await handle.close();
     }
-    // Recheck the approved bytes as late as possible. An editor can save
-    // during the backup, an earlier write, or the sync of this temporary file.
+    // An editor can save or retarget a directory link during an earlier
+    // write or sync. Recheck the logical name and approved bytes together.
     if (expected !== undefined) {
-      const target = await inspectPath(file);
+      const target = await inspectPath(options.logicalPath ?? file);
       if (
         target.resolved !== file ||
         (expected !== null &&

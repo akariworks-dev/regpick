@@ -97,7 +97,7 @@ npm run verify:formal -- skipped review
 npm run verify:formal -- portable publication merge
 npm run verify:formal -- roster readiness
 npm run verify:formal -- layout imports overlay
-npm run verify:formal -- legacy-recovery
+npm run verify:formal -- legacy-recovery alias-retarget
 ```
 
 The models in `verification/models` explore separate finite state graphs.
@@ -233,6 +233,10 @@ The models in `verification/models` explore separate finite state graphs.
   a path below it. The model checks agreement between status and doctor,
   the removal preview, retained owners and local edits. It also checks
   dependency refusals and stale approvals after a path becomes accessible.
+- **Directory links.** The runner redirects a link between planning and
+  application, after a first write, during sync or after publication of a
+  second file. It checks creation and replacement, including rollback at
+  the original physical path and preservation of the other directory.
 - **TypeScript previews.** The model combines three destination names,
   three consumer paths and four changes. The runner checks an existing
   consumer and a joint write, installs the file in a temporary project,

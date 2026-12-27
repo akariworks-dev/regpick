@@ -167,6 +167,11 @@ Before **each** command, the transaction checks the committed lockfile, the
 journal revision and ownership of the project lock. If the first command
 displaces the lock, the next command cannot start.
 
+Each file write resolves the logical name again before creating directories
+and after syncing the temporary file. Both checks require the physical path
+approved by the plan. Recovery uses the journal's physical destination even
+if a directory link has moved.
+
 Before publishing the lockfile, Regpick rechecks each planned target's
 physical path and expected content hash, including files left unchanged.
 Removed files must still be absent. Regpick also verifies each distinct
@@ -496,6 +501,11 @@ whose paths can no longer coexist. The runner compares inspection and
 removal with a file, a directory or no entry on disk. It restores a
 previously blocked file between preview and approval to check that the
 old plan cannot delete it.
+
+Run `npm run verify:formal -- alias-retarget` to check a directory link
+that changes while an installation creates or replaces a file. The runner
+redirects the link at specific I/O boundaries and checks both directories
+before and after recovery.
 
 To run these checks offline, use `npm run verify:formal` in a repository
 checkout after `npm ci`. The published CLI has no dependency on TLA-ts.

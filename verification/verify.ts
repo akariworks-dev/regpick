@@ -751,6 +751,58 @@ async function legacyRecovery(): Promise<Model> {
   };
 }
 
+async function aliasRetarget(): Promise<Model> {
+  const { aliases } = await import("./probes/alias-retarget.js");
+  const results = probe("aliases", aliases);
+  return {
+    name: "alias-retarget",
+    dependency: "/verification/probes/alias-retarget.ts",
+    original: results(),
+    actions: [
+      'approve("create")',
+      'approve("replace")',
+      "advance",
+      "redirect",
+      "finish",
+      "recover",
+    ],
+    minStates: 33,
+    witnesses: [
+      { operation: "create", point: "stable", outcome: "applied" },
+      { operation: "replace", point: "review", outcome: "stale" },
+      { operation: "create", point: "first", stage: "recovered", wrote: false },
+      { operation: "replace", point: "sync", stage: "recovered", wrote: false },
+      { operation: "replace", point: "published", stage: "recovered", wrote: true },
+    ],
+    controls: {
+      stableWrite: results((r) => {
+        r.create.stable.wrote = false;
+      }),
+      reviewBound: results((r) => {
+        r.replace.review.outcome = "applied";
+      }),
+      beforeWrite: results((r) => {
+        r.create.first.wrote = true;
+      }),
+      beforePublish: results((r) => {
+        r.replace.sync.wrote = true;
+      }),
+      noRedirectedWrite: results((r) => {
+        r.create.published.peerSafe = false;
+      }),
+      noCommit: results((r) => {
+        r.replace.published.committed = true;
+      }),
+      interruptedWrite: results((r) => {
+        r.create.sync.pending = false;
+      }),
+      physicalRollback: results((r) => {
+        r.replace.published.restored = false;
+      }),
+    },
+  };
+}
+
 async function directoryImports(): Promise<Model> {
   const { imports } = await import("./probes/imports.js");
   const results = probe("imports", imports);
@@ -871,6 +923,7 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["readiness", localReadiness],
   ["layout", targetLayout],
   ["legacy-recovery", legacyRecovery],
+  ["alias-retarget", aliasRetarget],
   ["imports", directoryImports],
   ["overlay", typescriptOverlay],
 ]);
