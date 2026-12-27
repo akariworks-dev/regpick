@@ -94,10 +94,10 @@ npm run verify:formal -- transaction
 npm run verify:formal -- write-session ownership
 npm run verify:formal -- packages
 npm run verify:formal -- skipped review
-npm run verify:formal -- portable merge
+npm run verify:formal -- portable publication merge
 ```
 
-The eight models in `verification/models` explore separate finite state graphs.
+The nine models in `verification/models` explore separate finite state graphs.
 
 - **Transaction.** One installation replaces two files, creates two more and can
   request dependencies. The model imports `src/domain/transaction.ts` and
@@ -182,6 +182,13 @@ The eight models in `verification/models` explore separate finite state graphs.
   a portable original. The runner replays 36 plans on clean and edited
   files, checks which bytes reach the shared store and previews the next
   merge when a verified original is available.
+- **Lockfile publication.** The runner uses 13 CLI scenarios to check
+  portable originals between saving them and publishing the lockfile.
+  A missing or corrupt original must leave an add or update recoverable,
+  including a partial add that retained an older file. Tracking must
+  leave the previous state intact when an original changes or a pending
+  journal appears. The runner checks the actual rollback on the next
+  command and verifies that the external edit survives.
 - **Three-way merges.** Two different edit histories can produce the same
   revision of a repeated block. The model checks that an automatic merge
   preserves the edited line under both histories. An ambiguous position or

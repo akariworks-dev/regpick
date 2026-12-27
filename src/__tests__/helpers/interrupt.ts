@@ -4,7 +4,15 @@ import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "@/domain/models/state
 // operation completes, with no production failure hooks or timing assumptions.
 export const interruptAfter = (
   step: string,
-  action: "exit" | "replaceLock" | "editJournal" | "editLockfile" | "SIGINT" | "SIGTERM" = "exit",
+  action:
+    | "exit"
+    | "replaceLock"
+    | "editJournal"
+    | "editLockfile"
+    | "SIGINT"
+    | "SIGTERM"
+    | { journal: string }
+    | { base: string; edit: "missing" | "corrupt" } = "exit",
 ) => `
   import fs from "node:fs/promises";
   import path from "node:path";
@@ -13,6 +21,14 @@ export const interruptAfter = (
   const action = ${JSON.stringify(action)};
   async function interrupt(target) {
     if (action === "exit") process.exit(86);
+    if (typeof action === "object") {
+      if ("journal" in action) return fs.writeFile(action.journal, "pending", { flag: "wx" });
+      // Use the original unlink even when the new base itself was the trigger.
+      await fs.access(action.base);
+      if (action.edit === "missing") await unlink(action.base);
+      else await fs.writeFile(action.base, "damaged");
+      return;
+    }
     // These fixtures restore or remove a top-level file.
     const root = path.dirname(target);
     if (action === "editJournal" || action === "editLockfile") {

@@ -3,9 +3,10 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
+import { interruptAfter } from "../helpers/interrupt.js";
 import { readResult } from "../helpers/jsonResult.js";
 import { computeHash } from "@/core/hash.js";
-import { BASE_DIRECTORY, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { BASE_DIRECTORY, JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
 
 const bin = path.resolve("bin/regpick.js");
 const original = "export const tone = 'red'\n\nexport const size = 14\n";
@@ -186,6 +187,72 @@ it("keeps private configuration files out of portable storage", async () => {
   await manifest("private-value", ".env.local");
   await expect(add("--portable")).rejects.toThrow(/sensitive portable base/);
   expect(await readdir(cwd)).toEqual(["registry.json"]);
+});
+
+it("rolls back a merge if its new portable original disappears before publication", async () => {
+  await add("--portable");
+  await write("card.ts", local);
+  await manifest(incoming);
+  const before = await read(LOCKFILE_NAME);
+  const base = path.join(cwd, basePath(incoming));
+  await write("interrupt.mjs", interruptAfter("commit_files", { base, edit: "missing" }));
+  const result = await execa(
+    process.execPath,
+    ["--import", "./interrupt.mjs", bin, "update", "--merge", "--yes"],
+    { cwd, reject: false },
+  );
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr).toMatch(/missing portable base.*card.ts/i);
+  expect(await read("card.ts")).toBe(local.replace("14", "16"));
+  expect(await read(LOCKFILE_NAME)).toBe(before);
+  expect(JSON.parse(await read(JOURNAL_NAME)).lastCompletedStep).toBe("commit_files");
+  expect((await cli("init", "--yes")).stdout).toContain("Recovery completed.");
+  expect(await read("card.ts")).toBe(local);
+  expect(await read(LOCKFILE_NAME)).toBe(before);
+  expect(await read(basePath(original))).toBe(original);
+  await expect(readFile(base)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
+});
+
+it.each(["corrupt", "journal"] as const)(
+  "stops track before publishing the lockfile after a late change (%s)",
+  async (edit) => {
+    await write("card.ts", original);
+    const journal = path.join(cwd, JOURNAL_NAME);
+    const base = path.join(cwd, basePath(original));
+    await write(
+      "interrupt.mjs",
+      interruptAfter(computeHash(original), edit === "journal" ? { journal } : { base, edit }),
+    );
+    const result = await execa(
+      process.execPath,
+      ["--import", "./interrupt.mjs", bin, "track", "registry.json", "card", "--portable", "--yes"],
+      { cwd, reject: false },
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toMatch(edit === "journal" ? /pending operation/i : /portable base/i);
+    expect(await read("card.ts")).toBe(original);
+    expect(await readdir(cwd)).not.toContain(LOCKFILE_NAME);
+    expect(await readFile(base, "utf8")).toBe(edit === "journal" ? original : "damaged");
+    if (edit === "journal") expect(await read(JOURNAL_NAME)).toBe("pending");
+    else expect(await readdir(cwd)).not.toContain(JOURNAL_NAME);
+  },
+);
+
+it("checks only selected originals and accepts an empty portable file", async () => {
+  await add("--portable");
+  await write(basePath(original), "damaged");
+  await write(
+    "registry.json",
+    JSON.stringify({
+      items: [{ name: "other", files: [{ path: "other.ts", target: "other.ts", content: "" }] }],
+    }),
+  );
+  await cli("add", "registry.json", "other", "--portable", "--yes");
+  expect(await read("other.ts")).toBe("");
+  expect(await read(basePath(""))).toBe("");
+  expect(await read(basePath(original))).toBe("damaged");
+  expect(JSON.parse(await read(LOCKFILE_NAME)).components.other.portableBases).toBe(true);
 });
 
 it("reports extra portable files separately from checkout readiness without reading their content", async () => {

@@ -169,10 +169,13 @@ displaces the lock, the next command cannot start.
 
 Before publishing the lockfile, Regpick rechecks each planned target's
 physical path and expected content hash, including files left unchanged.
-Removed files must still be absent. A mismatch after `commit_files` stops
-publication and leaves the journal and backups for recovery. Tracking runs
-the same checks after saving bases, without opening a journal. These checks
-cannot prevent an editor from changing a file after its last read.
+Removed files must still be absent. Regpick also verifies each distinct
+portable original needed by the selection, including older files retained
+during a partial add. A mismatch after `commit_files` stops publication and
+leaves the journal and backups for recovery. Tracking checks its targets
+and originals, then checks again that no journal appeared while it was
+saving bases. These checks cannot prevent an editor from changing a file
+after its last read.
 
 | Decision when the plan requires packages | Result |
 | --- | --- |
@@ -459,6 +462,11 @@ an existing file. The model checks whether a retained file still has a
 verified original when the component uses portable storage. The replay
 compares the shared originals with the registry bytes and tries the next
 merge after a local edit.
+
+Run `npm run verify:formal -- publication` to check what happens if a
+portable original disappears or changes after it was saved. The runner
+checks the lockfile, the next command's recovery and the effect of a
+journal appearing during `track`.
 
 Run `npm run verify:formal -- merge` to check repeated lines during
 a three-way merge. The same incoming file can result from moving a line

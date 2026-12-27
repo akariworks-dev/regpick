@@ -352,6 +352,52 @@ async function portableBases(): Promise<Model> {
   };
 }
 
+async function publicationChecks(): Promise<Model> {
+  const { publication } = await import("./probes/publication.js");
+  const outcomes = probe("publication", publication);
+  return {
+    name: "publication",
+    dependency: "/verification/probes/publication.ts",
+    original: outcomes(),
+    actions: [
+      ...["add", "update", "retained", "track"].map((kind) => `save("${kind}")`),
+      'change("missing")',
+      'change("corrupt")',
+      "leaveJournal",
+      "publish",
+      "recover",
+    ],
+    minStates: 33,
+    witnesses: [
+      { operation: "add", edit: "intact", stage: "published" },
+      { operation: "track", edit: "missing", stage: "stopped", restored: true },
+      { operation: "track", edit: "journal", stage: "stopped", restored: true },
+      { operation: "update", edit: "corrupt", stage: "pending" },
+      { operation: "retained", edit: "missing", stage: "recovered", restored: true },
+    ],
+    controls: {
+      intactPublishes: outcomes((p) => {
+        p.track.intact.published = false;
+      }),
+      newOriginalRequired: outcomes((p) => {
+        p.update.missing.published = true;
+      }),
+      retainedOriginalRequired: outcomes((p) => {
+        p.retained.corrupt.published = true;
+      }),
+      trackingNeedsIdleProject: outcomes((p) => {
+        p.track.journal.published = true;
+      }),
+      trackingNeedsOriginal: outcomes((p) => {
+        p.track.missing.published = true;
+      }),
+      interruptedWritesRollBack: outcomes((p) => {
+        p.add.corrupt.restored = false;
+      }),
+    },
+  };
+}
+
 async function mergeLines(): Promise<Model> {
   const { merge, replayMerge } = await import("./probes/merge.js");
   const results = probe("merge", merge);
@@ -398,6 +444,7 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["skipped", skippedPaths],
   ["review", reviewChoices],
   ["portable", portableBases],
+  ["publication", publicationChecks],
   ["merge", mergeLines],
 ]);
 const names = process.argv.slice(2);

@@ -38,6 +38,7 @@ type Transition = {
 export type InstallationPlan = Transition & {
   readonly command: "add" | "update";
   readonly targets: readonly TargetOperation[];
+  readonly bases: readonly ComponentChange[];
   readonly packageExecution: PlannedPackages;
   readonly saveBase: boolean;
   readonly allowOutside: boolean;
@@ -49,6 +50,7 @@ export type RemovalPlan = Transition & {
 };
 export type TrackingPlan = Transition & {
   readonly command: "track";
+  readonly changes: readonly ComponentChange[];
   readonly targets: readonly (TargetOperation & Check)[];
 };
 export type OperationPlan = InstallationPlan | RemovalPlan | TrackingPlan;
