@@ -1,13 +1,22 @@
 ---
 title: Changelog
-description: Check what changed in Regpick 0.96.9, review CLI and lockfile compatibility and browse previous releases.
+description: Check what changed in Regpick 0.96.10, review CLI and lockfile compatibility and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
+## Regpick 0.96.10
+
+[Install 0.96.10](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.10) · [Compare with 0.96.9](https://github.com/akariworks-dev/regpick/compare/v0.96.9...v0.96.10)
+
+- In a [candidate review](/preview/#compare-candidate-readiness), give each CI job its own file and list each checkout and registry pair once. Regpick detects links and configured aliases. Independent reports can still contain the same bytes.
+- Regpick reads CI reports before running local project configuration. A missing or failed job keeps its result even if the checkout generates another report.
+- Use unique JSON keys throughout. Duplicate fields in a roster or candidate cause exit 1. An ambiguous report counts as incomplete and causes exit 2 with `--check`.
+- Run `doctor --bases` and the candidate preview against the same checkout. The review API checks component identities, installed versions and evidence of local edits before it removes private details. Inconsistent compiler or merge evidence requires a fresh check. The v4 summary format and v5 lockfile are unchanged.
+
 ## Regpick 0.96.9
 
-[Install 0.96.9](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.9) · [Compare with 0.96.8](https://github.com/akariworks-dev/regpick/compare/v0.96.8...v0.96.9)
+[npm](https://www.npmjs.com/package/regpick/v/0.96.9) · [Compare with 0.96.8](https://github.com/akariworks-dev/regpick/compare/v0.96.8...v0.96.9)
 
 - Regpick rechecks the [portable originals](/preview/#share-a-review) of selected components before saving `regpick.lock.json`. If an original is missing or corrupt, preserve the journal and backups for [recovery](/how_to/#recover-after-an-interrupted-write). Restore the original from a trusted copy before retrying. `track` also stops if a journal appears while it saves originals.
 - When a [registry supplies package files](/commands_stories/#review-a-registry-that-supplies-package-files), Regpick checks the root `package.json` after your file choices and any merge. It stops changes that would leave another installed component without a required declaration.
@@ -629,7 +638,7 @@ With the default policy, `add --yes` now stops before writing any file if it fin
 Regpick 0.22.0 can ignore unknown flags. A command with `--dry-run` or `--diff` can still write files in that version.
 :::
 
-Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.9. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
+Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.10. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
 
 ## Development build
 
