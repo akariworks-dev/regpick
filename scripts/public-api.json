@@ -72,6 +72,11 @@
       ]
     },
     {
+      "specifier": "regpick/result",
+      "values": ["parseRegpickResult"],
+      "types": ["ParsedRegpickResult", "RegpickResult"]
+    },
+    {
       "specifier": "regpick/review",
       "values": [
         "comparePluginVersions",

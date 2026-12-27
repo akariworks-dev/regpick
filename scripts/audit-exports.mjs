@@ -12,7 +12,7 @@ const scripts = path.resolve("scripts") + path.sep;
 const used = new Set();
 const tests = new Set();
 const candidates = new Map();
-const publicEntries = new Set(["config.ts", "plugin.ts", "review.ts", "write.ts"]);
+const publicEntries = new Set(["config.ts", "plugin.ts", "review.ts", "write.ts", "result.ts"]);
 const original = (symbol) =>
   symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
 for (const file of program.getSourceFiles()) {

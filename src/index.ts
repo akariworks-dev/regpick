@@ -12,7 +12,7 @@ import { operationError } from "@/core/errors.js";
 import { cliUsage } from "@/interfaces/cli/help.js";
 import { parseCliArgs } from "@/interfaces/cli/parser.js";
 import { writeJson, writeJsonError } from "@/interfaces/cli/output.js";
-import { schemaVersion } from "@/application/result.js";
+import { schemaVersion } from "@/domain/models/resultFields.js";
 import { start, needsMenu } from "@/interfaces/cli/start.js";
 import { hasInteractiveTerminal, terminalText } from "@/interfaces/terminal.js";
 

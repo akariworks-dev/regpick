@@ -13,6 +13,7 @@ import {
 import { openWriter, type ProjectReceipt, type WriteConsent } from "regpick/write";
 import { defineResource, defineSource, defineTransform } from "regpick/plugin";
 import { summarizeUpdate, type ReviewSummary } from "regpick/review";
+import { parseRegpickResult, type ParsedRegpickResult } from "regpick/result";
 
 export type {
   AddPlan,
@@ -109,12 +110,21 @@ function checkFailure(failure: RegpickFailure) {
 assert.equal(error.status, "error");
 checkFailure(error);
 
-const results: RegpickResult[] = JSON.parse(readFileSync(0, "utf8"));
-const summaries: ReviewSummary[] = results.map((value) => {
+const results: string[] = JSON.parse(readFileSync(0, "utf8"));
+const summaries: ReviewSummary[] = results.map((raw) => {
+  const parsed: ParsedRegpickResult = parseRegpickResult(Buffer.from(raw));
+  assert.equal(parsed.status, "parsed");
+  const value: RegpickResult = parsed.result;
   assert.equal(value.schemaVersion, 1);
   if (value.status === "error") checkFailure(value);
   return summarizeUpdate(value);
 });
+assert.deepEqual(parseRegpickResult('{"schemaVersion":2}'), {
+  status: "unsupported_version",
+  schemaVersion: 2,
+});
+assert.equal(parseRegpickResult('{"schemaVersion":2,"schemaVersion":1}').status, "invalid_json");
+assert.equal(parseRegpickResult("{}").status, "invalid_result");
 assert.deepEqual(
   summaries.map((s) => s.outcome),
   ["current", "ready", "failed"],

@@ -1,7 +1,7 @@
 import { Schema as S } from "effect";
 
-// The workflows use these types without loading the schema at runtime.
-// npm run schema:generate derives the wire contract from the same shapes.
+// Shared by the producer, the standalone reader and schema generation.
+export const schemaVersion = 1;
 export const text = S.String;
 export const nullable = S.NullOr(text);
 export { sha256 } from "../../core/digest.js";

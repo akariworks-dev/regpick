@@ -54,7 +54,7 @@ async function testConsumer(consumer, bin) {
     assert.equal(result.exitCode, code, result.stderr || result.stdout);
     const value = JSON.parse(result.stdout);
     assert.ok(validate(value), JSON.stringify(validate.errors));
-    return value;
+    return result.stdout;
   };
   await setContent("old");
   // Check consumer API compatibility independently of obsolete disk formats.
@@ -63,7 +63,7 @@ async function testConsumer(consumer, bin) {
   await setContent("new");
   const pending = await preview(1);
   const error = await preview(1, "--merge", "--overwrite");
-  assert.equal(error.status, "error");
+  assert.equal(JSON.parse(error).status, "error");
   await execa(process.execPath, [join(consumer, "consumer.mjs")], {
     cwd,
     input: JSON.stringify([current, pending, error]),

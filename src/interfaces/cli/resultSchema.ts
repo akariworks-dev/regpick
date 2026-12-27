@@ -1,27 +1,7 @@
 import { Codegen, Schema as S, SchemaRepresentation } from "effect";
 import { format } from "oxfmt";
-import { appErrorKinds } from "@/core/errors.js";
-import { commandResults } from "@/domain/models/results.js";
-import { validationDetails } from "@/domain/models/resultFields.js";
-import { schemaVersion } from "@/application/result.js";
-
-// Schema generation and tests only. Only validation details need runtime decoding.
-function resultSchema() {
-  const error = S.Struct({
-    status: S.Literal("error"),
-    error: S.Struct({
-      code: S.Literals(appErrorKinds),
-      message: S.String,
-      details: S.optionalKey(validationDetails),
-    }),
-  });
-  const help = S.Struct({ status: S.Literal("help"), usage: S.String });
-  const version = S.Struct({ status: S.Literal("version"), version: S.String });
-  const responses = [...commandResults, error, help, version].map((model) =>
-    S.Struct({ schemaVersion: S.Literal(schemaVersion), ...model.fields }),
-  );
-  return S.Union(responses);
-}
+import { resultSchema } from "@/domain/models/results.js";
+import { schemaVersion } from "@/domain/models/resultFields.js";
 
 export function createResultJsonSchema() {
   const { schema, definitions } = S.toJsonSchemaDocument(resultSchema(), {
@@ -29,7 +9,7 @@ export function createResultJsonSchema() {
   });
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    title: "regpick CLI result v1",
+    title: `regpick CLI result v${schemaVersion}`,
     $defs: definitions,
     ...schema,
   };

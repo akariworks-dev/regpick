@@ -6,6 +6,7 @@
 - [Create a registry or plugin](#create-a-registry-or-plugin) and [configure aliases](#manage-settings-and-registry-aliases).
 - [Install components](#install-and-track-components) or [track existing files](#track-files-already-in-your-project).
 - [Inspect an update](#inspect-changes), [merge local edits](#merge-local-edits) or [remove components](#remove-components).
+- [Read CLI JSON](#read-cli-json) from a script or CI job.
 - [Check a registry in CI](#check-an-unpublished-registry-candidate) or [validate a build](#validate-a-registry).
 - [Plan from Node.js](#plan-from-nodejs) or explore the [experimental project API](#experimental-project-api).
 - [Review earlier releases](#upgrade-notes) before migrating a project.
@@ -397,13 +398,57 @@ Use `update --check` in CI to fail when updates are available or a registry cann
 be checked. Preview JSON includes the number of components and registries
 compared in `scope`. Run `doctor` separately to verify local project health. Add `--json` to distinguish `updates_available` from `error` in scripts.
 JSON output also works with `list`, `validate`, `status`, `doctor` and installation previews.
-Validate the output with the [v1 result schema](../regpick.result.schema.json).
+Validate the output with the [v1 result schema](../regpick.result.schema.json) or the [result reader](#read-cli-json).
 Read stdout on exit 1 too. A failed or incomplete typecheck and a candidate
 preview with `reason` set to `no_components` both exit 1. See the
 [exit code table](src/content/docs/COMMANDS_STORIES.md#read-json-in-scripts).
 Run `update` in a terminal to compare conflicting files and choose which edits
 to keep. Unattended updates stop on conflicts unless you pass `--overwrite`.
 See the [command guide](src/content/docs/COMMANDS_STORIES.md).
+
+### Read CLI JSON
+
+The 0.97 development build provides `parseRegpickResult` in `regpick/result`.
+Use the same Regpick build for the CLI and the reader. Feed it a string or
+UTF-8 bytes directly from stdout. Calling `JSON.parse` first would discard
+duplicate keys. The reader accepts a leading UTF-8 BOM.
+
+This example reads the output of `regpick update --check --json` from stdin.
+Capture the CLI exit code separately and keep the raw output private.
+
+```js
+import { readFileSync } from "node:fs";
+import { parseRegpickResult } from "regpick/result";
+
+const parsed = parseRegpickResult(readFileSync(0));
+if (parsed.status !== "parsed") throw new Error(parsed.status);
+const result = parsed.result;
+if (result.status === "error") throw new Error(result.error.code);
+if (!("command" in result) || result.command !== "update") {
+  throw new Error("Expected an update preview");
+}
+console.log(result.status, result.scope?.components);
+```
+
+| Reader status | Meaning |
+| --- | --- |
+| `parsed` | `result` matches the v1 schema. It may still report a failed command, conflicts or an incomplete check. |
+| `invalid_json` | The input has invalid UTF-8 or JSON, multiple documents or repeated object keys. |
+| `invalid_result` | The envelope or its fields are invalid. This includes missing versions, unknown codes and extra properties. |
+| `unsupported_version` | `schemaVersion` gives the unrecognized positive integer. Stop and use a matching reader. |
+
+The published v1 JSON schema describes digest fields as strings. The reader
+also checks the format emitted by Regpick. Each `planId`, `candidateId` and
+external dependency `id` or `revision` must contain exactly 64 lowercase
+hexadecimal characters. A malformed digest returns `invalid_result` even if
+a JSON Schema validator accepts the document. The reader cannot verify
+the digest against the current files.
+
+The entry point also exports the types `ParsedRegpickResult` and `RegpickResult`.
+The reader checks structure. For a release decision, [review both the
+preview and the inspection](#review-updates-in-ci). Review summaries have
+their own versions and go to `regpick/review`. Apply a reviewed change only
+with a fresh plan for that checkout.
 
 ### Apply the plan you reviewed
 
@@ -570,6 +615,10 @@ The check includes existing callers and merged files. It never installs
 packages or applies the plan, even with `--yes`. Use a single application
 config without project references. Check the [limitations and exit codes](../examples/ci/README.md#check-proposed-typescript-in-memory)
 before using this as a CI gate.
+
+If the installed compiler lacks `createProgram` (including TypeScript 7.0.2),
+the preview returns `incomplete` and exits 1. Run `tsc --noEmit` on a
+separate copy with the reviewed changes before rolling them out.
 
 When a project uses directory links, a caller can import a proposed file
 under a different path. The preview uses the same proposed bytes for both

@@ -46,6 +46,14 @@ it("keeps the public types standalone and terminal dependencies out of shared op
   }
 });
 
+it("keeps parsing CLI output independent of project configuration, reporting and I/O", () => {
+  for (const file of reachable(["result.ts"])) {
+    expect(file).toMatch(/^(?:result\.ts$|domain\/|core\/|sdk\/)/);
+    for (const specifier of external.get(file)!)
+      expect(["effect", "jsonc-parser"], file).toContain(specifier);
+  }
+});
+
 it("keeps project writers unreachable from the reader API and planning, even transitively", () => {
   for (const file of reachable(["config.ts", ...modules(/^planning\//)])) {
     expect(file).not.toMatch(

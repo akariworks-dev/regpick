@@ -1,6 +1,17 @@
 import { Schema as S } from "effect";
+import { appErrorKinds } from "../../core/errors.js";
 import { shadcnTransform } from "../namespaces.js";
-import { component, count, conflict, findings, nullable, sha256, text } from "./resultFields.js";
+import {
+  component,
+  count,
+  conflict,
+  findings,
+  nullable,
+  schemaVersion,
+  sha256,
+  text,
+  validationDetails,
+} from "./resultFields.js";
 import { baseReport, inspection } from "./inspection.js";
 import { add, documentChanges, update } from "./preview.js";
 
@@ -191,7 +202,7 @@ const conflictReport = S.Struct({
   conflicts: S.Array(resourceConflict),
   unverifiedPackages: S.Array(text),
 });
-export const commandResults = [
+const commandResults = [
   conflictReport,
   list,
   inspection,
@@ -203,3 +214,21 @@ export const commandResults = [
   cache,
 ] as const;
 export type CommandResult = (typeof commandResults)[number]["Type"];
+
+// Keep the runtime reader and both generated artifacts on one wire contract.
+export function resultSchema() {
+  const error = S.Struct({
+    status: S.Literal("error"),
+    error: S.Struct({
+      code: S.Literals(appErrorKinds),
+      message: S.String,
+      details: S.optionalKey(validationDetails),
+    }),
+  });
+  const help = S.Struct({ status: S.Literal("help"), usage: S.String });
+  const version = S.Struct({ status: S.Literal("version"), version: S.String });
+  const responses = [...commandResults, error, help, version].map((model) =>
+    S.Struct({ schemaVersion: S.Literal(schemaVersion), ...model.fields }),
+  );
+  return S.Union(responses);
+}

@@ -45,7 +45,7 @@ export function sourceGraph() {
     for (const file of roots) visit(file);
     return seen;
   }
-  const entryPoints = ["index.ts", "config.ts", "plugin.ts", "write.ts", "review.ts"];
+  const entryPoints = ["index.ts", "config.ts", "plugin.ts", "write.ts", "review.ts", "result.ts"];
   const runtime = reachable(entryPoints);
   const outsideEntries = production.filter((file) => !runtime.has(file));
   // The generator is a separate build-time consumer of source files.

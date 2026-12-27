@@ -97,9 +97,10 @@ Try the padding update from the same walkthrough to see a conflict. Run
 - **Scripts.** On `add` and `update`, `--yes` approves package installs. Use
   `--yes --no-install` to manage packages yourself. Add `--save-base` to keep
   private originals. [Check what gets written](https://github.com/akariworks-dev/regpick/blob/main/website/CLI.md#manage-package-dependencies-yourself).
-- **CI.** Use `npx regpick update --check --json` to distinguish available
-  updates from errors. Check the reported scope. An empty project can pass
-  without checking any components.
+- **CI.** Read `npx regpick update --check --json` even on exit 1. Pass stdout
+  to `parseRegpickResult` from `regpick/result` to distinguish malformed
+  input from a failed command. Check the reported scope. An empty project
+  can pass without checking any components.
 - **Multiple applications.** Compare [candidate readiness across projects](https://github.com/akariworks-dev/regpick/blob/main/website/CLI.md#compare-candidate-readiness-across-applications)
   before rolling out a registry update.
 
