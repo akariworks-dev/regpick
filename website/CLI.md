@@ -626,6 +626,14 @@ check times out, the preview returns `incomplete` and exits 1. Review the
 diff and run the project's own type check on a separate copy with the
 reviewed changes before rolling them out.
 
+In the 0.97 preview the compiler's root files and reachable imports or
+references determine coverage on every supported version. For example,
+an unreferenced `types/card.d.ts` outside `include` cannot supply a
+global type to `src/card.ts`. That update is `incomplete` and has no
+`planId`. A file excluded from a glob can still participate through an
+import. Check `tsc --noEmit --listFiles -p tsconfig.json` in a disposable
+copy with the proposed changes before adjusting your configuration.
+
 When a project uses directory links, a caller can import a proposed file
 under a different path. The preview uses the same proposed bytes for both
 names. For new files, the path selected by the tsconfig also determines

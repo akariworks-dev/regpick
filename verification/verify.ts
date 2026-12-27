@@ -1134,6 +1134,88 @@ async function typescriptOverlay(): Promise<Model> {
   };
 }
 
+async function programCoverage(): Promise<Model> {
+  const { coverage } = await import("./probes/program-coverage.js");
+  const results = probe("coverage", coverage);
+  return {
+    name: "program-coverage",
+    dependency: "/verification/probes/program-coverage.ts",
+    original: results(),
+    actions: [
+      ...Object.keys(coverage).map((s) => 'configure("' + s + '")'),
+      ...Object.keys(coverage.files).map((s) => 'reach("' + s + '")'),
+      'declare("valid")',
+      'declare("invalid")',
+      "preview",
+      "inspectReview",
+      "compileCopy",
+    ],
+    minStates: 203,
+    witnesses: [
+      {
+        selection: "files",
+        route: "omitted",
+        change: "valid",
+        membership: "omitted",
+        status: "incomplete",
+        actualCodes: "2304",
+        token: "none",
+        review: "not_checked",
+      },
+      {
+        selection: "include",
+        route: "listed",
+        change: "valid",
+        membership: "included",
+        status: "passed",
+        token: "same",
+        review: "ready",
+      },
+      {
+        selection: "exclude",
+        route: "import",
+        change: "invalid",
+        membership: "included",
+        status: "failed",
+        previewCodes: "2322",
+        token: "none",
+        review: "failed",
+      },
+      {
+        selection: "inherited",
+        route: "reference",
+        change: "valid",
+        membership: "included",
+        status: "passed",
+        token: "same",
+      },
+    ],
+    controls: {
+      outsideIncomplete: results((r) => {
+        r.files.omitted.valid.status = "passed";
+      }),
+      coveredPass: results((r) => {
+        r.include.listed.valid.status = "incomplete";
+      }),
+      coveredFailure: results((r) => {
+        r.exclude.import.invalid.status = "passed";
+      }),
+      coveredCodes: results((r) => {
+        r.inherited.reference.invalid.previewCodes = "2304";
+      }),
+      noUncheckedApproval: results((r) => {
+        r.exclude.omitted.valid.token = "same";
+      }),
+      sameCheckedPlan: results((r) => {
+        r.files.import.valid.token = "different";
+      }),
+      correctReview: results((r) => {
+        r.include.omitted.invalid.review = "ready";
+      }),
+    },
+  };
+}
+
 async function schemaEvolution(): Promise<Model> {
   const { reports } = await import("./probes/schema-evolution.js");
   const results = probe("reports", reports);
@@ -1211,6 +1293,7 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["dependency-closure", dependencyClosure],
   ["imports", directoryImports],
   ["overlay", typescriptOverlay],
+  ["program-coverage", programCoverage],
   ["schema-evolution", schemaEvolution],
 ]);
 const names = process.argv.slice(2);

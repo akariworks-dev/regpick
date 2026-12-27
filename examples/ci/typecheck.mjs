@@ -154,10 +154,8 @@ export function previewTypes(plan, config = "tsconfig.json") {
   requireCheck(!configErrors.length, "Check the TypeScript configuration with tsc --noEmit.");
   const host = ts.createCompilerHost(project.options);
   const key = (name) => host.getCanonicalFileName(physical(name));
-  const rootNames = new Map(project.fileNames.map((name) => [key(name), name]));
   const sources = new Map(),
-    directories = new Set(),
-    roots = new Set(project.fileNames);
+    directories = new Set();
   let styles = 0;
   for (const file of files) {
     if (!["create", "merge", "replace"].includes(file.action)) continue;
@@ -171,11 +169,7 @@ export function previewTypes(plan, config = "tsconfig.json") {
       "Only TypeScript plans with optional CSS files are supported.",
     );
     requireCheck(!sources.has(key(target)), "Duplicate preview target.");
-    sources.set(key(target), proposedFile(file, target));
-    if (!rootNames.has(key(target))) {
-      roots.add(target);
-      rootNames.set(key(target), target);
-    }
+    sources.set(key(target), proposedFile(file, target).replace(/^\uFEFF/, ""));
     for (let dir = path.dirname(target); dir !== path.dirname(dir); dir = path.dirname(dir))
       directories.add(key(dir));
   }
@@ -187,14 +181,20 @@ export function previewTypes(plan, config = "tsconfig.json") {
   host.writeFile = host.createDirectory = () => {
     throw new Error("Unexpected TypeScript write.");
   };
-  const program = ts.createProgram([...roots], project.options, host);
-  for (const [name, content] of sources) {
-    const seen = program.getSourceFile(rootNames.get(name))?.text;
-    requireCheck(
-      seen === content || seen === content.replace(/^\uFEFF/, ""),
-      "TypeScript did not read a proposed file.",
-    );
+  // Adding a root here could make an excluded global declaration mask a
+  // missing type in the real project. Count imports and references as well.
+  const program = ts.createProgram(project.fileNames, project.options, host);
+  const seen = new Set();
+  for (const file of program.getSourceFiles()) {
+    const name = key(file.fileName);
+    if (!sources.has(name)) continue;
+    requireCheck(file.text === sources.get(name), "TypeScript did not read a proposed file.");
+    seen.add(name);
   }
+  requireCheck(
+    seen.size === sources.size,
+    "Choose a tsconfig that covers every proposed TypeScript file.",
+  );
   const diagnostics = ts.getPreEmitDiagnostics(program);
   return { checked: sources.size, styles, diagnostics };
 }

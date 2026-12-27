@@ -92,19 +92,11 @@ function inspect(
   const key = (file: string) => host.getCanonicalFileName(physical(file));
   const overlay = new Map<string, string>();
   const directories = new Set<string>();
-  const roots = new Set(project.fileNames);
-  // Keep the spelling chosen by the tsconfig. Adding a second root for
-  // the same global script could introduce duplicate declarations.
-  const rootNames = new Map(project.fileNames.map((file) => [key(file), file]));
   for (const { id, before, content } of sources) {
     const name = key(id);
     if (name !== host.getCanonicalFileName(before.resolved) || overlay.has(name))
       return incomplete("Expected unique TypeScript files inside the project.");
     overlay.set(name, compilerText(content));
-    if (!rootNames.has(name)) {
-      roots.add(id);
-      rootNames.set(name, id);
-    }
     for (let dir = path.dirname(name); dir !== path.dirname(dir); dir = path.dirname(dir))
       directories.add(dir);
   }
@@ -117,12 +109,22 @@ function inspect(
   host.writeFile = () => {
     throw new Error("Unexpected TypeScript write.");
   };
-  const program = ts.createProgram([...roots], project.options, host);
-  for (const [name, content] of overlay) {
-    const text = program.getSourceFile(rootNames.get(name)!)?.text;
-    if (text !== content)
+  // Only the tsconfig chooses roots. Forcing an excluded declaration into
+  // this list can make a missing global type look available to every caller.
+  // Check membership after imports and references have been resolved, using
+  // the compiler's spelling even for a file reached through a directory link.
+  const program = ts.createProgram(project.fileNames, project.options, host);
+  const seen = new Set<string>();
+  for (const file of program.getSourceFiles()) {
+    const name = key(file.fileName);
+    const content = overlay.get(name);
+    if (content === undefined) continue;
+    if (file.text !== content)
       return incomplete("The compiler could not read every proposed TypeScript file.");
+    seen.add(name);
   }
+  if (seen.size !== overlay.size)
+    return incomplete("Choose a tsconfig that covers every proposed TypeScript file.");
   // Match tsc --noEmit. getPreEmitDiagnostics also reports downstream
   // semantic errors when syntax or compiler options already block checking.
   let found: readonly import("typescript").Diagnostic[] = program.getSyntacticDiagnostics();

@@ -46,11 +46,11 @@ jobs:
         run: node examples/ci/demo.mjs
       - name: Type-check proposed TypeScript files in memory
         run: node scripts/test-preview-types.mjs
-      - name: Compare native previews with TypeScript 7 across directory aliases
+      - name: Compare native previews with TypeScript 7 across aliases and project boundaries
         if: matrix.node == 24
         run: |
           npm install --prefix "$RUNNER_TEMP/native-compiler" --ignore-scripts --no-audit --no-fund typescript@7.0.2
-          REGPICK_TEST_TYPESCRIPT_7="$RUNNER_TEMP/native-compiler/node_modules/typescript" npm run verify:formal -- overlay
+          REGPICK_TEST_TYPESCRIPT_7="$RUNNER_TEMP/native-compiler/node_modules/typescript" npm run verify:formal -- overlay program-coverage
       - name: Verify the pilot calculator on synthetic data
         run: node examples/pilot/check.mjs
 

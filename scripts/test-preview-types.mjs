@@ -121,6 +121,20 @@ try {
   const complete = preview(...add);
   assert.equal(builtIn([...add, "--yes"], 0, "passed").typecheck.checkedFiles, 2);
   check(complete, 0, /checked in memory: 2/);
+  const global = item("export const value: WidgetSize = 1;\n");
+  global.files.push({
+    path: "widget.d.ts",
+    target: "types/widget.d.ts",
+    content: "type WidgetSize = number;\n",
+  });
+  write("catalog.json", global);
+  assert.match(builtIn(add, 1, "incomplete").typecheck.reason, /covers every/);
+  check(preview(...add), 2, /covers every/);
+  global.files[0].content =
+    '/// <reference path="../types/widget.d.ts" />\n' + global.files[0].content;
+  write("catalog.json", global);
+  assert.equal(builtIn(add, 0, "passed").typecheck.checkedFiles, 2);
+  check(preview(...add), 0, /checked in memory: 2/);
   write("catalog.json", {
     ...widget,
     files: [

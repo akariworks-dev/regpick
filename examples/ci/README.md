@@ -252,11 +252,18 @@ The 0.97 preview supports TypeScript 5 and 6 through `createProgram` and
 stable 7.0.x through `typescript/unstable/async` (tested with 7.0.2).
 The latter runs a helper and the project's native compiler service.
 Install the project's platform-specific TypeScript dependency in CI.
-Every proposed file must be reachable from the selected TypeScript 7
-config, either as a root or via imports. An unavailable service, uncovered
+Every proposed TypeScript file must be reachable from the selected
+config on all supported compilers, as a root or via imports or file
+references. An unavailable service, uncovered
 file or two-minute helper timeout yields `incomplete`. In that case run
 the project's own check in a separate copy with the reviewed changes.
 Regpick 0.96.12 reports `incomplete` with TypeScript 7.
+
+On TypeScript 5 and 6, Regpick 0.96.12 added proposed files to the root
+list even when the project would omit them. A global declaration outside
+the program could mask a missing type. The 0.97 preview checks program
+membership after resolving imports. Use `tsc --noEmit --listFiles` on
+the reviewed changes in a separate copy to investigate missing files.
 
 The preview overrides `noCheck` and `traceResolution` to `false` and
 `noEmit` to `true` in memory. It follows the diagnostic stages of
@@ -302,9 +309,10 @@ callers can still import the proposed file through a directory link.
 | 1 | The compiler reported diagnostics. Existing errors in the project also count. |
 | 2 | The check could not run, for example due to conflicts, missing patches, skipped files, pending packages or no proposed TypeScript writes. |
 
-The script creates no files. It applies patches in memory and checks all
-proposed TypeScript sources, including newly created paths outside existing
-include globs. CSS files are counted separately. Styling, runtime behavior
+The script creates no files. It applies patches in memory. All proposed
+TypeScript files must be part of the selected program, including new files
+reached through imports or file references. If a proposed file is missing,
+the script exits 2. CSS files are counted separately. Styling, runtime behavior
 and package installation still need testing. Run this in the same project as
 the preview, before editing any files. A patch only covers the changed lines
 and their context. For a live update keep using `--expect-plan` at apply time.

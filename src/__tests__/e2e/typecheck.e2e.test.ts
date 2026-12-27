@@ -91,6 +91,50 @@ it("checks new files and existing consumers without emitting or disclosing sourc
   expect(await readdir(path.join(cwd, "src"))).toEqual(["app.ts"]);
 }, 30000);
 
+it("withholds approval when an excluded global declaration would mask a missing type", async () => {
+  await compiler();
+  await execa(process.execPath, [bin, ...add, "--offline", "--yes"], { cwd });
+  const sdk = client();
+  const button = "src/ui/button.ts";
+  const declaration = {
+    path: "types/button.d.ts",
+    target: "types/button.d.ts",
+    content: "type ButtonSize = number;\n",
+  };
+  const next = catalog(44);
+  next.files[0].content = "export const size: ButtonSize = 44;\n";
+  next.files.push(declaration);
+  await write(request.registry, next);
+  const lock = await readFile(path.join(cwd, "regpick.lock.json"));
+  const original = await readFile(path.join(cwd, button), "utf8");
+  const blocked = await preview(["update", "--yes"], 1);
+  expect(blocked.typecheck).toMatchObject({
+    status: "incomplete",
+    reason: expect.stringMatching(/covers every/),
+  });
+  expect(blocked).not.toHaveProperty("planId");
+  expect(await sdk.planUpdate({ typecheck: true })).toEqual(blocked);
+  expect(summarizeUpdate(blocked).outcome).toBe("not_checked");
+
+  // An import and a triple-slash reference can reach files outside the root list.
+  await write("src/app.ts", 'export {size} from "./ui/button";\n');
+  await write("tsconfig.json", {
+    compilerOptions: config.compilerOptions,
+    files: ["src/app.ts"],
+    exclude: ["src/ui", "types"],
+  });
+  next.files[0].content =
+    '/// <reference path="../../types/button.d.ts" />\n' + next.files[0].content;
+  await write(request.registry, next);
+  const valid = await preview(["update", "--yes"], 0);
+  expect(valid.typecheck).toMatchObject({ status: "passed", checkedFiles: 2 });
+  expect(valid.planId).toMatch(/^[a-f0-9]{64}$/);
+  expect(await sdk.planUpdate({ typecheck: true })).toEqual(valid);
+  expect(await readFile(path.join(cwd, "regpick.lock.json"))).toEqual(lock);
+  expect(await readFile(path.join(cwd, button), "utf8")).toBe(original);
+  expect(await readdir(cwd)).not.toContain("types");
+}, 30000);
+
 it("preserves successful plan IDs and withholds failed or incomplete plans from review", async () => {
   await compiler();
   await execa(process.execPath, [bin, ...add, "--offline", "--yes"], { cwd });

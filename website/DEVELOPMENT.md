@@ -120,7 +120,7 @@ npm run verify:formal -- packages manifest managers
 npm run verify:formal -- skipped review
 npm run verify:formal -- portable publication merge
 npm run verify:formal -- roster readiness
-npm run verify:formal -- layout imports overlay
+npm run verify:formal -- layout imports overlay program-coverage
 npm run verify:formal -- legacy-recovery alias-retarget
 npm run verify:formal -- plan-drift concurrent-writers
 npm run verify:formal -- recovery-interleaving dependency-closure
@@ -298,8 +298,15 @@ The models in `verification/models` explore separate finite state graphs.
   To repeat the same model with TypeScript 7.0.2, set
   `REGPICK_TEST_TYPESCRIPT_7` to the absolute path of the installed
   `typescript` package in a trusted, separate directory and run
-  `npm run verify:formal -- overlay`. This variable only affects the
-  verification probe.
+  `npm run verify:formal -- overlay program-coverage`. This variable only
+  affects the verification probes.
+- **Program coverage.** The model combines four configurations, four ways
+  to reach or omit a proposed type and two possible definitions. It checks
+  the update preview, the review and the approval token against
+  `tsc --noEmit --listFiles` after applying a separate plan in a temporary
+  project. An excluded global declaration can hide a missing type if the
+  preview changes the program's roots. Imports and triple-slash references
+  must still work when a glob omits the provider.
 
 These checks cover the listed inputs and transition boundaries. Filesystem
 calls within a transition, arbitrary process schedules, package manager
