@@ -803,6 +803,233 @@ async function aliasRetarget(): Promise<Model> {
   };
 }
 
+async function planDrift(): Promise<Model> {
+  const { drift } = await import("./probes/plan-drift.js");
+  const results = probe("drift", drift);
+  return {
+    name: "plan-drift",
+    dependency: "/verification/probes/plan-drift.ts",
+    original: results(),
+    actions: [
+      ...Object.keys(drift).map((kind) => `approve("${kind}")`),
+      ...Object.keys(drift.add).map((input) => `edit("${input}")`),
+      "restore",
+      "apply",
+    ],
+    minStates: 101,
+    witnesses: [
+      { operation: "add", input: "config", phase: "edited", receipt: "stale" },
+      { operation: "update", input: "target", phase: "edited", receipt: "stale" },
+      { operation: "track", input: "lock", phase: "restored", receipt: "applied" },
+      { operation: "remove", input: "source", phase: "edited", receipt: "applied" },
+    ],
+    controls: {
+      fileEvidence: results((r) => {
+        r.remove.target.edited.status = "error";
+      }),
+      registryEvidence: results((r) => {
+        r.track.source.edited.status = "error";
+      }),
+      projectEvidence: results((r) => {
+        r.add.config.edited.status = "error";
+      }),
+      independentRemoval: results((r) => {
+        r.remove.manifest.edited.status = "error";
+      }),
+      unrelatedEdit: results((r) => {
+        r.update.unrelated.edited.status = "error";
+      }),
+      exactRestore: results((r) => {
+        r.track.source.restored.status = "error";
+      }),
+      staleIsReadOnly: results((r) => {
+        r.update.lock.edited.untouched = false;
+      }),
+      approvedBytes: results((r) => {
+        r.add.target.restored.matches = false;
+      }),
+    },
+  };
+}
+
+async function concurrentWriters(): Promise<Model> {
+  const { writers } = await import("./probes/concurrent-writers.js");
+  const results = probe("writers", writers);
+  return {
+    name: "concurrent-writers",
+    dependency: "/verification/probes/concurrent-writers.ts",
+    original: results(),
+    actions: [
+      'start("direct")',
+      'start("alias")',
+      'reach("file")',
+      'reach("lock")',
+      'reach("committed")',
+      "compete",
+      'close("finish")',
+      'close("crash")',
+      "retryPlan",
+      "recover",
+      "replay",
+    ],
+    minStates: 57,
+    witnesses: [
+      { name: "alias", point: "lock", phase: "contested", refused: true },
+      { name: "direct", point: "file", exit: "finish", retry: "stale" },
+      {
+        name: "direct",
+        point: "lock",
+        exit: "crash",
+        phase: "pending",
+        retry: "recovery_required",
+      },
+      { name: "alias", point: "lock", exit: "crash", final: "applied" },
+      { name: "alias", point: "committed", exit: "crash", final: "stale" },
+    ],
+    controls: {
+      liveExclusion: results((r) => {
+        r.alias.lock.finish.refused = false;
+      }),
+      activeFilesIntact: results((r) => {
+        r.direct.file.crash.preserved = false;
+      }),
+      afterCommit: results((r) => {
+        r.direct.committed.finish.retry = "applied";
+      }),
+      explicitRecovery: results((r) => {
+        r.alias.lock.crash.retry = "applied";
+      }),
+      retryReadOnly: results((r) => {
+        r.alias.file.crash.retrySafe = false;
+      }),
+      durableState: results((r) => {
+        r.direct.lock.crash.stable = false;
+      }),
+      replayAfterRollback: results((r) => {
+        r.direct.file.crash.final = "stale";
+      }),
+      staleAfterCommit: results((r) => {
+        r.alias.committed.crash.final = "applied";
+      }),
+      singleOwner: results((r) => {
+        r.alias.lock.finish.single = false;
+      }),
+    },
+  };
+}
+
+async function recoveryInterleaving(): Promise<Model> {
+  const { edits } = await import("./probes/recovery-interleaving.js");
+  const results = probe("edits", edits);
+  return {
+    name: "recovery-interleaving",
+    dependency: "/verification/probes/recovery-interleaving.ts",
+    original: results(),
+    actions: [
+      'interrupt("replace")',
+      'interrupt("create")',
+      'interrupt("delete")',
+      "restoreFile",
+      "edit",
+      "check",
+      "retry",
+      "setAsideAndRetry",
+    ],
+    minStates: 43,
+    witnesses: [
+      { operation: "replace", point: "before", phase: "blocked", restored: false },
+      { operation: "delete", point: "between", phase: "retried", restored: true },
+      { operation: "create", point: "between", phase: "done", clean: true },
+      { operation: "create", point: "after", phase: "done", saved: true },
+      { operation: "replace", point: "stable", phase: "done", retained: false },
+    ],
+    controls: {
+      stopOnEdit: results((r) => {
+        r.replace.before.completed = true;
+      }),
+      journalRetained: results((r) => {
+        r.delete.between.retained = false;
+      }),
+      preserveEdit: results((r) => {
+        r.create.after.saved = false;
+      }),
+      wholePreflight: results((r) => {
+        r.create.before.restored = true;
+      }),
+      restoredPrefix: results((r) => {
+        r.replace.between.restored = false;
+      }),
+      safeRetry: results((r) => {
+        r.delete.between.repeatSafe = false;
+      }),
+      finishUncontested: results((r) => {
+        r.delete.stable.completed = false;
+      }),
+      finalContents: results((r) => {
+        r.create.between.clean = false;
+      }),
+    },
+  };
+}
+
+async function dependencyClosure(): Promise<Model> {
+  const { closure } = await import("./probes/dependency-closure.js");
+  const results = probe("closure", closure);
+  return {
+    name: "dependency-closure",
+    dependency: "/verification/probes/dependency-closure.ts",
+    original: results(),
+    actions: [
+      ...Object.keys(closure).map((graph) => `install("${graph}")`),
+      ...Object.keys(closure.healthy).map((choice) => `review("${choice}")`),
+      "finish",
+    ],
+    minStates: 55,
+    witnesses: [
+      { graph: "cycle", selection: "exclude", outcome: "cycle", untouched: true },
+      { graph: "foreign", selection: "exclude", outcome: "missing" },
+      { graph: "ambiguous", selection: "skip", outcome: "applied", keptRoot: true },
+      { graph: "missing", selection: "refresh", outcome: "applied", dependency: true },
+      { graph: "unknown", selection: "local", outcome: "applied", root: true },
+    ],
+    controls: {
+      readOnlyReview: results((r) => {
+        r.cycle.local.reviewed = false;
+      }),
+      mixedCycle: results((r) => {
+        r.cycle.exclude.outcome = "unknown";
+      }),
+      sameRegistry: results((r) => {
+        r.foreign.exclude.outcome = "unknown";
+      }),
+      knownEdges: results((r) => {
+        r.unknown.exclude.outcome = "missing";
+      }),
+      uniqueSource: results((r) => {
+        r.ambiguous.exclude.outcome = "missing";
+      }),
+      rejectedBatch: results((r) => {
+        r.missing.exclude.untouched = false;
+      }),
+      independentRoot: results((r) => {
+        r.cycle.skip.independent = false;
+      }),
+      skipConsumers: results((r) => {
+        r.unknown.skip.keptRoot = false;
+      }),
+      retainedVersion: results((r) => {
+        r.healthy.exclude.keptDependency = false;
+      }),
+      newEdges: results((r) => {
+        r.ambiguous.local.dependency = false;
+      }),
+      preserveLeaf: results((r) => {
+        r.foreign.refresh.preserved = false;
+      }),
+    },
+  };
+}
+
 async function directoryImports(): Promise<Model> {
   const { imports } = await import("./probes/imports.js");
   const results = probe("imports", imports);
@@ -924,6 +1151,10 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["layout", targetLayout],
   ["legacy-recovery", legacyRecovery],
   ["alias-retarget", aliasRetarget],
+  ["plan-drift", planDrift],
+  ["concurrent-writers", concurrentWriters],
+  ["recovery-interleaving", recoveryInterleaving],
+  ["dependency-closure", dependencyClosure],
   ["imports", directoryImports],
   ["overlay", typescriptOverlay],
 ]);

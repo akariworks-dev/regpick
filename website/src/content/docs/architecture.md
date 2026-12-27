@@ -507,6 +507,16 @@ that changes while an installation creates or replaces a file. The runner
 redirects the link at specific I/O boundaries and checks both directories
 before and after recovery.
 
+Run `npm run verify:formal -- plan-drift concurrent-writers` to exercise
+serialized approvals after edits and while another process holds the project
+lock. The runner synchronizes the processes over an IPC channel. It also
+checks replay after a crash on either side of the durable commit marker.
+
+Run `npm run verify:formal -- recovery-interleaving dependency-closure` to
+check local edits during rollback and the registry graph after partial
+updates. Excluding a dependency keeps the installed version in the graph.
+Skipping the component during conflict review also skips its consumers.
+
 To run these checks offline, use `npm run verify:formal` in a repository
 checkout after `npm ci`. The published CLI has no dependency on TLA-ts.
 The models cover a fixed set of actions and inputs. Filesystem failures

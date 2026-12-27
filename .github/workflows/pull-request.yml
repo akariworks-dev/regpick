@@ -34,9 +34,9 @@ jobs:
       - run: npm ci
       - name: Type check, lint and build
         run: npm run build
-      - name: Check transaction, write session and ownership models
+      - name: Check bounded safety and preview models
         if: matrix.node == 24
-        timeout-minutes: 3
+        timeout-minutes: 5
         run: npm run verify:formal
       - name: Run unit and end-to-end tests against the build
         run: npm test
