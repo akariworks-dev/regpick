@@ -1,5 +1,5 @@
 import { execa } from "execa";
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
@@ -135,6 +135,66 @@ it("preserves successful plan IDs and withholds failed or incomplete plans from 
   });
   expect(candidate).toMatchObject({ typecheck: { status: "failed" } });
 }, 30000);
+
+it("checks update consumers through directory and file links but keeps hard links separate", async () => {
+  await compiler();
+  await execa(process.execPath, [bin, ...add, "--offline", "--yes"], { cwd });
+  const file = path.join(cwd, "src/ui/button.ts");
+  await symlink(path.dirname(file), path.join(cwd, "linked"), "junction");
+  await symlink(file, path.join(cwd, "alias.ts"), "file");
+  await link(file, path.join(cwd, "copy.ts"));
+  await write(request.registry, catalog(44));
+  const sdk = client();
+  const check = () => sdk.planUpdate({ typecheck: true });
+  for (const name of ["linked/button", "alias"]) {
+    await write("src/app.ts", "import {size} from '../" + name + "'\nconst wanted: 40 = size");
+    const result = await check();
+    expect(result).toMatchObject({
+      typecheck: { status: "failed", diagnostics: [{ code: 2322, file: "src/app.ts" }] },
+    });
+    expect(result).not.toHaveProperty("planId");
+  }
+  await write("src/app.ts", "import {size} from '../copy'\nconst wanted: 40 = size");
+  expect(await check()).toMatchObject({ typecheck: { status: "passed", checkedFiles: 1 } });
+  expect(await readFile(file, "utf8")).toBe(catalog(40).files[0].content);
+}, 30000);
+
+it("uses the tsconfig root once for a global script written through an alias", async () => {
+  await compiler();
+  await mkdir(path.join(cwd, "src"));
+  await symlink(path.join(cwd, "src"), path.join(cwd, "linked"), "junction");
+  await write("src/app.ts", '/// <reference path="./globals.ts" />\nconst wanted: 44 = size');
+  await write(request.registry, {
+    name: "button",
+    files: [{ path: "globals.ts", target: "linked/globals.ts", content: "const size = 44" }],
+  });
+  const check = () => client().plan({ ...request, overwrite: true, typecheck: true });
+  const expected = { typecheck: { status: "passed", checkedFiles: 1 } };
+  expect(await check()).toMatchObject(expected);
+  expect(await readdir(path.join(cwd, "src"))).toEqual(["app.ts"]);
+  await write("src/globals.ts", "const size = 40");
+  expect(await check()).toMatchObject(expected);
+}, 15000);
+
+it("keeps the in-memory check inside the project even with external installs enabled", async () => {
+  await compiler();
+  const app = path.join(cwd, "app");
+  const outside = path.join(cwd, "outside");
+  await mkdir(app);
+  await mkdir(outside);
+  await symlink(outside, path.join(app, "src"), "junction");
+  await write("app/regpick.config.json", { install: { allowOutsideProject: true } });
+  await write("app/tsconfig.json", config);
+  await write("app/" + request.registry, catalog(40));
+  const result = await createRegpick({ cwd: app, offline: true }).plan({
+    ...request,
+    typecheck: true,
+  });
+  expect(result).toMatchObject({
+    typecheck: { status: "incomplete", reason: expect.stringMatching(/inside the project/) },
+  });
+  expect(await readdir(outside)).toEqual([]);
+});
 
 it("reports unsupported plans, compiler and config failures without falling back to an unchecked pass", async () => {
   const sdk = client();

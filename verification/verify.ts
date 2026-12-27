@@ -645,6 +645,163 @@ async function localReadiness(): Promise<Model> {
   };
 }
 
+async function targetLayout(): Promise<Model> {
+  const { layout } = await import("./probes/layout.js");
+  const results = probe("layout", layout);
+  return {
+    name: "layout",
+    dependency: "/verification/probes/layout.ts",
+    original: results(),
+    actions: [
+      'install("parent")',
+      'install("child")',
+      "unlink",
+      "removeOwner",
+      ...Object.keys(layout.parent)
+        .filter((op) => op !== "release")
+        .map((op) => `request("${op}")`),
+      "review",
+    ],
+    minStates: 41,
+    witnesses: [
+      { position: "parent", operation: "add", result: "rejected" },
+      { position: "child", operation: "update", result: "rejected" },
+      { position: "parent", operation: "track", result: "rejected" },
+      { position: "child", operation: "joint", result: "rejected" },
+      { position: "child", operation: "document", result: "rejected" },
+      { position: "child", operation: "move", result: "ready" },
+      { operation: "add", released: true, result: "ready" },
+    ],
+    controls: {
+      retainedFile: results((r) => {
+        r.child.update = "ready";
+      }),
+      physicalAlias: results((r) => {
+        r.parent.alias = "ready";
+      }),
+      bothSources: results((r) => {
+        r.parent.joint = "ready";
+      }),
+      sharedDocument: results((r) => {
+        r.child.document = "ready";
+      }),
+      noTrackingCollision: results((r) => {
+        r.parent.track = "ready";
+      }),
+      separatePaths: results((r) => {
+        r.child.neighbor = "rejected";
+      }),
+      detachedPath: results((r) => {
+        r.parent.release = "rejected";
+      }),
+    },
+  };
+}
+
+async function directoryImports(): Promise<Model> {
+  const { imports } = await import("./probes/imports.js");
+  const results = probe("imports", imports);
+  return {
+    name: "imports",
+    dependency: "/verification/probes/imports.ts",
+    original: results(),
+    actions: [
+      ...Object.keys(imports).map((name) => `refer("${name}")`),
+      'supply("catalog")',
+      'supply("project")',
+      'supply("neighbor")',
+      "declareDependency",
+      "validate",
+      "preview",
+    ],
+    minStates: 161,
+    witnesses: [
+      { reference: "current", provider: "missing", validation: "missing", plan: "error" },
+      { reference: "short", provider: "declared", validation: "ok", plan: "ready" },
+      { reference: "parent", provider: "catalog", validation: "hint", plan: "error" },
+      { reference: "root", provider: "project", validation: "missing", plan: "ready" },
+      { reference: "trailing", provider: "neighbor", validation: "missing", plan: "error" },
+    ],
+    controls: {
+      selfContained: results((r) => {
+        r.current.project.catalog = "ok";
+      }),
+      nameProvider: results((r) => {
+        r.parent.catalog.catalog = "missing";
+      }),
+      plannedIndex: results((r) => {
+        r.nested.declared.catalog = "missing";
+      }),
+      missingIndex: results((r) => {
+        r.root.missing.plan = "ready";
+      }),
+      localIndex: results((r) => {
+        r.repeated.project.plan = "error";
+      }),
+      requiredIndex: results((r) => {
+        r.short.declared.plan = "error";
+      }),
+      directoryOnly: results((r) => {
+        r.trailing.neighbor.plan = "ready";
+      }),
+    },
+  };
+}
+
+async function typescriptOverlay(): Promise<Model> {
+  const { overlay } = await import("./probes/overlay.js");
+  const results = probe("overlay", overlay);
+  return {
+    name: "overlay",
+    dependency: "/verification/probes/overlay.ts",
+    original: results(),
+    actions: [
+      ...Object.keys(overlay).flatMap((name) => [`writeVia("${name}")`, `readVia("${name}")`]),
+      'propose("break")',
+      'propose("repair")',
+      'propose("create")',
+      'propose("root")',
+      "typecheck",
+      "planTogether",
+      "install",
+    ],
+    minStates: 232,
+    witnesses: [
+      { destination: "linked", consumer: "real", change: "root", actual: "failed", codes: "2322" },
+      { destination: "real", consumer: "other", change: "root", actual: "passed" },
+      { destination: "real", consumer: "linked", change: "break", actual: "failed", codes: "2322" },
+      { destination: "other", consumer: "real", change: "repair", actual: "passed" },
+      {
+        destination: "linked",
+        consumer: "other",
+        change: "create",
+        actual: "passed",
+        joint: "ready",
+      },
+    ],
+    controls: {
+      detectBreak: results((r) => {
+        r.real.linked.break.preview = "passed";
+      }),
+      configuredRoot: results((r) => {
+        r.other.real.root.preview = "passed";
+      }),
+      seeRepair: results((r) => {
+        r.other.real.repair.preview = "failed";
+      }),
+      newDirectories: results((r) => {
+        r.linked.other.create.preview = "failed";
+      }),
+      diagnosticCodes: results((r) => {
+        r.linked.real.break.codes = "2307";
+      }),
+      plannedProvider: results((r) => {
+        r.real.other.create.joint = "error";
+      }),
+    },
+  };
+}
+
 const models = new Map<string, () => Model | Promise<Model>>([
   ["transaction", transaction],
   ["write-session", writeSession],
@@ -659,6 +816,9 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["merge", mergeLines],
   ["roster", reviewRoster],
   ["readiness", localReadiness],
+  ["layout", targetLayout],
+  ["imports", directoryImports],
+  ["overlay", typescriptOverlay],
 ]);
 const names = process.argv.slice(2);
 for (const name of names.length ? names : models.keys()) {

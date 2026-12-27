@@ -571,6 +571,11 @@ packages or applies the plan, even with `--yes`. Use a single application
 config without project references. Check the [limitations and exit codes](../examples/ci/README.md#check-proposed-typescript-in-memory)
 before using this as a CI gate.
 
+When a project uses directory links, a caller can import a proposed file
+under a different path. The preview uses the same proposed bytes for both
+names. For new files, the path selected by the tsconfig also determines
+where TypeScript resolves relative imports such as `../base`.
+
 ## Select updates
 
 ```bash

@@ -136,6 +136,7 @@ try {
     jsonProperties: [{ path: "theme.json", pointer: "/theme/radius", value: 8 }],
   });
   assert.match(builtIn(add, 1, "incomplete").typecheck.reason, /JSON/);
+  check(preview(...add), 2, /JSON document/);
   write("catalog.json", widget);
   check(JSON.parse(cli(...add, "--dry-run", "--json")), 2, /patch is unavailable/);
   check(
@@ -166,11 +167,48 @@ try {
   assert.equal(failed.typecheck.diagnostics[0].code, 2322);
   assert.equal(failed.typecheck.diagnostics[0].file, "src/consumer.ts");
   check(preview(...candidate), 1, /TS2322/);
+  // The merged file is replaced at src/button.ts. Its consumer can read
+  // the same bytes via a different spelling of the source directory.
+  symlinkSync(join(cwd, "src"), join(cwd, "linked"), "junction");
+  write("src/consumer.ts", "import { size } from '../linked/button'\nconst height: 40 = size\n");
+  assert.equal(builtIn(candidate, 1, "failed").typecheck.diagnostics[0].code, 2322);
+  check(preview(...candidate), 1, /TS2322/);
+  write("src/consumer.ts", "import { size } from '../linked/button'\nconst height: 48 = size\n");
+  builtIn(candidate, 0, "passed");
+  check(preview(...candidate), 0, /checked in memory: 1/);
   write("next.json", item(button.replace("default", "upstream")));
   builtIn(candidate, 1, "incomplete");
   check(preview(...candidate), 2, /conflicts/);
   write("src/button.ts", button.replace("40", "34"));
   check(merge, 2, /match/);
+  // The tsconfig includes a new root through an alias one level higher.
+  // Its ../fallback must resolve relative to the spelling chosen by the glob.
+  mkdirSync(join(cwd, "src/ui"));
+  symlinkSync(join(cwd, "src/ui"), join(cwd, "views"), "junction");
+  write("src/fallback.ts", "export const fallback = 40");
+  write("fallback.ts", "export const fallback = 'small'");
+  write("tsconfig.app.json", {
+    compilerOptions: {
+      module: "esnext",
+      moduleResolution: "bundler",
+      types: [],
+      skipLibCheck: true,
+    },
+    include: ["views/**/*.ts"],
+  });
+  write("view.json", {
+    name: "view",
+    files: [
+      {
+        path: "view.ts",
+        target: "src/ui/view.ts",
+        content: "import {fallback} from '../fallback'\nexport const size: number = fallback\n",
+      },
+    ],
+  });
+  const view = ["add", "view.json", "view"];
+  assert.equal(builtIn(view, 1, "failed").typecheck.diagnostics[0].file, "views/view.ts");
+  check(preview(...view), 1, /TS2322/);
   console.log(
     "Verified in-memory TypeScript checks for adds, candidates, merged edits and incomplete previews.",
   );

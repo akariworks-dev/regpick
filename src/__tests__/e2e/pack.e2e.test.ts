@@ -70,6 +70,29 @@ describe("portable registry manifests", () => {
     expect(await readFile(manifest, "utf8")).toBe("original");
   });
 
+  it("packs both directory spellings as a single dependency on the sibling index", async () => {
+    const component = path.join(publisher, source, "dialog.ts");
+    const manifest = path.join(publisher, "release.json");
+    await writeFile(component, 'export { title } from "."; export type T = typeof import("./");');
+    await writeFile(manifest, "previous");
+    await expect(command(publisher, "pack", source, manifest, "--force")).rejects.toThrow(
+      /No packed file provides/,
+    );
+    expect(await readFile(manifest, "utf8")).toBe("previous");
+    const content = 'export const title = "example";';
+    await writeFile(path.join(publisher, source, "index.ts"), content);
+    await command(publisher, "pack", source, manifest, "--force");
+    const data = JSON.parse(await readFile(manifest, "utf8"));
+    expect(data.items).toMatchObject([
+      { name: "button" },
+      { name: "dialog", registryDependencies: ["index"] },
+      { name: "index", registryDependencies: [] },
+    ]);
+    await command(publisher, "validate", manifest);
+    await command(consumer, "add", manifest, "dialog", "--yes", "--offline");
+    expect(await readFile(path.join(consumer, "src/components/ui/index.ts"), "utf8")).toBe(content);
+  });
+
   it("rejects a missing target even with overwrite, while accepting a project helper", async () => {
     const manifest = path.join(publisher, "registry.json");
     await writeFile(

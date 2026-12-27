@@ -1,6 +1,6 @@
 // Pipe a fresh Regpick --diff --json result to this script in the same project.
 // TypeScript sees the proposed TS files in memory. Never emit or execute them.
-import { readFileSync, lstatSync } from "node:fs";
+import { readFileSync, lstatSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -58,6 +58,62 @@ function proposedFile(file, target) {
   return next;
 }
 
+// Keep this example copyable to projects on older releases. A consumer can
+// read through a link even when the proposed target itself has no links.
+function compilerPaths(files) {
+  const cache = new Map();
+  function physical(name) {
+    const file = path.resolve(name);
+    if (cache.has(file)) return cache.get(file);
+    const parent = path.dirname(file);
+    const resolved =
+      parent === file || lstatSync(file, { throwIfNoEntry: false })
+        ? realpathSync.native(file)
+        : path.join(physical(parent), path.basename(file));
+    cache.set(file, resolved);
+    return resolved;
+  }
+  // Let TypeScript discover new roots through the configured include globs.
+  const tree = new Map();
+  const project = physical(process.cwd());
+  function directory(dir) {
+    if (!tree.has(dir)) {
+      tree.set(dir, { files: [], directories: [] });
+      const parent = path.dirname(dir);
+      if (dir !== project && dir !== parent) directory(parent).directories.push(path.basename(dir));
+    }
+    return tree.get(dir);
+  }
+  for (const file of files) {
+    if (file.action !== "create" || !/\.(?:[cm]?ts|tsx)$/i.test(file.path)) continue;
+    const target = physical(localTarget(file.path));
+    directory(path.dirname(target)).files.push(path.basename(target));
+  }
+  function entries(dir) {
+    const extra = tree.get(physical(dir));
+    const names = ts.sys.readDirectory(dir, undefined, undefined, undefined, 1);
+    return {
+      files: [...names.map((f) => path.basename(f)), ...(extra?.files ?? [])],
+      directories: [...new Set([...ts.sys.getDirectories(dir), ...(extra?.directories ?? [])])],
+    };
+  }
+  function readDirectory(root, extensions, excludes, includes, depth) {
+    requireCheck(typeof ts.matchFiles === "function", "Cannot match proposed TypeScript roots.");
+    return ts.matchFiles(
+      root,
+      extensions,
+      excludes,
+      includes,
+      ts.sys.useCaseSensitiveFileNames,
+      process.cwd(),
+      depth,
+      entries,
+      physical,
+    );
+  }
+  return { physical, readDirectory: tree.size ? readDirectory : ts.sys.readDirectory };
+}
+
 export function previewTypes(plan, config = "tsconfig.json") {
   requireCheck(
     valid(plan) &&
@@ -73,11 +129,17 @@ export function previewTypes(plan, config = "tsconfig.json") {
   );
   const files = plan.components.flatMap((component) => component.files.details);
   requireCheck(!files.some((file) => file.action === "conflict"), "Resolve file conflicts first.");
+  requireCheck(
+    !plan.jsonProperties?.some(({ action }) => ["create", "replace", "delete"].includes(action)),
+    "A JSON document would change. Check this plan in a separate project.",
+  );
+  const { physical, readDirectory } = compilerPaths(files);
   const project = ts.getParsedCommandLineOfConfigFile(
     path.resolve(config),
     { noEmit: true, noCheck: false, traceResolution: false },
     {
       ...ts.sys,
+      readDirectory,
       onUnRecoverableConfigFileDiagnostic: () => {
         throw new Error("Cannot read the TypeScript configuration.");
       },
@@ -91,7 +153,8 @@ export function previewTypes(plan, config = "tsconfig.json") {
   const configErrors = project.errors.filter((error) => error.code !== 18003);
   requireCheck(!configErrors.length, "Check the TypeScript configuration with tsc --noEmit.");
   const host = ts.createCompilerHost(project.options);
-  const key = (name) => host.getCanonicalFileName(path.resolve(name));
+  const key = (name) => host.getCanonicalFileName(physical(name));
+  const rootNames = new Map(project.fileNames.map((name) => [key(name), name]));
   const sources = new Map(),
     directories = new Set(),
     roots = new Set(project.fileNames);
@@ -109,7 +172,10 @@ export function previewTypes(plan, config = "tsconfig.json") {
     );
     requireCheck(!sources.has(key(target)), "Duplicate preview target.");
     sources.set(key(target), proposedFile(file, target));
-    roots.add(target);
+    if (!rootNames.has(key(target))) {
+      roots.add(target);
+      rootNames.set(key(target), target);
+    }
     for (let dir = path.dirname(target); dir !== path.dirname(dir); dir = path.dirname(dir))
       directories.add(key(dir));
   }
@@ -123,7 +189,7 @@ export function previewTypes(plan, config = "tsconfig.json") {
   };
   const program = ts.createProgram([...roots], project.options, host);
   for (const [name, content] of sources) {
-    const seen = program.getSourceFile(name)?.text;
+    const seen = program.getSourceFile(rootNames.get(name))?.text;
     requireCheck(
       seen === content || seen === content.replace(/^\uFEFF/, ""),
       "TypeScript did not read a proposed file.",

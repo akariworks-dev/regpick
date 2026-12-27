@@ -1,4 +1,5 @@
 import { componentsSource } from "@/domain/namespaces.js";
+import { directoryConflict } from "@/domain/pathPolicy.js";
 import type { ResourceIndex } from "@/domain/resources.js";
 import { ValidationError } from "@/core/errors.js";
 
@@ -15,6 +16,7 @@ export function resourcePaths(index: ResourceIndex) {
 // transfer in the same operation or a declaration inside that file is unsafe.
 export function ownershipConflict(index: ResourceIndex, locations: ReadonlyMap<string, string>) {
   const owners = new Map<string, string>();
+  const destinations = new Set<string>();
   // The execution plan groups edits by logical path. Two aliases would
   // otherwise produce separate snapshots and writes to the same document.
   const paths = new Map<string, string>();
@@ -29,6 +31,7 @@ export function ownershipConflict(index: ResourceIndex, locations: ReadonlyMap<s
   for (const file of index.files.values()) {
     const resolved = locations.get(file.path);
     if (!resolved) return unresolved(file.path);
+    if (file.next.length) destinations.add(resolved);
     for (const claims of [file.previous, file.next]) {
       for (const { owner: key } of claims) {
         const owner = owners.get(resolved);
@@ -50,6 +53,7 @@ export function ownershipConflict(index: ResourceIndex, locations: ReadonlyMap<s
     for (const member of members.values()) {
       const resolved = locations.get(member.path);
       if (!resolved) return unresolved(member.path);
+      if (member.next.length) destinations.add(resolved);
       if (owners.has(resolved)) {
         const label = member.kind === "css-variable" ? "cssVars" : "jsonProperties";
         return new ValidationError({
@@ -60,6 +64,9 @@ export function ownershipConflict(index: ResourceIndex, locations: ReadonlyMap<s
       if (collision) return collision;
     }
   }
+  // A missing file still owns its path. Only the resulting layout matters
+  // here so an update can detach an old file and move it into a directory.
+  return directoryConflict(destinations);
 }
 
 function unresolved(path: string) {

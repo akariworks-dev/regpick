@@ -89,6 +89,29 @@ describe("installation targets", () => {
     expect(await readFile(file("button.ts"), "utf8")).toBe("generated");
   });
 
+  it("finds planned modules through another in-project name of the directory", async () => {
+    await mkdir(file("ui"));
+    await symlink(file("ui"), file("linked"), "junction");
+    const source = "export { size } from './linked/nested/'";
+    await manifest({
+      name: "button",
+      files: [
+        { path: "button.ts", target: "button.ts", content: source },
+        { path: "size.ts", target: "ui/nested/index.ts", content: "export const size = 40" },
+      ],
+    });
+    await command("add", "registry.json", "button", "--yes");
+    expect(await project.read("linked/nested/index.ts")).toBe("export const size = 40");
+
+    await rm(file("linked"));
+    await mkdir(file("empty"));
+    await symlink(file("empty"), file("linked"), "junction");
+    await expect(command("add", "registry.json", "button", "--yes", "--overwrite")).rejects.toThrow(
+      /Missing local import/,
+    );
+    expect(await readdir(file("empty"))).toEqual([]);
+  });
+
   it("protects repository metadata even through a linked directory", async () => {
     const metadata = file(".git");
     await mkdir(metadata);
@@ -138,5 +161,25 @@ describe("installation targets", () => {
       /also required as a directory/,
     );
     await unchanged();
+  });
+
+  it("reserves missing files across additions until their owner is removed", async () => {
+    await install("ui");
+    await rm(file("ui"));
+    const before = await project.read("regpick.lock.json");
+    await manifest({
+      name: "card",
+      files: [{ path: "card.ts", target: "ui/card.ts", content: "card" }],
+    });
+    const add = ["add", "registry.json", "card"];
+    for (const flag of ["--diff", "--yes"]) {
+      await expect(command(...add, flag)).rejects.toThrow(/also required as a directory/);
+      expect(await project.read("regpick.lock.json")).toBe(before);
+      expect(await project.files()).toEqual(["registry.json", "regpick.lock.json"]);
+    }
+    await command("remove", "button", "--yes");
+    await command(...add, "--yes");
+    expect(await project.read("ui/card.ts")).toBe("card");
+    await command("doctor");
   });
 });

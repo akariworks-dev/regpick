@@ -4,6 +4,9 @@ import { posix } from "node:path";
 // and a consumer. A JavaScript specifier can refer to TypeScript source.
 const extensions = [".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".d.ts"];
 export function moduleCandidates(file: string) {
+  // An explicit directory can only supply an index. Neither the neighboring
+  // file (kit.js) nor a second nested index (kit/index/index.js) qualifies.
+  if (file.endsWith("/")) return extensions.map((ext) => posix.join(file, "index" + ext));
   const stem = file.replace(/\.(?:jsx?|[cm]js)$/, "");
   if (stem !== file) {
     const suffixes = file.endsWith(".mjs")
@@ -18,15 +21,18 @@ export function moduleCandidates(file: string) {
 }
 
 export function relativeModule(from: string, value: string) {
-  if (!value.startsWith("./") && !value.startsWith("../")) return;
+  if (!/^\.{1,2}(?:\/|$)/.test(value)) return;
   if (/[?#\\]/.test(value) || value.includes("\0")) return;
-  return posix.join(posix.dirname(from), value);
+  // Preserve a final dot segment as a directory through normalization.
+  const directory = /(?:^|\/)\.{1,2}$/.test(value);
+  return posix.join(posix.dirname(from), directory ? value + "/" : value);
 }
 
 export const isModule = (file: string) => /\.[cm]?[jt]sx?$/i.test(file);
 
 // A registry cannot infer the bundler's handling of arbitrary extensions.
-export const isCodeImport = (file: string) => !posix.extname(file) || isModule(file);
+export const isCodeImport = (file: string) =>
+  file.endsWith("/") || !posix.extname(file) || isModule(file);
 
 export function missingImport(
   ref: { component: string; file: string; specifier: string },
