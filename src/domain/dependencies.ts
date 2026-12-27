@@ -62,16 +62,28 @@ function packageNames(plans: Iterable<Partial<DependencyPlan>>) {
 export type PackageSelection = {
   check: Iterable<Partial<DependencyPlan>>;
   install: readonly DependencyPlan[];
+  previous?: ReadonlyMap<string, string>;
 };
 
-export type PackageContext = {
+type Manifest = {
   readonly declared: ReadonlyMap<string, string>;
   readonly sources: ReadonlySet<string>;
+};
+
+export type PackageContext = Manifest & {
   readonly selection?: {
+    readonly previous?: Manifest;
     readonly checked: ReadonlySet<string>;
     readonly requested: ReadonlySet<string>;
   };
 };
+
+function manifest(declared: ReadonlyMap<string, string>): Manifest {
+  return {
+    declared,
+    sources: new Set(Array.from(declared.values(), sourceKey).filter((key) => key !== undefined)),
+  };
+}
 
 // Resolve the selection and source aliases once, even for large dependency graphs.
 export function packageContext(
@@ -79,9 +91,9 @@ export function packageContext(
   selection?: PackageSelection,
 ): PackageContext {
   return {
-    declared,
-    sources: new Set(Array.from(declared.values(), sourceKey).filter((key) => key !== undefined)),
+    ...manifest(declared),
     selection: selection && {
+      previous: selection.previous && manifest(selection.previous),
       checked: packageNames(selection.check),
       requested: packageNames(selection.install),
     },
@@ -90,6 +102,7 @@ export function packageContext(
 
 export type PackageDecision =
   | { action: "keep" }
+  | { action: "missing" }
   | { action: "install"; section: keyof DependencyPlan; spec: string }
   | { action: "issue"; issue: DependencyIssue };
 
@@ -98,15 +111,24 @@ export function decidePackage(
   { selection, sources, declared }: PackageContext,
 ): PackageDecision {
   // Releasing the last requirement never grants permission to uninstall.
-  if (!next.length || (selection && !selection.checked.has(name))) return { action: "keep" };
+  if (!next.length) return { action: "keep" };
   const source = next[0].version === undefined && sourceKey(name);
   if (source && sources.has(source)) return { action: "keep" };
+  const current = declared.get(name);
+  // A root manifest edit can change the requirements of a retained owner.
+  // Check changed declarations without authorizing extra package commands.
+  const previous = selection?.previous;
+  const changed =
+    previous &&
+    (previous.declared.get(name) !== current || (source && previous.sources.has(source)));
+  if (selection && !selection.checked.has(name) && !changed) return { action: "keep" };
+  if (changed && current === undefined && !selection?.requested.has(name))
+    return { action: "missing" };
   const requirements = next.map(({ component, source, version }) => ({
     component,
     ...(source !== undefined && { source }),
     ...(version !== undefined && { version }),
   }));
-  const current = declared.get(name);
   const { version, reason } = resolveVersion(requirements, current);
   if (reason)
     return {

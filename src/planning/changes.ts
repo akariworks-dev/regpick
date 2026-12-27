@@ -10,7 +10,7 @@ import { ProjectInputs } from "@/adapters/fs/snapshot.js";
 import { ConfigTag } from "@/configuration/port.js";
 import { ValidationError } from "@/core/errors.js";
 import { isPackageSpec } from "@/domain/dependencies.js";
-import { planFileResources, planPackageResources } from "@/engine/resourcePlan.js";
+import { planFileResources } from "@/engine/resourcePlan.js";
 import { unresolvedOwnership, type InstalledComponents } from "@/domain/componentIndex.js";
 import { installedGraph } from "@/domain/registryGraph.js";
 import type { DependencyIssue, ValidationDetails } from "@/domain/models/resultFields.js";
@@ -34,7 +34,7 @@ import { checkedResources, reconcileResources } from "./resources.js";
 import { verifyImports } from "./verifyImports.js";
 import { checkRetainedBases } from "./bases.js";
 import { prepareFiles } from "./files.js";
-import { describeDependency, readPackageDeclarations } from "./dependencies.js";
+import { describeDependency, projectPackages } from "./dependencies.js";
 import { inspectTargets } from "@/adapters/fs/targets.js";
 
 // Validate the entire batch before opening the journal or creating directories.
@@ -255,22 +255,32 @@ export const proposeInstallation = (
       inspectPath: (yield* ProjectInputs).reader.inspectPath,
       known,
     });
-    return { changes, proposal, resources };
+    const mutations = planFileResources(resources.files, proposal.candidates);
+    if (mutations instanceof ValidationError) return yield* mutations;
+    return { changes, proposal, resources, mutations };
   });
 
 export const installationPackages = (
   cwd: string,
-  { proposal, resources, changes }: Effect.Success<ReturnType<typeof proposeInstallation>>,
+  {
+    proposal,
+    resources,
+    changes,
+    mutations,
+  }: Effect.Success<ReturnType<typeof proposeInstallation>>,
 ) =>
   Effect.gen(function* () {
     const graph = installationGraph(cwd, proposal);
     if (graph instanceof ValidationError) return yield* graph;
-    const declarations = yield* readPackageDeclarations(cwd);
-    const result = planPackageResources(resources.packages, declarations, {
-      check: graph.required,
-      install: changes.map((change) => change.packages),
-    });
-    return { declarations, ...result };
+    return yield* projectPackages(
+      cwd,
+      resources.packages,
+      {
+        check: graph.required,
+        install: changes.map((change) => change.packages),
+      },
+      mutations,
+    );
   });
 
 export const planInstallation = (
@@ -283,11 +293,9 @@ export const planInstallation = (
 ) =>
   Effect.gen(function* () {
     const selection = yield* proposeInstallation(cwd, previous, scope);
-    const { changes, proposal, resources } = selection;
+    const { changes, proposal, resources, mutations } = selection;
     if (skipped.length) yield* checkRetainedBases(cwd, scope);
     const { next, documents } = yield* reconcileResources(cwd, proposal, resources, answers);
-    const mutations = planFileResources(resources.files, proposal.candidates);
-    if (mutations instanceof ValidationError) return yield* mutations;
     yield* verifyImports(cwd, mutations);
     const { declarations, packages, conflicts, unverified } = yield* installationPackages(
       cwd,

@@ -42,6 +42,7 @@ export const checkPackageTargets = Effect.fnUntraced(function* (
 export const preparePackages = (
   plan: DependencyPlan,
   options: Pick<AddFlags, "cwd" | "offline" | "noInstall">,
+  targets: readonly TargetOperation[],
 ) =>
   Effect.gen(function* () {
     if (options.noInstall || (!plan.dependencies.length && !plan.devDependencies.length))
@@ -56,10 +57,15 @@ export const preparePackages = (
       }
     if (options.offline) return { kind: "offline", commands: [] } as const;
     const config = yield* ConfigTag;
+    // Detection runs before writing, but the commands run afterwards. Record
+    // the actual probe for revalidation and include only surviving writes.
+    const writes = new Set(
+      targets.flatMap((op) => (op.kind === "write" ? [op.id, op.before.resolved] : [])),
+    );
     const manager = yield* resolvePackageManager(
       options.cwd,
       config.install.packageManager,
-      fs,
+      { existsSync: (file) => fs.existsSync(file) || writes.has(path.resolve(file)) },
       config.plugins,
     );
     const commands = Arr.map(yield* planInstallCommands(manager, plan), ({ command, args }) => ({

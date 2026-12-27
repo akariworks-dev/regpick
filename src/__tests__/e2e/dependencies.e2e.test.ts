@@ -1,3 +1,5 @@
+import { openProject } from "@/config.js";
+import { openWriter } from "@/write.js";
 import { useProject } from "../helpers/project.js";
 import { execa } from "execa";
 import { readFile } from "node:fs/promises";
@@ -323,6 +325,169 @@ describe("package manager integration", () => {
     await run("update", "button", "--yes");
     expect(await read("button.ts")).toBe("second");
   }, 20000);
+
+  it("uses the reviewed root manifest for conflicts, preview and execution", async () => {
+    const source = (version: string) =>
+      project.manifest({
+        name: "button",
+        dependencies: ["shared@1"],
+        files: [
+          {
+            path: "package.json",
+            target: "package.json",
+            content:
+              "\uFEFF" +
+              JSON.stringify({
+                optionalDependencies: { shared: version },
+                dependencies: { shared: "2" },
+              }),
+          },
+        ],
+      });
+    const args = ["add", "registry.json", "button", "--offline", "--overwrite"];
+    const request = {
+      kind: "add",
+      registry: "registry.json",
+      components: ["button"],
+      overwrite: true,
+    } as const;
+    const client = openProject({ cwd, offline: true });
+    await write("package.json", { dependencies: { shared: "1" } });
+    await source("2");
+    expect(await client.reviewConflicts(request)).toMatchObject({
+      counts: { package: 1 },
+      conflicts: [{ kind: "package", name: "shared", reason: "incompatible" }],
+    });
+    const result = await project.attempt(...args, "--dry-run", "--json");
+    expect(result.exitCode).toBe(1);
+    expect(readResult(result.stdout)).toMatchObject({
+      error: {
+        details: { conflicts: [{ package: "shared", declared: "2", reason: "incompatible" }] },
+      },
+    });
+    await expect(run(...args, "--yes")).rejects.toThrow(/No compatible version found for shared/);
+    expect(await project.files()).toEqual(["package.json", "registry.json"]);
+    expect(JSON.parse(await project.read("package.json")).dependencies.shared).toBe("1");
+    await write("package.json", { dependencies: { shared: "2" } });
+    await source("1");
+    const plan = await client.plan(request);
+    expect(plan).toMatchObject({
+      status: "ready",
+      execution: { kind: "none" },
+      view: { packages: { dependencies: [] } },
+    });
+    await run(...args, "--yes");
+    expect((await project.read("package.json")).startsWith("\uFEFF")).toBe(true);
+    expect(readResult((await project.cli("doctor", "--json")).stdout)).toMatchObject({
+      status: "ok",
+    });
+  });
+
+  it.each(["{", '{"dependencies":{"shared":1}}'])(
+    "rejects an invalid proposed root manifest %s before writing",
+    async (content) => {
+      await project.manifest({
+        name: "button",
+        files: [
+          { path: "button.ts", target: "button.ts", content: "source" },
+          { path: "package.json", target: "package.json", content },
+        ],
+      });
+      await expect(run("add", "registry.json", "button", "--yes", "--offline")).rejects.toThrow(
+        /planned package.json/,
+      );
+      expect(await project.files()).toEqual(["registry.json"]);
+    },
+  );
+
+  it("protects the declaration of a retained owner until both components are removed", async () => {
+    const setup = (dependencies: Record<string, string>) => ({
+      name: "setup",
+      files: [
+        { path: "package.json", target: "package.json", content: JSON.stringify({ dependencies }) },
+      ],
+    });
+    const card = {
+      name: "card",
+      dependencies: ["shared@1"],
+      files: [{ path: "card.ts", target: "card.ts", content: "card" }],
+    };
+    await project.manifest(setup({ shared: "1" }), card);
+    await run("add", "registry.json", "--all", "--offline", "--yes");
+    const before = await project.read("regpick.lock.json");
+    await project.manifest(setup({ shared: "2" }), card);
+    await expect(run("update", "setup", "--offline", "--yes")).rejects.toThrow(
+      /No compatible version found for shared/,
+    );
+    await project.manifest(setup({}), card);
+    await expect(run("update", "setup", "--offline", "--yes")).rejects.toThrow(
+      /package.json.*required.*shared/,
+    );
+    await expect(run("remove", "setup", "--yes")).rejects.toThrow(/package.json.*required.*shared/);
+    expect(await project.read("regpick.lock.json")).toBe(before);
+    expect(JSON.parse(await project.read("package.json")).dependencies.shared).toBe("1");
+    await run("remove", "setup", "card", "--yes");
+    expect((await project.lock()).components).toEqual({});
+    expect(await project.files()).toEqual(["registry.json", "regpick.lock.json"]);
+  });
+
+  it("selects an incoming manager marker and runs only the approved missing package", async () => {
+    const target = (path: string, content: string) => ({ path, target: path, content });
+    await project.manifest({
+      name: "button",
+      dependencies: ["shared@1", "extra@2"],
+      files: [
+        target("package.json", '{"dependencies":{"shared":"1"}}'),
+        target("team.lock", "lock"),
+        target("demo/package.json", '{"dependencies":{"extra":"1"}}'),
+      ],
+    });
+    await write(
+      "regpick.config.mjs",
+      `
+      import path from "node:path";
+      export default {plugins:[{
+        type:"package-manager",apiVersion:1,version:"1",name:"team",
+        detect:(cwd,fs)=>fs.existsSync(path.join(cwd,"team.lock")),
+        buildInstallCommands:deps=>[{command:process.execPath,args:["fake.cjs",...deps]}]
+      }]};
+    `,
+    );
+    await write(
+      "fake.cjs",
+      `
+      const fs=require("node:fs");
+      if(!fs.existsSync("regpick.lock.json")||!fs.existsSync("team.lock"))process.exit(1);
+      fs.writeFileSync("calls",JSON.stringify([require("./package.json").dependencies.shared,...process.argv.slice(2)]));
+    `,
+    );
+    const args = { kind: "add", registry: "registry.json", components: ["button"] } as const;
+    const client = openProject({ cwd });
+    const plan = await client.plan(args);
+    expect(plan).toMatchObject({
+      status: "ready",
+      execution: { manager: "team", commands: [{ args: ["fake.cjs", "extra@2"] }] },
+    });
+    if (plan.status !== "ready") throw new Error(JSON.stringify(plan));
+    const writer = openWriter({ cwd });
+    const consent = { project: true, packages: "allow" } as const;
+    expect(await project.files()).not.toContain("team.lock");
+    await write("package.json", "{}");
+    expect(await writer.apply(plan.ref, consent)).toEqual({ status: "stale" });
+    expect(await project.files()).not.toContain("calls");
+    const approved = await client.plan({ ...args, overwrite: true });
+    if (
+      approved.status !== "ready" ||
+      approved.execution.kind !== "install" ||
+      approved.execution.manager !== "team"
+    )
+      throw new Error(JSON.stringify(approved));
+    expect(await writer.apply(approved.ref, consent)).toMatchObject({
+      status: "applied",
+      packages: "installed",
+    });
+    expect(JSON.parse(await project.read("calls"))).toEqual(["1", "extra@2"]);
+  });
 
   it("passes each dependency as one literal argument and runs the planned commands in order", async () => {
     const deps = ["@scope/name@^1.0", "local@file:./a folder", "react@>=18 <20"];

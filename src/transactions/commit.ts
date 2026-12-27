@@ -1,5 +1,6 @@
 import { transactionState, type TransactionStep } from "@/domain/transaction.js";
-import { verifyWriteSession, WriteSession } from "./session.js";
+import { verifyPortableBases } from "./bases.js";
+import { verifyIdleSession, verifyWriteSession, WriteSession } from "./session.js";
 import { readExpectedLockfile } from "@/adapters/lockfile/reader.js";
 import { Effect } from "effect";
 import { randomUUID } from "node:crypto";
@@ -35,13 +36,16 @@ const verifyExecutionFiles = (plan: OperationPlan) =>
         { resolved: op.before.resolved, hash: op.after },
         changed(op.path),
       );
-    if (plan.command === "remove")
+    if (plan.command === "remove") {
       for (const op of plan.deletions)
         yield* readSnapshot(
           path.resolve(plan.cwd, op.path),
           { resolved: op.resolved, hash: null },
           changed(op.path),
         );
+    } else {
+      yield* verifyPortableBases(plan.cwd, plan.command === "track" ? plan.changes : plan.bases);
+    }
   });
 
 type Commit = InstallationPlan | RemovalPlan;
@@ -172,7 +176,9 @@ export const commitChanges = Effect.fnUntraced(function* (input: Commit, approve
 // Metadata-only tracking cannot write project sources or install packages.
 // The conditional lockfile replacement is its only mutable publication.
 export const commitTracking = Effect.fnUntraced(function* (plan: TrackingPlan) {
+  const bytes = yield* lockfileBytes(plan.next);
   yield* verifyExecutionFiles(plan);
-  yield* verifyWriteSession(plan.cwd);
-  yield* (yield* LockfileWriter).write(plan.cwd, plan.next, plan.lockHash);
+  // A journal can appear while saving bases. Tracking has no journal of its own.
+  yield* verifyIdleSession(plan.cwd);
+  yield* (yield* LockfileWriter).write(plan.cwd, bytes, plan.lockHash);
 });

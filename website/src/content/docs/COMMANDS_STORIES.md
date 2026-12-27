@@ -524,6 +524,11 @@ If `toolbar` requires `button`, remove both in one command or keep the button. R
 
 Missing dependency records in the same registry can block removal after an upgrade. Review `update --diff`, update the components named in the error and preview removal again. In JSON, check `error.details.unverifiedComponents`. Removing the entire group together needs no registry access when its owners are known. A [missing source](#verify-a-dependency-kept-by-an-exclusion) blocks removal of that name even with an explicit registry filter.
 
+A component can own the project's root `package.json`. If removing it
+would drop declarations another component still needs, keep the manifest
+or remove the affected components together. A locally modified manifest
+stays on disk.
+
 If removal stops before the lockfile commit, the next write command restores deleted files from [private backups](/architecture/#recovery-limits). A new file at the same path stops restoration for review.
 
 </details>
@@ -594,6 +599,21 @@ npx regpick list ui
 
 `registry list` shows aliases. `list ui` loads the registry and lists its components.
 See [editable settings and file formats](/configuration_reference/#manage-settings-from-the-terminal) before changing an existing configuration.
+
+## Review a registry that supplies package files
+
+When a component writes the root `package.json`, check both the file diff
+and the proposed package commands. Regpick uses the declarations that
+will remain after your file choices. For example, a component that requires
+`react@18` needs no install command if the new manifest declares `react@^18`.
+A proposed `react@19` declaration stops the operation before any files change.
+A manifest in a subdirectory does not satisfy a root dependency.
+
+With `install.packageManager` set to `auto`, the plan also accounts for a
+lockfile supplied by the selected components. For example, adding the first
+`pnpm-lock.yaml` at the project root can select pnpm. Skipping its component
+removes that file from consideration. [Set an explicit manager](/configuration_reference/#custom-package-managers)
+to bypass detection.
 
 ## Manage packages yourself
 

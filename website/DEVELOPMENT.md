@@ -92,12 +92,12 @@ publication. A change to the CLI or SDK in the same push triggers release.
 npm run verify:formal
 npm run verify:formal -- transaction
 npm run verify:formal -- write-session ownership
-npm run verify:formal -- packages
+npm run verify:formal -- packages manifest managers
 npm run verify:formal -- skipped review
-npm run verify:formal -- portable merge
+npm run verify:formal -- portable publication merge
 ```
 
-The eight models in `verification/models` explore separate finite state graphs.
+The eleven models in `verification/models` explore separate finite state graphs.
 
 - **Transaction.** One installation replaces two files, creates two more and can
   request dependencies. The model imports `src/domain/transaction.ts` and
@@ -161,6 +161,15 @@ The eight models in `verification/models` explore separate finite state graphs.
   unchanged `package.json`. Adding whitespace to the manifest must
   invalidate an approved addition. These offline projects never run
   a package manager.
+- **Project manifests.** The runner replays 44 decisions through the
+  Project API. It checks which root `package.json` supplies the declarations
+  after creation, conflict resolution, update or merge. A second owner
+  can still need a declaration when the first changes or removes the file.
+- **Package managers.** A second component supplies a lockfile at the
+  project root, in a subdirectory or in a component the user skips. The
+  runner inspects 75 plans covering the built-in detectors, a custom
+  detector, an explicit manager, offline mode and an already satisfied
+  dependency. It never runs the generated commands.
 - **Skipped files.** A partial installation leaves one local file untracked.
   The registry can omit the path for a revision and offer it again. The
   user can delete the local file. The model checks the next `add` or
@@ -182,6 +191,13 @@ The eight models in `verification/models` explore separate finite state graphs.
   a portable original. The runner replays 36 plans on clean and edited
   files, checks which bytes reach the shared store and previews the next
   merge when a verified original is available.
+- **Lockfile publication.** The runner uses 13 CLI scenarios to check
+  portable originals between saving them and publishing the lockfile.
+  A missing or corrupt original must leave an add or update recoverable,
+  including a partial add that retained an older file. Tracking must
+  leave the previous state intact when an original changes or a pending
+  journal appears. The runner checks the actual rollback on the next
+  command and verifies that the external edit survives.
 - **Three-way merges.** Two different edit histories can produce the same
   revision of a repeated block. The model checks that an automatic merge
   preserves the edited line under both histories. An ambiguous position or
