@@ -1,13 +1,21 @@
 ---
 title: Changelog
-description: Check what changed in Regpick 0.96.7, review CLI and lockfile compatibility and browse previous releases.
+description: Check what changed in Regpick 0.96.8, review CLI and lockfile compatibility and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
+## Regpick 0.96.8
+
+[Install 0.96.8](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.8) · [Compare with 0.96.7](https://github.com/akariworks-dev/regpick/compare/v0.96.7...v0.96.8)
+
+- When repeated lines shift, `update --merge` leaves an ambiguous edit in conflict. A previous version could move a local change to the wrong occurrence. Review earlier automatic merges against your saved changes.
+- A partial `add` now checks every [portable original](/preview/#share-a-review) it needs to keep. A missing or corrupt original stops the plan before any file is written. Regpick can reuse an identical original supplied by another approved file.
+- Run `regpick doctor --bases` after upgrading. Restore missing originals from a trusted copy or review `regpick update --portable --diff` for the affected component. Keep Node.js 24 or newer and the v5 lockfile. Regenerate saved approvals.
+
 ## Regpick 0.96.7
 
-[Install 0.96.7](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.7) · [Compare with 0.96.6](https://github.com/akariworks-dev/regpick/compare/v0.96.6...v0.96.7)
+[npm](https://www.npmjs.com/package/regpick/v/0.96.7) · [Compare with 0.96.6](https://github.com/akariworks-dev/regpick/compare/v0.96.6...v0.96.7)
 
 - A skipped file stays excluded when a registry temporarily removes it. To track it again, accept the file during `add` or use `add --overwrite` after reviewing the diff.
 - If you decline every file of a new dependency, Regpick skips updates that require it and drops package requests no remaining component needs. You can keep a group of local files even when one answer removes another question from the plan.
@@ -612,7 +620,7 @@ With the default policy, `add --yes` now stops before writing any file if it fin
 Regpick 0.22.0 can ignore unknown flags. A command with `--dry-run` or `--diff` can still write files in that version.
 :::
 
-Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.7. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
+Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.8. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
 
 ## Development build
 
