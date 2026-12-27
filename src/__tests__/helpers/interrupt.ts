@@ -6,6 +6,7 @@ export const interruptAfter = (
   step: string,
   action:
     | "exit"
+    | "pause"
     | "replaceLock"
     | "editJournal"
     | "editLockfile"
@@ -21,6 +22,13 @@ export const interruptAfter = (
   const action = ${JSON.stringify(action)};
   async function interrupt(target) {
     if (action === "exit") process.exit(86);
+    if (action === "pause") {
+      const resume = new Promise(resolve => process.once("message", resolve));
+      process.send(stop);
+      if (await resume === "crash") process.exit(86);
+      process.disconnect();
+      return;
+    }
     if (typeof action === "object") {
       if ("journal" in action) return fs.writeFile(action.journal, "pending", { flag: "wx" });
       // Use the original unlink even when the new base itself was the trigger.

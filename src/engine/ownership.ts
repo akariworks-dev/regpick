@@ -14,7 +14,11 @@ export function resourcePaths(index: ResourceIndex) {
 
 // The same owner may keep its file between snapshots. A second owner, a
 // transfer in the same operation or a declaration inside that file is unsafe.
-export function ownershipConflict(index: ResourceIndex, locations: ReadonlyMap<string, string>) {
+export function ownershipConflict(
+  index: ResourceIndex,
+  locations: ReadonlyMap<string, string>,
+  inspection?: Map<string, string>,
+) {
   const owners = new Map<string, string>();
   const destinations = new Set<string>();
   // The execution plan groups edits by logical path. Two aliases would
@@ -66,7 +70,10 @@ export function ownershipConflict(index: ResourceIndex, locations: ReadonlyMap<s
   }
   // A missing file still owns its path. Only the resulting layout matters
   // here so an update can detach an old file and move it into a directory.
-  return directoryConflict(destinations);
+  return directoryConflict(
+    destinations,
+    inspection && ((child, parent) => inspection.set(paths.get(child)!, paths.get(parent)!)),
+  );
 }
 
 function unresolved(path: string) {

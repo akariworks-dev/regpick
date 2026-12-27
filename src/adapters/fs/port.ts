@@ -10,12 +10,17 @@ export class ProjectReader extends Context.Service<
   {
     existsSync(path: string): boolean;
     pathExists(path: string): Effect.Effect<boolean, FileSystemError>;
-    inspectPath(path: string): Effect.Effect<
+    inspectPath(
+      path: string,
+      purpose?: "recorded",
+    ): Effect.Effect<
       {
         resolved: string;
         exists: boolean;
         regular: boolean;
         mode: number;
+        /** A non-directory ancestor, or the directory occupying a recorded file. */
+        blockedBy?: string;
       },
       FileSystemError
     >;
@@ -44,7 +49,7 @@ export class ProjectWriter extends Context.Service<
     writeFile(
       path: string,
       content: string | Uint8Array,
-      options: { expectedHash: string | null; journalId?: string },
+      options: { expectedHash: string | null; journalId?: string; logicalPath?: string },
     ): Effect.Effect<void, FileSystemError>;
   }
 >()("ProjectWriter") {}

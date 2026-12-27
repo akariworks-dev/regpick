@@ -251,7 +251,7 @@ export const proposeInstallation = (
     const known = new Map<string, string>();
     for (const { files } of scope)
       for (const file of files) known.set(file.path, file.before.resolved);
-    const resources = yield* checkedResources(cwd, proposal, (yield* ConfigTag).install, {
+    const { resources } = yield* checkedResources(cwd, proposal, (yield* ConfigTag).install, {
       inspectPath: (yield* ProjectInputs).reader.inspectPath,
       known,
     });

@@ -514,10 +514,34 @@ npx regpick remove button
 | `keep_unknown` | Leave a file that has no recorded hash. |
 | `keep_skipped` | Leave a path you excluded during installation or update. |
 | `keep_external` | Leave a path outside the project, even if external installs are enabled. |
-| `keep_unsafe` | Leave a linked path, directory or Git metadata alone. |
+| `keep_unsafe` | Leave a link, directory, path blocked by a file or Git metadata alone. |
 | `missing` | The file is already absent. |
 
 For [shared CSS variables](#shared-css-variables), review the separate declaration actions above. Regpick removes the selected lock records, including tracking for files you keep. Packages, directories and unselected components stay. In scripts, name the components and pass `--yes`. Modified files stay on disk even then.
+
+### Recover a path blocked by a file
+
+An older lockfile may still track `ui/card.ts` after a file replaced the
+`ui` directory. Back up your work, then inspect the affected component.
+
+```bash frame=none wrap
+npx regpick doctor --json
+npx regpick remove card --dry-run
+```
+
+In this example, `doctor` exits 1 with `status: "issues_found"`. The
+`path_conflict` issue identifies `path` as `ui/card.ts`, `blockingPath` as
+`ui` and `reason` as `parent_file`. Both `status` and `doctor` mark the
+unreachable file as `blocked`. A directory occupying a tracked file gives
+reason `directory`. When neither path exists, `tracked_parent` identifies
+conflicting lock records alongside the missing files.
+
+If you still need `card`, restore the expected layout from your checkpoint
+and check again. To retire it, review **every** action in the preview.
+`keep_unsafe` leaves `ui` untouched. Other unchanged files marked `delete`
+will be removed. After confirming `npx regpick remove card`, run
+`npx regpick doctor` again. A dependent component or an ambiguous file
+owner can still block removal.
 
 <details>
 <summary>Blocked or interrupted removal</summary>
@@ -672,6 +696,10 @@ npx regpick update --check --json
 Use `--json` for the commands in this table. [Conflict reports](#review-resource-conflicts) have their own fields. [Multi-project review](#review-several-applications) uses `--format json`. Both can exit 2 with `--check`.
 
 Read one JSON object from stdout even on exit code 1. Keep stderr separate. Check `status` and `command`. JSON mode skips prompts. Specify a registry for `list` unless configured. Select names or `--all` for `add`. The write commands `add`, `track`, `update` and `remove` require a preview flag in JSON mode.
+
+**Upgrading from 0.96.11**
+
+Update CI validators and exhaustive TypeScript handlers along with the CLI. For a blocked path, `doctor` and `status` can now return the file status `blocked` and the issue code `path_conflict`. The 0.96.11 result schema rejects these findings even though `schemaVersion` stays at 1. Use the schema bundled with the CLI that produced the JSON.
 
 | Command | Status | Exit code |
 | --- | --- | --- |

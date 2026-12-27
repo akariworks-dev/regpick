@@ -10,8 +10,11 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import { execa } from "execa";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { useProject } from "../helpers/project.js";
+import { retarget } from "../helpers/retarget.js";
 
 describe("installation targets", () => {
   const project = useProject();
@@ -155,6 +158,52 @@ describe("installation targets", () => {
     expect(await readdir(other)).toEqual([]);
     expect(await readFile(file("regpick.lock.json"), "utf8")).toBe(lock);
   });
+
+  it.each(["first", "sync"] as const)(
+    "stops before publishing to a directory link retargeted at %s",
+    async (point) => {
+      await mkdir(file("original"));
+      await mkdir(file("other"));
+      await symlink(file("original"), file("linked"), "junction");
+      await project.write("original/target.ts", "original contents");
+      await project.write("other/target.ts", "other contents");
+      await manifest({
+        name: "button",
+        files: ["first.ts", "linked/target.ts"].map((target) => ({
+          path: target,
+          target,
+          content: "proposal",
+        })),
+      });
+      await project.write("redirect.mjs", retarget(project.cwd, point));
+      const result = await execa(
+        process.execPath,
+        [
+          "--import",
+          "./redirect.mjs",
+          path.resolve("bin/regpick.js"),
+          "add",
+          "registry.json",
+          "button",
+          "--yes",
+          "--overwrite",
+          "--offline",
+        ],
+        { cwd: project.cwd, reject: false },
+      );
+      expect(result.exitCode, result.stderr).toBe(1);
+      expect(await project.read("linked/target.ts")).toBe("other contents");
+      expect(await project.read("original/target.ts")).toBe("original contents");
+      expect(await readdir(file("original"))).toEqual(["target.ts"]);
+      expect(await project.files()).not.toContain(LOCKFILE_NAME);
+      expect(JSON.parse(await project.read(JOURNAL_NAME)).lastCompletedStep).toBe("write_journal");
+      await command("init", "--yes");
+      await unchanged();
+      expect(await project.read("original/target.ts")).toBe("original contents");
+      expect(await project.read("other/target.ts")).toBe("other contents");
+    },
+    15000,
+  );
 
   it("rejects a file that a later target would need as its parent directory", async () => {
     await expect(install("first.ts", "ui", "ui/child/button.ts")).rejects.toThrow(

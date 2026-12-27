@@ -12,9 +12,9 @@ export const NodeFileSystemLive = Layer.succeed(ProjectReader, {
       try: async () => Boolean(await statIfPresent(file)),
       catch: (cause) => new FileSystemError({ message: `Failed to check ${file}`, cause }),
     }),
-  inspectPath: (file) =>
+  inspectPath: (file, purpose) =>
     Effect.tryPromise({
-      try: () => inspectPath(file),
+      try: () => inspectPath(file, purpose),
       catch: (cause) => new FileSystemError({ message: `Failed to resolve ${file}`, cause }),
     }),
   readFile: (path) =>

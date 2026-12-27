@@ -13,10 +13,27 @@ import { LOCKFILE_VERSION } from "../../src/adapters/lockfile/schema.js";
 import { computeHash } from "../../src/core/hash.js";
 import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "../../src/domain/models/state.js";
 import { transactionSteps } from "../../src/domain/transaction.js";
+import type { RecoveryReporter } from "../../src/transactions/recover.js";
 import { withWriteSession } from "../../src/transactions/session.js";
 import type { State, Step } from "../check.js";
 import { initProject, runCli } from "./cli.js";
 import { withProject } from "./project.js";
+
+// Exercise the normal recovery policy without starting a subsequent CLI command.
+export function recoverProject(
+  cwd: string,
+  recover: RecoveryReporter = {
+    warn: () => Effect.void,
+    success: () => Effect.void,
+  },
+) {
+  return Effect.runPromise(
+    withWriteSession(cwd, { recover }, Effect.void).pipe(
+      Effect.provide(NodeFileSystemLive),
+      Effect.provide(LockfileReaderLive),
+    ),
+  );
+}
 
 // Edit one state document after the first replacement or creation. The CLI
 // must leave exactly the prefix of files from the corresponding crash.
@@ -117,13 +134,7 @@ async function replay(
         successes++;
       }),
   };
-  const run = () =>
-    Effect.runPromise(
-      withWriteSession(cwd, { recover }, Effect.void).pipe(
-        Effect.provide(NodeFileSystemLive),
-        Effect.provide(LockfileReaderLive),
-      ),
-    );
+  const run = () => recoverProject(cwd, recover);
   try {
     await writeFile(file, "old");
     await writeFile(second, "light");

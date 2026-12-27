@@ -375,6 +375,42 @@
             "code": {
               "type": "string",
               "enum": [
+                "path_conflict"
+              ]
+            },
+            "component": {
+              "$ref": "#/$defs/ComponentId"
+            },
+            "path": {
+              "type": "string"
+            },
+            "blockingPath": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "parent_file",
+                "directory",
+                "tracked_parent"
+              ]
+            }
+          },
+          "required": [
+            "code",
+            "component",
+            "path",
+            "blockingPath",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
                 "dependency_cycle"
               ]
             },
@@ -1706,7 +1742,8 @@
                         "modified",
                         "missing",
                         "unknown",
-                        "skipped"
+                        "skipped",
+                        "blocked"
                       ]
                     }
                   },

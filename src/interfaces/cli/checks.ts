@@ -76,6 +76,18 @@ export const showInspection = Effect.fnUntraced(function* (result: InspectionRes
   }
   for (const issue of result.issues) {
     switch (issue.code) {
+      case "path_conflict": {
+        const file = terminalField(issue.path);
+        const parent = terminalField(issue.blockingPath);
+        yield* prompt.warn(
+          issue.reason === "directory"
+            ? `Expected a file at ${file}, but found a directory.`
+            : issue.reason === "parent_file"
+              ? `Cannot reach ${file} because ${parent} is not a directory.`
+              : `The lockfile tracks ${parent} as a file, but ${file} requires it as a directory.`,
+        );
+        break;
+      }
       case "pending_operation":
         yield* prompt.warn(
           `${terminalField(issue.path)} present. A write may be active or interrupted. Check again after it completes.`,
@@ -118,6 +130,10 @@ export const showInspection = Effect.fnUntraced(function* (result: InspectionRes
       // File states and missing registry sources are visible in the component list.
     }
   }
+  if (result.issues.some((issue) => issue.code === "path_conflict"))
+    yield* prompt.info(
+      "Check the conflicting paths and back up local edits. To stop tracking a stale component, review regpick remove <name> --dry-run before confirming.",
+    );
   if (result.issues.some((issue) => issue.code === "css_variable_drift"))
     yield* prompt.info(
       "Compare the listed CSS declarations with regpick.lock.json. --overwrite leaves local CSS intact.",

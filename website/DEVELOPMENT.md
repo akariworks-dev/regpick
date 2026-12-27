@@ -97,9 +97,12 @@ npm run verify:formal -- skipped review
 npm run verify:formal -- portable publication merge
 npm run verify:formal -- roster readiness
 npm run verify:formal -- layout imports overlay
+npm run verify:formal -- legacy-recovery alias-retarget
+npm run verify:formal -- plan-drift concurrent-writers
+npm run verify:formal -- recovery-interleaving dependency-closure
 ```
 
-The sixteen models in `verification/models` explore separate finite state graphs.
+The models in `verification/models` explore separate finite state graphs.
 
 - **Transaction.** One installation replaces two files, creates two more and can
   request dependencies. The model imports `src/domain/transaction.ts` and
@@ -228,6 +231,33 @@ The sixteen models in `verification/models` explore separate finite state graphs
   providers. The model pairs registry validation with consumer planning in
   either order. The runner checks each fixture with Node's CommonJS resolver
   in a separate process, without the test runner's TypeScript loader.
+- **Legacy recovery.** The runner builds old v5 records for a file and
+  a path below it. The model checks agreement between status and doctor,
+  the removal preview, retained owners and local edits. It also checks
+  dependency refusals and stale approvals after a path becomes accessible.
+- **Directory links.** The runner redirects a link between planning and
+  application, after a first write, during sync or after publication of a
+  second file. It checks creation and replacement, including rollback at
+  the original physical path and preservation of the other directory.
+- **Plan drift.** For add, update, track and removal by name, the runner
+  saves an approved reference, changes one of six inputs and either keeps
+  the change or restores the original bytes. It checks the receipt and all
+  project files, including unrelated edits and a newly discovered config.
+- **Concurrent writers.** A child CLI pauses after publishing a file,
+  the lockfile or the commit marker. A second process tries an approved SDK
+  operation against the same checkout. The first process then finishes or
+  exits abruptly. The runner checks the project lock, journal, recovery and
+  replay, both with a direct path and with a directory link.
+- **Recovery interleaving.** A CLI exits after committing files. The runner
+  edits the second target before rollback, between two changes or immediately
+  after the second change. Creation, replacement and deletion each have a
+  clean run. After a conflict the runner retries with the edit still present,
+  then saves it separately and completes recovery.
+- **Dependency closure.** Two acyclic releases can form a cycle when an
+  update retains a dependency. The runner tries six installed graphs and
+  four choices, including an explicit exclusion, skipping a component and
+  keeping a local file. It checks the dependent, an independent root, the
+  transitive dependency and its registry identity.
 - **TypeScript previews.** The model combines three destination names,
   three consumer paths and four changes. The runner checks an existing
   consumer and a joint write, installs the file in a temporary project,

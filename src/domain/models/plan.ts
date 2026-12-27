@@ -21,7 +21,7 @@ export type InstallPlan = {
 export type OverwritePolicy = "prompt" | "overwrite" | "skip";
 
 export type Write = { id: string; content: string };
-export type CheckedWrite = Write & { expectedHash: string | null };
+export type CheckedWrite = Write & { resolved: string; expectedHash: string | null };
 
 // A manager must supply at least one valid command when packages are required.
 const argument = S.String.check(S.makeFilter((value) => !value.includes("\0")));

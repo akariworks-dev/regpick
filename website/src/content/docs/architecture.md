@@ -167,6 +167,11 @@ Before **each** command, the transaction checks the committed lockfile, the
 journal revision and ownership of the project lock. If the first command
 displaces the lock, the next command cannot start.
 
+Each file write resolves the logical name again before creating directories
+and after syncing the temporary file. Both checks require the physical path
+approved by the plan. Recovery uses the journal's physical destination even
+if a directory link has moved.
+
 Before publishing the lockfile, Regpick rechecks each planned target's
 physical path and expected content hash, including files left unchanged.
 Removed files must still be absent. Regpick also verifies each distinct
@@ -490,6 +495,27 @@ also need to be a directory after an update. The import model compares
 registry and project checks with Node's resolution of directory indexes.
 The overlay model compares TypeScript preview diagnostics with a fresh
 compilation after applying the plan in a temporary project.
+
+Run `npm run verify:formal -- legacy-recovery` to check a v5 lockfile
+whose paths can no longer coexist. The runner compares inspection and
+removal with a file, a directory or no entry on disk. It restores a
+previously blocked file between preview and approval to check that the
+old plan cannot delete it.
+
+Run `npm run verify:formal -- alias-retarget` to check a directory link
+that changes while an installation creates or replaces a file. The runner
+redirects the link at specific I/O boundaries and checks both directories
+before and after recovery.
+
+Run `npm run verify:formal -- plan-drift concurrent-writers` to exercise
+serialized approvals after edits and while another process holds the project
+lock. The runner synchronizes the processes over an IPC channel. It also
+checks replay after a crash on either side of the durable commit marker.
+
+Run `npm run verify:formal -- recovery-interleaving dependency-closure` to
+check local edits during rollback and the registry graph after partial
+updates. Excluding a dependency keeps the installed version in the graph.
+Skipping the component during conflict review also skips its consumers.
 
 To run these checks offline, use `npm run verify:formal` in a repository
 checkout after `npm ci`. The published CLI has no dependency on TLA-ts.

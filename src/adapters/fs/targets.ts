@@ -26,20 +26,22 @@ export const resolveTargets = <R>(
   cwd: string,
   targets: string[],
   allowOutside: Effect.Effect<boolean, AppError, R>,
+  purpose?: "recorded",
 ) =>
   Effect.gen(function* () {
     const fs = yield* ProjectReader;
     const { resolved: root } = yield* fs.inspectPath(cwd);
     const paths = new Set<string>();
+    const blocked = new Map<string, string>();
     const destinations = [];
     for (const batch of batches(targets)) {
       const absolutePaths = batch.map((id) => path.resolve(cwd, id));
-      const results = yield* readBatch(absolutePaths, (file) => fs.inspectPath(file));
+      const results = yield* readBatch(absolutePaths, (file) => fs.inspectPath(file, purpose));
       for (const [index, id] of batch.entries()) {
         const result = results[index];
         if (Result.isFailure(result)) return yield* result.failure;
         const absolute = absolutePaths[index];
-        const { resolved, exists, regular } = result.success;
+        const { resolved, exists, regular, blockedBy } = result.success;
         const relative = path.relative(cwd, absolute);
         const physical = path.relative(root, resolved);
         const inside = isProjectRelativePath(relative) && isProjectRelativePath(physical);
@@ -57,6 +59,12 @@ export const resolveTargets = <R>(
             message: "Cannot install files over regpick state files.",
           });
         }
+        if (purpose && blockedBy) {
+          // A blocker is never a read, write or backup destination. Report
+          // the logical path, without disclosing a resolved checkout path.
+          blocked.set(id, path.relative(cwd, blockedBy).split(path.sep).join("/") || ".");
+          continue;
+        }
         if (exists && !regular) {
           return yield* new ValidationError({ message: `Expected a regular file: ${absolute}` });
         }
@@ -69,26 +77,33 @@ export const resolveTargets = <R>(
         destinations.push({ id, resolved, exists, inside });
       }
     }
-    const conflict = directoryConflict(paths);
+    // Recorded paths have already passed ownership checks, which collect
+    // these collisions as findings for status and doctor.
+    const conflict = !purpose && directoryConflict(paths);
     if (conflict) return yield* conflict;
-    return { root, destinations };
+    return { root, destinations, blocked };
   });
 
 export const inspectTargets = <R>(
   cwd: string,
   targets: string[],
   allowOutside: Effect.Effect<boolean, AppError, R>,
-  writes: readonly Write[] = [],
+  writes: readonly Write[] | "recorded" = [],
 ) =>
   Effect.gen(function* () {
     const fs = yield* ProjectReader;
     const backups: FileBackup[] = [];
     const plannedHashes: Record<string, string> = {};
     const checked: CheckedWrite[] = [];
-    const byId = new Map(writes.map((file) => [file.id, file]));
+    const byId = new Map((writes === "recorded" ? [] : writes).map((file) => [file.id, file]));
     const snapshots = new Map<string, Snapshot>();
     let hasExternalFiles = false;
-    const { root, destinations } = yield* resolveTargets(cwd, targets, allowOutside);
+    const { root, destinations, blocked } = yield* resolveTargets(
+      cwd,
+      targets,
+      allowOutside,
+      writes === "recorded" ? writes : undefined,
+    );
     for (const batch of batches(destinations)) {
       const hashes = yield* readBatch(batch, ({ exists, resolved }) =>
         exists
@@ -102,7 +117,12 @@ export const inspectTargets = <R>(
         snapshots.set(id, { resolved, hash });
         const write = byId.get(id);
         if (!write) continue;
-        checked.push({ id: resolved, content: write.content, expectedHash: hash });
+        checked.push({
+          id: path.resolve(cwd, id),
+          resolved,
+          content: write.content,
+          expectedHash: hash,
+        });
         // Only new files inside the project are eligible for automatic removal.
         if (!inside) hasExternalFiles = true;
         // Recovery can start through a different alias of this checkout.
@@ -115,7 +135,7 @@ export const inspectTargets = <R>(
           });
       }
     }
-    return { root, backups, snapshots, checked, plannedHashes, hasExternalFiles };
+    return { root, backups, snapshots, checked, plannedHashes, hasExternalFiles, blocked };
   });
 
 // Preserve both the logical target and its current physical destination.

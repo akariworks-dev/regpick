@@ -114,6 +114,6 @@
   "schemas": {
     "./regpick.config.schema.json": "7f328ab0b9e731ae542a34d70aa7232aed5f94d6265fbb1bc8ba1e2c34a0e765",
     "./regpick.registry.schema.json": "9be2992a30da082bfd1cea3edc1a3e114130d99ded0f4be0f54acb85ba0375c8",
-    "./regpick.result.schema.json": "909017025db79f0917a515f7d355d292365c7c2d63a391d7cdb17707a9636308"
+    "./regpick.result.schema.json": "d07a5e55c4ca7491838ce0e4894393606be20cec8d0148702f249beac30a69bb"
   }
 }

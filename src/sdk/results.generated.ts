@@ -72,6 +72,13 @@ export type ProjectIssue =
   | { readonly code: "pending_operation"; readonly path: string }
   | { readonly code: "missing_source"; readonly component: ComponentId }
   | {
+      readonly code: "path_conflict";
+      readonly component: ComponentId;
+      readonly path: string;
+      readonly blockingPath: string;
+      readonly reason: "parent_file" | "directory" | "tracked_parent";
+    }
+  | {
       readonly code: "dependency_cycle";
       readonly source: string;
       readonly cycle: globalThis.ReadonlyArray<string>;
@@ -337,7 +344,7 @@ export type RegpickResult =
         readonly version: string | null;
         readonly files: globalThis.ReadonlyArray<{
           readonly path: string;
-          readonly status: "clean" | "modified" | "missing" | "unknown" | "skipped";
+          readonly status: "clean" | "modified" | "missing" | "unknown" | "skipped" | "blocked";
         }>;
         readonly mergeBases?: BaseReport;
       }>;

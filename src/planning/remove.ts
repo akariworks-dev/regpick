@@ -46,11 +46,18 @@ const inspectRemoval = (
         }
         if (isStatePath(relative) || skipped.has(absolute))
           return yield* new ValidationError({ message: `Protected removal target: ${file.path}` });
-        const target = yield* fs.inspectPath(absolute);
-        const snapshot: { path: string; resolved: string; hash?: string; mode?: number } = {
+        const target = yield* fs.inspectPath(absolute, "recorded");
+        const snapshot: {
+          path: string;
+          resolved: string;
+          hash?: string;
+          mode: number;
+          blockedBy?: string;
+        } = {
           path: file.path,
           resolved: target.resolved,
           mode: target.mode,
+          blockedBy: target.blockedBy,
         };
         snapshots.push(snapshot);
         // Never follow a changed symlink or remove a directory. Only a
@@ -58,6 +65,7 @@ const inspectRemoval = (
         let action: RemovalFile["action"];
         if (!isProjectFile(root, target.resolved)) action = "keep_external";
         else if (
+          target.blockedBy ||
           isGitMetadata(relative) ||
           isGitMetadata(path.relative(root, target.resolved)) ||
           target.resolved !== path.resolve(root, relative) ||
@@ -141,7 +149,7 @@ export type Removal = Effect.Success<ReturnType<typeof planRemoval>>;
 
 export const recheckRemoval = Effect.fnUntraced(function* (pending: Removal) {
   const { cwd, selected, targets, resources, inspection } = pending;
-  yield* checkOwnership(cwd, resources, yield* ProjectReader);
+  yield* checkOwnership(cwd, resources, yield* ProjectReader, "remove");
   const current = yield* inspectRemoval(cwd, selected, targets, resources.files);
   if (!isDeepStrictEqual(inspection, current))
     return yield* new ValidationError({
