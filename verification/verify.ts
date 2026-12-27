@@ -1134,6 +1134,60 @@ async function typescriptOverlay(): Promise<Model> {
   };
 }
 
+async function schemaEvolution(): Promise<Model> {
+  const { reports } = await import("./probes/schema-evolution.js");
+  const results = probe("reports", reports);
+  return {
+    name: "schema-evolution",
+    dependency: "/verification/probes/schema-evolution.ts",
+    original: results(),
+    actions: [
+      ...Object.keys(reports.updates).map((key) => 'readUpdate("' + key + '")'),
+      ...Object.keys(reports.doctors).map((key) => 'readDoctor("' + key + '")'),
+      "review",
+    ],
+    minStates: 221,
+    witnesses: [
+      { update: "original", doctor: "original", accepted: true },
+      { update: "changed", doctor: "changed", outcome: "ready", health: "issues_found" },
+      { update: "failure", doctor: "future", outcome: "failed", health: "not_checked" },
+      { update: "duplicate", doctor: "failure", health: "failed" },
+      {
+        update: "inconsistent",
+        doctor: "inconsistent",
+        outcome: "not_checked",
+        health: "not_checked",
+      },
+    ],
+    controls: {
+      losslessRead: results((r) => {
+        r.doctors.changed.retained = false;
+      }),
+      futureVersion: results((r) => {
+        r.updates.future.status = "parsed";
+      }),
+      closedContract: results((r) => {
+        r.doctors.extra.status = "parsed";
+      }),
+      unambiguousText: results((r) => {
+        r.updates.duplicate.status = "parsed";
+      }),
+      onlyCurrentPasses: results((r) => {
+        r.pairs.original.changed.ok = true;
+      }),
+      changedEvidence: results((r) => {
+        r.pairs.changed.original.outcome = "current";
+      }),
+      failedCommand: results((r) => {
+        r.pairs.failure.failure.health = "ok";
+      }),
+      unverifiableEvidence: results((r) => {
+        r.pairs.inconsistent.original.outcome = "current";
+      }),
+    },
+  };
+}
+
 const models = new Map<string, () => Model | Promise<Model>>([
   ["transaction", transaction],
   ["write-session", writeSession],
@@ -1157,6 +1211,7 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["dependency-closure", dependencyClosure],
   ["imports", directoryImports],
   ["overlay", typescriptOverlay],
+  ["schema-evolution", schemaEvolution],
 ]);
 const names = process.argv.slice(2);
 for (const name of names.length ? names : models.keys()) {

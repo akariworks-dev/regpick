@@ -67,6 +67,24 @@ values declared by TypeScript. Missing and unexpected names both fail the test.
 Run `npm run --silent audit:api` after building to check names, export kinds and schema hashes against the [alpha snapshot](../scripts/public-api.json).
 The package suite compiles the [consumer](../scripts/consumer.mts), [plugins](../scripts/plugins.mts) and [plugin tests](../scripts/plugin-tests.mts) against the installed candidate. See the [contract review instructions](src/content/docs/roadmap.md#check-the-current-alpha-contracts).
 
+Run `npm run test:package -- --compatibility` to compare the packed build with
+[0.96.12](https://github.com/akariworks-dev/regpick/releases/tag/v0.96.12).
+The test uses npm and tar, checks the reference archive's SHA-256 before
+extraction and reads its declarations and three JSON schemas. It compares
+public types, including each operation accepted by `Project.plan`. TypeScript
+cannot directly compare that generic method across two separate installations
+of the same release. The test instantiates it for each operation and the full
+union. New entry points and exports can coexist with the old ones.
+
+Keep the v1 output contract aligned with 0.96.12. Its objects reject extra
+keys, so even an optional field emitted by default or a new enum member can
+break existing readers. For an incompatible result, design a new schema
+version and document the transition before changing the reference. Review
+configuration, registry, plugin and review formats independently. The Linux
+package job and the pre-publication check run this comparison. The check
+covers declarations and schema hashes. Keep behavioral tests for exit codes,
+diagnostics and write safety.
+
 Use `npm run test:package -- npm pnpm yarn bun` with those tools on your PATH
 to exercise automatic detection and installation of local fixture packages.
 Add `--examples` to install both [example registries](../examples/README.md) and
@@ -100,6 +118,7 @@ npm run verify:formal -- layout imports overlay
 npm run verify:formal -- legacy-recovery alias-retarget
 npm run verify:formal -- plan-drift concurrent-writers
 npm run verify:formal -- recovery-interleaving dependency-closure
+npm run verify:formal -- schema-evolution
 ```
 
 The models in `verification/models` explore separate finite state graphs.
@@ -258,6 +277,12 @@ The models in `verification/models` explore separate finite state graphs.
   four choices, including an explicit exclusion, skipping a component and
   keeping a local file. It checks the dependent, an independent root, the
   transitive dependency and its registry identity.
+- **Schema evolution.** The model receives an update preview and a doctor
+  report in either order. The runner feeds ten variants of each document
+  through the public result reader and the release evaluator. Only a
+  current project with a clean inspection can pass. The cases include
+  contradictory counts or findings, unknown fields, future versions,
+  repeated keys and malformed UTF-8.
 - **TypeScript previews.** The model combines three destination names,
   three consumer paths and four changes. The runner checks an existing
   consumer and a joint write, installs the file in a temporary project,

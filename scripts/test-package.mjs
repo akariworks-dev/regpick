@@ -19,6 +19,7 @@ import path from "node:path";
 import { execa } from "execa";
 import { testExports } from "./test-exports.mjs";
 import { testConsumers } from "./test-consumers.mjs";
+import { testCompatibility } from "./test-compatibility.mjs";
 
 const lockfiles = {
   npm: "package-lock.json",
@@ -32,6 +33,7 @@ const { values, positionals: managers } = parseArgs({
     examples: { type: "boolean" },
     archive: { type: "string" },
     published: { type: "boolean" },
+    compatibility: { type: "boolean" },
   },
 });
 assert.ok(!values.published || !values.archive, "Choose --published or --archive.");
@@ -1008,6 +1010,7 @@ async function testExamples(label, sources) {
 
 try {
   await installPackage();
+  if (values.compatibility) await testCompatibility(consumer);
   await testConsumers(consumer, bin);
   await testStarters();
   await testProjectApi();

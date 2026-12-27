@@ -30,6 +30,6 @@
   },
   "hooks": {
     "before:init": ["npm run test", "npm run build"],
-    "after:bump": "npm run test:package"
+    "after:bump": "npm run test:package -- --compatibility"
   }
 }

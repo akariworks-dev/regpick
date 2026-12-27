@@ -99,7 +99,7 @@ jobs:
         run: |
           npm run build
           SKIP_BUILD=1 npm test
-          REGPICK_RELEASE_DIR="$RUNNER_TEMP/tested" npm run test:package
+          REGPICK_RELEASE_DIR="$RUNNER_TEMP/tested" npm run test:package -- --compatibility
 
       - name: Publish tagged version to npm
         if: steps.tagged.outputs.publish == 'true'

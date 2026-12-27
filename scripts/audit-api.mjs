@@ -7,7 +7,7 @@ import ts from "typescript";
 
 const json = async (file) => JSON.parse(await readFile(file, "utf8"));
 
-async function inspectApi(dir, consumers = []) {
+export async function inspectApi(dir, consumers = []) {
   const pkg = await json(join(dir, "package.json"));
   const entries = Object.entries(pkg.exports)
     .filter(([name]) => !name.endsWith(".json"))
@@ -28,7 +28,10 @@ async function inspectApi(dir, consumers = []) {
   const diagnostics = ts.getPreEmitDiagnostics(program);
   if (diagnostics.length)
     throw new Error(
-      ts.formatDiagnostics(diagnostics, ts.createCompilerHost(program.getCompilerOptions())),
+      ts.formatDiagnosticsWithColorAndContext(
+        diagnostics,
+        ts.createCompilerHost(program.getCompilerOptions()),
+      ),
     );
 
   const checker = program.getTypeChecker();
