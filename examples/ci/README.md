@@ -248,6 +248,12 @@ proposed TypeScript writes. `diagnosticCount` covers the entire program. At
 most 20 codes and available project-relative locations appear in `diagnostics`.
 Keep the raw preview local, especially when using `--diff` or `--explain`.
 
+The compiler can read a proposed file through an in-project directory
+link. New files participate in tsconfig glob matching, so relative imports
+resolve from the path chosen by the compiler. If the installed TypeScript
+cannot match proposed files, the check reports `incomplete`. Keep proposed
+TypeScript writes inside the project even when external installs are enabled.
+
 ### Standalone script for earlier releases
 
 The optional [typecheck.mjs](typecheck.mjs) script checks a fresh
@@ -271,7 +277,9 @@ set -o pipefail
 Choose the command for your planned operation and supply your own registry
 name. The default configuration is `tsconfig.json`. Use a single application
 configuration without project references. All required packages must already
-be available. A proposal with a pending package install is incomplete.
+be available. A pending package install or a JSON document edit makes the
+check incomplete. The standalone script rejects linked targets. Existing
+callers can still import the proposed file through a directory link.
 
 | Code | Meaning |
 | --- | --- |
