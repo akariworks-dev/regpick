@@ -1,13 +1,21 @@
 ---
 title: Changelog
-description: Check what changed in Regpick 0.96.10, review CLI and lockfile compatibility and browse previous releases.
+description: Check what changed in Regpick 0.96.11, review CLI and lockfile compatibility and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
+## Regpick 0.96.11
+
+[Install 0.96.11](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.11) · [Compare with 0.96.10](https://github.com/akariworks-dev/regpick/compare/v0.96.10...v0.96.11)
+
+- Regpick now rejects a plan that would keep a file at `ui/card` and also install `ui/card/title.ts`. This includes missing files with a recorded owner, shared documents and updates across registries. See [installation targets](/registry_format/#key-properties).
+- `pack`, `validate`, `add` and `update` check explicit directory imports such as `.`, `..` and `./kit/` against the directory index. An in-project directory link can also provide a [planned import](/registry_format/#import-checks-before-writing).
+- `--typecheck` now shows proposed changes to callers that import through a different directory name. TypeScript selects the path for new files using the project configuration. The [verification models](/architecture/#checking-sequences-of-writes) compare previews with a fresh compilation after installation.
+
 ## Regpick 0.96.10
 
-[Install 0.96.10](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.10) · [Compare with 0.96.9](https://github.com/akariworks-dev/regpick/compare/v0.96.9...v0.96.10)
+[npm](https://www.npmjs.com/package/regpick/v/0.96.10) · [Compare with 0.96.9](https://github.com/akariworks-dev/regpick/compare/v0.96.9...v0.96.10)
 
 - In a [candidate review](/preview/#compare-candidate-readiness), give each CI job its own file and list each checkout and registry pair once. Regpick detects links and configured aliases. Independent reports can still contain the same bytes.
 - Regpick reads CI reports before running local project configuration. A missing or failed job keeps its result even if the checkout generates another report.
@@ -638,7 +646,7 @@ With the default policy, `add --yes` now stops before writing any file if it fin
 Regpick 0.22.0 can ignore unknown flags. A command with `--dry-run` or `--diff` can still write files in that version.
 :::
 
-Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.10. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
+Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.11. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
 
 ## Development build
 
