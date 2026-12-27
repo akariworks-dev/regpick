@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.96.11](https://github.com/akariworks-dev/regpick/compare/v0.96.10...v0.96.11) (2026-12-27)
+
+### Bug Fixes
+
+* check linked consumers and reject JSON edits in the standalone CI example ([26596ae](https://github.com/akariworks-dev/regpick/commit/26596ae07aca41578815feabd3fde088e20930b6))
+* check proposed modules through directory links and tsconfig globs ([bcd63bf](https://github.com/akariworks-dev/regpick/commit/bcd63bf980cddf5c3dd14e8de3e1f9e3a3795ee1))
+* compare TypeScript targets with the native project path on Windows ([69bd6a2](https://github.com/akariworks-dev/regpick/commit/69bd6a223a170184993634db4db17060d1e83305))
+* reject file and directory collisions across retained owners and registries ([7bf22e0](https://github.com/akariworks-dev/regpick/commit/7bf22e06d54bc4b6f37bab07cc163dff62b77604))
+* resolve explicit directory imports to the correct index before writing ([d794cfb](https://github.com/akariworks-dev/regpick/commit/d794cfbdc85ca83f63b00b748b7922105d5442c5))
+
+### Documentation
+
+* explain directory imports, retained paths and TypeScript preview checks ([4539169](https://github.com/akariworks-dev/regpick/commit/4539169d28a07e8c5d67eaaeeb2c6630f5829eff))
+* pin Regpick 0.96.10 and explain candidate review checks ([55e60ba](https://github.com/akariworks-dev/regpick/commit/55e60ba060ec6479158a002e02e08f4030245a04))
+
 ## [0.96.10](https://github.com/akariworks-dev/regpick/compare/v0.96.9...v0.96.10) (2026-12-27)
 
 ### Bug Fixes
