@@ -72,9 +72,15 @@ Repeat the last three commands in the same disposable project. Pause between com
 
 Now restore that saved copy **before** adding both owners and repeat the same steps. The radius belongs to the project from the start. The entry for `card` records `managed: false`, and the restored radius survives the final removal. The [write checks](/architecture/#checking-sequences-of-writes) exercise both histories.
 
+## Rehearse a lockfile migration
+
+Work in a separate copy of the [checkpoint](#establish-a-checkpoint). Check `lockfileVersion` in `regpick.lock.json` before switching tools. Regpick 0.96.12 requires v5. For an older format, keep the matching CLI and [review the migration path](/roadmap/#check-the-lockfile-before-upgrading). Changing the version number by hand can hide incompatible records.
+
+For a v5 project, run `npx regpick doctor --bases` with the current CLI and repeat it with the new CLI in the copy. Compare the owners and originals with the checkpoint. Resolve any issues before applying [one reviewed update](/roadmap/#upgrade-an-existing-project). Inspect the lockfile diff, verify that local edits survived and run the application tests. Repeat the preview to check for unexpected changes.
+
 ### Upgrade a shared project
 
-Upgrade all writers and CI jobs together. Resolve pending operations with the original CLI first. [Check the lockfile](/roadmap/#check-the-lockfile-before-upgrading) before switching. Regpick 0.96.12 requires v5. Recreate approvals after switching versions or reformatting the lockfile. [Review the format and resource identities](/roadmap/#review-the-lockfile-diff) after an applied change. Moving a pointer can orphan custom annotations. Save those separately before moving it.
+Upgrade all writers and CI jobs together. Resolve pending operations with the original CLI first. Recreate approvals after switching versions or reformatting the lockfile. [Review the format and resource identities](/roadmap/#review-the-lockfile-diff) after an applied change. Moving a pointer can orphan custom annotations. Save those separately before moving it.
 
 For a [blocked file](/commands_stories/#recover-a-path-blocked-by-a-file), save the local data before changing the layout. Review the removal preview for the entire component. Update [CI validators](/commands_stories/#read-json-in-scripts) to recognize `blocked` and `path_conflict` before rolling out the new CLI.
 
