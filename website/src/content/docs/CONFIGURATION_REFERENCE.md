@@ -145,6 +145,11 @@ Resource definitions keep protocol 2. Compare the old and new previews in separa
 
 Regpick 0.96.8 exports `PackageManagerPlugin` from `regpick`. With `install.packageManager` set to `auto`, the first custom detector returning `true` wins, in configuration order. Built-in detection follows, with npm as the fallback. An explicit name skips detection. A detector can return a boolean or a promise of one. A thrown error or any other result stops planning.
 
+The `fs.existsSync` helper passed to `detect` includes the files Regpick
+plans to write. A detector can recognize a lockfile supplied by the current
+installation before the file exists on disk. A direct Node filesystem read
+during planning sees only the current working tree.
+
 This example opts into npm with lifecycle scripts disabled. Some packages need those scripts to finish installation. Test the application before adopting this policy.
 
 ```ts

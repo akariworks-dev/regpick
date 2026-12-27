@@ -73,15 +73,17 @@ export function planPackageResources(
 ) {
   const context = packageContext(declared, selection);
   const packages: DependencyPlan = { dependencies: [], devDependencies: [] };
+  const missing: string[] = [];
   const conflicts: DependencyIssue[] = [];
   const unverified: DependencyIssue[] = [];
   for (const resource of resources.values()) {
     const decision = resourceHandlers.package(resource, context);
+    if (decision.action === "missing") missing.push(resource.name);
     if (decision.action === "install") packages[decision.section].push(decision.spec);
     if (decision.action === "issue") {
       const issues = decision.issue.reason === "unverified" ? unverified : conflicts;
       issues.push(decision.issue);
     }
   }
-  return { packages, conflicts, unverified };
+  return { packages, conflicts, unverified, missing };
 }

@@ -225,7 +225,7 @@ export const prepareExecution = Effect.fnUntraced(function* (
     command: scope.kind,
     allowOutside: (yield* ConfigTag).install.allowOutsideProject,
     saveBase: !!flags.saveBase,
-    packageExecution: yield* preparePackages(draft.packages, flags),
+    packageExecution: yield* preparePackages(draft.packages, flags, draft.targets),
     inputs: yield* (yield* ProjectInputs).snapshot,
   } satisfies InstallationPlan & typeof draft;
   const planId = yield* installationPlanId(flags, plan, decisions, scope);

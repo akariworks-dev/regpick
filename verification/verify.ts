@@ -226,6 +226,105 @@ async function packagePlans(): Promise<Model> {
   };
 }
 
+async function projectManifests(): Promise<Model> {
+  const { manifests, replayManifests } = await import("./probes/manifest.js");
+  const plans = probe("manifests", manifests);
+  return {
+    name: "manifest",
+    dependency: "/verification/probes/manifest.ts",
+    original: plans(),
+    actions: [
+      ...["empty", "one", "two"].flatMap((key) => [`start("${key}")`, `offer("${key}")`]),
+      ...["create", "local", "registry", "update", "merge", "retained"].map(
+        (kind) => `select("${kind}")`,
+      ),
+      'remove("alone")',
+      'remove("together")',
+    ],
+    minStates: 57,
+    replay: replayManifests,
+    witnesses: [
+      { before: "empty", incoming: "one", choice: "create", result: "accept" },
+      { before: "one", incoming: "two", choice: "registry", result: "block" },
+      { before: "two", incoming: "one", choice: "update", result: "accept" },
+      { before: "one", incoming: "empty", choice: "update", result: "install" },
+      { before: "empty", incoming: "two", choice: "merge", result: "install" },
+      { before: "one", incoming: "empty", choice: "retained", result: "block" },
+      { choice: "alone", result: "block" },
+    ],
+    controls: {
+      createdManifest: plans((p) => {
+        p.empty.one.create = "install";
+      }),
+      registryResolution: plans((p) => {
+        p.one.two.registry = "accept";
+      }),
+      localResolution: plans((p) => {
+        p.two.one.local = "accept";
+      }),
+      updatedManifest: plans((p) => {
+        p.one.empty.update = "accept";
+      }),
+      mergedDeclarations: plans((p) => {
+        p.two.one.merge = "accept";
+      }),
+      retainedRequirements: plans((p) => {
+        p.one.two.retained = "accept";
+      }),
+      removalKeepsRequirements: plans((p) => {
+        p.one.none.alone = "accept";
+      }),
+      jointRemovalAllowed: plans((p) => {
+        p.one.none.together = "block";
+      }),
+    },
+  };
+}
+
+async function packageManagers(): Promise<Model> {
+  const { managers } = await import("./probes/managers.js");
+  const plans = probe("managers", managers);
+  return {
+    name: "managers",
+    dependency: "/verification/probes/managers.ts",
+    original: plans(),
+    actions: [
+      ...["auto", "existing", "explicit", "offline", "satisfied"].map(
+        (kind) => `configure("${kind}")`,
+      ),
+      ...["yarn", "pnpm", "bun", "binary", "team"].map((kind) => `offer("${kind}")`),
+      ...["root", "nested", "skipped"].map((kind) => `select("${kind}")`),
+    ],
+    minStates: 106,
+    witnesses: [
+      { mode: "auto", marker: "pnpm", placement: "root", result: "pnpm" },
+      { mode: "auto", marker: "yarn", placement: "skipped", result: "npm" },
+      { mode: "explicit", marker: "binary", placement: "root", result: "pnpm" },
+      { mode: "existing", marker: "team", placement: "root", result: "team" },
+    ],
+    controls: {
+      plannedLockfile: plans((p) => {
+        p.auto.yarn.root = "npm";
+      }),
+      otherFilesIgnored: plans((p) => {
+        p.auto.bun.skipped = "bun";
+      }),
+      detectionOrder: plans((p) => {
+        p.existing.team.root = "npm";
+      }),
+      explicitManager: plans((p) => {
+        p.explicit.yarn.root = "yarn";
+      }),
+      offlineDefers: plans((p) => {
+        p.offline.binary.root = "bun";
+      }),
+      declaredNeedsNoCommand: plans((p) => {
+        p.satisfied.pnpm.root = "pnpm";
+      }),
+    },
+  };
+}
+
 async function skippedPaths(): Promise<Model> {
   const { skipped, replaySkipped } = await import("./probes/skipped.js");
   const plans = probe("skipped", skipped);
@@ -441,6 +540,8 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["write-session", writeSession],
   ["ownership", ownership],
   ["packages", packagePlans],
+  ["manifest", projectManifests],
+  ["managers", packageManagers],
   ["skipped", skippedPaths],
   ["review", reviewChoices],
   ["portable", portableBases],

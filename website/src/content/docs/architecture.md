@@ -451,6 +451,11 @@ with adding them one at a time. It checks the proposed version range,
 whether the package is needed at runtime and which requirements survive
 removal. Run `npm run verify:formal -- packages` to check just this model.
 
+Run `npm run verify:formal -- manifest managers` to check a registry that
+supplies `package.json` or a package manager lockfile. These models follow
+the user's file choices through dependency checks and manager selection.
+They also cover a manifest needed by a component left in the project.
+
 Run `npm run verify:formal -- skipped review` to check how file decisions
 affect later operations. One model follows a skipped path across registry
 revisions, local deletion and removal. The other follows two components
@@ -783,7 +788,16 @@ each component requests. An update requests installation only for packages
 added since the last recorded version. Validation covers all packages required
 by the changed components and their transitive registry dependencies. For each
 of these names the planner collects constraints from the entire proposed lockfile.
-It compares them with the declarations in `package.json`. Runtime requirements
+It compares them with the effective declarations in the project's root
+`package.json`. If a registry writes that file, Regpick uses the bytes from
+the file plan after transforms, conflict resolution and any three-way merge.
+It still checks the original project inputs before executing the plan.
+A change to a declaration also triggers a check of retained components that
+require it. A plan cannot silently drop a declaration they still need or
+schedule an extra installation on their behalf. The same check applies
+when removing a component would delete the manifest.
+
+Runtime requirements
 take priority over development ones. If the project lists a package under
 both `dependencies` and `optionalDependencies`, the optional entry overrides
 the regular entry regardless of key order. The `doctor` command uses the
@@ -796,6 +810,12 @@ and preserves prerelease restrictions. For example, `1 || 2`, `2 || 3` and
 stops planning before the journal or package commands. A compatible declaration
 needs no installation. Manager-specific sources that cannot be compared are
 reported separately.
+
+Automatic package manager detection sees files that will exist when the
+commands run. The detector's `existsSync` helper checks the working tree
+and the planned file writes. Regpick records the actual filesystem answers
+for approval. Removing a component from the plan removes its proposed
+files from detection. An explicit manager still bypasses detection.
 
 ## Installing and updating components
 

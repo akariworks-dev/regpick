@@ -92,12 +92,12 @@ publication. A change to the CLI or SDK in the same push triggers release.
 npm run verify:formal
 npm run verify:formal -- transaction
 npm run verify:formal -- write-session ownership
-npm run verify:formal -- packages
+npm run verify:formal -- packages manifest managers
 npm run verify:formal -- skipped review
 npm run verify:formal -- portable publication merge
 ```
 
-The nine models in `verification/models` explore separate finite state graphs.
+The eleven models in `verification/models` explore separate finite state graphs.
 
 - **Transaction.** One installation replaces two files, creates two more and can
   request dependencies. The model imports `src/domain/transaction.ts` and
@@ -161,6 +161,15 @@ The nine models in `verification/models` explore separate finite state graphs.
   unchanged `package.json`. Adding whitespace to the manifest must
   invalidate an approved addition. These offline projects never run
   a package manager.
+- **Project manifests.** The runner replays 44 decisions through the
+  Project API. It checks which root `package.json` supplies the declarations
+  after creation, conflict resolution, update or merge. A second owner
+  can still need a declaration when the first changes or removes the file.
+- **Package managers.** A second component supplies a lockfile at the
+  project root, in a subdirectory or in a component the user skips. The
+  runner inspects 75 plans covering the built-in detectors, a custom
+  detector, an explicit manager, offline mode and an already satisfied
+  dependency. It never runs the generated commands.
 - **Skipped files.** A partial installation leaves one local file untracked.
   The registry can omit the path for a revision and offer it again. The
   user can delete the local file. The model checks the next `add` or

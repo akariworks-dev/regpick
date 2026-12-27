@@ -15,6 +15,7 @@ import { planFileRemoval } from "@/engine/resourcePlan.js";
 import { ProjectInputs } from "@/adapters/fs/snapshot.js";
 import { ProjectReader } from "@/adapters/fs/port.js";
 import { readProjectState } from "@/adapters/lockfile/reader.js";
+import { checkManifestRemoval } from "./dependencies.js";
 import { documentView } from "./documents.js";
 import { checkOwnership, prepareResources } from "./resources.js";
 
@@ -121,6 +122,7 @@ export const planRemoval = ({ flags }: RemoveIntent, sources: Record<string, str
     const { changedOwners: selected } = proposal;
     const targets = documentTargets(documents);
     const inspection = yield* inspectRemoval(flags.cwd, selected, targets, resources.files);
+    yield* checkManifestRemoval(flags.cwd, resources.packages, inspection.deletions);
     return {
       cwd: flags.cwd,
       next,

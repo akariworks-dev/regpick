@@ -151,7 +151,7 @@ describe("installation steps", () => {
     const request = planComponent("registry.json", item, undefined, [], [], "add", false);
     const result = await Effect.runPromise(
       Effect.gen(function* () {
-        const execution = yield* preparePackages(request.packages, { cwd });
+        const execution = yield* preparePackages(request.packages, { cwd }, []);
         const allowed = yield* approveDependencies(request.packages, { cwd }, execution);
         return { allowed, commands: execution.commands };
       }).pipe(

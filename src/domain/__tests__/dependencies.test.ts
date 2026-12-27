@@ -217,3 +217,25 @@ it("recognizes standalone sources saved under their actual package names", () =>
     planDependencies([{ name: "card", dependencies: different }], declared).packages.dependencies,
   ).toEqual(different);
 });
+
+it("checks only revised declarations of retained owners, including renamed file sources", () => {
+  const component = {
+    name: "card",
+    dependencies: ["unchanged@1", "revised@1", "file:./ui", "file:./icons", "absent"],
+  };
+  const previous = new Map([
+    ["unchanged", "2"],
+    ["revised", "1"],
+    ["ui", "file:ui"],
+    ["icons", "file:icons"],
+  ]);
+  const next = new Map([
+    ["unchanged", "2"],
+    ["revised", "2"],
+    ["renamed", "file:./ui"],
+  ]);
+  const result = planDependencies([component], next, { previous, check: [], install: [] });
+  expect(result.conflicts.map((c) => c.package)).toEqual(["revised"]);
+  expect(result.missing).toEqual(["file:./icons"]);
+  expect(result.packages).toEqual({ dependencies: [], devDependencies: [] });
+});
