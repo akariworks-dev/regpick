@@ -23,6 +23,7 @@ No startup files are modified. Regenerate saved scripts after upgrading.`,
   regpick review projects.json --candidate release.json --check --format json
 Use a JSON array with project, owner, optional profile and either cwd plus registry
 or artifact. Resolve cwd and artifact from the roster directory.
+Use a distinct CI file for each project and list each checkout and registry pair once.
   [{"project":"Store","owner":"Web","cwd":"apps/store","registry":"@ui"}]
 Local checks run trusted config, plugins and TypeScript. No updates are applied.
 With --check, blocked or incomplete reports exit 2. Invalid inputs exit 1.`,

@@ -1,6 +1,6 @@
 // Pipe the update result to stdin and pass a local doctor result with --doctor.
 // Only share the validated summary. Never upload either CLI result.
-import { readFile } from "node:fs/promises";
+import { open, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { reviewTable, summarizeCandidate, summarizeProject } from "regpick/review";
@@ -35,11 +35,37 @@ if (
   throw new Error("Use --max-rows with a positive integer for readiness Markdown.");
 const api = readiness ? await import("regpick/review") : undefined;
 
+// Keep this single-file example dependency-free beyond regpick. In valid
+// JSON each colon outside a string introduces one object member. A repeated
+// key (even an escaped one) loses at least one member on a round trip.
+function members(text) {
+  let count = 0,
+    quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\\") i++;
+    else if (text[i] === '"') quoted = !quoted;
+    else if (!quoted && text[i] === ":") count++;
+  }
+  return count;
+}
+function parse(bytes) {
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const value = JSON.parse(text);
+  if (members(text) !== members(JSON.stringify(value))) throw new Error("Duplicate JSON key.");
+  return value;
+}
+
 async function aggregate(rosterFile) {
-  const roster = JSON.parse(await readFile(rosterFile, "utf8"));
+  let roster;
+  try {
+    roster = parse(await readFile(rosterFile));
+  } catch {
+    throw new Error("Expected a readable roster with unique JSON keys.");
+  }
   if (!Array.isArray(roster) || !roster.length)
     throw new Error("Provide an array of expected projects.");
   const paths = new Set();
+  const files = new Set();
   const projects = [];
   // Bound open files even for a large roster. Preserve the trusted input order.
   for (let start = 0; start < roster.length; start += 32) {
@@ -53,15 +79,23 @@ async function aggregate(rosterFile) {
         )
           throw new Error("Expected project, owner and artifact for each project.");
         const file = path.resolve(path.dirname(rosterFile), artifact);
-        if (readiness && paths.has(file))
-          throw new Error("Provide a distinct artifact for each project.");
-        paths.add(file);
-        let summary;
+        let handle, id, summary;
         try {
-          summary = JSON.parse(await readFile(file, "utf8"));
+          if ((await stat(file)).isFile()) {
+            handle = await open(file, "r");
+            const info = await handle.stat({ bigint: true });
+            if (info.ino !== 0n) id = String(info.dev) + "/" + info.ino;
+            summary = parse(await handle.readFile());
+          }
         } catch {
           // Retain a row for each unavailable or malformed response.
+        } finally {
+          await handle?.close();
         }
+        if (paths.has(file) || (id && files.has(id)))
+          throw new Error("Provide a distinct artifact for each project.");
+        paths.add(file);
+        if (id) files.add(id);
         return { project, owner, ...(readiness && { profile }), summary };
       }),
     );
@@ -71,18 +105,17 @@ async function aggregate(rosterFile) {
 }
 
 async function fromCli() {
-  let input = "";
-  process.stdin.setEncoding("utf8");
-  for await (const chunk of process.stdin) input += chunk;
+  const input = [];
+  for await (const chunk of process.stdin) input.push(chunk);
   let result;
   try {
-    result = JSON.parse(input);
+    result = parse(Buffer.concat(input));
   } catch {
     /* A missing or malformed response is unassessed. */
   }
   let doctor;
   try {
-    if (values.doctor) doctor = JSON.parse(await readFile(values.doctor, "utf8"));
+    if (values.doctor) doctor = parse(await readFile(values.doctor));
   } catch {
     // Still show upstream changes when the local check failed to produce JSON.
   }

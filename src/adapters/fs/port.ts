@@ -20,6 +20,9 @@ export class ProjectReader extends Context.Service<
       FileSystemError
     >;
     readFile(path: string): Effect.Effect<string | Uint8Array, FileSystemError>;
+    readIdentifiedFile(
+      path: string,
+    ): Effect.Effect<{ dev: bigint; ino: bigint; bytes: Uint8Array }, FileSystemError>;
     stat(
       path: string,
     ): Effect.Effect<{ isDirectory(): boolean; isFile(): boolean }, FileSystemError>;

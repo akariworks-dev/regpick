@@ -1,5 +1,5 @@
 import { execa } from "execa";
-import { mkdir } from "node:fs/promises";
+import { link, mkdir, symlink } from "node:fs/promises";
 import { useProject } from "../helpers/project.js";
 import { command } from "../helpers/command.js";
 import path from "node:path";
@@ -109,6 +109,123 @@ it("rejects an empty candidate even for artifact-only reviews", async () => {
   expect(result.exitCode).toBe(1);
   expect(result.stdout).toBe("");
   expect(result.stderr).toMatch(/RegistryError.*no registry items/);
+});
+
+it("rejects reused reports before loading a checkout, but accepts independent identical files", async () => {
+  const first = { project: "One", owner: "Team", artifact: "private.json" };
+  await write("ci/private.json", "{}");
+  await link(file("ci/private.json"), file("ci/alias.json"));
+  await mkdir(file("shop"));
+  await write(
+    "shop/regpick.config.mjs",
+    'import {writeFileSync} from "node:fs"; writeFileSync(new URL("./ran", import.meta.url), "yes"); export default {}',
+  );
+  for (const artifact of ["private.json", "./unused/../private.json", "alias.json"]) {
+    await roster([app, first, { ...missing, artifact }]);
+    await expect(project.command(...args)).rejects.toMatchObject({
+      _tag: "ValidationError",
+      message: expect.stringMatching(/Duplicate artifact at row 3/),
+    });
+  }
+  await expect(read("shop/ran")).rejects.toMatchObject({ code: "ENOENT" });
+  await write("ci/second.json", "{}");
+  await roster([first, { ...missing, artifact: "second.json" }]);
+  const result = await review("--format", "json", "--check");
+  expect(result.exitCode).toBe(2);
+  expect(JSON.parse(result.stdout)).toMatchObject({ total: 2, incomplete: 2 });
+  expect(result.stderr).not.toMatch(/private\.json|second\.json/);
+});
+
+it("checks a physical checkout and registry pair only once across profiles", async () => {
+  await mkdir(file("shop"));
+  await symlink(file("shop"), file("alias"), process.platform === "win32" ? "junction" : "dir");
+  const duplicate = { ...app, project: "Other", profile: "alt", cwd: "../alias" };
+  await roster([app, duplicate]);
+  const invalid = await review("--check");
+  expect(invalid.exitCode).toBe(1);
+  expect(invalid.stderr).toMatch(/Duplicate checkout and registry at row 2/);
+  expect(invalid.stderr).not.toMatch(/alias|catalog\.json/);
+  await roster([app, { ...duplicate, registry: "second.json" }]);
+  const distinct = await review("--check", "--format", "json");
+  expect(distinct.exitCode).toBe(2);
+  expect(JSON.parse(distinct.stdout).total).toBe(2);
+});
+
+it("rejects two registry selectors that resolve to the same installed source", async () => {
+  await mkdir(file("shop"));
+  await write("shop/catalog.json", release);
+  await write("shop/regpick.config.json", {
+    registry: { sources: { ui: "./catalog.json", theme: "catalog.json" } },
+  });
+  await command(file("shop"), "add", "catalog.json", "private-card", "--offline", "--yes");
+  for (const registry of ["./catalog.json", "theme", file("shop/catalog.json")]) {
+    await roster([
+      { ...app, registry: "ui" },
+      { ...app, project: "Other", registry },
+    ]);
+    const result = await review("--check", "--format", "json");
+    expect(result.exitCode, result.stderr).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toMatch(/Duplicate checkout and registry at row 2/);
+    expect(result.stderr).not.toMatch(/theme|catalog\.json|private/);
+  }
+});
+
+it("keeps two shadcn namespaces in one checkout separate", async () => {
+  await write("components.json", {
+    aliases: { components: "@/components", utils: "@/lib/utils" },
+    registries: { "@team": "team-{name}.json", "@ui": "ui-{name}.json" },
+  });
+  await write("tsconfig.json", { compilerOptions: { paths: { "@/*": ["src/*"] } } });
+  const items = ["card", "badge"].map((name) => ({
+    name,
+    type: "registry:ui",
+    files: [{ path: name + ".tsx", type: "registry:ui", content: "export const size = 14" }],
+  }));
+  await write("team-card.json", items[0]);
+  await write("ui-badge.json", items[1]);
+  await write("release.json", { items });
+  await project.command("add", "@team/card", "--offline", "--yes");
+  await project.command("add", "@ui/badge", "--offline", "--yes");
+  await roster(
+    ["@team", "@ui"].map((registry) => ({ ...app, project: registry, cwd: "..", registry })),
+  );
+  const result = await review("--format", "json");
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    total: 2,
+    rows: [
+      { status: "current", doctor: "ok" },
+      { status: "current", doctor: "ok" },
+    ],
+  });
+});
+
+it("rejects duplicate keys at each input boundary, including escaped spellings", async () => {
+  const repeated = (text: string, key: string, extra: string) =>
+    text.replace(
+      JSON.stringify(key) + ":",
+      JSON.stringify(key) + ":" + extra + "," + JSON.stringify(key) + ":",
+    );
+  await write(
+    "ci/projects.json",
+    repeated(JSON.stringify([missing]), "artifact", '"private.json"'),
+  );
+  await expect(project.command(...args)).rejects.toMatchObject({ _tag: "ValidationError" });
+  await roster([missing]);
+  await write("release.json", repeated(release, "content", '"private"'));
+  await expect(project.command(...args)).rejects.toMatchObject({ _tag: "RegistryError" });
+  await write("release.json", "\uFEFF" + release);
+  await write("ci/projects.json", "\uFEFF" + JSON.stringify([missing]));
+  await write("ci/absent.json", '{"outer":{"status":"private","sta\\u0074us":"ok"}}');
+  const result = await review("--check", "--format", "json");
+  expect(result.exitCode).toBe(2);
+  expect(result.stderr).toMatch(/Review row 1: Invalid JSON/);
+  expect(result.stderr + result.stdout).not.toMatch(/private|absent\.json/);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    candidate: computeHash("\uFEFF" + release),
+    incomplete: 1,
+  });
 });
 
 it("explains local preview failures while keeping checkout details out of the report", async () => {

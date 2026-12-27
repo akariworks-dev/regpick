@@ -81,6 +81,13 @@ results to the same exporter even when the CLI exits 1. Send only the v4
 summary to the collector. The comparison hashes can reveal equality across
 projects. Keep them within your organization.
 
+The exporter compares the available component names, registry sources,
+installed versions and tracked paths before it removes those details.
+An update can introduce dependencies or select only part of a project.
+If a healthy inspection disagrees with the preview, rerun both on the
+same checkout. A compiler result that combines `no_changes` with diagnostics
+also needs a fresh check.
+
 At the collector, load each summary from its own trusted job. Supply the
 complete roster and the SHA-256 of the original candidate bytes from the
 release producer. A missing job must keep its place in the roster. A map
@@ -139,8 +146,11 @@ node examples/ci/review.mjs --readiness --candidate-id "$CANDIDATE_ID" \
 Upload only `store.json` internally, including when the check exits 1.
 At the collector, use a trusted [roster](projects.json) with distinct artifact
 paths relative to the roster file and an optional `profile` per application.
-Keep each project's artifact separate. Missing or malformed files retain
-their row. The collector reads at most 32 files at a time.
+Keep each project's artifact separate. Two different filenames can point
+to one file through a link. The collector rejects that roster. Independent
+files may have identical contents. Use unique JSON keys throughout. Missing
+or malformed files retain their row. The collector reads at most 32 files
+at a time.
 
 ```bash
 node examples/ci/review.mjs --readiness --candidate-id "$CANDIDATE_ID" \

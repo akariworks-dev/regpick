@@ -535,6 +535,116 @@ async function mergeLines(): Promise<Model> {
   };
 }
 
+async function reviewRoster(): Promise<Model> {
+  const { roster } = await import("./probes/roster.js");
+  const results = probe("roster", roster);
+  return {
+    name: "roster",
+    dependency: "/verification/probes/roster.ts",
+    original: results(),
+    actions: [
+      ...Object.keys(roster).map((mode) => `list("${mode}")`),
+      ...Object.keys(roster.independent).map((report) => `supply("${report}")`),
+      "checkRoster",
+    ],
+    minStates: 49,
+    witnesses: [
+      { source: "independent", report: "current", result: "current" },
+      { source: "relative", result: "invalid" },
+      { source: "linked", result: "invalid" },
+      { source: "configured", result: "invalid" },
+      { source: "during", report: "failed", result: "blocked" },
+      { source: "during", report: "missing", result: "incomplete" },
+      { source: "independent", report: "doctor", result: "incomplete" },
+      { source: "independent", report: "failed", result: "blocked" },
+    ],
+    controls: {
+      independentJobs: results((r) => {
+        r.independent.current = "invalid";
+      }),
+      distinctPaths: results((r) => {
+        r.relative.current = "current";
+      }),
+      distinctFiles: results((r) => {
+        r.linked.current = "current";
+      }),
+      distinctCheckouts: results((r) => {
+        r.configured.current = "accepted";
+      }),
+      unambiguousInputs: results((r) => {
+        r.roster.current = "current";
+      }),
+      missingOrWrong: results((r) => {
+        r.independent.wrong = "current";
+      }),
+      failedBlocks: results((r) => {
+        r.independent.failed = "current";
+      }),
+      beforeCheckout: results((r) => {
+        r.during.failed = "current";
+      }),
+      unambiguousResult: results((r) => {
+        r.independent.doctor = "current";
+      }),
+    },
+  };
+}
+
+async function localReadiness(): Promise<Model> {
+  const { readiness } = await import("./probes/readiness.js");
+  const results = probe("readiness", readiness);
+  return {
+    name: "readiness",
+    dependency: "/verification/probes/readiness.ts",
+    original: results(),
+    actions: [
+      ...Object.keys(readiness).map((plan) => `preview("${plan}")`),
+      ...Object.keys(readiness.current).map((doctor) => `inspect("${doctor}")`),
+      "collect",
+    ],
+    minStates: 158,
+    witnesses: [
+      { plan: "none", health: "same" },
+      { plan: "upgrade", health: "none" },
+      { plan: "current", health: "same", decision: "current" },
+      { plan: "introduce", health: "subset", decision: "ready" },
+      { plan: "merge", health: "edited", decision: "ready" },
+      { plan: "merge", health: "same", decision: "incomplete" },
+      { plan: "upgrade", health: "version", decision: "incomplete" },
+      { plan: "conflict", health: "missing", decision: "blocked" },
+    ],
+    controls: {
+      explicitFailure: results((r) => {
+        r.conflict.missing = "incomplete";
+      }),
+      compatibleResults: results((r) => {
+        r.introduce.subset = "incomplete";
+      }),
+      sameComponent: results((r) => {
+        r.current.source = "current";
+      }),
+      installedVersion: results((r) => {
+        r.upgrade.version = "ready";
+      }),
+      distinctOwners: results((r) => {
+        r.upgrade.path = "ready";
+      }),
+      inspectionRequired: results((r) => {
+        r.introduce.missing = "ready";
+      }),
+      compilerEvidence: results((r) => {
+        r.diagnostics.same = "current";
+      }),
+      mergeEvidence: results((r) => {
+        r.overlap.same = "ready";
+      }),
+      localEditRequired: results((r) => {
+        r.merge.same = "ready";
+      }),
+    },
+  };
+}
+
 const models = new Map<string, () => Model | Promise<Model>>([
   ["transaction", transaction],
   ["write-session", writeSession],
@@ -547,6 +657,8 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["portable", portableBases],
   ["publication", publicationChecks],
   ["merge", mergeLines],
+  ["roster", reviewRoster],
+  ["readiness", localReadiness],
 ]);
 const names = process.argv.slice(2);
 for (const name of names.length ? names : models.keys()) {

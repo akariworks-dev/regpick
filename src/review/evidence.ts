@@ -8,7 +8,7 @@ import {
   checkSummaryInvariants,
   compared,
 } from "./artifacts.js";
-import { readUpdate, readDoctor, candidateFrom } from "./summary.js";
+import { readUpdate, readDoctor, candidateFrom, consistentCompiler } from "./summary.js";
 
 // Keep candidate identity, compiler results and plugin revisions in one
 // artifact. A legacy collector must never certify a subset of those checks.
@@ -69,7 +69,7 @@ function baseStatus(input: InspectionResult | undefined): ReadinessSummary["base
 
 function compilerStatus(input: typeof update.Type): ReadinessSummary["typecheck"] {
   const result = input.typecheck;
-  if (!result) return "not_checked";
+  if (!result || !consistentCompiler(input)) return "not_checked";
   if (result.status !== "passed") return result.status;
   const paths = new Set<string>();
   for (const component of input.components) {
@@ -95,7 +95,7 @@ function compilerStatus(input: typeof update.Type): ReadinessSummary["typecheck"
 /** Run locally with a candidate preview (--explain --typecheck) and doctor --bases. */
 export function summarizeReadiness(preview: unknown, doctor: unknown): ReadinessSummary {
   const evidence = readUpdate(preview, "separate");
-  const health = readDoctor(doctor);
+  const health = readDoctor(doctor, evidence.plan);
   return {
     version: 4,
     candidate: candidateFrom(evidence, health.summary),

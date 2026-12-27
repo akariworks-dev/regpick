@@ -508,6 +508,17 @@ and verify the origin of each file. The candidate hash identifies the release.
 It does not authenticate the reporting job. An optional `profile` groups applications
 that should share plugin and dependency revisions.
 
+List each checkout and installed registry together only once, including
+aliases in project configuration. Separate shadcn namespaces may share a
+checkout. Give every CI job its own file. Reusing the same file through a
+second path or hard link makes the roster invalid. Two independent jobs may
+produce identical summaries. Regpick reads the CI files before running
+any checkout's configuration, regardless of roster order.
+
+Use unique JSON keys at every level. Duplicate keys invalidate a roster or
+candidate. A missing, malformed or ambiguous summary keeps its row and
+counts as incomplete.
+
 The Markdown table shows the next step for each project. Use `--max-rows 10`
 to show problems first when the table is truncated. `--format json` returns the
 full `ReadinessEvaluation` from `regpick/review`. With `--check`, a blocked or
@@ -523,6 +534,14 @@ Import `summarizeReadiness` and `evaluateReadiness` from
 and check the same checkout with `doctor --bases`. Share the version 4 summary
 with the collector. Keep full diagnostics, Git commits, plugin names and
 source paths in the consumer.
+
+Before redaction, Regpick compares component names, registry sources,
+versions and tracked paths that appear in both results. The installed
+version must agree with `currentVersion`. For a merge or sync, `doctor`
+must report the local edit to that file.
+A preview can select a subset of the checkout or add new dependencies.
+If the results disagree, rerun both commands in the same checkout.
+Matching metadata cannot establish which job produced the results.
 
 The collector distinguishes current applications, proposed updates ready
 for review, blocked applications and incomplete checks. It compares plugin
