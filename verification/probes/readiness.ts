@@ -18,7 +18,7 @@ const change = (name: string, currentVersion: string | null, action: string, iss
   availableVersion: "2",
   files: {
     created: Number(action === "create"),
-    modified: Number(action === "replace"),
+    modified: Number(action === "replace" || action === "merge"),
     conflicts: Number(action === "conflict"),
     details: [{ path: name + ".ts", action, ...(issue && { mergeIssue: issue }) }],
   },
@@ -50,11 +50,18 @@ const upgrade = {
 const plans = {
   current,
   upgrade,
+  merge: { ...upgrade, components: [change("card", "1", "merge")] },
   introduce: {
     ...upgrade,
     scope: { components: 2, registries: 1 },
-    provenance: [origin("card", false), origin("new", true)],
-    components: [change("new", null, "create")],
+    provenance: [origin("new", true), origin("card", true)],
+    components: [
+      change("new", null, "create"),
+      {
+        ...change("card", "2", "preserve"),
+        registryDependencies: { current: [], planned: ["new"] },
+      },
+    ],
   },
   diagnostics: {
     ...current,
@@ -113,6 +120,7 @@ for (const [kind, preview] of Object.entries(plans)) {
   const card = installed(before);
   const observations = {
     same: doctor(card),
+    edited: doctor({ ...card, files: [{ path: "card.ts", status: "modified" }] }),
     subset: doctor(installed("1", "other"), card),
     name: doctor(installed(before, "other")),
     source: doctor({ ...card, source: "another.json" }),

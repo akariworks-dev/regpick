@@ -568,6 +568,43 @@ it("never reuses a previous decision after input edits", () => {
   expect(summarizeReadiness(plan, doctor).candidate.conflicts).toBe(1);
 });
 
+it("requires the inspected local edit for a merge or sync", () => {
+  const clean = structuredClone(doctor);
+  clean.components[0].files[0].status = "clean";
+  expect(report(summarizeReadiness(preview(), clean)).ready).toBe(1);
+  for (const action of ["merge", "sync"]) {
+    const plan = preview(action);
+    if (action === "sync") {
+      const files = plan.components[0].files;
+      files.created = 1;
+      files.modified = 0;
+      files.details.push({ path: "new.ts", action: "create", diff: "" });
+    }
+    expect(report(summarizeReadiness(plan, doctor)).ready).toBe(1);
+    expect(report(summarizeReadiness(plan, clean))).toMatchObject({
+      incomplete: 1,
+      rows: [{ blockers: ["doctor", "bases"] }],
+    });
+    expect(summarizeCandidate(plan, clean).doctor.status).toBe("not_checked");
+  }
+});
+
+it("does not accept an unrelated original for a new file action", () => {
+  for (const action of ["merge", "sync", "preserve", "untrack"]) {
+    const plan = preview();
+    const files = plan.components[0].files;
+    files.details.push({ path: "untracked.ts", action, diff: "" });
+    if (action === "merge") {
+      files.modified++;
+      plan.typecheck.checkedFiles++;
+    }
+    expect(report(summarizeReadiness(plan, doctor)).incomplete).toBe(1);
+  }
+  const create = preview("create");
+  Object.assign(create.components[0].files, { created: 1, modified: 0 });
+  expect(report(summarizeReadiness(create, doctor)).incomplete).toBe(1);
+});
+
 it("does not accept duplicate TypeScript write paths as coverage for distinct files", () => {
   const plan = preview();
   const files = plan.components[0].files;
@@ -621,9 +658,21 @@ it("counts writes and unresolved files independently of the compiler outcome in 
     }),
   );
   Object.assign(files, { created: 1, modified: 2, conflicts: 1, details });
+  const local = structuredClone(doctor);
+  const record = local.components[0];
+  const tracked = details.filter((f) => f.action !== "create");
+  record.files = tracked.map(({ path }) => ({ path, status: "modified" }));
+  record.mergeBases.files = tracked.map(({ path }) => ({
+    path,
+    status: "verified",
+    head: "matches",
+  }));
+  record.mergeBases.total = record.mergeBases.verified = tracked.length;
+  for (const key of ["total", "verified", "portable", "committed"] as const)
+    local.mergeBases[key] = tracked.length;
   const update = { ...plan, typecheck: { status: "incomplete", reason: "private-diagnostic" } };
-  expect(summarizeCandidate(update, doctor).outcome).toBe("not_checked");
-  const evidence = summarizeReadiness(update, doctor);
+  expect(summarizeCandidate(update, local).outcome).toBe("not_checked");
+  const evidence = summarizeReadiness(update, local);
   expect(evidence.candidate).toMatchObject({
     outcome: "missing_base",
     writes: 3,

@@ -602,12 +602,14 @@ async function localReadiness(): Promise<Model> {
       ...Object.keys(readiness.current).map((doctor) => `inspect("${doctor}")`),
       "collect",
     ],
-    minStates: 124,
+    minStates: 158,
     witnesses: [
       { plan: "none", health: "same" },
       { plan: "upgrade", health: "none" },
       { plan: "current", health: "same", decision: "current" },
       { plan: "introduce", health: "subset", decision: "ready" },
+      { plan: "merge", health: "edited", decision: "ready" },
+      { plan: "merge", health: "same", decision: "incomplete" },
       { plan: "upgrade", health: "version", decision: "incomplete" },
       { plan: "conflict", health: "missing", decision: "blocked" },
     ],
@@ -635,6 +637,9 @@ async function localReadiness(): Promise<Model> {
       }),
       mergeEvidence: results((r) => {
         r.overlap.same = "ready";
+      }),
+      localEditRequired: results((r) => {
+        r.merge.same = "ready";
       }),
     },
   };

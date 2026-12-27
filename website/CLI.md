@@ -535,9 +535,10 @@ and check the same checkout with `doctor --bases`. Share the version 4 summary
 with the collector. Keep full diagnostics, Git commits, plugin names and
 source paths in the consumer.
 
-Before redaction, Regpick compares the installed names, sources, available
-version information and tracked paths in the two results. For an update,
-the installed version must agree with the preview's `currentVersion`.
+Before redaction, Regpick compares component names, registry sources,
+versions and tracked paths that appear in both results. The installed
+version must agree with `currentVersion`. For a merge or sync, `doctor`
+must report the local edit to that file.
 A preview can select a subset of the checkout or add new dependencies.
 If the results disagree, rerun both commands in the same checkout.
 Matching metadata cannot establish which job produced the results.

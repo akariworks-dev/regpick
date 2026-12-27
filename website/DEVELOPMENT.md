@@ -213,9 +213,10 @@ The thirteen models in `verification/models` explore separate finite state graph
   A local configuration that writes a fresh report must leave the collector's
   original observation of a missing or failed job intact.
 - **Readiness evidence.** The preview and inspection can arrive in either
-  order. The model combines six previews with nine inspection outcomes using
+  order. The model combines seven previews with ten inspection outcomes using
   the public review API. It covers a new dependency, a partial selection,
-  mismatched projects and contradictory compiler and merge results. An
+  mismatched projects and contradictory compiler and merge results. A merge
+  requires evidence of a local edit to the file in question. An
   explicit failure must still block review when another check is missing.
 
 These checks cover the listed inputs and transition boundaries. Filesystem

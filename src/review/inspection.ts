@@ -29,7 +29,7 @@ function possibleAlias(source: string, other: string) {
 export function matchesInspection(inspection: InspectionResult, plan?: typeof update.Type) {
   const installed = new Map<string, Installed>();
   const byName = new Map<string, Installed | undefined>();
-  const paths = new Set<string>();
+  const paths = new Map<string, { owner: Installed; modified: boolean }>();
   for (const component of inspection.components) {
     if (!component.source || !component.name) return false;
     const key = identity(component.source, component.name);
@@ -45,7 +45,7 @@ export function matchesInspection(inspection: InspectionResult, plan?: typeof up
         paths.has(file.path)
       )
         return false;
-      paths.add(file.path);
+      paths.set(file.path, { owner: component, modified: file.status === "modified" });
     }
   }
   if (!plan) return true;
@@ -66,12 +66,21 @@ export function matchesInspection(inspection: InspectionResult, plan?: typeof up
   for (const change of plan.components) {
     const previous = lookup(change.source, change.name);
     if ((previous?.version ?? null) !== change.currentVersion) return false;
-    if (!previous) continue;
+    const details = new Set<string>();
+    for (const { path, action } of change.files.details) {
+      if (!path || details.has(path)) return false;
+      details.add(path);
+      const file = paths.get(path);
+      if (file && (file.owner !== previous || action === "create")) return false;
+      // A merge or sync consumes a local edit relative to a tracked original.
+      // The same version in a clean checkout cannot supply that evidence.
+      if ((action === "merge" || action === "sync") && !file?.modified) return false;
+      if ((action === "preserve" || action === "untrack") && !file) return false;
+    }
     // Removed paths still appear in the preview as untrack actions.
-    const details = new Set(change.files.details.map((file) => file.path));
     if (
       !plan.skipped.length &&
-      previous.files.some((f) => f.status !== "skipped" && !details.has(f.path))
+      previous?.files.some((f) => f.status !== "skipped" && !details.has(f.path))
     )
       return false;
   }

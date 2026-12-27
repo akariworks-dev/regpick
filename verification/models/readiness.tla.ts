@@ -1,8 +1,9 @@
 import { readiness } from "../probes/readiness.js";
 
-type Plan = "current" | "upgrade" | "introduce" | "diagnostics" | "overlap" | "conflict";
+type Plan = "current" | "upgrade" | "merge" | "introduce" | "diagnostics" | "overlap" | "conflict";
 type Doctor =
   | "same"
+  | "edited"
   | "subset"
   | "name"
   | "source"
@@ -29,7 +30,7 @@ export function collect() {
 }
 
 const blocked = () => plan === "conflict" || health === "failed";
-const consistent = () => health === "same" || health === "subset";
+const consistent = () => health === "same" || health === "subset" || health === "edited";
 export const explicitFailure = () => decision === "pending" || !blocked() || decision === "blocked";
 export const compatibleResults = () =>
   decision === "pending" ||
@@ -54,3 +55,8 @@ export const compilerEvidence = () =>
   decision === "pending" || !consistent() || plan !== "diagnostics" || decision === "incomplete";
 export const mergeEvidence = () =>
   decision === "pending" || !consistent() || plan !== "overlap" || decision === "incomplete";
+export const localEditRequired = () =>
+  decision === "pending" ||
+  !consistent() ||
+  plan !== "merge" ||
+  decision === (health === "edited" ? "ready" : "incomplete");
