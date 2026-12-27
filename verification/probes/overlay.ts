@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdir, readdir, symlink } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { mkdir, readdir, readFile, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import ts from "typescript";
 import { createRegpick } from "../../src/config.js";
@@ -9,10 +10,31 @@ const paths = ["real", "linked", "other"] as const;
 const changes = ["break", "repair", "create", "root"] as const;
 type Change = (typeof changes)[number];
 const registry = "registry.json";
+// Test-only opt-in. Reuse the same model, witnesses and negative controls
+// against the native compiler, outside the TypeScript 6 development tree.
+const native = process.env.REGPICK_TEST_TYPESCRIPT_7;
+const compiler = resolve(native || "node_modules/typescript");
+if (native) {
+  const pkg = JSON.parse(await readFile(join(compiler, "package.json"), "utf8"));
+  assert.equal(pkg.name, "typescript");
+  assert.equal(pkg.version, "7.0.2");
+  console.log("Checking the overlay with TypeScript " + pkg.version);
+}
 
 // Compile from the actual tsconfig after applying. Do not reuse the preview's
 // compiler host, proposed roots or directory listing.
 function compile(cwd: string) {
+  if (native) {
+    const result = spawnSync(
+      process.execPath,
+      [join(compiler, "bin/tsc"), "--noEmit", "--noCheck", "false", "--pretty", "false"],
+      { cwd, encoding: "utf8", timeout: 30000 },
+    );
+    assert.ifError(result.error);
+    const codes = [...result.stdout.matchAll(/error TS(\d+):/g)].map((m) => Number(m[1]));
+    assert.equal(result.status, codes.length ? 1 : 0, result.stderr || result.stdout);
+    return codes;
+  }
   const config = ts.getParsedCommandLineOfConfigFile(
     join(cwd, "tsconfig.json"),
     { noEmit: true },
@@ -33,11 +55,7 @@ async function observe(destination: string, consumer: string, change: Change) {
   const label = [destination, consumer, change].join(" ");
   return withProject(label, async ({ cwd, project, commit, write, read }) => {
     await mkdir(join(cwd, "node_modules"));
-    await symlink(
-      resolve("node_modules/typescript"),
-      join(cwd, "node_modules/typescript"),
-      "junction",
-    );
+    await symlink(compiler, join(cwd, "node_modules/typescript"), "junction");
     const location = (name: string) => (name === "real" ? "src/real" : name);
     await mkdir(join(cwd, "src/real"), { recursive: true });
     for (const dir of paths.slice(1))
@@ -53,6 +71,7 @@ async function observe(destination: string, consumer: string, change: Change) {
           lib: ["es5"],
           strict: true,
           skipLibCheck: true,
+          ...(native && { noCheck: true }),
         },
         include: ["main.ts", location(change === "root" ? consumer : "real") + "/**/*.ts"],
       }),

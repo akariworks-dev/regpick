@@ -248,6 +248,21 @@ proposed TypeScript writes. `diagnosticCount` covers the entire program. At
 most 20 codes and available project-relative locations appear in `diagnostics`.
 Keep the raw preview local, especially when using `--diff` or `--explain`.
 
+The 0.97 preview supports TypeScript 5 and 6 through `createProgram` and
+stable 7.0.x through `typescript/unstable/async` (tested with 7.0.2).
+The latter runs a helper and the project's native compiler service.
+Install the project's platform-specific TypeScript dependency in CI.
+Every proposed file must be reachable from the selected TypeScript 7
+config, either as a root or via imports. An unavailable service, uncovered
+file or two-minute helper timeout yields `incomplete`. In that case run
+the project's own check in a separate copy with the reviewed changes.
+Regpick 0.96.12 reports `incomplete` with TypeScript 7.
+
+The preview overrides `noCheck` and `traceResolution` to `false` and
+`noEmit` to `true` in memory. It follows the diagnostic stages of
+`tsc --noEmit`. Fix syntax and configuration errors before relying on
+the absence of type errors. Other options such as `skipLibCheck` still apply.
+
 The compiler can read a proposed file through an in-project directory
 link. New files participate in tsconfig glob matching, so relative imports
 resolve from the path chosen by the compiler. If the installed TypeScript

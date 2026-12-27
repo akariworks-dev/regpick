@@ -356,7 +356,7 @@ npx regpick update --merge --typecheck --tsconfig tsconfig.app.json --json
 
 Use this option only in trusted projects. It loads the project's installed TypeScript and checks existing callers against the planned files in memory, including merged edits. It always previews, even with `--yes`. The default is `tsconfig.json`. Choose one project-relative config without project references.
 
-The in-memory check needs the JavaScript compiler API available in TypeScript 5.9.3 and 6.0.3. The main module in TypeScript 7.0.2 does not expose `createProgram`. With that compiler, Regpick returns `incomplete` and exits 1. Review the diff, apply the reviewed changes in a disposable copy and run the project's own type check there before approving a rollout.
+Regpick 0.96.12 uses the JavaScript compiler API in TypeScript 5 and 6. With TypeScript 7 it reports `incomplete`. The 0.97 preview also supports stable TypeScript 7.0.x via `typescript/unstable/async` (tested with 7.0.2). It runs a helper and the trusted project's native compiler service. A missing service, a file outside the selected program or a two-minute helper timeout yields `incomplete`. Review the diff, apply the reviewed changes in a disposable copy and run the project's own type check there before approving a rollout.
 
 The check follows directory links within the project. If an app imports through a link, its caller sees the proposed contents. For new files, the compiler uses the path selected by the tsconfig when resolving relative imports. A proposed TypeScript write outside the project makes the check incomplete even if you have enabled external installs.
 

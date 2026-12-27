@@ -76,6 +76,12 @@ cannot directly compare that generic method across two separate installations
 of the same release. The test instantiates it for each operation and the full
 union. New entry points and exports can coexist with the old ones.
 
+Add `--native-types` to the package test to install TypeScript 7.0.2 in
+a temporary consumer. The check compares the packed CLI and SDK with
+each other and a separate `tsc` run. It verifies read-only previews, plan
+IDs, diagnostic locations and incomplete checks. Keep this compiler out
+of the repository's development installation, which builds with TypeScript 6.
+
 Keep the v1 output contract aligned with 0.96.12. Its objects reject extra
 keys, so even an optional field emitted by default or a new enum member can
 break existing readers. For an incompatible result, design a new schema
@@ -289,6 +295,11 @@ The models in `verification/models` explore separate finite state graphs.
   then compares the preview with a fresh compilation. The cases include
   breaking and repairing a caller, creating a nested module and resolving
   `../base` from the root selected by a tsconfig glob.
+  To repeat the same model with TypeScript 7.0.2, set
+  `REGPICK_TEST_TYPESCRIPT_7` to the absolute path of the installed
+  `typescript` package in a trusted, separate directory and run
+  `npm run verify:formal -- overlay`. This variable only affects the
+  verification probe.
 
 These checks cover the listed inputs and transition boundaries. Filesystem
 calls within a transition, arbitrary process schedules, package manager

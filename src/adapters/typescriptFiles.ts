@@ -3,7 +3,16 @@ import path from "node:path";
 
 type Compiler = typeof import("typescript");
 type Patterns = readonly string[] | undefined;
-type Entries = { files: string[]; directories: string[] };
+export type Entries = { files: string[]; directories: string[] };
+export type ProposedSource = {
+  id: string;
+  before: { resolved: string; hash: string | null };
+  content: string;
+};
+
+// Both compilers strip one UTF-8 signature when reading from disk. Virtual
+// reads bypass that decoder. Keep any second BOM as part of the source.
+export const compilerText = (content: string) => content.replace(/^\uFEFF/, "");
 
 // The JS compiler exposes its glob matcher at runtime. Use its own include,
 // exclude, traversal order and symlink rules for new files. A compiler that
@@ -22,7 +31,7 @@ type Matcher = {
   ): string[];
 };
 
-export function proposedFiles(ts: Compiler, cwd: string, created: readonly string[]) {
+export function proposedTree(cwd: string, created: readonly string[]) {
   // Resolve existing ancestors even when the entire subtree is still virtual.
   // Cache only within this preview. A later plan may see a retargeted link.
   const paths = new Map<string, string>();
@@ -51,7 +60,11 @@ export function proposedFiles(ts: Compiler, cwd: string, created: readonly strin
     return entries;
   }
   for (const file of created) directory(path.dirname(file)).files.push(path.basename(file));
+  return { physical, tree };
+}
 
+export function proposedFiles(ts: Compiler, cwd: string, created: readonly string[]) {
+  const { physical, tree } = proposedTree(cwd, created);
   function entries(dir: string): Entries {
     const extra = tree.get(physical(dir));
     const files = ts.sys

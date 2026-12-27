@@ -46,7 +46,8 @@ export function sourceGraph() {
     return seen;
   }
   const entryPoints = ["index.ts", "config.ts", "plugin.ts", "write.ts", "review.ts", "result.ts"];
-  const runtime = reachable(entryPoints);
+  // The isolated native compiler helper is invoked by path, not imported.
+  const runtime = reachable([...entryPoints, "typecheck7.ts"]);
   const outsideEntries = production.filter((file) => !runtime.has(file));
   // The generator is a separate build-time consumer of source files.
   const generator = "scripts/generate-schemas.ts";
@@ -55,7 +56,7 @@ export function sourceGraph() {
     .map(({ fileName }) => fileName)
     .filter((name) => name.startsWith("../src/"))
     .map((name) => name.slice(7).replace(/\.js$/, ".ts"));
-  const used = reachable([...entryPoints, ...generated]);
+  const used = reachable([...runtime, ...generated]);
   const unreachable = production.filter((file) => !used.has(file));
   reachable(unreachable);
   return {

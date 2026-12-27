@@ -3,14 +3,14 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type { TypecheckResult } from "@/domain/models/preview.js";
 import { isGitMetadata, isProjectFile } from "@/domain/pathPolicy.js";
-import { proposedFiles } from "./typescriptFiles.js";
+import { compilerText, proposedFiles, type ProposedSource as Source } from "./typescriptFiles.js";
+import { checkNativeTypes } from "./typescriptNative.js";
 
 type Compiler = typeof import("typescript");
-type Source = { id: string; before: { resolved: string; hash: string | null }; content: string };
 const incomplete = (reason: string) => ({ status: "incomplete", reason }) as const;
 
-// TypeScript is an explicit, trusted project dependency. Never download a
-// compiler, run tsc, or load a compiler selected by a registry item.
+// Only the trusted project's installed compiler. Never download a compiler,
+// invoke the tsc CLI or select an executable from a registry item.
 export function checkProjectTypes(
   cwd: string,
   name: string,
@@ -40,20 +40,23 @@ export function checkProjectTypes(
   } catch {
     return incomplete("Cannot read the TypeScript configuration. Check the tsconfig path.");
   }
+  const load = createRequire(path.join(cwd, "package.json"));
   let ts: Compiler;
   try {
-    const load = createRequire(path.join(cwd, "package.json"));
     ts = load("typescript");
   } catch {
     return incomplete("Install TypeScript in the trusted project before checking types.");
   }
   try {
-    // TypeScript 7 can resolve successfully while exposing only the version.
-    // Preserve the read-only preview contract even when a native tsc exists.
-    if (typeof ts?.createProgram !== "function")
+    if (typeof ts?.createProgram !== "function") {
+      if (typeof ts?.version === "string" && /^7\.0\.\d+$/.test(ts.version)) {
+        const checked = checkNativeTypes(load, cwd, config, sources);
+        if (checked) return checked;
+      }
       return incomplete(
         "The installed TypeScript module lacks createProgram. Run tsc --noEmit on the reviewed changes in a separate copy.",
       );
+    }
     return inspect(ts, cwd, config, sources);
   } catch {
     // Compiler exceptions may contain absolute paths, source text or secrets.
@@ -97,7 +100,7 @@ function inspect(
     const name = key(id);
     if (name !== host.getCanonicalFileName(before.resolved) || overlay.has(name))
       return incomplete("Expected unique TypeScript files inside the project.");
-    overlay.set(name, content);
+    overlay.set(name, compilerText(content));
     if (!rootNames.has(name)) {
       roots.add(id);
       rootNames.set(name, id);
@@ -117,10 +120,18 @@ function inspect(
   const program = ts.createProgram([...roots], project.options, host);
   for (const [name, content] of overlay) {
     const text = program.getSourceFile(rootNames.get(name)!)?.text;
-    if (text !== content && text !== content.replace(/^\uFEFF/, ""))
+    if (text !== content)
       return incomplete("The compiler could not read every proposed TypeScript file.");
   }
-  const diagnostics = ts.getPreEmitDiagnostics(program);
+  // Match tsc --noEmit. getPreEmitDiagnostics also reports downstream
+  // semantic errors when syntax or compiler options already block checking.
+  let found: readonly import("typescript").Diagnostic[] = program.getSyntacticDiagnostics();
+  if (!found.length)
+    found = [...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics()];
+  if (!found.length) found = program.getSemanticDiagnostics();
+  if (!found.length && (project.options.declaration ?? project.options.composite))
+    found = program.getDeclarationDiagnostics();
+  const diagnostics = ts.sortAndDeduplicateDiagnostics(found);
   return {
     status: diagnostics.length ? "failed" : "passed",
     checkedFiles: sources.length,

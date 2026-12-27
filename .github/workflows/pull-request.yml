@@ -46,6 +46,11 @@ jobs:
         run: node examples/ci/demo.mjs
       - name: Type-check proposed TypeScript files in memory
         run: node scripts/test-preview-types.mjs
+      - name: Compare native previews with TypeScript 7 across directory aliases
+        if: matrix.node == 24
+        run: |
+          npm install --prefix "$RUNNER_TEMP/native-compiler" --ignore-scripts --no-audit --no-fund typescript@7.0.2
+          REGPICK_TEST_TYPESCRIPT_7="$RUNNER_TEMP/native-compiler/node_modules/typescript" npm run verify:formal -- overlay
       - name: Verify the pilot calculator on synthetic data
         run: node examples/pilot/check.mjs
 
@@ -85,7 +90,7 @@ jobs:
           echo "$RUNNER_TEMP/package-managers/node_modules/.bin" >> "$GITHUB_PATH"
           echo "EXTRA_PACKAGE_TESTS=pnpm yarn bun --examples --compatibility" >> "$GITHUB_ENV"
       - name: Pack, install and test the public CLI and TypeScript API
-        run: npm run test:package -- npm ${{ env.EXTRA_PACKAGE_TESTS }}
+        run: npm run test:package -- npm --native-types ${{ env.EXTRA_PACKAGE_TESTS }}
       - name: Track and update an actual shadcn installation
         if: runner.os == 'Linux' && matrix.node == 24
         run: |

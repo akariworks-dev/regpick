@@ -213,6 +213,40 @@ it("reports a version-only TypeScript API without approving a plan or invoking t
   expect(await readdir(cwd)).toEqual(before);
 });
 
+it("isolates failed native compiler launches without returning their output or a plan ID", async () => {
+  const dir = "node_modules/typescript";
+  await mkdir(path.join(cwd, dir), { recursive: true });
+  await write(dir + "/package.json", {
+    name: "typescript",
+    version: "7.0.2",
+    exports: { ".": "./version.cjs", "./unstable/async": "./native.cjs" },
+  });
+  await write(dir + "/version.cjs", 'module.exports={version:"7.0.2"};');
+  await write(dir + "/native.cjs", 'console.error("private-stderr");throw Error("private-path");');
+  await execa(process.execPath, [bin, ...add, "--offline", "--yes"], { cwd });
+  await write(request.registry, catalog(44));
+  const before = await readFile(path.join(cwd, "regpick.lock.json"));
+  const { exitCode, stdout, stderr } = await execa(
+    process.execPath,
+    [bin, "update", "--typecheck", "--offline", "--yes", "--json"],
+    { cwd, reject: false },
+  );
+  expect(exitCode).toBe(1);
+  expect(stderr).toBe("");
+  expect(stdout).not.toContain("private-");
+  const result = readResult(stdout);
+  expect(result.typecheck).toMatchObject({
+    status: "incomplete",
+    reason: expect.stringMatching(/TypeScript 7/),
+  });
+  expect(result).not.toHaveProperty("planId");
+  expect(await client().planUpdate({ typecheck: true })).toEqual(result);
+  expect(await readFile(path.join(cwd, "regpick.lock.json"))).toEqual(before);
+  expect(await readFile(path.join(cwd, "src/ui/button.ts"), "utf8")).toBe(
+    catalog(40).files[0].content,
+  );
+}, 15000);
+
 it("reports unsupported plans, compiler and config failures without falling back to an unchecked pass", async () => {
   const sdk = client();
   const check = () => sdk.plan({ ...request, typecheck: true });

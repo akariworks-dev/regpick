@@ -1,6 +1,6 @@
 import { parseTree, type Node } from "jsonc-parser";
 
-function uniqueKeys(node: Node) {
+export function uniqueKeys(node: Node) {
   const keys = new Set<string>();
   for (const child of node.children ?? []) {
     if (child.type === "property") {

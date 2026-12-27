@@ -616,9 +616,15 @@ packages or applies the plan, even with `--yes`. Use a single application
 config without project references. Check the [limitations and exit codes](../examples/ci/README.md#check-proposed-typescript-in-memory)
 before using this as a CI gate.
 
-If the installed compiler lacks `createProgram` (including TypeScript 7.0.2),
-the preview returns `incomplete` and exits 1. Run `tsc --noEmit` on a
-separate copy with the reviewed changes before rolling them out.
+Regpick 0.96.12 uses the JavaScript compiler API in TypeScript 5 and 6.
+The 0.97 preview also supports native TypeScript 7.0.x through
+`typescript/unstable/async` (tested with 7.0.2). This starts a helper and
+the trusted project's native compiler service. The helper has a two-minute
+timeout. Choose a config that covers every proposed TypeScript file.
+If the compiler service is unavailable, the config misses a file or the
+check times out, the preview returns `incomplete` and exits 1. Review the
+diff and run the project's own type check on a separate copy with the
+reviewed changes before rolling them out.
 
 When a project uses directory links, a caller can import a proposed file
 under a different path. The preview uses the same proposed bytes for both

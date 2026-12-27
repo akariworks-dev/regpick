@@ -76,7 +76,7 @@ const diagnostic = S.Struct({
   line: S.optionalKey(count),
   column: S.optionalKey(count),
 });
-const typecheck = S.Union([
+export const typecheck = S.Union([
   S.Struct({ status: S.Literal("no_changes") }),
   S.Struct({ status: S.Literal("incomplete"), reason: text }),
   S.Struct({
