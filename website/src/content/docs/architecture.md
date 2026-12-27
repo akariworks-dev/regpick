@@ -484,6 +484,13 @@ registry aliases and repeated JSON keys. The SDK model pairs each preview
 with several inspections in either order. The exporter checks the local
 evidence before removing component names, versions and paths.
 
+Run `npm run verify:formal -- layout imports overlay` to check paths that
+can have several meanings. The layout model checks whether a file would
+also need to be a directory after an update. The import model compares
+registry and project checks with Node's resolution of directory indexes.
+The overlay model compares TypeScript preview diagnostics with a fresh
+compilation after applying the plan in a temporary project.
+
 To run these checks offline, use `npm run verify:formal` in a repository
 checkout after `npm ci`. The published CLI has no dependency on TLA-ts.
 The models cover a fixed set of actions and inputs. Filesystem failures

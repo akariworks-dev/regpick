@@ -356,6 +356,8 @@ npx regpick update --merge --typecheck --tsconfig tsconfig.app.json --json
 
 Use this option only in trusted projects. It loads the project's installed TypeScript and checks existing callers against the planned files in memory, including merged edits. It always previews, even with `--yes`. The default is `tsconfig.json`. Choose one project-relative config without project references.
 
+The check follows directory links within the project. If an app imports through a link, its caller sees the proposed contents. For new files, the compiler uses the path selected by the tsconfig when resolving relative imports. A file outside the project makes the check incomplete even if you have enabled external installs.
+
 Read `typecheck.status` in JSON. Both `failed` (compiler diagnostics) and `incomplete` (for example, conflicts or pending package installs) exit 1. A clean check reports `passed`. When tracked components are already current, `no_changes` means compilation was skipped. Use the result schema shipped with 0.96.10 for these previews. Existing errors count. CSS is ignored. Run the application build and tests separately.
 
 ## Shared CSS variables

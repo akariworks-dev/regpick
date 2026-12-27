@@ -205,6 +205,12 @@ Each file needs a `path`. Without inline `content` or a remote `url`, Regpick re
 
 Use forward slashes for portability. Local adapters also accept Windows separators in relative paths and manifest references. When a type maps to a folder, only the filename goes there. Give files with the same name distinct targets.
 
+Check parent paths too. A project cannot keep a file at `ui/card` and
+install another at `ui/card/title.ts`. Regpick checks the resulting paths
+across registries, including shared CSS and JSON documents. Deleting the
+file by hand leaves its owner in the lockfile. Choose a different target
+or review removal of the old component first.
+
 Remote references resolve against the containing URL and must use HTTP or HTTPS. Serve the full file with status `200`, even for empty files. Regpick rejects `204` and partial responses. A matching `304` can revalidate a cached copy.
 
 Use UTF-8. Invalid byte sequences stop installation or caching. A byte order mark is optional in JSON and preserved in source files.
@@ -384,6 +390,11 @@ replacing the manifest if a relative code import has no matching sibling,
 has multiple possible providers or introduces a dependency cycle. Move
 the required code into the packed directory or create a manifest by hand.
 
+An explicit directory import such as `.`, `..`, `./kit/` or `./kit/.`
+needs an index module in that directory. For example, `./kit/` can use
+`kit/index.ts`. A sibling `kit.ts` only works with a file specifier such
+as `./kit`. Check that your runtime supports directory imports.
+
 Review the detected packages before publishing. The parser cannot resolve custom
 path aliases, infer versions or distinguish a local function named `require` from
 the CommonJS loader. Add any dependencies that are only loaded at runtime.
@@ -397,6 +408,11 @@ module. Named shadcn items also use the project’s mapped component,
 UI, hook and library aliases. The configured utils helper is assumed to
 be supplied by the app. A local provider keeps its existing ownership.
 Regpick repeats the check when rebuilding a reviewed plan.
+
+If two in-project directory names point to the same location, an import
+through one name can use a module planned under the other. The destination
+must still be safe to write. A symbolic link at the destination file itself
+cannot be replaced.
 
 If a provider is missing, fix the registry dependencies or supply the local
 module, then preview again. `--overwrite` cannot resolve a missing import.

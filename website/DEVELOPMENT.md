@@ -96,9 +96,10 @@ npm run verify:formal -- packages manifest managers
 npm run verify:formal -- skipped review
 npm run verify:formal -- portable publication merge
 npm run verify:formal -- roster readiness
+npm run verify:formal -- layout imports overlay
 ```
 
-The thirteen models in `verification/models` explore separate finite state graphs.
+The sixteen models in `verification/models` explore separate finite state graphs.
 
 - **Transaction.** One installation replaces two files, creates two more and can
   request dependencies. The model imports `src/domain/transaction.ts` and
@@ -218,6 +219,21 @@ The thirteen models in `verification/models` explore separate finite state graph
   mismatched projects and contradictory compiler and merge results. A merge
   requires evidence of a local edit to the file in question. An
   explicit failure must still block review when another check is missing.
+- **Target layout.** The model checks 17 histories involving a file and
+  a path below it. A missing file can still have an owner. The runner tries
+  both path orders, a directory link, a second registry, tracking and a shared
+  document. It also checks that detaching a file or removing its last owner
+  permits a valid move.
+- **Directory imports.** Eight relative specifiers each have five possible
+  providers. The model pairs registry validation with consumer planning in
+  either order. The runner checks each fixture with Node's CommonJS resolver
+  in a separate process, without the test runner's TypeScript loader.
+- **TypeScript previews.** The model combines three destination names,
+  three consumer paths and four changes. The runner checks an existing
+  consumer and a joint write, installs the file in a temporary project,
+  then compares the preview with a fresh compilation. The cases include
+  breaking and repairing a caller, creating a nested module and resolving
+  `../base` from the root selected by a tsconfig glob.
 
 These checks cover the listed inputs and transition boundaries. Filesystem
 calls within a transition, arbitrary process schedules, package manager
