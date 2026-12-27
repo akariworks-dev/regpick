@@ -20,7 +20,7 @@ To ćwiczenie wykorzystuje dane testowe. Pomiń je przy obliczaniu wyników zesp
 
 1. Wybierz po dziesięć historycznych zmian przed rozpoczęciem pomiaru. Uwzględnij zwykłą aktualizację, lokalne zmiany w innym i tym samym wierszu, zmianę liczby plików, zależności oraz brak oryginału.
 2. Dla każdej zmiany przygotuj dwie kopie identycznego projektu, tę samą wersję rejestru i te same kryteria akceptacji. Zapisz oczekiwane pliki, zależności, zmiany globalne i lokalne poprawki, które muszą przetrwać. Użyj danych testowych.
-3. Zainstaluj [Regpick 0.45.1](https://github.com/akariworks-dev/regpick/releases/tag/v0.45.1) i ustaloną wersję shadcn. Zanotuj poza formularzem ich wersje i rewizje. Startuj z tak samo przygotowanymi zależnościami i cache. Zmierz osobno czas pierwszego wdrożenia Regpick.
+3. Przypnij te same wersje Regpick i shadcn we wszystkich zespołach. Jeśli używasz [prywatnej paczki testowej](../../website/DEVELOPMENT.md#test-a-local-archive), porównaj jej sumę SHA-256 z otrzymaną przed instalacją. Zanotuj obie wersje i rewizje. Startuj z tak samo przygotowanymi zależnościami i pamięcią podręczną. Zmierz osobno czas pierwszego wdrożenia Regpick.
 4. Wygeneruj pusty formularz w wybranym prywatnym katalogu. Zastąp ścieżkę w obu poleceniach. Nie uruchamiaj ponownie pierwszego polecenia na wypełnionym pliku.
 
 ```bash
@@ -73,7 +73,7 @@ W katalogu Regpick po `npm run build` uruchom skrypt z katalogiem zaufanej aplik
 node examples/pilot/checkout.mjs ../app src/components/ui/button.tsx
 ```
 
-Trzeci argument pozwala wskazać inny plik CLI, np. `/tmp/consumer/node_modules/regpick/bin/regpick.js`. Skrypt zakłada, że `button.tsx` zawiera `data-slot="button"`, a alias UI z `components.json` prowadzi do katalogu przycisku. Ścieżki podawaj z ukośnikami `/`.
+Trzeci argument pozwala wskazać inny plik CLI, np. `/tmp/consumer/node_modules/regpick/bin/regpick.js`. Skrypt zakłada, że `button.tsx` zawiera `data-slot="button"` lub `data-slot='button'`, a alias UI z `components.json` prowadzi do katalogu przycisku. Ścieżki podawaj z ukośnikami `/`.
 
 Skrypt pobiera z lokalnego commitu HEAD konfigurację shadcn, pliki tsconfig z katalogu aplikacji i moduły TypeScript z katalogu przycisku. Pomija niezapisane zmiany. Tworzy tymczasowe repozytorium i lokalny rejestr. Sprawdza odrzucenie niezgodnego oryginału, przejęcie komponentu z Git, identyczność planu w świeżym klonie, odrzucenie nieaktualnego zatwierdzenia, scalenie, konflikt i usunięcie z zachowaniem zmian. Kody 1 i 2 w logu są oczekiwane dla części prób. Sukces całego przebiegu potwierdza wiersz `PASS` i kod 0.
 

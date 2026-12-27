@@ -48,6 +48,12 @@ export function checkProjectTypes(
     return incomplete("Install TypeScript in the trusted project before checking types.");
   }
   try {
+    // TypeScript 7 can resolve successfully while exposing only the version.
+    // Preserve the read-only preview contract even when a native tsc exists.
+    if (typeof ts?.createProgram !== "function")
+      return incomplete(
+        "The installed TypeScript module lacks createProgram. Run tsc --noEmit on the reviewed changes in a separate copy.",
+      );
     return inspect(ts, cwd, config, sources);
   } catch {
     // Compiler exceptions may contain absolute paths, source text or secrets.

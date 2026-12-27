@@ -196,6 +196,23 @@ it("keeps the in-memory check inside the project even with external installs ena
   expect(await readdir(outside)).toEqual([]);
 });
 
+it("reports a version-only TypeScript API without approving a plan or invoking tsc", async () => {
+  const dir = "node_modules/typescript";
+  await mkdir(path.join(cwd, dir), { recursive: true });
+  await write(dir + "/package.json", { main: "index.cjs", bin: { tsc: "tsc.cjs" } });
+  await write(dir + "/index.cjs", 'module.exports = { version: "7.0.2" };');
+  await write(dir + "/tsc.cjs", 'require("node:fs").writeFileSync("invoked", "unexpected");');
+  const before = await readdir(cwd);
+  const result = await preview([...add, "--yes"], 1);
+  expect(result.typecheck).toMatchObject({
+    status: "incomplete",
+    reason: expect.stringMatching(/createProgram.*tsc --noEmit/),
+  });
+  expect(result).not.toHaveProperty("planId");
+  expect(await client().plan({ ...request, typecheck: true })).toEqual(result);
+  expect(await readdir(cwd)).toEqual(before);
+});
+
 it("reports unsupported plans, compiler and config failures without falling back to an unchecked pass", async () => {
   const sdk = client();
   const check = () => sdk.plan({ ...request, typecheck: true });
