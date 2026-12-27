@@ -36,6 +36,40 @@ it.each([
   expect(mergeText(base, incoming, local)).toEqual({ issue: "overlap" });
 });
 
+const block = (lines: string) => [...lines].map((line) => line + "\n").join("");
+
+it.each([
+  // A diff from either end places X fourth, but it could appear first.
+  ["BABAA", "BXBAA", "AABABA"],
+  // One shortest script deletes the edited line, another retains it.
+  ["AABAAA", "AXBAAA", "BAABA"],
+  // Identical or adjacent ambiguous regions still need an unchanged anchor.
+  ["BA", "BBA", "BBAB"],
+  ["BCBCCA", "CBBCCA", "BCBCAC"],
+  ["AABBABB", "AABABB", "AABACB"],
+])("does not choose between competing histories of %s", (source, left, right) => {
+  const [base, local, incoming] = [source, left, right].map(block);
+  expect(mergeText(base, local, incoming)).toEqual({ issue: "overlap" });
+  expect(mergeText(base, incoming, local)).toEqual({ issue: "overlap" });
+});
+
+it("keeps edits on both sides of an ambiguous region when separate lines anchor them", () => {
+  const base = block("HLBABAART");
+  const local = block("XLBABAARY");
+  const incoming = block("HLAABABART");
+  const content = block("XLAABABARY");
+  expect(mergeText(base, local, incoming)).toEqual({ content });
+  expect(mergeText(base, incoming, local)).toEqual({ content });
+});
+
+it("handles an insertion or deletion at the edit limit in a long file", () => {
+  const source = Array.from({ length: 16000 }, (_, i) => i + "\n").join("");
+  const edited = source.replace("0\n", "edit\n");
+  const tail = "extra\n".repeat(2048);
+  expect(mergeText(source, edited, source + tail)).toEqual({ content: edited + tail });
+  expect(mergeText(source + tail, edited + tail, source)).toEqual({ content: edited });
+});
+
 it("respects file, line and edit limits before writing anything", () => {
   expect(mergeText("a", "Ż".repeat(524289), "b")).toEqual({ issue: "too_large" });
   expect(mergeText("\n".repeat(20001), "a", "b")).toEqual({ issue: "too_large" });

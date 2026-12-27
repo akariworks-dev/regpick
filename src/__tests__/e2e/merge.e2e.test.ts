@@ -159,6 +159,25 @@ it("stops the batch if any merge is ambiguous, including unattended updates", as
   expect((await snapshots()).map((f) => f.content)).toEqual([base]);
 }, 15000);
 
+it("keeps the working file and original when a repeated call has multiple possible positions", async () => {
+  const block = (lines: string) => [...lines].map((line) => line + "();\n").join("");
+  const original = block("BABAA");
+  const customized = block("BXBAA");
+  await registry(original);
+  await add("--save-base");
+  await write("card.ts", customized);
+  const old = await read(LOCKFILE_NAME);
+  await registry(block("AABABA"));
+  expect((await preview()).details).toEqual([
+    { path: "card.ts", action: "conflict", mergeIssue: "overlap" },
+  ]);
+  await expect(run("update", "--yes", "--merge")).rejects.toThrow(/card.ts \(overlapping edits\)/);
+  expect(await read("card.ts")).toBe(customized);
+  expect(await read(LOCKFILE_NAME)).toBe(old);
+  expect((await snapshots()).map((f) => f.content)).toEqual([original]);
+  await expect(read(JOURNAL_NAME)).rejects.toMatchObject({ code: "ENOENT" });
+}, 15000);
+
 it("requires a valid base matching both the cache checksum and the lockfile", async () => {
   await add("--save-base");
   await write("card.ts", local);

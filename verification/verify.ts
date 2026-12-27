@@ -352,6 +352,44 @@ async function portableBases(): Promise<Model> {
   };
 }
 
+async function mergeLines(): Promise<Model> {
+  const { merge, replayMerge } = await import("./probes/merge.js");
+  const results = probe("merge", merge);
+  return {
+    name: "merge",
+    dependency: "/verification/probes/merge.ts",
+    original: results(),
+    actions: [
+      ...["early", "late", "retained", "removed", "unique"].map((kind) => `revise("${kind}")`),
+      ...["header", "middle", "footer"].map((line) => `edit("${line}")`),
+      'combine("local")',
+      'combine("registry")',
+    ],
+    minStates: 54,
+    replay: replayMerge,
+    witnesses: [
+      { history: "early", editor: "local", target: "middle", result: "overlap" },
+      { history: "removed", editor: "registry", target: "middle", result: "overlap" },
+      { history: "retained", editor: "local", target: "footer", result: "footer" },
+      { history: "unique", editor: "registry", target: "middle", result: "third" },
+    ],
+    controls: {
+      independentLinesMerge: results((m) => {
+        m.shift.registry.header = "overlap";
+      }),
+      uniqueShiftMerges: results((m) => {
+        m.unique.local.middle = "overlap";
+      }),
+      noRelocation: results((m) => {
+        m.shift.local.middle = "first";
+      }),
+      noResurrection: results((m) => {
+        m.loss.registry.middle = "third";
+      }),
+    },
+  };
+}
+
 const models = new Map<string, () => Model | Promise<Model>>([
   ["transaction", transaction],
   ["write-session", writeSession],
@@ -360,6 +398,7 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["skipped", skippedPaths],
   ["review", reviewChoices],
   ["portable", portableBases],
+  ["merge", mergeLines],
 ]);
 const names = process.argv.slice(2);
 for (const name of names.length ? names : models.keys()) {

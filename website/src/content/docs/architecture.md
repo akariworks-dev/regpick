@@ -460,6 +460,11 @@ verified original when the component uses portable storage. The replay
 compares the shared originals with the registry bytes and tries the next
 merge after a local edit.
 
+Run `npm run verify:formal -- merge` to check repeated lines during
+a three-way merge. The same incoming file can result from moving a line
+or deleting it and keeping another copy. The model checks both histories
+and verifies that edits outside the ambiguous block still merge.
+
 To run these checks offline, use `npm run verify:formal` in a repository
 checkout after `npm ci`. The published CLI has no dependency on TLA-ts.
 The models cover a fixed set of actions and inputs. Filesystem failures
@@ -956,10 +961,16 @@ against the planning snapshot. A missing baseline leaves a conflict.
 
 `src/domain/merge.ts` expresses both diffs as edits in the original line
 coordinates. It retains line endings and prefers replacements at the original
-line numbers when they give a shortest diff. For edits that shift positions,
-it checks alignments from both ends of each file and requires an unchanged
-line between changes. Overlaps and alignments that produce different results
-remain in conflict. Each input must
+line numbers when they give a shortest diff. For pure insertions or deletions,
+two scans compare the earliest and latest possible matches. For mixed edits
+that shift positions, the planner follows all shortest paths through the
+edit graph. It only needs the band that the allowed insertions and deletions
+can reach.
+
+A line anchors two edits only if every shortest path matches it to the
+same line. Regpick groups uncertain lines into one region. An edit on the
+other side needs an unchanged line separating it from that region.
+Overlapping edits and conflicting placements stay unresolved. Each input must
 be UTF-8 text up to 1 MiB and 20,000 lines. Each diff has a 2,048-edit limit
 and a 500 ms time budget. Regpick loads this code only for eligible conflicts.
 

@@ -296,6 +296,8 @@ Regpick combines independent line edits and keeps identical changes once. Run yo
 <details>
 <summary>Merge conflicts and saved copies</summary>
 
+If a repeated line changes position, several equally short edits can explain the same revision. When the edited line could have moved to different positions or been deleted, `--merge` reports a conflict. Changes separated from the repeated block by unchanged lines can still merge automatically.
+
 Overlapping edits, ambiguous repeated lines, missing or corrupt originals, deleted or untracked files, binary data and oversized changes stay in conflict. Regpick writes no conflict markers. Resolve the file interactively or stop and edit it yourself. A conflict blocks unattended updates. `--merge` and `--overwrite` are mutually exclusive.
 
 In JSON, `action: "merge"` counts as modified. A conflict can include `mergeIssue` with `overlap`, `missing_base`, `deleted`, `untracked`, `unsupported` or `too_large`. Only `--diff` includes patch text.
