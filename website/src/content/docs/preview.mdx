@@ -162,6 +162,8 @@ If the plan is stale, compare the current files, registry, alias mappings and co
 
 Use `--portable` on the first `track` or `add` for files you can share. For a component you already track, preview `update @demo/regpick-button --portable --diff` before applying `update @demo/regpick-button --portable`. This can also apply upstream changes.
 
+Portable storage covers every tracked file in the component. If an `add` skips an existing tracked file and would leave its portable original missing, Regpick stops before writing. Restore the exact original from a trusted copy or review `update <component> --portable --diff`. Include `--merge` to preview how an existing verified original can help preserve your edits. A skipped file that was never tracked needs no original.
+
 Review the **plain-text registry originals** and their licenses. Commit `.regpick/bases/` with `regpick.lock.json`. Add `/.regpick/bases/** -text` to `.gitattributes` to preserve the hashes. Run `doctor` to verify them. Cache cleanup keeps portable originals.
 
 Use the optional [TypeScript check](/commands_stories/#check-proposed-typescript-changes) to catch missing imports and changes that break existing callers. It checks the proposed files in memory. Keep diagnostics local.

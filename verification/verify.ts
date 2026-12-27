@@ -309,6 +309,49 @@ async function reviewChoices(): Promise<Model> {
   };
 }
 
+async function portableBases(): Promise<Model> {
+  const { portable, replayPortable } = await import("./probes/portable.js");
+  const plans = probe("portable", portable);
+  return {
+    name: "portable",
+    dependency: "/verification/probes/portable.ts",
+    original: plans(),
+    actions: [
+      ...["local", "private", "portable", "unknown"].map((kind) => `start("${kind}")`),
+      'damageBase("missing")',
+      'damageBase("corrupt")',
+      ...["ordinary", "convert", "same"].map((kind) => `offer("${kind}")`),
+    ],
+    minStates: 25,
+    replay: replayPortable,
+    witnesses: [
+      { origin: "private", request: "convert", accepted: false },
+      { origin: "local", request: "convert", accepted: true },
+      { origin: "portable", damage: "missing", request: "ordinary", accepted: false },
+      { origin: "portable", damage: "missing", request: "same", accepted: true },
+      { origin: "portable", damage: "corrupt", request: "same", accepted: false },
+      { origin: "unknown", request: "same", accepted: false },
+    ],
+    controls: {
+      privateAndLocalAllowed: plans((p) => {
+        p.local.convert = false;
+      }),
+      verifiedBaseUsable: plans((p) => {
+        p.portable.ordinary = false;
+      }),
+      noIncompleteConversion: plans((p) => {
+        p.private.convert = true;
+      }),
+      damagedBaseBlocks: plans((p) => {
+        p.corrupt.ordinary = true;
+      }),
+      identicalOriginalReusable: plans((p) => {
+        p.missing.same = false;
+      }),
+    },
+  };
+}
+
 const models = new Map<string, () => Model | Promise<Model>>([
   ["transaction", transaction],
   ["write-session", writeSession],
@@ -316,6 +359,7 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["packages", packagePlans],
   ["skipped", skippedPaths],
   ["review", reviewChoices],
+  ["portable", portableBases],
 ]);
 const names = process.argv.slice(2);
 for (const name of names.length ? names : models.keys()) {

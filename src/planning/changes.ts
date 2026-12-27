@@ -32,6 +32,7 @@ import { readPortableBase } from "@/adapters/portableBases.js";
 import type { DocumentAnswers } from "./documents.js";
 import { checkedResources, reconcileResources } from "./resources.js";
 import { verifyImports } from "./verifyImports.js";
+import { checkRetainedBases } from "./bases.js";
 import { prepareFiles } from "./files.js";
 import { describeDependency, readPackageDeclarations } from "./dependencies.js";
 import { inspectTargets } from "@/adapters/fs/targets.js";
@@ -283,6 +284,7 @@ export const planInstallation = (
   Effect.gen(function* () {
     const selection = yield* proposeInstallation(cwd, previous, scope);
     const { changes, proposal, resources } = selection;
+    if (skipped.length) yield* checkRetainedBases(cwd, scope);
     const { next, documents } = yield* reconcileResources(cwd, proposal, resources, answers);
     const mutations = planFileResources(resources.files, proposal.candidates);
     if (mutations instanceof ValidationError) return yield* mutations;

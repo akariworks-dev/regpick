@@ -454,6 +454,12 @@ revisions, local deletion and removal. The other follows two components
 that share a dependency. It checks which files and packages remain in the
 plan after individual answers, a group decision or a component skip.
 
+Run `npm run verify:formal -- portable` to check a partial add that skips
+an existing file. The model checks whether a retained file still has a
+verified original when the component uses portable storage. The replay
+compares the shared originals with the registry bytes and tries the next
+merge after a local edit.
+
 To run these checks offline, use `npm run verify:formal` in a repository
 checkout after `npm ci`. The published CLI has no dependency on TLA-ts.
 The models cover a fixed set of actions and inputs. Filesystem failures

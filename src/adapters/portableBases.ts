@@ -72,13 +72,18 @@ function access<A>(hash: string, operation: () => Promise<A>) {
   };
 }
 
-export const readPortableBase = (cwd: string, hash: string) =>
+export const verifiedPortableBase = (cwd: string, hash: string) =>
   Effect.tryPromise(
     access(hash, async () => {
       const file = await basePath(cwd, hash, false);
-      return file ? verified(file, hash) : undefined;
+      if (!file) return;
+      const content = await verified(file, hash);
+      return content === undefined ? undefined : { resolved: file, content };
     }),
   );
+
+export const readPortableBase = (cwd: string, hash: string) =>
+  Effect.map(verifiedPortableBase(cwd, hash), (base) => base?.content);
 
 export const writePortableBase = (cwd: string, hash: string, content: string) =>
   projectMutation(

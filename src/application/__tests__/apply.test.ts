@@ -3,7 +3,8 @@ import { cp, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { useProject } from "@/__tests__/helpers/project.js";
-import { LOCKFILE_NAME } from "@/domain/models/state.js";
+import { computeHash } from "@/core/hash.js";
+import { BASE_DIRECTORY, LOCKFILE_NAME } from "@/domain/models/state.js";
 import { ProjectLive } from "@/adapters/projectLayer.js";
 import { rejectPending, withWriteSession } from "@/transactions/session.js";
 import { planOperation } from "../operations.js";
@@ -67,6 +68,29 @@ it("does not save portable originals for an add plan invalidated before apply", 
   );
   expect(await read(LOCKFILE_NAME)).toBe(state);
   expect(await project.files()).toEqual([registry, LOCKFILE_NAME].sort());
+});
+
+it("rechecks a retained portable original before saving a partial add", async () => {
+  await project.command("add", registry, "demo", "--portable", "--yes");
+  await write("regpick.config.json", { install: { overwritePolicy: "skip" } });
+  await write("demo.ts", "local");
+  await project.manifest({
+    name: "demo",
+    files: [...component("demo").files, ...component("other").files],
+  });
+  const before = await read(LOCKFILE_NAME);
+  const partial = await plan({ kind: "add", registry, components: ["demo"] });
+  if (partial.status !== "ready" || partial.kind !== "add") throw new Error("Expected an add plan");
+  const original = path.join(BASE_DIRECTORY, computeHash("demo"));
+  await write(original, "changed");
+  await expect(execute(applyOperation({ ...partial, packages: "deny" }))).rejects.toThrow(
+    /inputs changed while planning/i,
+  );
+  expect(await read(original)).toBe("changed");
+  expect(await readdir(project.file(BASE_DIRECTORY))).toEqual([computeHash("demo")]);
+  expect(await read(LOCKFILE_NAME)).toBe(before);
+  expect(await read("demo.ts")).toBe("local");
+  expect(await project.files()).not.toContain("other.ts");
 });
 
 it("checks the original lockfile when only merge bases would be saved", async () => {
