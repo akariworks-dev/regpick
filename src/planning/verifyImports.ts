@@ -38,7 +38,8 @@ export const verifyImports = (cwd: string, mutations: ReadonlyMap<string, FileMu
           !isCodeImport(target) ||
           isGitMetadata(target) ||
           isStatePath(target) ||
-          !isProjectFile(cwd, path.resolve(cwd, target))
+          // A reference to the project root resolves to its index inside the project.
+          (target !== "./" && !isProjectFile(cwd, path.resolve(cwd, target)))
         )
           continue;
         const paths = moduleCandidates(target);

@@ -395,3 +395,31 @@ it("validates relative imports against each component's reachable output files",
   await json("registry.json", [button, middle, dialog, command, complete]);
   expect(await validate(0)).toMatchObject({ issues: [] });
 });
+
+it("resolves directory indexes in the catalog and checks a root index again on update", async () => {
+  const component = (name: string, target: string, content: string) => ({
+    name,
+    files: [{ target, content }],
+  });
+  const card = component("card", "src/card.ts", 'export * from "./icons/";');
+  const icons = component("icons", "src/icons/index.ts", "export const icon = 1;");
+  await json("registry.json", [card, icons]);
+  expect(await validate(1)).toMatchObject({
+    issues: [{ code: "missing_import", component: "card", dependency: "icons" }],
+  });
+  const complete = { ...card, registryDependencies: ["icons"] };
+  await json("registry.json", [complete, icons]);
+  await command("add", "registry.json", "card", "--yes", "--offline");
+  const before = await read(LOCKFILE_NAME);
+  const updated = component("card", "src/card.ts", 'export * from "..";');
+  await json("registry.json", [updated, icons]);
+  await expect(command("update", "--yes", "--offline")).rejects.toThrow(/Missing local import/);
+  expect(await read("src/card.ts")).toBe(card.files[0].content);
+  expect(await read(LOCKFILE_NAME)).toBe(before);
+  await write("index.ts", "export const local = 1;");
+  await command("update", "--yes", "--offline");
+  expect(await read("src/card.ts")).toBe(updated.files[0].content);
+  expect(await validate(1)).toMatchObject({
+    issues: [{ code: "missing_import", specifier: ".." }],
+  });
+});

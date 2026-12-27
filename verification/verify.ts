@@ -698,6 +698,56 @@ async function targetLayout(): Promise<Model> {
   };
 }
 
+async function directoryImports(): Promise<Model> {
+  const { imports } = await import("./probes/imports.js");
+  const results = probe("imports", imports);
+  return {
+    name: "imports",
+    dependency: "/verification/probes/imports.ts",
+    original: results(),
+    actions: [
+      ...Object.keys(imports).map((name) => `refer("${name}")`),
+      'supply("catalog")',
+      'supply("project")',
+      'supply("neighbor")',
+      "declareDependency",
+      "validate",
+      "preview",
+    ],
+    minStates: 161,
+    witnesses: [
+      { reference: "current", provider: "missing", validation: "missing", plan: "error" },
+      { reference: "short", provider: "declared", validation: "ok", plan: "ready" },
+      { reference: "parent", provider: "catalog", validation: "hint", plan: "error" },
+      { reference: "root", provider: "project", validation: "missing", plan: "ready" },
+      { reference: "trailing", provider: "neighbor", validation: "missing", plan: "error" },
+    ],
+    controls: {
+      selfContained: results((r) => {
+        r.current.project.catalog = "ok";
+      }),
+      nameProvider: results((r) => {
+        r.parent.catalog.catalog = "missing";
+      }),
+      plannedIndex: results((r) => {
+        r.nested.declared.catalog = "missing";
+      }),
+      missingIndex: results((r) => {
+        r.root.missing.plan = "ready";
+      }),
+      localIndex: results((r) => {
+        r.repeated.project.plan = "error";
+      }),
+      requiredIndex: results((r) => {
+        r.short.declared.plan = "error";
+      }),
+      directoryOnly: results((r) => {
+        r.trailing.neighbor.plan = "ready";
+      }),
+    },
+  };
+}
+
 const models = new Map<string, () => Model | Promise<Model>>([
   ["transaction", transaction],
   ["write-session", writeSession],
@@ -713,6 +763,7 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["roster", reviewRoster],
   ["readiness", localReadiness],
   ["layout", targetLayout],
+  ["imports", directoryImports],
 ]);
 const names = process.argv.slice(2);
 for (const name of names.length ? names : models.keys()) {
