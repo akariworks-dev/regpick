@@ -139,4 +139,24 @@ describe("installation targets", () => {
     );
     await unchanged();
   });
+
+  it("reserves missing files across additions until their owner is removed", async () => {
+    await install("ui");
+    await rm(file("ui"));
+    const before = await project.read("regpick.lock.json");
+    await manifest({
+      name: "card",
+      files: [{ path: "card.ts", target: "ui/card.ts", content: "card" }],
+    });
+    const add = ["add", "registry.json", "card"];
+    for (const flag of ["--diff", "--yes"]) {
+      await expect(command(...add, flag)).rejects.toThrow(/also required as a directory/);
+      expect(await project.read("regpick.lock.json")).toBe(before);
+      expect(await project.files()).toEqual(["registry.json", "regpick.lock.json"]);
+    }
+    await command("remove", "button", "--yes");
+    await command(...add, "--yes");
+    expect(await project.read("ui/card.ts")).toBe("card");
+    await command("doctor");
+  });
 });

@@ -645,6 +645,59 @@ async function localReadiness(): Promise<Model> {
   };
 }
 
+async function targetLayout(): Promise<Model> {
+  const { layout } = await import("./probes/layout.js");
+  const results = probe("layout", layout);
+  return {
+    name: "layout",
+    dependency: "/verification/probes/layout.ts",
+    original: results(),
+    actions: [
+      'install("parent")',
+      'install("child")',
+      "unlink",
+      "removeOwner",
+      ...Object.keys(layout.parent)
+        .filter((op) => op !== "release")
+        .map((op) => `request("${op}")`),
+      "review",
+    ],
+    minStates: 41,
+    witnesses: [
+      { position: "parent", operation: "add", result: "rejected" },
+      { position: "child", operation: "update", result: "rejected" },
+      { position: "parent", operation: "track", result: "rejected" },
+      { position: "child", operation: "joint", result: "rejected" },
+      { position: "child", operation: "document", result: "rejected" },
+      { position: "child", operation: "move", result: "ready" },
+      { operation: "add", released: true, result: "ready" },
+    ],
+    controls: {
+      retainedFile: results((r) => {
+        r.child.update = "ready";
+      }),
+      physicalAlias: results((r) => {
+        r.parent.alias = "ready";
+      }),
+      bothSources: results((r) => {
+        r.parent.joint = "ready";
+      }),
+      sharedDocument: results((r) => {
+        r.child.document = "ready";
+      }),
+      noTrackingCollision: results((r) => {
+        r.parent.track = "ready";
+      }),
+      separatePaths: results((r) => {
+        r.child.neighbor = "rejected";
+      }),
+      detachedPath: results((r) => {
+        r.parent.release = "rejected";
+      }),
+    },
+  };
+}
+
 const models = new Map<string, () => Model | Promise<Model>>([
   ["transaction", transaction],
   ["write-session", writeSession],
@@ -659,6 +712,7 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["merge", mergeLines],
   ["roster", reviewRoster],
   ["readiness", localReadiness],
+  ["layout", targetLayout],
 ]);
 const names = process.argv.slice(2);
 for (const name of names.length ? names : models.keys()) {

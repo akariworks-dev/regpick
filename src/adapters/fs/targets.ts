@@ -4,7 +4,7 @@ import { type AppError, ValidationError } from "@/core/errors.js";
 import { computeHash } from "@/core/hash.js";
 import type { Snapshot } from "@/domain/changeSet.js";
 import { isStatePath, type FileBackup } from "@/domain/models/state.js";
-import { isGitMetadata, isProjectRelativePath } from "@/domain/pathPolicy.js";
+import { directoryConflict, isGitMetadata, isProjectRelativePath } from "@/domain/pathPolicy.js";
 import type { CheckedWrite, Write } from "@/domain/models/plan.js";
 import { ProjectReader } from "./port.js";
 
@@ -69,21 +69,8 @@ export const resolveTargets = <R>(
         destinations.push({ id, resolved, exists, inside });
       }
     }
-    // The full set is known. Siblings share the same already checked ancestors.
-    const directories = new Set<string>();
-    for (const file of paths) {
-      let parent = path.dirname(file);
-      while (!directories.has(parent)) {
-        const next = path.dirname(parent);
-        if (next === parent) break;
-        if (paths.has(parent))
-          return yield* new ValidationError({
-            message: `A file is also required as a directory: ${parent}`,
-          });
-        directories.add(parent);
-        parent = next;
-      }
-    }
+    const conflict = directoryConflict(paths);
+    if (conflict) return yield* conflict;
     return { root, destinations };
   });
 

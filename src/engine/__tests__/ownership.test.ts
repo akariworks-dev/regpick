@@ -1,4 +1,5 @@
 import { fullProposal } from "@/domain/models/state.js";
+import { resolve } from "node:path";
 import { expect, it } from "vitest";
 import { indexResources } from "@/domain/resources.js";
 import type { InstalledComponent, ProjectState } from "@/domain/models/state.js";
@@ -109,5 +110,26 @@ it("checks stylesheet consent using each claim's own source on both sides", () =
     const resources = indexResources(proposal);
     expect(checkResourceAccess(resources, {})?.message).toContain("install.cssTargets");
     expect(checkResourceAccess(resources, { cssTargets: ["globals.css"] })).toBeUndefined();
+  }
+});
+
+it("keeps retained document paths out of the directory tree in either order", () => {
+  const document = state({ theme: tokens });
+  const full = state({ theme: tokens, card: file("card") });
+  for (const [sheet, card] of [
+    ["slot", "slot/nested/card.ts"],
+    ["slot/nested/globals.css", "slot"],
+  ]) {
+    const locations = new Map([
+      ["globals.css", resolve(sheet)],
+      ["card", resolve(card)],
+    ]);
+    expect(
+      ownershipConflict(indexResources(fullProposal(document, full)), locations)?.message,
+    ).toContain("also required as a directory");
+    // Removing the conflicting owner makes the remaining layout valid again.
+    expect(
+      ownershipConflict(indexResources(fullProposal(full, document)), locations),
+    ).toBeUndefined();
   }
 });
