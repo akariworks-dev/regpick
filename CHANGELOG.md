@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.96.8](https://github.com/akariworks-dev/regpick/compare/v0.96.7...v0.96.8) (2026-12-27)
+
+### Bug Fixes
+
+* keep ambiguous repeated lines in conflict during three-way merges ([1798b02](https://github.com/akariworks-dev/regpick/commit/1798b02d6ab78f59fc68079ed1dfc36f1055d6ac))
+* verify portable originals retained by a partial add ([8ae5559](https://github.com/akariworks-dev/regpick/commit/8ae55593d44ce8e9475fd33e4dc0d8234d8fb431))
+
+### Documentation
+
+* pin Regpick 0.96.7 and explain file decisions and recovery ([2b85d38](https://github.com/akariworks-dev/regpick/commit/2b85d38aee34bbbe433614dd5652a03c6f1fb44b))
+
 ## [0.96.7](https://github.com/akariworks-dev/regpick/compare/v0.96.6...v0.96.7) (2026-12-26)
 
 ### Bug Fixes
