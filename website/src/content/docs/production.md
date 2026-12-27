@@ -3,7 +3,7 @@ title: Roll out Regpick to a team
 description: Adopt an existing component, rehearse shared ownership, check a private release in CI and restore a verified checkpoint.
 ---
 
-Start with one application and a component whose local behavior you can test. This guide uses Regpick 0.96.11, Node.js 24 or newer and npm. Run commands in the package that owns the components. In a workspace, run dependency installation where the package manager keeps its lockfile.
+Start with one application and a component whose local behavior you can test. This guide uses Regpick 0.96.12, Node.js 24 or newer and npm. Run commands in the package that owns the components. In a workspace, run dependency installation where the package manager keeps its lockfile.
 
 ## Establish a checkpoint
 
@@ -74,7 +74,9 @@ Now restore that saved copy **before** adding both owners and repeat the same st
 
 ### Upgrade a shared project
 
-Upgrade all writers and CI jobs together. Resolve pending operations with the original CLI first. [Check the lockfile](/roadmap/#check-the-lockfile-before-upgrading) before switching. Regpick 0.96.11 requires v5. Recreate approvals after switching versions or reformatting the lockfile. [Review the format and resource identities](/roadmap/#review-the-lockfile-diff) after an applied change. Moving a pointer can orphan custom annotations. Save those separately before moving it.
+Upgrade all writers and CI jobs together. Resolve pending operations with the original CLI first. [Check the lockfile](/roadmap/#check-the-lockfile-before-upgrading) before switching. Regpick 0.96.12 requires v5. Recreate approvals after switching versions or reformatting the lockfile. [Review the format and resource identities](/roadmap/#review-the-lockfile-diff) after an applied change. Moving a pointer can orphan custom annotations. Save those separately before moving it.
+
+For a [blocked file](/commands_stories/#recover-a-path-blocked-by-a-file), save the local data before changing the layout. Review the removal preview for the entire component. Update [CI validators](/commands_stories/#read-json-in-scripts) to recognize `blocked` and `path_conflict` before rolling out the new CLI.
 
 ## Review a private release across applications
 
