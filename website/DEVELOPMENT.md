@@ -97,9 +97,10 @@ npm run verify:formal -- skipped review
 npm run verify:formal -- portable publication merge
 npm run verify:formal -- roster readiness
 npm run verify:formal -- layout imports overlay
+npm run verify:formal -- legacy-recovery
 ```
 
-The sixteen models in `verification/models` explore separate finite state graphs.
+The models in `verification/models` explore separate finite state graphs.
 
 - **Transaction.** One installation replaces two files, creates two more and can
   request dependencies. The model imports `src/domain/transaction.ts` and
@@ -228,6 +229,10 @@ The sixteen models in `verification/models` explore separate finite state graphs
   providers. The model pairs registry validation with consumer planning in
   either order. The runner checks each fixture with Node's CommonJS resolver
   in a separate process, without the test runner's TypeScript loader.
+- **Legacy recovery.** The runner builds old v5 records for a file and
+  a path below it. The model checks agreement between status and doctor,
+  the removal preview, retained owners and local edits. It also checks
+  dependency refusals and stale approvals after a path becomes accessible.
 - **TypeScript previews.** The model combines three destination names,
   three consumer paths and four changes. The runner checks an existing
   consumer and a joint write, installs the file in a temporary project,

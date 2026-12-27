@@ -13,6 +13,13 @@ import {
 const projectIssue = S.Union([
   S.Struct({ code: S.Literal("pending_operation"), path: text }),
   S.Struct({ code: S.Literal("missing_source"), component: componentId }),
+  S.Struct({
+    code: S.Literal("path_conflict"),
+    component: componentId,
+    path: text,
+    blockingPath: text,
+    reason: S.Literals(["parent_file", "directory", "tracked_parent"]),
+  }),
   S.Struct({ code: S.Literal("dependency_cycle"), source: text, cycle: S.Array(text) }),
   S.Struct({
     code: S.Literal("missing_registry_dependency"),
@@ -62,7 +69,7 @@ export const baseReport = S.Struct({
 export type BaseReport = typeof baseReport.Type;
 const inspectedFile = S.Struct({
   path: text,
-  status: S.Literals(["clean", "modified", "missing", "unknown", "skipped"]),
+  status: S.Literals(["clean", "modified", "missing", "unknown", "skipped", "blocked"]),
 });
 export const inspection = S.Struct({
   command: S.Literals(["status", "doctor"]),

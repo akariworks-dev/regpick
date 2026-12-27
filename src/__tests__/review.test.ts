@@ -142,10 +142,10 @@ it("keeps local problems separate, rejects malformed or contradictory results an
     { ...healthy, status: "issues_found" },
     { ...healthy, components: [] },
     { ...healthy, status: "error", error: { message: "private" } },
-    {
+    ...["missing", "unknown", "blocked"].map((status) => ({
       ...healthy,
-      components: [{ ...healthy.components[0], files: [{ path: "a", status: "missing" }] }],
-    },
+      components: [{ ...healthy.components[0], files: [{ path: "a", status }] }],
+    })),
   ]) {
     const checked = summarizeProject(current, bad);
     expect(reviewTable([{ ...row, summary: checked }]).ok).toBe(false);

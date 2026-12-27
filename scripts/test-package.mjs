@@ -3,7 +3,17 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { execa } from "execa";
@@ -610,6 +620,39 @@ async function testProjectApi() {
   console.log("Verified project planning and writes for add, update, track and remove.");
 }
 
+// Windows can report a missing child where POSIX reports ENOTDIR.
+async function testLegacyRecovery() {
+  const cwd = path.join(consumer, "legacy");
+  await mkdir(cwd);
+  const cli = (...args) => execa(bin, args, { cwd });
+  const parent = path.join(cwd, "ui");
+  const lock = path.join(cwd, "regpick.lock.json");
+  const local = Buffer.from([255, 0, 13, 10, 65]);
+  await writeJson(path.join(cwd, "registry.json"), {
+    name: "card",
+    files: [{ path: "card.ts", target: "ui/card.ts", content: "original" }],
+  });
+  await cli("add", "registry.json", "card", "--yes", "--offline");
+  const before = await readFile(lock);
+  await rename(parent, path.join(cwd, "saved"));
+  await writeFile(parent, local);
+  const check = await execa(bin, ["doctor", "--json"], { cwd, reject: false });
+  assert.equal(check.exitCode, 1);
+  const report = JSON.parse(check.stdout);
+  assert.equal(report.status, "issues_found");
+  assert.equal(report.issues[0].code, "path_conflict");
+  assert.equal(report.issues[0].blockingPath, "ui");
+  const preview = JSON.parse((await cli("remove", "card", "--dry-run", "--json")).stdout);
+  assert.deepEqual(preview.components[0].files, [{ path: "ui/card.ts", action: "keep_unsafe" }]);
+  assert.deepEqual(await readFile(lock), before);
+  await cli("remove", "card", "--yes");
+  assert.deepEqual(await readFile(parent), local);
+  assert.equal(await readFile(path.join(cwd, "saved", "card.ts"), "utf8"), "original");
+  assert.deepEqual((await readJson(lock)).components, {});
+  await cli("doctor");
+  console.log("Verified recovery of a blocked legacy path without changing local files.");
+}
+
 // Run against the installed package, including npm latest after publication.
 // Verify that a JSON null is a value and only the last owner can release it.
 async function testJsonProperties() {
@@ -968,6 +1011,7 @@ try {
   await testConsumers(consumer, bin);
   await testStarters();
   await testProjectApi();
+  await testLegacyRecovery();
   await testJsonProperties();
   await testResourcePlugin();
   await testPortableRegistry();

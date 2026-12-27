@@ -698,6 +698,59 @@ async function targetLayout(): Promise<Model> {
   };
 }
 
+async function legacyRecovery(): Promise<Model> {
+  const { legacy } = await import("./probes/legacy-recovery.js");
+  const results = probe("legacy", legacy);
+  return {
+    name: "legacy-recovery",
+    dependency: "/verification/probes/legacy-recovery.ts",
+    original: results(),
+    actions: [
+      ...["single", "both", "dependent"].map((kind) => `record("${kind}")`),
+      ...["file", "directory", "absent"].map((kind) => `replace("${kind}")`),
+      "inspect",
+      "preview",
+      "restore",
+      "apply",
+    ],
+    minStates: 43,
+    witnesses: [
+      { claims: "single", layout: "file", action: "keep_unsafe", receipt: "applied" },
+      { claims: "both", layout: "file", reason: "parent_file", detached: true },
+      { claims: "both", layout: "directory", reason: "directory", health: "ok" },
+      { claims: "both", layout: "absent", reason: "tracked_parent", health: "issues_found" },
+      { claims: "dependent", layout: "file", action: "dependent" },
+      { claims: "single", layout: "file", restored: true, receipt: "stale" },
+    ],
+    controls: {
+      diagnosis: results((r) => {
+        r.file.both.stable.reason = "none";
+      }),
+      previewOnly: results((r) => {
+        r.directory.single.stable.readOnly = false;
+      }),
+      safeAction: results((r) => {
+        r.file.single.stable.action = "delete";
+      }),
+      requiredOwner: results((r) => {
+        r.file.dependent.stable.action = "keep_unsafe";
+      }),
+      releaseSelected: results((r) => {
+        r.file.both.stable.detached = false;
+      }),
+      keepLocal: results((r) => {
+        r.directory.both.stable.preserved = false;
+      }),
+      restoredTarget: results((r) => {
+        r.file.single.restored.receipt = "applied";
+      }),
+      remainingIssues: results((r) => {
+        r.absent.both.stable.health = "ok";
+      }),
+    },
+  };
+}
+
 async function directoryImports(): Promise<Model> {
   const { imports } = await import("./probes/imports.js");
   const results = probe("imports", imports);
@@ -817,6 +870,7 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["roster", reviewRoster],
   ["readiness", localReadiness],
   ["layout", targetLayout],
+  ["legacy-recovery", legacyRecovery],
   ["imports", directoryImports],
   ["overlay", typescriptOverlay],
 ]);

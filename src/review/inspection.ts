@@ -40,8 +40,7 @@ export function matchesInspection(inspection: InspectionResult, plan?: typeof up
       if (file.status === "skipped") continue;
       if (
         !file.path ||
-        file.status === "missing" ||
-        file.status === "unknown" ||
+        (file.status !== "clean" && file.status !== "modified") ||
         paths.has(file.path)
       )
         return false;

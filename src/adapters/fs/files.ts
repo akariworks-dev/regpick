@@ -9,6 +9,7 @@ import {
   realpath,
   rename,
   rm,
+  stat,
   unlink,
 } from "node:fs/promises";
 import path from "node:path";
@@ -27,24 +28,43 @@ export async function statIfPresent(file: string) {
 }
 
 // Resolve symlinks in existing parents even when several output directories are missing.
-export async function inspectPath(file: string) {
+export async function inspectPath(file: string, purpose?: "recorded") {
   const absolute = path.resolve(file);
   let ancestor = absolute;
-  let info = await statIfPresent(ancestor);
-  while (!info) {
+  let info;
+  let obstruction: Error | undefined;
+  while (true) {
+    try {
+      info = await statIfPresent(ancestor);
+    } catch (error) {
+      if (!purpose || !(error instanceof Error && "code" in error && error.code === "ENOTDIR"))
+        throw error;
+      obstruction ??= error;
+    }
+    if (info) break;
     const parent = path.dirname(ancestor);
     if (parent === ancestor) throw new Error(`Cannot resolve ${file}`);
     ancestor = parent;
-    info = await statIfPresent(ancestor);
   }
   const real = await realpath(ancestor);
-  const resolved =
-    ancestor === absolute ? real : path.resolve(real, path.relative(ancestor, absolute));
+  const exists = ancestor === absolute;
+  const resolved = exists ? real : path.resolve(real, path.relative(ancestor, absolute));
+  // Some filesystems report ENOENT below a file. Confirm the obstruction
+  // and resolve its physical location before applying project boundaries.
+  let blockedBy: string | undefined;
+  if (!exists) {
+    const parent = info.isSymbolicLink() ? await stat(real) : info;
+    if (!parent.isDirectory()) {
+      if (!purpose) throw new Error(`Expected a directory: ${ancestor}`);
+      blockedBy = ancestor;
+    } else if (obstruction) throw obstruction;
+  } else if (purpose && info.isDirectory()) blockedBy = absolute;
   return {
     resolved,
-    exists: ancestor === absolute,
-    regular: info.isFile(),
+    exists,
+    regular: exists && info.isFile(),
     mode: info.mode & 0o777,
+    ...(blockedBy && { blockedBy }),
   };
 }
 

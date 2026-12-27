@@ -491,6 +491,12 @@ registry and project checks with Node's resolution of directory indexes.
 The overlay model compares TypeScript preview diagnostics with a fresh
 compilation after applying the plan in a temporary project.
 
+Run `npm run verify:formal -- legacy-recovery` to check a v5 lockfile
+whose paths can no longer coexist. The runner compares inspection and
+removal with a file, a directory or no entry on disk. It restores a
+previously blocked file between preview and approval to check that the
+old plan cannot delete it.
+
 To run these checks offline, use `npm run verify:formal` in a repository
 checkout after `npm ci`. The published CLI has no dependency on TLA-ts.
 The models cover a fixed set of actions and inputs. Filesystem failures

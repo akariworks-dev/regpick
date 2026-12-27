@@ -18,18 +18,26 @@ export function isProjectFile(projectRoot: string, file: string): boolean {
 
 // Use physical destinations and whole path segments. Siblings share the
 // same already checked ancestors, even across different registries.
-export function directoryConflict(files: ReadonlySet<string>) {
+export function directoryConflict(
+  files: ReadonlySet<string>,
+  report?: (file: string, parent: string) => void,
+) {
   const directories = new Set<string>();
   for (const file of files) {
     let parent = path.dirname(file);
     while (!directories.has(parent)) {
       const next = path.dirname(parent);
       if (next === parent) break;
-      if (files.has(parent))
+      if (files.has(parent)) {
+        if (report) {
+          report(file, parent);
+          break;
+        }
         return new ValidationError({
           message: `A file is also required as a directory: ${parent}`,
         });
-      directories.add(parent);
+      }
+      if (!report) directories.add(parent);
       parent = next;
     }
   }

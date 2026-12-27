@@ -10,12 +10,17 @@ export class ProjectReader extends Context.Service<
   {
     existsSync(path: string): boolean;
     pathExists(path: string): Effect.Effect<boolean, FileSystemError>;
-    inspectPath(path: string): Effect.Effect<
+    inspectPath(
+      path: string,
+      purpose?: "recorded",
+    ): Effect.Effect<
       {
         resolved: string;
         exists: boolean;
         regular: boolean;
         mode: number;
+        /** A non-directory ancestor, or the directory occupying a recorded file. */
+        blockedBy?: string;
       },
       FileSystemError
     >;

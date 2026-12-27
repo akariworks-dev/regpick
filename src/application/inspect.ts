@@ -47,7 +47,11 @@ export const inspectProject = (
         issues.push({ code: "pending_operation", path: file });
     }
     const proposal = fullProposal(state);
-    const { resources, documents } = yield* prepareResources(cwd, proposal, "inspect");
+    const {
+      resources,
+      documents,
+      conflicts: parents,
+    } = yield* prepareResources(cwd, proposal, "inspect");
     for (const doc of documents)
       for (const change of doc.changes) {
         const { path, owners, action } = change;
@@ -63,10 +67,11 @@ export const inspectProject = (
             owners,
           });
       }
-    const { snapshots } = yield* inspectTargets(
+    const { snapshots, blocked } = yield* inspectTargets(
       cwd,
       Object.values(state.components).flatMap((record) => record.files.map((file) => file.path)),
       allowOutside,
+      "recorded",
     );
     for (const record of Object.values(state.components)) {
       const component = { name: record.name, source: record.source ?? null };
@@ -77,8 +82,23 @@ export const inspectProject = (
           ? yield* inspectBases(readBase, record, true, revision)
           : undefined;
       for (const [index, file] of record.files.entries()) {
-        const current = snapshots.get(file.path)!.hash;
-        const status = fileStatus(file.hash, current);
+        const blocker = blocked.get(file.path);
+        const parent = parents.get(file.path);
+        const status = blocker ? "blocked" : fileStatus(file.hash, snapshots.get(file.path)!.hash);
+        if (blocker || (parent && !blocked.has(parent))) {
+          const blockingPath = blocker ?? parent!;
+          issues.push({
+            code: "path_conflict",
+            component,
+            path: file.path,
+            blockingPath,
+            reason: !blocker
+              ? "tracked_parent"
+              : path.resolve(cwd, blocker) === path.resolve(cwd, file.path)
+                ? "directory"
+                : "parent_file",
+          });
+        }
         if (status === "missing" || status === "unknown")
           issues.push({
             code: status === "missing" ? "missing_file" : "unknown_hash",

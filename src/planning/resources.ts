@@ -16,11 +16,28 @@ import { resolveLocations } from "@/adapters/fs/targets.js";
 type Locations = Pick<typeof ProjectReader.Service, "inspectPath"> & {
   known?: ReadonlyMap<string, string>;
 };
-export const checkOwnership = (cwd: string, resources: ResourceIndex, fs: Locations) =>
+export const checkOwnership = (
+  cwd: string,
+  resources: ResourceIndex,
+  fs: Locations,
+  access: ResourceAccess,
+) =>
   Effect.gen(function* () {
-    const locations = yield* resolveLocations(cwd, resourcePaths(resources), fs, fs.known);
-    const error = ownershipConflict(resources, locations);
+    const reader =
+      typeof access === "string"
+        ? { inspectPath: (file: string) => fs.inspectPath(file, "recorded") }
+        : fs;
+    const locations = yield* resolveLocations(cwd, resourcePaths(resources), reader, fs.known);
+    // Inspection can describe an old layout. Every proposed layout, including
+    // the one left after removal, must still satisfy the directory rule.
+    const conflicts = new Map<string, string>();
+    const error = ownershipConflict(
+      resources,
+      locations,
+      access === "inspect" ? conflicts : undefined,
+    );
     if (error) return yield* error;
+    return conflicts;
   });
 
 // All consumer operations check the same index before reading declarations.
@@ -36,8 +53,8 @@ export const checkedResources = (
     const resources = indexResources(proposal);
     const error = checkResourceAccess(resources, access);
     if (error) return yield* error;
-    yield* checkOwnership(cwd, resources, fs);
-    return resources;
+    const conflicts = yield* checkOwnership(cwd, resources, fs, access);
+    return { resources, conflicts };
   });
 
 export const prepareResources = (
@@ -47,8 +64,13 @@ export const prepareResources = (
   answers?: DocumentAnswers,
 ) =>
   Effect.gen(function* () {
-    const resources = yield* checkedResources(cwd, proposal, access, yield* ProjectReader);
-    return yield* reconcileResources(cwd, proposal, resources, answers);
+    const { resources, conflicts } = yield* checkedResources(
+      cwd,
+      proposal,
+      access,
+      yield* ProjectReader,
+    );
+    return { ...(yield* reconcileResources(cwd, proposal, resources, answers)), conflicts };
   });
 
 export const reconcileResources = (
