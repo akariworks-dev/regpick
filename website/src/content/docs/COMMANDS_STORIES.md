@@ -697,6 +697,10 @@ Use `--json` for the commands in this table. [Conflict reports](#review-resource
 
 Read one JSON object from stdout even on exit code 1. Keep stderr separate. Check `status` and `command`. JSON mode skips prompts. Specify a registry for `list` unless configured. Select names or `--all` for `add`. The write commands `add`, `track`, `update` and `remove` require a preview flag in JSON mode.
 
+**Upgrading from 0.96.11**
+
+Update CI validators and exhaustive TypeScript handlers along with the CLI. For a blocked path, `doctor` and `status` can now return the file status `blocked` and the issue code `path_conflict`. The 0.96.11 result schema rejects these findings even though `schemaVersion` stays at 1. Use the schema bundled with the CLI that produced the JSON.
+
 | Command | Status | Exit code |
 | --- | --- | --- |
 | `list` | `ok` | 0 |
