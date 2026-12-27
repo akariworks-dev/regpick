@@ -40,13 +40,14 @@ export function proposedFiles(ts: Compiler, cwd: string, created: readonly strin
   }
 
   const tree = new Map<string, Entries>();
+  const project = physical(cwd);
   function directory(dir: string): Entries {
     const known = tree.get(dir);
     if (known) return known;
     const entries: Entries = { files: [], directories: [] };
     tree.set(dir, entries);
     const parent = path.dirname(dir);
-    if (dir !== cwd && dir !== parent) directory(parent).directories.push(path.basename(dir));
+    if (dir !== project && dir !== parent) directory(parent).directories.push(path.basename(dir));
     return entries;
   }
   for (const file of created) directory(path.dirname(file)).files.push(path.basename(file));

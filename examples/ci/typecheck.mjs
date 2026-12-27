@@ -75,18 +75,18 @@ function compilerPaths(files) {
   }
   // Let TypeScript discover new roots through the configured include globs.
   const tree = new Map();
+  const project = physical(process.cwd());
   function directory(dir) {
     if (!tree.has(dir)) {
       tree.set(dir, { files: [], directories: [] });
       const parent = path.dirname(dir);
-      if (dir !== process.cwd() && dir !== parent)
-        directory(parent).directories.push(path.basename(dir));
+      if (dir !== project && dir !== parent) directory(parent).directories.push(path.basename(dir));
     }
     return tree.get(dir);
   }
   for (const file of files) {
     if (file.action !== "create" || !/\.(?:[cm]?ts|tsx)$/i.test(file.path)) continue;
-    const target = localTarget(file.path);
+    const target = physical(localTarget(file.path));
     directory(path.dirname(target)).files.push(path.basename(target));
   }
   function entries(dir) {

@@ -25,10 +25,18 @@ export function checkProjectTypes(
   )
     return incomplete("Choose a project-relative tsconfig JSON file.");
   try {
-    const root = realpathSync(cwd);
-    const resolved = realpathSync(config);
+    // The target snapshots use native realpaths. Keep both sides of each
+    // comparison in the same namespace, including Windows short names.
+    const root = realpathSync.native(cwd);
+    const resolved = realpathSync.native(config);
     if (!isProjectFile(root, resolved) || isGitMetadata(path.relative(root, resolved)))
       return incomplete("Choose a TypeScript configuration inside the project.");
+    if (
+      sources.some(
+        ({ id, before }) => !isProjectFile(cwd, id) || !isProjectFile(root, before.resolved),
+      )
+    )
+      return incomplete("Expected TypeScript files inside the project.");
   } catch {
     return incomplete("Cannot read the TypeScript configuration. Check the tsconfig path.");
   }
@@ -56,12 +64,6 @@ function inspect(
   sources: readonly Source[],
 ): TypecheckResult {
   const options = { noEmit: true, noCheck: false, traceResolution: false };
-  if (
-    sources.some(
-      ({ id, before }) => !isProjectFile(cwd, id) || !isProjectFile(cwd, before.resolved),
-    )
-  )
-    return incomplete("Expected TypeScript files inside the project.");
   const created = sources.flatMap(({ before }) => (before.hash === null ? [before.resolved] : []));
   const { physical, readDirectory } = proposedFiles(ts, cwd, created);
   const project = ts.getParsedCommandLineOfConfigFile(config, options, {
