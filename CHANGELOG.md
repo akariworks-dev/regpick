@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.96.9](https://github.com/akariworks-dev/regpick/compare/v0.96.8...v0.96.9) (2026-12-27)
+
+### Bug Fixes
+
+* plan package requirements and manager detection from reviewed files ([c9fe00f](https://github.com/akariworks-dev/regpick/commit/c9fe00fb0df03861b8d51b1882c976a3b1dacd80))
+* recheck portable originals and pending journals before publication ([0ab1dec](https://github.com/akariworks-dev/regpick/commit/0ab1dec09d890428e013450a94729511917b6c74))
+
+### Documentation
+
+* pin Regpick 0.96.8 and describe merge and base checks ([c9cba6d](https://github.com/akariworks-dev/regpick/commit/c9cba6dea240824b0fc0f1255f6181fe9bc96da6))
+
 ## [0.96.8](https://github.com/akariworks-dev/regpick/compare/v0.96.7...v0.96.8) (2026-12-27)
 
 ### Bug Fixes
