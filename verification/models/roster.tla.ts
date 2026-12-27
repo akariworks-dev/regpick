@@ -1,6 +1,15 @@
 import { roster } from "../probes/roster.js";
 
-type Source = "independent" | "same" | "relative" | "alias" | "linked" | "roster" | "candidate";
+type Source =
+  | "independent"
+  | "same"
+  | "relative"
+  | "alias"
+  | "linked"
+  | "roster"
+  | "candidate"
+  | "checkout"
+  | "configured";
 type Report =
   | "current"
   | "missing"
@@ -15,8 +24,8 @@ let source: Source | "none" = "none";
 let report: Report | "none" = "none";
 let result = "pending";
 
-// The first project supplied a current v4 artifact for this candidate.
-// Only an independent second file can carry a separate observation.
+// The first project supplied a v4 artifact or a local checkout. Neither
+// a file alias nor a second selector for the same scope is another job.
 export function list(mode: Source) {
   if (source === "none") source = mode;
 }
@@ -36,6 +45,10 @@ export const distinctPaths = () =>
   result === "pending" || (source !== "same" && source !== "relative") || result === "invalid";
 export const distinctFiles = () =>
   result === "pending" || (source !== "alias" && source !== "linked") || result === "invalid";
+export const distinctCheckouts = () =>
+  result === "pending" ||
+  (source !== "checkout" && source !== "configured") ||
+  result === "invalid";
 export const unambiguousInputs = () =>
   result === "pending" || (source !== "roster" && source !== "candidate") || result === "invalid";
 export const missingOrWrong = () =>

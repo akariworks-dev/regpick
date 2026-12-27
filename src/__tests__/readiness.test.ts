@@ -94,6 +94,138 @@ const summary = summarizeReadiness(preview(), doctor);
 const web = project("web", summary);
 const report = (value: unknown) => evaluateReadiness([project("app", value)], digest);
 
+function unchanged(version: string | null = null) {
+  const plan = preview();
+  return {
+    ...plan,
+    status: "up_to_date",
+    reason: "no_updates",
+    components: [],
+    provenance: [{ ...plan.provenance[0], version, changed: false }],
+    typecheck: { status: "no_changes" },
+  };
+}
+
+it("compares installed versions before redacting the component identities", () => {
+  const base = preview();
+  const change = { ...base.components[0], currentVersion: "1", availableVersion: "2" };
+  const plan = {
+    ...base,
+    components: [change],
+    provenance: [{ ...base.provenance[0], version: "2" }],
+  };
+  const record = { ...doctor.components[0], version: "1" };
+  const local = { ...doctor, components: [record] };
+  expect(report(summarizeReadiness(plan, local)).ready).toBe(1);
+  expect(report(summarizeReadiness(unchanged("1"), local)).current).toBe(1);
+  expect(report(summarizeReadiness(unchanged(), local)).current).toBe(1);
+  expect(report(summarizeReadiness(unchanged("0.0.0"), doctor)).current).toBe(1);
+  for (const edited of [
+    { source: "other.json" },
+    { name: "other" },
+    { version: "2" },
+    { version: null },
+    { source: "file://%invalid" },
+  ]) {
+    const mixed = { ...doctor, components: [{ ...record, ...edited }] };
+    for (const input of [plan, unchanged("1")]) {
+      const evidence = summarizeReadiness(input, mixed);
+      expect(evidence.bases).toBe("not_checked");
+      expect(report(evidence)).toMatchObject({
+        incomplete: 1,
+        rows: [{ blockers: ["doctor", "bases"] }],
+      });
+      expect(summarizeProject(input, mixed).doctor.status).toBe("not_checked");
+      expect(summarizeCandidate(input, mixed).doctor.status).toBe("not_checked");
+      expect(JSON.stringify(evidence)).not.toMatch(/private-|other|invalid/);
+    }
+  }
+  const inconsistent = { ...plan, components: [{ ...change, availableVersion: "3" }] };
+  expect(reviewProvenance(inconsistent)).toBeUndefined();
+  expect(report(summarizeReadiness(inconsistent, local)).incomplete).toBe(1);
+});
+
+it("supports a new dependency and requires an installed root in the explained scope", () => {
+  const plan = preview("create");
+  const added = plan.components[0];
+  added.name = "new";
+  added.files.details[0].path = "new.ts";
+  Object.assign(added.files, { created: 1, modified: 0 });
+  plan.provenance[0].component = "new";
+  expect(report(summarizeReadiness(plan, doctor)).incomplete).toBe(1);
+  plan.provenance.push({ ...unchanged().provenance[0], version: null });
+  plan.scope.components++;
+  expect(report(summarizeReadiness(plan, doctor)).ready).toBe(1);
+  plan.provenance[1].source = "elsewhere.json";
+  expect(summarizeReadiness(plan, doctor).candidate.doctor.status).toBe("not_checked");
+});
+
+it("recognizes equivalent registry paths and accounts for detached files", () => {
+  const plan = preview();
+  const record = { ...doctor.components[0], source: "./" + source };
+  const local = { ...doctor, components: [record] };
+  expect(report(summarizeReadiness(plan, local)).ready).toBe(1);
+  const details = plan.components[0].files.details;
+  details[0].path = "other.ts";
+  expect(report(summarizeReadiness(plan, local)).incomplete).toBe(1);
+  details.push({ path, action: "untrack", diff: "" });
+  expect(report(summarizeReadiness(plan, local)).ready).toBe(1);
+});
+
+it("accepts mixed absolute and relative manifest paths only alongside a matching root", () => {
+  const plan = unchanged();
+  const sibling = structuredClone(doctor.components[0]);
+  sibling.source = "/checkout/" + source;
+  expect(report(summarizeReadiness(plan, { ...doctor, components: [sibling] })).incomplete).toBe(1);
+  sibling.name = "sibling";
+  sibling.files[0].path = sibling.mergeBases.files[0].path = "sibling.ts";
+  plan.scope.components++;
+  plan.provenance.push({ ...plan.provenance[0], component: sibling.name });
+  const local = {
+    ...doctor,
+    mergeBases: { ...doctor.mergeBases, total: 2, verified: 2, portable: 2, committed: 2 },
+    components: [sibling, doctor.components[0]],
+  };
+  expect(report(summarizeReadiness(plan, local)).current).toBe(1);
+  sibling.source = "/checkout/different.json";
+  expect(report(summarizeReadiness(plan, local)).incomplete).toBe(1);
+});
+
+it("accepts independent owners with the same name but rejects duplicated records and files", () => {
+  const other = structuredClone(doctor.components[0]);
+  other.source = "second.json";
+  other.files[0].path = other.mergeBases.files[0].path = "second.ts";
+  const local = {
+    ...doctor,
+    mergeBases: { ...doctor.mergeBases, total: 2, verified: 2, portable: 2, committed: 2 },
+    components: [other, doctor.components[0]],
+  };
+  expect(report(summarizeReadiness(preview(), local)).ready).toBe(1);
+  other.source = "./" + source;
+  expect(report(summarizeReadiness(preview(), local)).incomplete).toBe(1);
+  other.source = "second.json";
+  other.files[0].path = other.mergeBases.files[0].path = path;
+  expect(report(summarizeReadiness(preview(), local)).incomplete).toBe(1);
+});
+
+it("rejects diagnostics and failure reasons on a successful no-op", () => {
+  for (const extra of [
+    { diagnosticCount: 1 },
+    { diagnostics: [{ code: 2322 }] },
+    { checkedFiles: 1 },
+    { reason: "private-install" },
+  ]) {
+    const result = { ...unchanged(), typecheck: { status: "no_changes", ...extra } };
+    expect(summarizeUpdate(result).outcome).toBe("not_checked");
+    const evidence = summarizeReadiness(result, doctor);
+    expect(evidence.typecheck).toBe("not_checked");
+    expect(report(evidence)).toMatchObject({ incomplete: 1, rows: [{ blockers: ["types"] }] });
+  }
+  const passed = { ...preview(), typecheck: { ...preview().typecheck, reason: "private-install" } };
+  expect(report(summarizeReadiness(passed, doctor)).incomplete).toBe(1);
+  expect(summarizeUpdate(passed).outcome).toBe("not_checked");
+});
+
 it("distinguishes checked updates, clean merges and current consumers without exporting project details", () => {
   const current = summarizeReadiness(
     {
@@ -433,18 +565,22 @@ it("keeps extra properties private even when reading local plugin details", () =
   expect(JSON.stringify(summarizeReadiness(plan, doctor))).not.toContain("private-extra");
 });
 
-it("never hides missing originals behind an apparent replacement", () => {
-  const plan = preview();
-  Object.assign(plan.components[0].files.details[0], { mergeIssue: "missing_base" });
-  expect(report(summarizeReadiness(plan, doctor)).ok).toBe(false);
-});
+it.each(["missing_base", "deleted", "unsupported", "too_large", "overlap", "untracked"])(
+  "never hides %s behind an apparent replacement",
+  (mergeIssue) => {
+    const plan = preview();
+    Object.assign(plan.components[0].files.details[0], { mergeIssue });
+    expect(summarizeUpdate(plan).outcome).toBe("not_checked");
+    expect(report(summarizeReadiness(plan, doctor))).toMatchObject({ ok: false, incomplete: 1 });
+  },
+);
 
 it("counts writes and unresolved files independently of the compiler outcome in v4", () => {
   const plan = preview();
   const files = plan.components[0].files;
   const details = ["create", "replace", "merge", "sync", "preserve", "untrack", "conflict"].map(
     (action) => ({
-      path: action + ".ts",
+      path: action === "conflict" ? path : action + ".ts",
       action,
       ...(action === "conflict" && { mergeIssue: "missing_base" }),
     }),

@@ -6,6 +6,7 @@ import { countPreviewFiles } from "../domain/previewFiles.js";
 import { externalId } from "../domain/external.js";
 import { isQualified, namespaceOf } from "../domain/namespaces.js";
 import { consistentExternals, type SharedRevision } from "./external.js";
+import { matchesInspection } from "./inspection.js";
 import {
   compared,
   consistentScope,
@@ -46,14 +47,30 @@ export function readUpdate(
   return { plan: input, summary: summarizePlan(input, compiler) };
 }
 
+// Schema guards permit additional fields. Evidence from another variant of
+// the compiler result must never turn into a successful check.
+export function consistentCompiler(input: Update) {
+  const check = input.typecheck;
+  if (check?.status === "no_changes")
+    return (
+      input.reason === "no_updates" &&
+      !(
+        "diagnosticCount" in check ||
+        "diagnostics" in check ||
+        "checkedFiles" in check ||
+        "reason" in check
+      )
+    );
+  return check?.status !== "passed" || !("reason" in check);
+}
+
 function summarizePlan(input: Update, compiler: "combined" | "separate"): ReviewSummary {
   // Versions 1–3 fold compiler failures into the update outcome. Version 4
   // reports them independently so a failed check cannot hide file conflicts.
   const typecheck = compiler === "combined" ? input.typecheck : undefined;
   if (typecheck?.status === "failed") return empty("failed");
   if (typecheck?.status === "incomplete") return empty("not_checked");
-  if (typecheck?.status === "no_changes" && input.reason !== "no_updates")
-    return empty("not_checked");
+  if (typecheck && !consistentCompiler(input)) return empty("not_checked");
   if (
     typecheck?.status === "passed" &&
     (input.status !== "updates_available" ||
@@ -97,7 +114,8 @@ function summarizePlan(input: Update, compiler: "combined" | "separate"): Review
     if (
       files.created !== counts.created ||
       files.modified !== counts.modified ||
-      files.conflicts !== counts.conflicts
+      files.conflicts !== counts.conflicts ||
+      files.details.some((file) => file.mergeIssue && file.action !== "conflict")
     )
       return empty("not_checked");
     writes += counts.created + counts.modified;
@@ -126,7 +144,7 @@ function summarizePlan(input: Update, compiler: "combined" | "separate"): Review
   };
 }
 
-export function readDoctor(input: unknown): DoctorEvidence {
+export function readDoctor(input: unknown, plan?: Update): DoctorEvidence {
   const unknown = { status: "not_checked" as const, issues: 0, warnings: 0 };
   if (!versioned(input)) return { summary: unknown };
   if ("status" in input && input.status === "error")
@@ -137,14 +155,12 @@ export function readDoctor(input: unknown): DoctorEvidence {
   if ((input.status === "ok") !== (issues === 0)) return { summary: unknown };
   if (issues) return { summary: { status: "issues_found", issues, warnings }, inspection: input };
   if (!input.components.length) return { summary: { status: "untracked", issues, warnings } };
-  if (
-    input.components.some(
-      (component) =>
-        !component.source ||
-        component.files.some((file) => file.status === "missing" || file.status === "unknown"),
-    )
-  )
+  try {
+    if (!matchesInspection(input, plan)) return { summary: unknown };
+  } catch {
+    // Untrusted registry locators may include malformed URLs.
     return { summary: unknown };
+  }
   return { summary: { status: "ok", issues, warnings }, inspection: input };
 }
 
@@ -178,12 +194,13 @@ export function summarizeProject(updateResult: unknown, doctorResult: unknown): 
     validScope(updateResult.scope)
       ? updateResult.scope
       : undefined);
-  return projectSummary(summary, readDoctor(doctorResult).summary, scope);
+  return projectSummary(summary, readDoctor(doctorResult, plan).summary, scope);
 }
 
 /** Redact a candidate preview for comparing the same external items across consumers. */
 export function summarizeCandidate(updateResult: unknown, doctorResult: unknown): CandidateSummary {
-  return candidateFrom(readUpdate(updateResult), readDoctor(doctorResult).summary);
+  const evidence = readUpdate(updateResult);
+  return candidateFrom(evidence, readDoctor(doctorResult, evidence.plan).summary);
 }
 
 export function candidateFrom(

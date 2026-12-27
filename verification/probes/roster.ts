@@ -5,7 +5,10 @@ import { computeHash } from "../../src/core/hash.js";
 import { runCli } from "./cli.js";
 import { withProject } from "./project.js";
 
-const release = JSON.stringify({ name: "card", files: [{ path: "card.ts", content: "card" }] });
+const release = JSON.stringify({
+  name: "card",
+  files: [{ path: "card.ts", target: "card.ts", content: "card" }],
+});
 const candidateId = computeHash(release);
 const artifact = JSON.stringify({
   version: 4,
@@ -56,8 +59,19 @@ const reports = {
   reversed: artifact.replace('"no_changes"', '"no_changes","typecheck":"failed"'),
 };
 
+const review = (cwd: string) =>
+  runCli(cwd, [
+    "review",
+    "projects.json",
+    "--candidate",
+    "candidate.json",
+    "--check",
+    "--format",
+    "json",
+    "--offline",
+  ]);
 export const roster: Record<string, Record<string, string>> = {};
-await withProject("review roster", async ({ cwd, write, read, erase }) => {
+await withProject("review roster", async ({ cwd, write, read, erase, project, commit }) => {
   await mkdir(join(cwd, "ci"));
   await write(first, artifact);
   await link(join(cwd, first), join(cwd, "ci/linked.json"));
@@ -89,16 +103,7 @@ await withProject("review roster", async ({ cwd, write, read, erase }) => {
       const content = report === "current" ? expected : bytes;
       if (content === undefined) await erase(second);
       else await write(second, content);
-      const result = await runCli(cwd, [
-        "review",
-        "projects.json",
-        "--candidate",
-        "candidate.json",
-        "--check",
-        "--format",
-        "json",
-        "--offline",
-      ]);
+      const result = await review(cwd);
       assert.equal(await read(first), expected);
       if (content !== undefined) assert.equal(await read(second), content);
       assert.doesNotMatch(result.stdout + result.stderr, /private\.json|second\.json/);
@@ -114,5 +119,33 @@ await withProject("review roster", async ({ cwd, write, read, erase }) => {
         results[report] = evaluation.rows[1].decision;
       }
     }
+  }
+  await write("candidate.json", release);
+  await write("catalog.json", release);
+  await write(
+    "regpick.config.json",
+    JSON.stringify({
+      registry: { sources: { ui: "./catalog.json", kit: "catalog.json" } },
+    }),
+  );
+  const plan = await project.plan({ kind: "add", registry: "catalog.json", components: ["card"] });
+  assert.equal(plan.status, "ready", JSON.stringify(plan));
+  await commit(plan.ref);
+  const lock = await read("regpick.lock.json");
+  for (const [mode, registry] of Object.entries({ checkout: "ui", configured: "kit" })) {
+    await write(
+      "projects.json",
+      JSON.stringify([
+        { project: "one", owner: "Team", cwd: ".", registry: "ui" },
+        { project: "two", owner: "Team", cwd: ".", registry },
+      ]),
+    );
+    const result = await review(cwd);
+    assert.equal(await read("regpick.lock.json"), lock);
+    if (result.exitCode === 1) {
+      assert.match(result.stderr, /Duplicate checkout and registry at row 2/);
+      assert.equal(result.stdout, "");
+    }
+    roster[mode] = { current: result.exitCode === 1 ? "invalid" : "accepted" };
   }
 });

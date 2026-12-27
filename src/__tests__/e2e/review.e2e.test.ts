@@ -151,6 +151,26 @@ it("checks a physical checkout and registry pair only once across profiles", asy
   expect(JSON.parse(distinct.stdout).total).toBe(2);
 });
 
+it("rejects two registry selectors that resolve to the same installed source", async () => {
+  await mkdir(file("shop"));
+  await write("shop/catalog.json", release);
+  await write("shop/regpick.config.json", {
+    registry: { sources: { ui: "./catalog.json", theme: "catalog.json" } },
+  });
+  await command(file("shop"), "add", "catalog.json", "private-card", "--offline", "--yes");
+  for (const registry of ["./catalog.json", "theme", file("shop/catalog.json")]) {
+    await roster([
+      { ...app, registry: "ui" },
+      { ...app, project: "Other", registry },
+    ]);
+    const result = await review("--check", "--format", "json");
+    expect(result.exitCode, result.stderr).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toMatch(/Duplicate checkout and registry at row 2/);
+    expect(result.stderr).not.toMatch(/theme|catalog\.json|private/);
+  }
+});
+
 it("rejects duplicate keys at each input boundary, including escaped spellings", async () => {
   const repeated = (text: string, key: string, extra: string) =>
     text.replace(

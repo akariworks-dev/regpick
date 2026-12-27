@@ -16,12 +16,14 @@ function pluginCoverage({ plan, summary }: UpdateEvidence) {
   if (!provenance?.length || provenance.length !== scope?.components) return undefined;
   const registries = new Set<string>();
   const seen = new Set<string>();
-  const changed = new Set(components.map((c) => key(c.source, c.name)));
+  const changed = new Map(components.map((c) => [key(c.source, c.name), c.availableVersion]));
   if (changed.size !== components.length) return undefined;
   const identities = new Map<string, PluginUse>();
   for (const origin of provenance) {
     const id = key(origin.source, origin.component);
-    if (seen.has(id) || changed.delete(id) !== origin.changed) return undefined;
+    if (seen.has(id) || changed.get(id) !== (origin.changed ? origin.version : undefined))
+      return undefined;
+    changed.delete(id);
     seen.add(id);
     registries.add(registryIdentity(origin.source, origin.component));
     for (const plugin of origin.plugins) {

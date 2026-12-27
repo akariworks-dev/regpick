@@ -4,6 +4,7 @@ import { reviewCheckout } from "@/application/read.js";
 import { projectPath } from "@/adapters/fs/projectPath.js";
 import { ValidationError } from "@/core/errors.js";
 import { parseReviewJson } from "@/core/uniqueJson.js";
+import { componentsSource } from "@/domain/namespaces.js";
 import type { ReviewIntent } from "@/domain/models/intent.js";
 import { ProjectReader } from "@/adapters/fs/port.js";
 import { readSummary, summarizeReadiness } from "@/review/evidence.js";
@@ -41,6 +42,11 @@ function parseRoster(input: unknown, base: string) {
   });
 }
 
+const duplicateCheckout = (index: number) =>
+  new ValidationError({
+    message: `Duplicate checkout and registry at row ${index + 1}. Check each pair once.`,
+  });
+
 // Do this before running any checkout's plugins. Independent jobs can produce
 // identical bytes, so compare paths and file identities instead of contents.
 const checkSources = Effect.fnUntraced(function* (projects: ReturnType<typeof parseRoster>) {
@@ -51,10 +57,7 @@ const checkSources = Effect.fnUntraced(function* (projects: ReturnType<typeof pa
   for (const [index, row] of projects.entries()) {
     if ("cwd" in row) {
       const key = JSON.stringify([row.cwd, row.registry]);
-      if (checkouts.has(key))
-        return yield* new ValidationError({
-          message: `Duplicate checkout and registry at row ${index + 1}. Check each pair once.`,
-        });
+      if (checkouts.has(key)) return yield* duplicateCheckout(index);
       checkouts.add(key);
       continue;
     }
@@ -104,6 +107,7 @@ export function reviewProjects({ roster, flags }: ReviewIntent) {
     const candidate = path.resolve(flags.cwd, flags.candidate);
     const { id } = yield* readCandidateFile(flags.cwd, flags.candidate);
     const rows: CheckedProject[] = [];
+    const sources = new Set<string>();
     // Keep compiler work sequential. Every expected project contributes one row.
     for (const [index, row] of projects.entries()) {
       // Identify the trusted roster row without echoing paths or artifact contents.
@@ -131,14 +135,28 @@ export function reviewProjects({ roster, flags }: ReviewIntent) {
               ),
             )
           : yield* reviewCheckout(row.cwd, row.registry, candidate, !!flags.offline).pipe(
-              Effect.map(({ preview, doctor }) => {
+              Effect.flatMap(({ preview, doctor }) => {
                 if (preview.status === "error")
                   warn(
                     "Preview failed. Check the installed registry and run regpick help update in the checkout.",
                   );
                 if (doctor.status === "error")
                   warn("Project inspection failed. Run regpick doctor --bases in the checkout.");
-                return readSummary(summarizeReadiness(preview, doctor));
+                // Aliases from project configuration can select the same installed
+                // registry. Named shadcn namespaces share a source by design.
+                if (preview.status !== "error" && preview.command === "update") {
+                  const source = preview.provenance?.[0]?.source;
+                  if (source) {
+                    const key = JSON.stringify([
+                      row.cwd,
+                      source,
+                      source === componentsSource ? row.registry : null,
+                    ]);
+                    if (sources.has(key)) return Effect.fail(duplicateCheckout(index));
+                    sources.add(key);
+                  }
+                }
+                return Effect.succeed(readSummary(summarizeReadiness(preview, doctor)));
               }),
             );
       rows.push({ project, owner, profile, summary });

@@ -547,11 +547,12 @@ async function reviewRoster(): Promise<Model> {
       ...Object.keys(roster.independent).map((report) => `supply("${report}")`),
       "checkRoster",
     ],
-    minStates: 38,
+    minStates: 44,
     witnesses: [
       { source: "independent", report: "current", result: "current" },
       { source: "relative", result: "invalid" },
       { source: "linked", result: "invalid" },
+      { source: "configured", result: "invalid" },
       { source: "independent", report: "doctor", result: "incomplete" },
       { source: "independent", report: "failed", result: "blocked" },
     ],
@@ -565,6 +566,9 @@ async function reviewRoster(): Promise<Model> {
       distinctFiles: results((r) => {
         r.linked.current = "current";
       }),
+      distinctCheckouts: results((r) => {
+        r.configured.current = "accepted";
+      }),
       unambiguousInputs: results((r) => {
         r.roster.current = "current";
       }),
@@ -576,6 +580,56 @@ async function reviewRoster(): Promise<Model> {
       }),
       unambiguousResult: results((r) => {
         r.independent.doctor = "current";
+      }),
+    },
+  };
+}
+
+async function localReadiness(): Promise<Model> {
+  const { readiness } = await import("./probes/readiness.js");
+  const results = probe("readiness", readiness);
+  return {
+    name: "readiness",
+    dependency: "/verification/probes/readiness.ts",
+    original: results(),
+    actions: [
+      ...Object.keys(readiness).map((plan) => `preview("${plan}")`),
+      ...Object.keys(readiness.current).map((doctor) => `inspect("${doctor}")`),
+      "collect",
+    ],
+    minStates: 124,
+    witnesses: [
+      { plan: "none", health: "same" },
+      { plan: "upgrade", health: "none" },
+      { plan: "current", health: "same", decision: "current" },
+      { plan: "introduce", health: "subset", decision: "ready" },
+      { plan: "upgrade", health: "version", decision: "incomplete" },
+      { plan: "conflict", health: "missing", decision: "blocked" },
+    ],
+    controls: {
+      explicitFailure: results((r) => {
+        r.conflict.missing = "incomplete";
+      }),
+      compatibleResults: results((r) => {
+        r.introduce.subset = "incomplete";
+      }),
+      sameComponent: results((r) => {
+        r.current.source = "current";
+      }),
+      installedVersion: results((r) => {
+        r.upgrade.version = "ready";
+      }),
+      distinctOwners: results((r) => {
+        r.upgrade.path = "ready";
+      }),
+      inspectionRequired: results((r) => {
+        r.introduce.missing = "ready";
+      }),
+      compilerEvidence: results((r) => {
+        r.diagnostics.same = "current";
+      }),
+      mergeEvidence: results((r) => {
+        r.overlap.same = "ready";
       }),
     },
   };
@@ -594,6 +648,7 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["publication", publicationChecks],
   ["merge", mergeLines],
   ["roster", reviewRoster],
+  ["readiness", localReadiness],
 ]);
 const names = process.argv.slice(2);
 for (const name of names.length ? names : models.keys()) {
