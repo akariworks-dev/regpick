@@ -22,6 +22,7 @@ export const verifyImports = (cwd: string, mutations: ReadonlyMap<string, FileMu
     const { reader: fs } = yield* ProjectInputs;
     const { resolved: root } = yield* fs.inspectPath(cwd);
     const available = new Set(writes.map(({ file }) => file.path));
+    const destinations = new Set(writes.map(({ file }) => file.before.resolved));
     for (const { file, content } of files) {
       const imports = yield* Effect.try({
         try: () =>
@@ -48,8 +49,9 @@ export const verifyImports = (cwd: string, mutations: ReadonlyMap<string, FileMu
           const info = yield* fs.inspectPath(path.resolve(cwd, candidate));
           const physical = path.relative(root, info.resolved);
           if (
-            info.exists &&
-            info.regular &&
+            // A missing module may be in this plan under another name of
+            // the same directory. Keep checking both the link and its target.
+            (info.exists ? info.regular : destinations.has(info.resolved)) &&
             isProjectFile(root, info.resolved) &&
             !isGitMetadata(physical) &&
             !isStatePath(physical)

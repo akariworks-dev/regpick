@@ -23,13 +23,9 @@ export function checkTypes(
     return incomplete("Prepare the proposed dependencies before checking types.");
   if (targets.some((doc) => doc.resource === "json" && doc.kind === "write"))
     return incomplete("A JSON document would change. Check this plan in a separate project.");
-  const sources = new Map<string, string>();
-  for (const file of sourceWrites(targets)) {
-    if (/\.css$/i.test(file.path)) continue;
-    if (!/\.(?:[cm]?ts|tsx)$/i.test(file.path))
-      return incomplete("Only TypeScript plans with optional CSS files are supported.");
-    sources.set(file.id, file.content);
-  }
-  if (!sources.size) return incomplete("No TypeScript writes to check.");
+  const sources = sourceWrites(targets).filter((file) => !/\.css$/i.test(file.path));
+  if (sources.some((file) => !/\.(?:[cm]?ts|tsx)$/i.test(file.path)))
+    return incomplete("Only TypeScript plans with optional CSS files are supported.");
+  if (!sources.length) return incomplete("No TypeScript writes to check.");
   return checkProjectTypes(pending.cwd, option === true ? "tsconfig.json" : option, sources);
 }

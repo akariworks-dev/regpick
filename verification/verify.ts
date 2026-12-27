@@ -748,6 +748,60 @@ async function directoryImports(): Promise<Model> {
   };
 }
 
+async function typescriptOverlay(): Promise<Model> {
+  const { overlay } = await import("./probes/overlay.js");
+  const results = probe("overlay", overlay);
+  return {
+    name: "overlay",
+    dependency: "/verification/probes/overlay.ts",
+    original: results(),
+    actions: [
+      ...Object.keys(overlay).flatMap((name) => [`writeVia("${name}")`, `readVia("${name}")`]),
+      'propose("break")',
+      'propose("repair")',
+      'propose("create")',
+      'propose("root")',
+      "typecheck",
+      "planTogether",
+      "install",
+    ],
+    minStates: 232,
+    witnesses: [
+      { destination: "linked", consumer: "real", change: "root", actual: "failed", codes: "2322" },
+      { destination: "real", consumer: "other", change: "root", actual: "passed" },
+      { destination: "real", consumer: "linked", change: "break", actual: "failed", codes: "2322" },
+      { destination: "other", consumer: "real", change: "repair", actual: "passed" },
+      {
+        destination: "linked",
+        consumer: "other",
+        change: "create",
+        actual: "passed",
+        joint: "ready",
+      },
+    ],
+    controls: {
+      detectBreak: results((r) => {
+        r.real.linked.break.preview = "passed";
+      }),
+      configuredRoot: results((r) => {
+        r.other.real.root.preview = "passed";
+      }),
+      seeRepair: results((r) => {
+        r.other.real.repair.preview = "failed";
+      }),
+      newDirectories: results((r) => {
+        r.linked.other.create.preview = "failed";
+      }),
+      diagnosticCodes: results((r) => {
+        r.linked.real.break.codes = "2307";
+      }),
+      plannedProvider: results((r) => {
+        r.real.other.create.joint = "error";
+      }),
+    },
+  };
+}
+
 const models = new Map<string, () => Model | Promise<Model>>([
   ["transaction", transaction],
   ["write-session", writeSession],
@@ -764,6 +818,7 @@ const models = new Map<string, () => Model | Promise<Model>>([
   ["readiness", localReadiness],
   ["layout", targetLayout],
   ["imports", directoryImports],
+  ["overlay", typescriptOverlay],
 ]);
 const names = process.argv.slice(2);
 for (const name of names.length ? names : models.keys()) {

@@ -89,6 +89,29 @@ describe("installation targets", () => {
     expect(await readFile(file("button.ts"), "utf8")).toBe("generated");
   });
 
+  it("finds planned modules through another in-project name of the directory", async () => {
+    await mkdir(file("ui"));
+    await symlink(file("ui"), file("linked"), "junction");
+    const source = "export { size } from './linked/nested/'";
+    await manifest({
+      name: "button",
+      files: [
+        { path: "button.ts", target: "button.ts", content: source },
+        { path: "size.ts", target: "ui/nested/index.ts", content: "export const size = 40" },
+      ],
+    });
+    await command("add", "registry.json", "button", "--yes");
+    expect(await project.read("linked/nested/index.ts")).toBe("export const size = 40");
+
+    await rm(file("linked"));
+    await mkdir(file("empty"));
+    await symlink(file("empty"), file("linked"), "junction");
+    await expect(command("add", "registry.json", "button", "--yes", "--overwrite")).rejects.toThrow(
+      /Missing local import/,
+    );
+    expect(await readdir(file("empty"))).toEqual([]);
+  });
+
   it("protects repository metadata even through a linked directory", async () => {
     const metadata = file(".git");
     await mkdir(metadata);
