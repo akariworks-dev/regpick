@@ -94,9 +94,10 @@ npm run verify:formal -- transaction
 npm run verify:formal -- write-session ownership
 npm run verify:formal -- packages
 npm run verify:formal -- skipped review
+npm run verify:formal -- portable merge
 ```
 
-The six models in `verification/models` explore separate finite state graphs.
+The eight models in `verification/models` explore separate finite state graphs.
 
 - **Transaction.** One installation replaces two files, creates two more and can
   request dependencies. The model imports `src/domain/transaction.ts` and
@@ -175,6 +176,19 @@ The six models in `verification/models` explore separate finite state graphs.
   The runner applies 48 plans in temporary projects and checks the new
   files, retained records and requested packages. Only the surviving
   decisions may appear in a replayable reference.
+- **Portable originals.** A partial add skips an existing file while
+  installing a sibling. The first file can be local, private, portable or
+  missing a recorded hash. The model also checks loss and corruption of
+  a portable original. The runner replays 36 plans on clean and edited
+  files, checks which bytes reach the shared store and previews the next
+  merge when a verified original is available.
+- **Three-way merges.** Two different edit histories can produce the same
+  revision of a repeated block. The model checks that an automatic merge
+  preserves the edited line under both histories. An ambiguous position or
+  possible deletion requires a decision. A uniquely shifted line or an edit
+  outside the block can merge. The runner replays 18 distinct inputs with
+  local and registry edits exchanged and checks the written bytes and the
+  next comparison hash.
 
 These checks cover the listed inputs and transition boundaries. Filesystem
 calls within a transition, arbitrary process schedules, package manager

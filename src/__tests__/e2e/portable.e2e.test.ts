@@ -108,6 +108,48 @@ it("enables portable storage for an existing clean version without adopting a lo
   expect(JSON.parse(await read(LOCKFILE_NAME)).components.card.portableBases).toBe(true);
 });
 
+it("keeps the private merge base usable when a partial add cannot convert the whole component", async () => {
+  await add("--save-base");
+  await write("card.ts", local);
+  await write("regpick.config.json", '{"install":{"overwritePolicy":"skip"}}');
+  const before = await read(LOCKFILE_NAME);
+  const twoFiles = (content: string) =>
+    write(
+      "registry.json",
+      JSON.stringify({
+        items: [
+          {
+            name: "card",
+            files: [
+              { path: "card.ts", target: "card.ts", content },
+              { path: "badge.ts", target: "badge.ts", content: "badge" },
+            ],
+          },
+        ],
+      }),
+    );
+  await twoFiles(original);
+  for (const flags of [["--dry-run"], []])
+    await expect(add("--portable", ...flags)).rejects.toThrow(
+      /portable base.*card.ts.*update --portable --diff/i,
+    );
+  expect(await read(LOCKFILE_NAME)).toBe(before);
+  expect(await read("card.ts")).toBe(local);
+  expect(await readdir(cwd)).not.toContain("badge.ts");
+  expect(await readdir(cwd)).not.toContain(".regpick");
+  await twoFiles(incoming);
+  await cli("update", "card", "--merge", "--portable", "--yes");
+  expect(await read("card.ts")).toBe(local.replace("14", "16"));
+  expect(await read("badge.ts")).toBe("badge");
+  expect(await read(basePath(incoming))).toBe(incoming);
+  expect(await read(basePath("badge"))).toBe("badge");
+  expect((await json("doctor", "--bases")).mergeBases).toMatchObject({
+    total: 2,
+    verified: 2,
+    portable: 2,
+  });
+}, 15000);
+
 it("refuses corrupt originals even with a valid private cache and never repairs them", async () => {
   await add("--save-base");
   await cli("update", "--portable", "--yes");

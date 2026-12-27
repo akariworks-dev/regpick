@@ -1,3 +1,4 @@
+import { collectBases } from "@/engine/originals.js";
 import { verifyWriteSession } from "./session.js";
 import { Effect } from "effect";
 import type { ComponentChange } from "@/domain/changeSet.js";
@@ -13,15 +14,7 @@ export const saveBases = (
 ) =>
   Effect.gen(function* () {
     const verify = verifyWriteSession(cwd);
-    const portable = new Map<string, string>();
-    const local = new Map<string, string>();
-    for (const change of changes) {
-      const entries = change.record.portableBases ? portable : local;
-      if (entries === local && !includePrivate) continue;
-      const tracked = new Map(change.record.files.map((file) => [file.path, file.hash]));
-      for (const file of change.files)
-        if (tracked.get(file.path) === file.hash) entries.set(file.hash, file.content);
-    }
+    const { local, portable } = collectBases(changes, includePrivate);
     if (local.size) {
       const cache = yield* openProjectCache(cwd);
       yield* Effect.forEach(

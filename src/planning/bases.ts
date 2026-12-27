@@ -1,3 +1,8 @@
+import path from "node:path";
+import { ValidationError } from "@/core/errors.js";
+import { ProjectInputs } from "@/adapters/fs/snapshot.js";
+import { collectBases } from "@/engine/originals.js";
+import type { ComponentChange } from "@/domain/changeSet.js";
 import { isSha256 } from "@/core/digest.js";
 import { Effect } from "effect";
 import type { BaseReport, InspectionResult, RevisionState } from "@/domain/models/inspection.js";
@@ -8,9 +13,33 @@ import {
   type InstalledComponent,
 } from "@/domain/models/state.js";
 import type { InstallationHistory } from "@/adapters/history.js";
-import { readPortableBase, portableBaseNames } from "@/adapters/portableBases.js";
+import {
+  readPortableBase,
+  portableBaseNames,
+  verifiedPortableBase,
+} from "@/adapters/portableBases.js";
 import { computeHash } from "@/core/hash.js";
 import { openProjectCache, useCache } from "@/adapters/cacheEffect.js";
+
+// A retained file is absent from the write list, but portable storage applies
+// to the entire component. Pin each required original to the reviewed inputs.
+// Never migrate private cache entries or adopt the working tree on a skip.
+export const checkRetainedBases = (cwd: string, scope: readonly ComponentChange[]) =>
+  Effect.gen(function* () {
+    const inputs = yield* ProjectInputs;
+    const checked = new Set<string>();
+    for (const file of collectBases(scope, false).retained) {
+      const { hash } = file;
+      if (hash && checked.has(hash)) continue;
+      const base = hash && (yield* verifiedPortableBase(cwd, hash));
+      if (!hash || !base)
+        return yield* new ValidationError({
+          message: `Missing verified portable base for skipped tracked file ${file.path}. Restore the original or review regpick update --portable --diff before retrying.`,
+        });
+      inputs.skippedTarget(path.join(cwd, BASE_DIRECTORY, hash), { hash, resolved: base.resolved });
+      checked.add(hash);
+    }
+  });
 
 // Share only the private cache location within this operation. Every read
 // still checks the current bytes, including concurrent reads of the same hash.
