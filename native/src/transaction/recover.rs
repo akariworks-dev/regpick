@@ -206,10 +206,17 @@ fn rollback(
 }
 
 fn checked_lock_backup(lock: &ProjectLock, entry: &Journal, file: &Backup) -> Result<Vec<u8>> {
-    let bytes = file.bytes(lock, &entry.id)?;
-    let parsed = unique(&bytes).map_err(|_| invalid())?;
+    let failed = |message: &str| {
+        Error::file(format!(
+            "Cannot verify lockfile backup: {message}. Check the journal before retrying."
+        ))
+    };
+    let bytes = file
+        .bytes(lock, &entry.id)
+        .map_err(|e| failed(&e.message))?;
+    let parsed = unique(&bytes).map_err(|_| failed("Invalid lockfile"))?;
     if Some(&parsed) != entry.lockfile_backup.as_ref() {
-        return Err(Error::file("Lockfile backup differs from the journal."));
+        return Err(failed("Lockfile backup differs from the journal"));
     }
     Ok(bytes)
 }

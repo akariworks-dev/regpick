@@ -48,8 +48,13 @@ impl Backup {
 
     pub fn bytes(&self, lock: &ProjectLock, id: &str) -> Result<Vec<u8>> {
         let data = read_regular(&self.location(lock, id))?
-            .filter(|data| hash(data) == self.before)
-            .ok_or_else(|| Error::file(format!("Missing or corrupt backup: {}", self.path)))?;
+            .ok_or_else(|| Error::file(format!("Missing backup: {}", self.path)))?;
+        if hash(&data) != self.before {
+            return Err(Error::file(format!(
+                "Backup checksum mismatch: {}",
+                self.path
+            )));
+        }
         Ok(data)
     }
 
@@ -117,15 +122,23 @@ pub struct Journal {
 }
 
 pub fn invalid() -> Error {
-    Error::file(
-        "Invalid recovery journal. Preserve the journal and backups. Check permissions and recover with the Regpick version that started the operation.",
-    )
+    Error::file(format!(
+        "Cannot read {JOURNAL}. Preserve the journal and backups. Check permissions and recover with the Regpick version that started the operation."
+    ))
 }
 
 impl Journal {
     pub fn decode(root: &Path, bytes: &[u8]) -> Result<Self> {
         let raw = unique(bytes).map_err(|_| invalid())?;
-        let entry: Self = serde_json::from_value(raw.clone()).map_err(|_| invalid())?;
+        if raw
+            .get("currentStep")
+            .is_some_and(|step| step != "transaction")
+        {
+            return Err(Error::file(format!(
+                "Cannot read {JOURNAL}. Unsupported recovery journal. Preserve the journal and backups and recover with the Regpick version that started the operation."
+            )));
+        }
+        let entry = Self::deserialize(&raw).map_err(|_| invalid())?;
         if entry.lockfile_path != root.join(LOCKFILE) {
             let path = &entry.lockfile_path;
             if !path.is_absolute()
@@ -163,9 +176,8 @@ impl Journal {
             }
             State::default()
         } else {
-            let backup: State =
-                serde_json::from_value(entry.lockfile_backup.clone().ok_or_else(invalid)?)
-                    .map_err(|_| invalid())?;
+            let backup = State::deserialize(entry.lockfile_backup.as_ref().ok_or_else(invalid)?)
+                .map_err(|_| invalid())?;
             if !backup.valid() || entry.before().is_none() {
                 return Err(invalid());
             }

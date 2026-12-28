@@ -355,8 +355,15 @@ test("abrupt plugin exits are contained and release the project lock without pub
     "export default {plugins:[" + plugin("stop", "()=>{process.exit(9)}") + "]}",
   );
   const failed = run(native, "add", "catalog.json", "--all", "--yes");
-  assert.equal(failed.status, 1);
+  assert.equal(failed.status, 9);
   assert.match(failed.stderr, /Cannot run the JavaScript adapter/);
+  write(
+    "regpick.config.mjs",
+    "export default {plugins:[" + plugin("stop", "()=>{process.exit(0)}") + "]}",
+  );
+  const noReply = run(native, "add", "catalog.json", "--all", "--yes");
+  assert.equal(noReply.status, 1);
+  assert.match(noReply.stderr, /Cannot run the JavaScript adapter/);
   for (const path of ["demo.ts", "regpick.lock.json", ".regpick-lock", ".regpick-journal.json"]) {
     assert.equal(existsSync(join(cwd, path)), false, path);
   }

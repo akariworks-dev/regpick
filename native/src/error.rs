@@ -1,6 +1,7 @@
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::fmt::Display;
+use std::process::ExitCode;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -10,6 +11,8 @@ pub struct Error {
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub details: Option<Value>,
+    #[serde(skip)]
+    pub exit: ExitCode,
 }
 
 impl Error {
@@ -18,6 +21,7 @@ impl Error {
             code,
             message: message.into(),
             details: None,
+            exit: ExitCode::FAILURE,
         }
     }
 

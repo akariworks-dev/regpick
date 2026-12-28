@@ -193,7 +193,7 @@ fn main() -> ExitCode {
             } else {
                 output::error!("[{}] {}", error.code, prompt::text(&error.message));
             }
-            ExitCode::FAILURE
+            error.exit
         }
     };
     output::finish(status)

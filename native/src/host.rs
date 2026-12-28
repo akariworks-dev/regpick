@@ -12,6 +12,8 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
+const SHUTDOWN: Duration = Duration::from_millis(350);
+
 pub struct Host {
     child: Child,
     input: ChildStdin,
@@ -127,6 +129,20 @@ impl Host {
         })
     }
 
+    /// A plugin can end its own Node process. Preserve an explicit failure
+    /// code after reaping it, but never accept EOF as a successful reply.
+    /// A closed stdout alone is not evidence that the process is dead.
+    async fn closed(&mut self) -> Error {
+        let mut error = unavailable();
+        if let Ok(Ok(status)) = tokio::time::timeout(SHUTDOWN, self.child.wait()).await
+            && let Some(code) = status.code().and_then(|code| u8::try_from(code).ok())
+            && code != 0
+        {
+            error.exit = code.into();
+        }
+        error
+    }
+
     async fn send(&mut self, data: &impl Serialize) -> Result<()> {
         let mut bytes = serde_json::to_vec(data).map_err(|_| unavailable())?;
         bytes.push(b'\n');
@@ -163,7 +179,7 @@ impl Host {
             tokio::select! {
                 n = self.output.read_until(b'\n', &mut line) => {
                     if n.map_err(|_|unavailable())? == 0 {
-                        return Err(unavailable());
+                        return Err(self.closed().await);
                     }
                     match serde_json::from_slice::<Response<T>>(&line).map_err(|_| unavailable())? {
                         Response::Ok { value } => return Ok(value),
@@ -183,7 +199,7 @@ impl Drop for Host {
     fn drop(&mut self) {
         runtime::finish(async {
             if runtime::check().is_err() {
-                let _ = tokio::time::timeout(Duration::from_millis(350), async {
+                let _ = tokio::time::timeout(SHUTDOWN, async {
                     let _ = self.input.write_all(b"{\"cancel\":true}\n").await;
                     let _ = self.input.shutdown().await;
                     let _ = self.child.wait().await;
