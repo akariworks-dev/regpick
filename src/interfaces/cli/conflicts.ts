@@ -6,17 +6,18 @@ import { PromptPort } from "@/interfaces/prompt/port.js";
 import { terminalLabel } from "@/interfaces/terminal.js";
 import { fileDiff } from "@/planning/diff.js";
 import { describeFile } from "@/planning/merge.js";
+import { showFileDiff } from "./preview.js";
 
 const chooseFile = (operation: "add" | "update") => {
   let all: "local" | "registry" | undefined;
-  return ({ file, component: { item, source } }: FileQuestion, remaining: number) =>
+  return ({ file, component }: FileQuestion, remaining: number) =>
     Effect.gen(function* () {
       if (all) return all;
-      const component = item.name + " from " + source;
+      const owner = component.item.name + " from " + component.source;
       const prompt = yield* PromptPort;
       while (true) {
         const choice = yield* prompt.select({
-          message: `Conflict in ${describeFile(file)} (${component})`,
+          message: `Conflict in ${describeFile(file)} (${owner})`,
           options: [
             { value: "diff", label: "Show diff" },
             { value: "local", label: "Keep local changes", hint: "Leave this path untouched" },
@@ -58,8 +59,7 @@ const chooseFile = (operation: "add" | "update") => {
           return yield* new UserCancelled({
             message: operation === "add" ? "Installation cancelled." : "Update cancelled.",
           });
-        const patch = yield* fileDiff(file);
-        yield* prompt.log(patch ?? "Diff too large. Review this file separately.");
+        yield* showFileDiff(component, file, yield* fileDiff(file));
       }
     });
 };
@@ -98,11 +98,9 @@ const chooseGroup = (questions: readonly FileQuestion[]) =>
       });
       if (choice === "back") return;
       if (choice === "diff") {
-        for (const { file } of files) {
+        for (const { file, component } of files) {
           yield* prompt.info(terminalLabel(describeFile(file)));
-          yield* prompt.log(
-            (yield* fileDiff(file)) ?? "Diff too large. Review this file separately.",
-          );
+          yield* showFileDiff(component, file, yield* fileDiff(file));
         }
         continue;
       }

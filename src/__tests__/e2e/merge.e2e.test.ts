@@ -16,8 +16,11 @@ const workspace = useProject();
 const { read, write, cli: run, command } = workspace;
 let cwd: string;
 const json = async (...args: string[]) => readResult((await run(...args, "--json")).stdout);
-const preview = async (...args: string[]) =>
-  (await json("update", "card", "--merge", "--dry-run", ...args)).components[0].files;
+const preview = async (...args: string[]) => {
+  const result = await command("update", "card", "--merge", "--dry-run", ...args);
+  if (result?.command !== "update") throw new Error("Missing update preview.");
+  return result.components[0].files;
+};
 const add = (...args: string[]) => command("add", "registry.json", "card", "--yes", ...args);
 const registry = (content: string, others: Record<string, string> = {}) => {
   const files = Object.entries({ "card.ts": content, ...others }).map(([target, content]) => ({
@@ -43,6 +46,64 @@ beforeEach(async () => {
   await registry(base);
 });
 
+it("explains the verified edits separately from the proposed patch without changing JSON or approval", async () => {
+  const original = "a\nb\nc\nd\n";
+  const edited = "prefix\na\nb\nc\nd\n";
+  await registry(original);
+  await add("--portable");
+  await write("card.ts", edited);
+  await registry("a\nb\n");
+  const before = await read(LOCKFILE_NAME);
+  const args = ["update", "card", "--merge", "--diff"];
+  const { stdout } = await run(...args);
+  expect(stdout).toContain("Compared with the verified original");
+  expect(stdout).toMatch(/Local +inserted 1 line at start/);
+  expect(stdout).toMatch(/Registry +deleted lines 3–4/);
+  expect(stdout).toContain("Proposed merge (local → merged)");
+  const report = await json(...args);
+  const [detail] = report.components[0].files.details;
+  expect(detail).toEqual({ path: "card.ts", action: "merge", diff: expect.any(String) });
+  expect(detail.diff).not.toContain("Compared with");
+  expect(stdout).toContain(detail.diff);
+  expect(stdout).toContain("Plan ID " + report.planId);
+  expect(await read("card.ts")).toBe(edited);
+  expect(await read(LOCKFILE_NAME)).toBe(before);
+  await command("update", "card", "--merge", "--expect-plan", report.planId, "--yes");
+  expect(await read("card.ts")).toBe("prefix\na\nb\n");
+  const current = await run("update", "card", "--typecheck");
+  expect(current.stdout).toContain("TypeScript check skipped.");
+  expect(current.stdout).toContain("Run your project's type check for local edits.");
+}, 15000);
+
+it("does not print an old original or invent a position for an ambiguous edit", async () => {
+  await registry("a\na\na\nb\nold private value\n");
+  await add("--save-base");
+  await write("card.ts", "a\na\nb\nlocal\n");
+  await registry("a\na\na\nb\nregistry\n");
+  const args = ["update", "card", "--merge"];
+  const before = await read(LOCKFILE_NAME);
+  const { stdout } = await run(...args, "--diff", "--explain");
+  expect(stdout).toMatch(/Local +ambiguous line positions/);
+  expect(stdout).toMatch(/Registry +changed line 5/);
+  expect(stdout).toContain("Comparison only");
+  expect(stdout).not.toMatch(/Plan ID|old private value/);
+  const quiet = await run(...args, "--dry-run");
+  expect(quiet.stdout).not.toMatch(/verified original|changed line|old private value/);
+  const report = await json(...args, "--diff", "--explain");
+  expect(report.planId).toMatch(/^[a-f0-9]{64}$/);
+  expect(report.components[0].files.details[0]).toEqual({
+    path: "card.ts",
+    action: "conflict",
+    mergeIssue: "overlap",
+    diff: expect.any(String),
+  });
+  await expect(command(...args, "--expect-plan", report.planId, "--yes")).rejects.toThrow(
+    /overlapping edits/,
+  );
+  expect(await read("card.ts")).toBe("a\na\nb\nlocal\n");
+  expect(await read(LOCKFILE_NAME)).toBe(before);
+}, 15000);
+
 it("previews the actual merge, keeps local edits across releases and advances only the upstream hash", async () => {
   await add("--save-base");
   await write("card.ts", local);
@@ -61,12 +122,14 @@ it("previews the actual merge, keeps local edits across releases and advances on
   expect(await read("card.ts")).toBe(local);
   expect(await read(LOCKFILE_NAME)).toBe(old);
   expect((await snapshots()).map((f) => f.content)).toEqual([base]);
-  await expect(run("update", "card", "--yes")).rejects.toThrow(/conflict/);
+  await expect(command("update", "card", "--yes")).rejects.toThrow(/conflict/);
   expect((await run("update", "card", "--yes", "--merge")).stdout).toContain("Merged card.ts");
   expect(await read("card.ts")).toBe(merged);
   expect((await workspace.lock()).components.card.files[0].hash).toBe(computeHash(incoming));
-  expect((await json("status")).components[0].files[0].status).toBe("modified");
-  expect((await json("update", "--check", "--merge")).status).toBe("up_to_date");
+  expect(await command("status")).toMatchObject({
+    components: [{ files: [{ status: "modified" }] }],
+  });
+  expect(await command("update", "--check", "--merge")).toMatchObject({ status: "up_to_date" });
   await registry(incoming + "more\n");
   await command("update", "--merge", "--all");
   expect(await read("card.ts")).toBe(merged + "more\n");
@@ -87,6 +150,38 @@ it("merges replacements inside a run of empty lines without inserting a spare li
   expect(await read("card.ts")).toBe("start\nlocal\nregistry\n\nend\n");
 }, 15000);
 
+it("explains an upstream edit already present alongside a local change", async () => {
+  await add("--save-base");
+  await write("card.ts", merged);
+  await registry(incoming);
+  const { stdout } = await run("update", "card", "--merge", "--diff");
+  expect(stdout).toMatch(/sync +card.ts/);
+  expect(stdout).toMatch(/Local +changed line 1, changed line 3/);
+  expect(stdout).toMatch(/Registry +changed line 3/);
+  expect(stdout).toContain("No source write needed.");
+  expect(stdout).not.toContain("Proposed merge");
+  expect((await preview("--diff")).details).toEqual([{ action: "sync", path: "card.ts" }]);
+  expect(await read("card.ts")).toBe(merged);
+  await write("card.ts", incoming);
+  const identical = await run("update", "card", "--merge", "--diff");
+  expect(identical.stdout).toContain("No source write needed.");
+  expect(identical.stdout).not.toContain("Compared with the verified original");
+}, 15000);
+
+it("limits the summary per side without shortening the patch", async () => {
+  const original = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n";
+  await registry(original);
+  await add("--save-base");
+  await write("card.ts", "A\nb\nC\nd\nE\nf\nG\nh\nI\nj\n");
+  await registry(original + "footer\n");
+  const { stdout } = await run("update", "card", "--merge", "--diff");
+  expect(stdout).toMatch(
+    /Local +changed line 1, changed line 3, changed line 5, changed line 7, \+1 more/,
+  );
+  expect(stdout).toMatch(/Registry +inserted 1 line after line 10/);
+  expect(stdout).toContain("+footer");
+});
+
 it("can prepare existing installs using verified, transformed registry content without project writes", async () => {
   await write(
     "regpick.config.mjs",
@@ -97,8 +192,10 @@ it("can prepare existing installs using verified, transformed registry content w
   const old = await read(LOCKFILE_NAME);
   expect(await read("card.ts")).toBe(base.replace("start", "START"));
   await write("card.ts", local);
-  await run("update", "card", "--merge", "--check");
-  expect((await json("cache", "list")).entries).toEqual([]);
+  expect(await command("update", "card", "--merge", "--check")).toMatchObject({
+    status: "up_to_date",
+  });
+  expect(await command("cache", "list")).toMatchObject({ entries: [] });
   expect((await run("update", "card", "--save-base")).stdout).toContain("Saved merge bases: 1");
   expect(await read(LOCKFILE_NAME)).toBe(old);
   expect((await snapshots()).map((f) => f.content)).toEqual([base.replace("start", "START")]);
@@ -126,8 +223,8 @@ it.each(["--save-base", "--merge"])(
     await publish("new", base);
     await write("button.ts", local);
     const args = ["update", "card", "button", "--exclude", "extra", flag];
-    expect((await json(...args, "--dry-run")).components).toMatchObject([{ name: "card" }]);
-    expect((await json("cache", "list")).entries).toEqual([]);
+    expect(await command(...args, "--dry-run")).toMatchObject({ components: [{ name: "card" }] });
+    expect(await command("cache", "list")).toMatchObject({ entries: [] });
     await command(...args, "--yes");
     expect((await snapshots()).map((f) => f.content).sort()).toEqual([base, "theme", "new"].sort());
     const after = (await workspace.lock()).components;
@@ -151,7 +248,9 @@ it("stops the batch if any merge is ambiguous, including unattended updates", as
     { path: "card.ts", action: "merge" },
     { path: "title.ts", action: "conflict", mergeIssue: "overlap" },
   ]);
-  await expect(run("update", "--yes", "--merge")).rejects.toThrow(/title.ts \(overlapping edits\)/);
+  await expect(command("update", "--yes", "--merge")).rejects.toThrow(
+    /title.ts \(overlapping edits\)/,
+  );
   expect(await read("card.ts")).toBe(local);
   expect(await read("title.ts")).toBe(local);
   expect(await read(LOCKFILE_NAME)).toBe(old);
@@ -171,7 +270,9 @@ it("keeps the working file and original when a repeated call has multiple possib
   expect((await preview()).details).toEqual([
     { path: "card.ts", action: "conflict", mergeIssue: "overlap" },
   ]);
-  await expect(run("update", "--yes", "--merge")).rejects.toThrow(/card.ts \(overlapping edits\)/);
+  await expect(command("update", "--yes", "--merge")).rejects.toThrow(
+    /card.ts \(overlapping edits\)/,
+  );
   expect(await read("card.ts")).toBe(customized);
   expect(await read(LOCKFILE_NAME)).toBe(old);
   expect((await snapshots()).map((f) => f.content)).toEqual([original]);
@@ -187,10 +288,10 @@ it("requires a valid base matching both the cache checksum and the lockfile", as
   await writeFile(file, computeHash(name + "\n" + wrong) + "\n" + wrong);
   expect((await preview()).details[0].mergeIssue).toBe("missing_base");
   await writeFile(file, "corrupt");
-  await expect(run("update", "--merge", "--all")).rejects.toThrow(/no verified merge base/);
+  await expect(command("update", "--merge", "--all")).rejects.toThrow(/no verified merge base/);
   await command("cache", "clean", "--yes");
   expect((await preview()).details[0].mergeIssue).toBe("missing_base");
-  expect((await json("cache", "list")).entries).toEqual([]);
+  expect(await command("cache", "list")).toMatchObject({ entries: [] });
   expect(await read("card.ts")).toBe(local);
 }, 15000);
 
@@ -206,7 +307,7 @@ it("never guesses how to merge untracked, deleted or binary files", async () => 
     { path: "deleted.ts", action: "conflict", mergeIssue: "deleted" },
     { path: "new.ts", action: "conflict", mergeIssue: "untracked" },
   ]);
-  await expect(run("update", "--merge", "--all")).rejects.toThrow(/conflict/);
+  await expect(command("update", "--merge", "--all")).rejects.toThrow(/conflict/);
   expect(await readFile(workspace.file("card.ts"))).toEqual(Buffer.from([0xff, 0x41]));
   await expect(read("deleted.ts")).rejects.toMatchObject({ code: "ENOENT" });
   expect(await read("new.ts")).toBe(local);
@@ -273,6 +374,7 @@ it("groups conflict remedies once in text previews without changing JSON or chec
   expect(text).toContain("Update blocked by 3 file conflicts.");
   expect(text).toContain("Preview complete. No changes applied.");
   expect(text).toContain("Missing verified merge bases for 2 files.");
+  expect(text).not.toContain("Compared with the verified original");
   expect(text.match(/regpick doctor --bases/g)).toHaveLength(1);
   expect(text).toContain("local deletion was intentional");
   const check = await execa(process.execPath, [bin, "update", "--merge", "--check"], {

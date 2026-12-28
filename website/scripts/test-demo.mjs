@@ -52,7 +52,7 @@ async function testArchive(root) {
         [
           cli,
           ...args,
-          ...(["remove", "registry", "config"].includes(args[0]) ? [] : ["--offline"]),
+          ...(["remove", "registry", "config", "status"].includes(args[0]) ? [] : ["--offline"]),
         ],
         {
           cwd,
@@ -92,6 +92,11 @@ async function testArchive(root) {
   assert.equal(JSON.parse(await check()).status, "up_to_date");
   const lock = join(cwd, "regpick.lock.json");
   const initial = await readFile(lock, "utf8");
+  const packages = async () =>
+    Promise.all(
+      ["package.json", "package-lock.json"].map((file) => readFile(join(cwd, file), "utf8")),
+    );
+  const installedPackages = await packages();
   const preview = async (archiveName) => {
     await download(archiveName);
     const plan = JSON.parse(await run("update", "button", "--merge", "--diff", "--json"));
@@ -108,20 +113,36 @@ async function testArchive(root) {
     });
     assert.equal(await readFile(button, "utf8"), local);
     assert.equal(await readFile(lock, "utf8"), initial);
-    return plan.components[0].files.details[0];
+    assert.deepEqual(await packages(), installedPackages);
+    assert.deepEqual(plan.packages, { dependencies: [], devDependencies: [] });
+    assert.deepEqual(
+      plan.components.map((c) => c.files.details.map((file) => file.path)),
+      [["src/components/ui/button.tsx"]],
+    );
+    return { planId: plan.planId, ...plan.components[0].files.details[0] };
   };
   const height = await preview("demo-height.json");
   assert.equal(height.action, "merge");
+  assert.match(height.planId, /^[0-9a-f]{64}$/);
   assert.match(height.diff, /\+ +style=\{\{ minHeight: 44 \}\}/);
   const padding = await preview("demo-padding.json");
   assert.equal(padding.action, "conflict");
   assert.equal(padding.mergeIssue, "overlap");
   assert.match(padding.diff, /- +className="px-5 py-2"/);
   assert.match(padding.diff, /\+ +className="px-4 py-2"/);
-  await download("demo-height.json");
-  await run("update", "button", "--merge", "--yes");
+  const apply = (id) => run("update", "button", "--merge", "--expect-plan", id, "--yes");
+  await assert.rejects(apply(height.planId), /no longer matches --expect-plan/);
+  assert.equal(await readFile(button, "utf8"), local);
+  assert.equal(await readFile(lock, "utf8"), initial);
+  const reviewed = await preview("demo-height.json");
+  assert.deepEqual(reviewed, height);
+  await apply(reviewed.planId);
   assert.equal(await readFile(button, "utf8"), local.replace("minHeight: 40", "minHeight: 44"));
+  assert.deepEqual(await packages(), installedPackages);
+  const status = JSON.parse(await run("status", "--json"));
+  assert.equal(status.components[0].files[0].status, "modified");
   const result = JSON.parse(await run("update", "button", "--check", "--json"));
+  assert.equal(result.status, "up_to_date");
   assert.equal(result.reason, "no_updates");
   console.log("Verified merge, conflict and repeat check with " + (candidate || version));
   const expected = candidate ? basename(candidate).slice("regpick-".length, -4) : version;

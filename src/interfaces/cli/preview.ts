@@ -5,11 +5,58 @@ import { countLabel, terminalField, terminalLabel } from "../terminal.js";
 import type {
   CssVariableChange,
   JsonPropertyChange,
+  PreviewFile,
   PreviewResult,
   UpdateScope,
 } from "@/domain/models/preview.js";
 import { describeDependency } from "@/planning/dependencies.js";
-import { conflictGuidance, describeFile } from "@/planning/merge.js";
+import {
+  conflictGuidance,
+  describeFile,
+  mergeKey,
+  mergeLocations,
+  type MergeOwner,
+} from "@/planning/merge.js";
+import type { MergeLocations } from "@/domain/merge.js";
+
+function describeEdits(ranges: MergeLocations["local"]) {
+  if (!ranges) return "ambiguous line positions";
+  const visible = ranges.slice(0, 4).map(({ start, end, added }) => {
+    if (start === end)
+      return (
+        "inserted " + countLabel(added, "line") + (start ? " after line " + start : " at start")
+      );
+    const lines = end === start + 1 ? "line " + end : `lines ${start + 1}–${end}`;
+    return added === 0 ? "deleted " + lines : "changed " + lines;
+  });
+  if (ranges.length > visible.length) visible.push(`+${ranges.length - visible.length} more`);
+  return visible.join(", ");
+}
+
+export const showFileDiff = Effect.fnUntraced(function* (
+  component: MergeOwner,
+  file: Pick<PreviewFile, "path" | "action">,
+  diff: string | null | undefined,
+) {
+  const prompt = yield* PromptPort;
+  const locations = yield* mergeLocations;
+  const edits = locations?.get(mergeKey(component, file.path));
+  const lines: string[] = [];
+  if (edits) {
+    lines.push("    Compared with the verified original");
+    lines.push("      Local      " + describeEdits(edits.local));
+    lines.push("      Registry   " + describeEdits(edits.registry));
+  }
+  if (locations && file.action === "sync")
+    lines.push("    Your file already includes the registry edits. No source write needed.");
+  if (diff !== undefined) {
+    if (file.action === "merge") lines.push("    Proposed merge (local → merged)");
+    if (file.action === "conflict")
+      lines.push("    Comparison only (local → registry). This file needs a decision.");
+    lines.push(diff ?? `Diff too large for ${terminalField(file.path)}. Review separately.`);
+  }
+  if (lines.length) yield* prompt.log(lines.join("\n"));
+});
 
 export function conflictSummary(result: Extract<PreviewResult, { command: "update" }>) {
   const blocked = result.components.flatMap((item) =>
@@ -18,7 +65,10 @@ export function conflictSummary(result: Extract<PreviewResult, { command: "updat
   if (!blocked.length) return;
   const missing = blocked.filter((file) => file.mergeIssue === "missing_base").length;
   const bases = missing ? ` Missing verified merge bases for ${countLabel(missing, "file")}.` : "";
-  return `Update blocked by ${countLabel(blocked.length, "file conflict")}.${bases} ${conflictGuidance(blocked)}`;
+  const overlap = result.candidateId
+    ? "This candidate is read-only. Review overlapping edits with the registry author."
+    : "Run regpick update in a terminal to keep the local file, accept the registry file, skip the component or cancel. You can also edit the file and preview again.";
+  return `Update blocked by ${countLabel(blocked.length, "file conflict")}.${bases} ${conflictGuidance(blocked, overlap)}`;
 }
 
 export const showNoChanges = (reason: NonNullable<PreviewResult["reason"]>, scope?: UpdateScope) =>
@@ -60,7 +110,9 @@ export const showPreview = Effect.fnUntraced(function* (result: PreviewResult, e
   const prompt = yield* PromptPort;
   const types = result.typecheck;
   if (types?.status === "no_changes")
-    yield* prompt.info("TypeScript check skipped. No changes proposed.");
+    yield* prompt.info(
+      "TypeScript check skipped. No changes proposed. Run your project's type check for local edits.",
+    );
   if (types?.status === "passed" || types?.status === "failed") {
     yield* prompt.info(
       `TypeScript check ${types.status}. Proposed files checked in memory: ${types.checkedFiles}. Diagnostics: ${types.diagnosticCount}.`,
@@ -95,7 +147,9 @@ export const showPreview = Effect.fnUntraced(function* (result: PreviewResult, e
       result.reason,
       result.command === "update" ? result.scope : undefined,
     );
-  if (result.command === "update" && result.planId) yield* prompt.info("Plan ID " + result.planId);
+  const blocked = result.components.some((component) => component.files.conflicts);
+  if (result.command === "update" && result.planId && !blocked)
+    yield* prompt.info("Plan ID " + result.planId);
   for (const warning of result.warnings)
     yield* prompt.warn(terminalLabel(describeDependency(warning)));
   yield* prompt.info("Preview only. No project files or dependencies will be changed.");
@@ -124,8 +178,8 @@ export const showPreview = Effect.fnUntraced(function* (result: PreviewResult, e
       yield* prompt.log(
         `  ${file.action.padEnd(10)} ${terminalField(describeFile(file))}${file.action === "untrack" ? " (keep on disk)" : ""}`,
       );
-      if (file.diff !== undefined)
-        yield* prompt.log(file.diff ?? "Diff too large. Review this file separately.");
+      if (file.diff !== undefined || file.action === "sync")
+        yield* showFileDiff(component, file, file.diff);
       if (file.suggestion) {
         yield* prompt.warn("JSX suggestion for review only. The conflict still blocks writing.");
         yield* prompt.log(file.suggestion.openingTag);

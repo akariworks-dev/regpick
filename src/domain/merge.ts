@@ -9,6 +9,12 @@ export type MergeIssue =
   | "overlap";
 
 type Edit = { start: number; end: number; replacement: string[]; uncertain?: boolean };
+type MergeResult = { content: string } | { issue: MergeIssue };
+
+// Offsets in the verified original, with an exclusive end. An insertion
+// has no original lines. Never copy source text into a location report.
+type Range = { start: number; end: number; added: number };
+export type MergeLocations = { local: Range[] | null; registry: Range[] | null };
 const maxEdits = 2048;
 const timeBudget = 500;
 
@@ -149,11 +155,26 @@ function alignments(base: string[], other: string[]) {
 
 const lines = (text: string) => (text ? text.split(/(?<=\n)/) : []);
 
+function locations(variants: Edit[][]): Range[] | null {
+  // Two alignments can agree on the result without agreeing on the lines.
+  if (variants.length !== 1 || variants[0].some((edit) => edit.uncertain)) return null;
+  const ranges: Range[] = [];
+  for (const { start, end, replacement } of variants[0]) {
+    const previous = ranges.at(-1);
+    if (previous && previous.end === start) {
+      previous.end = end;
+      previous.added += replacement.length;
+    } else ranges.push({ start, end, added: replacement.length });
+  }
+  return ranges;
+}
+
 export function mergeText(
   base: string,
   local: string,
   incoming: string,
-): { content: string } | { issue: MergeIssue } {
+  reportLocations = false,
+): MergeResult & { locations?: MergeLocations } {
   const texts = [base, local, incoming];
   if (texts.some((text) => Buffer.byteLength(text) > 1024 * 1024)) return { issue: "too_large" };
   if (texts.some((text) => text.includes("\0") || text.includes("\ufffd")))
@@ -165,6 +186,13 @@ export function mergeText(
   const right = alignments(original, updated);
   if (!left || !right) return { issue: "too_large" };
   if (local === incoming) return { content: local };
+  const result = mergeAlignments(original, left, right);
+  return reportLocations
+    ? { ...result, locations: { local: locations(left), registry: locations(right) } }
+    : result;
+}
+
+function mergeAlignments(original: string[], left: Edit[][], right: Edit[][]): MergeResult {
   let content: string | undefined;
   for (const localEdits of left) {
     for (const registryEdits of right) {

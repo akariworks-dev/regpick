@@ -97,6 +97,12 @@ async function installPackage() {
     "Expected " + expected.version + ", installed " + pkg.version + " from " + source,
   );
   assert.equal((await execa(bin, ["--version"], { cwd: consumer })).stdout, expected.version);
+  // The offline demo imports its own bundle lazily and checks the actual
+  // merge, conflict and removal in a temporary project.
+  const demo = await execa(bin, ["demo"], { cwd: consumer });
+  assert.match(demo.stdout, /overlapping edits/);
+  assert.match(demo.stdout, /keep_modified/);
+  assert.match(demo.stdout, /Demo cleaned up/);
   for (const shell of ["bash", "zsh"]) {
     const { stdout } = await execa(bin, ["completion", shell], { cwd: consumer });
     assert.ok(stdout.startsWith("# Regpick completion for " + shell + "\n"));

@@ -20,6 +20,7 @@ import { planCliAdd } from "@/interfaces/cli/add.js";
 import { manageCache } from "@/interfaces/cli/cache.js";
 import { reviewInstallation, reportInstallation } from "@/interfaces/cli/install.js";
 import { checkedScope } from "@/planning/preview.js";
+import { mergeLocations } from "@/planning/merge.js";
 import { initWorkflow } from "@/interfaces/cli/init.js";
 import { pack } from "@/interfaces/cli/pack.js";
 import { confirmRemoval, showRemovalPlan } from "@/interfaces/cli/remove.js";
@@ -156,13 +157,22 @@ export function commandProgram(
   }
 }
 
-export function runCommand(intent: CommandIntent) {
-  return commandProgram(intent).pipe(
-    Effect.flatMap((result) => {
-      const outcome = commandOutcome(intent, result);
-      if (result && (result.command === "completion" || result.command === "review"))
-        return Effect.succeed(outcome.code);
-      return presentCommand(intent, result, outcome).pipe(Effect.as(outcome.code));
-    }),
-  );
-}
+// Return the same result we showed. The demo can approve that exact preview
+// without parsing terminal output or preparing a second plan.
+const executeCommand = Effect.fnUntraced(function* (intent: CommandIntent) {
+  const result = yield* commandProgram(intent);
+  const outcome = commandOutcome(intent, result);
+  if (!result || (result.command !== "completion" && result.command !== "review"))
+    yield* presentCommand(intent, result, outcome);
+  return { code: outcome.code, result };
+});
+
+export const runCommand = Effect.fnUntraced(function* (intent: CommandIntent) {
+  const command = executeCommand(intent);
+  if (intent.command === "update" && intent.flags.merge && !intent.flags.json) {
+    const { diff, dryRun, yes, all, expectPlan } = intent.flags;
+    if (diff || (!dryRun && !yes && !all && !expectPlan && (yield* PromptPort).interactive))
+      return yield* command.pipe(Effect.provideService(mergeLocations, new Map()));
+  }
+  return yield* command;
+});

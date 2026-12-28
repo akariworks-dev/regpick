@@ -60,7 +60,7 @@ On [0.22.0](/changelog/#upgrading-from-0220), `--dry-run` and `--diff` can still
 
 ## Try the CLI without a registry
 
-Run `npx regpick demo`. The offline walkthrough installs a greeting in a temporary project, changes the name locally and merges a punctuation update. When the registry edits the same name, the demo shows the conflict, accepts the incoming name manually and checks that removal preserves a later edit. It uses built-in defaults and cleans up on completion.
+Run `npx regpick demo`. The offline walkthrough uses a temporary project, shows an independent merge and a conflict, then checks that removal preserves local edits. It uses built-in defaults and cleans up on completion. Releases through 0.97.0 use a greeting. The [development walkthrough](https://github.com/akariworks-dev/regpick/blob/main/website/CLI.md#read-a-merge-preview) uses a shadcn button.
 
 Run `npx regpick` to choose a task in your own project. With a lockfile present, the menu starts with a local status check. To go straight to the registry picker, run `npx regpick add`. Preview is the first choice. Choose private originals to merge on this machine, portable originals to share with your team, or skip new private copies.
 
@@ -126,6 +126,6 @@ npx regpick update button --merge
 npx regpick update button --check
 ```
 
-Open `button.tsx` to confirm that `px-5` and `minHeight: 44` are both present. The last command should report no updates. See [how merges work](/commands_stories/#merge-local-edits) for existing projects.
+Open `button.tsx` to confirm that `px-5` and `minHeight: 44` are both present. The last command should report no updates. Run `npx regpick status` to see why the button still shows as locally modified. Regpick compares your file with the latest registry original, which still has `px-3`. See [how merges work](/commands_stories/#merge-local-edits) for existing projects.
 
 [Install a TypeScript utility without React](/how_to/#install-a-utility-without-react)

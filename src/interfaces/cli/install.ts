@@ -2,7 +2,7 @@ import { sourceWrites } from "@/engine/operationPlan.js";
 import { Effect } from "effect";
 import type { PlannedPackages } from "@/domain/models/plan.js";
 import { documentView } from "@/planning/documents.js";
-import { showDocumentChanges } from "./preview.js";
+import { showDocumentChanges, showFileDiff } from "./preview.js";
 import { UserCancelled, ValidationError } from "@/core/errors.js";
 import type { DependencyPlan, UpdateIntent } from "@/domain/models/index.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
@@ -86,11 +86,11 @@ const reviewUpdate = (pending: Installation) =>
       if (answer === "apply" || (privateWrites && answer === "save")) return answer === "save";
       if (answer !== "diff" || !mutations.size)
         return yield* new UserCancelled({ message: "Update cancelled." });
-      for (const file of mutations.values())
-        yield* prompt.log(
-          (yield* fileDiff(file)) ??
-            `Diff too large for ${terminalLabel(file.path)}. Review separately.`,
-        );
+      for (const change of changes)
+        for (const file of change.files) {
+          const target = mutations.get(file.id);
+          if (target) yield* showFileDiff(change, file, yield* fileDiff(target));
+        }
     }
   });
 

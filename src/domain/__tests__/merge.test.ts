@@ -1,6 +1,41 @@
 import { expect, it } from "vitest";
 import { mergeText } from "../merge.js";
 
+it("reports each side in original coordinates without retaining source lines", () => {
+  const original = "a\nb\nc\nd\n";
+  const local = "new\na\nb\nc\nd\n";
+  const registry = "a\nb\n";
+  expect(mergeText(original, local, registry, true)).toEqual({
+    content: "new\na\nb\n",
+    locations: {
+      local: [{ start: 0, end: 0, added: 1 }],
+      registry: [{ start: 2, end: 4, added: 0 }],
+    },
+  });
+  expect(mergeText(original, "a\nB\nC\nd\n", "a\nb\nD\nd\n", true)).toEqual({
+    issue: "overlap",
+    locations: {
+      local: [{ start: 1, end: 3, added: 2 }],
+      registry: [{ start: 2, end: 3, added: 1 }],
+    },
+  });
+});
+
+it("withholds ambiguous locations even if another region merges cleanly", () => {
+  const base = "a\na\na\nb\nc\n";
+  const local = "a\na\nb\nc\n";
+  const registry = "a\na\na\nb\nY\n";
+  expect(mergeText(base, local, registry, true)).toEqual({
+    content: "a\na\nb\nY\n",
+    locations: { local: null, registry: [{ start: 4, end: 5, added: 1 }] },
+  });
+  expect(mergeText(base, local, "x\na\na\nb\nc\n", true)).toMatchObject({
+    issue: "overlap",
+    locations: { local: null },
+  });
+  expect(mergeText(base, local, "\0", true)).toEqual({ issue: "unsupported" });
+});
+
 it.each([
   ["a\nb\nc", "one\nb\nc", "a\nb\ntwo", "one\nb\ntwo"],
   ["a\nb\n", "a\nB\n", "A\nb\n", "A\nB\n"],

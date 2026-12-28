@@ -42,9 +42,11 @@ Try a complete update without changing your project or connecting to a registry.
 npx regpick@latest demo
 ```
 
-The demo edits a greeting in a temporary project. It merges a punctuation change,
-shows a conflict when both sides edit the same name and checks that removing
-the component preserves your work. It then deletes the temporary project.
+The demo works offline in a temporary project and deletes it on completion.
+The development build tracks an existing shadcn button, keeps your padding
+through a height update and stops when the registry changes the same padding.
+It then checks that removal preserves your edited file. The 0.97.0 release
+demonstrates the same merge and conflict with a greeting.
 
 ### Install a component
 
@@ -87,6 +89,11 @@ npx regpick@latest update button --merge --diff
 The diff should show `minHeight` changing from 40 to 44 while keeping `px-5`.
 Try the padding update from the same walkthrough to see a conflict. Run
 `npx regpick update` in a terminal to choose which value to keep.
+
+After applying a merge, check both `regpick status` and `regpick update --check`.
+A file can still be locally modified while its registry is up to date. Run
+your application's type check and tests, including a check that the button
+can still be found by role and accessible name.
 
 ## More workflows
 
