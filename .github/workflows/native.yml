@@ -92,4 +92,6 @@ jobs:
         run: npm run pack:native -- --test
       - name: Exercise platform filesystem and lock behavior
         if: runner.os != 'Linux'
+        env:
+          REGPICK_TEST_NPM_RECOVERY: "1"
         run: cargo test --workspace --locked --release

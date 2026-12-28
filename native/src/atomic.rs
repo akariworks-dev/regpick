@@ -7,7 +7,7 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod failures;
 
 pub fn require_hash(path: &Path, expected: Option<Digest>, message: &str) -> Result<()> {
@@ -75,7 +75,7 @@ fn sync_parent(path: &Path) -> Result<()> {
     }
     #[cfg(not(unix))]
     let _ = path;
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     failures::published(path);
     Ok(())
 }
@@ -138,7 +138,7 @@ pub fn publish_checked(
     #[cfg(not(unix))]
     let _ = permissions;
     temp.as_file().sync_all()?;
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     failures::staged(path);
     check()?;
     verify()?;

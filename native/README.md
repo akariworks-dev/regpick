@@ -135,8 +135,10 @@ node --import tsx native/sync-assets.mjs
 node --test native/tests/parity.mjs
 ```
 
-On POSIX, use Python 3.11+ for the terminal suite. The optional npm recovery
-test also needs the built JS CLI.
+On POSIX, use Python 3.11+ for the terminal suite. The cross-runtime recovery
+test runs on all three platforms after building the JS CLI. It interrupts
+Rust after each first-install publication, including shared JSON and CSS
+writes, and exercises recovery with each CLI.
 
 ```sh
 python3 native/tests/terminal.py -v
