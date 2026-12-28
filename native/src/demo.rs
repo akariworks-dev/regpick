@@ -140,8 +140,10 @@ fn walkthrough(root: &Path) -> Result<()> {
     }
     output::line!("The file is modified locally. The registry check reports up_to_date in JSON.");
 
-    output::line!("\nThe registry now changes px-3 to px-4 on the same line you edited.");
-    publish(root, 4, 44)?;
+    output::line!(
+        "\nThe registry now changes px-3 to px-4 on the same line you edited. It also raises minHeight to 48."
+    );
+    publish(root, 4, 48)?;
     let conflict = step(
         root,
         &["update", "button", "--merge", "--offline", "--diff"],
@@ -154,6 +156,9 @@ fn walkthrough(root: &Path) -> Result<()> {
             "Expected a conflict with the local button unchanged.",
         ));
     }
+    output::line!(
+        "\nBoth choices cover the whole file. Keeping your file now would skip the height change on line 6.\nTo take just the height, edit it to 48, preview again and keep the reviewed local file."
+    );
     output::line!(
         "\nLeave this update pending. In a separate removal, check that your edited file survives."
     );

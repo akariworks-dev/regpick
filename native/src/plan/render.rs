@@ -102,7 +102,10 @@ pub fn diff(file: &File, patch: Option<&str>) {
     match file.action() {
         "merge" => output::line!("    Proposed merge (local → merged)"),
         "conflict" => {
-            output::line!("    Comparison only (local → registry). This file needs a decision.")
+            output::line!("    Comparison only (local → registry). This file needs a decision.");
+            if let Some(review) = file.locations.as_ref().and_then(|l| l.review.as_ref()) {
+                output::line!("{}", review.detail);
+            }
         }
         _ => {}
     }
@@ -130,7 +133,7 @@ fn summary(plan: &Prepared) -> Option<String> {
         blocked += 1;
         missing += usize::from(f.issue == Some(Issue::MissingBase));
         guidance.insert(match f.issue {
-            Some(Issue::Text(regpick_merge::Conflict::Overlap)) if plan.session.candidate.is_some()=>"This candidate is read-only. Review overlapping edits with the registry author.",
+            Some(Issue::Text(regpick_merge::Conflict::Overlap)) if plan.session.candidate.is_some()=>"This candidate is read-only. Review these edits with the registry author.",
             Some(Issue::Text(regpick_merge::Conflict::Overlap))=>"Run regpick update in a terminal to keep the local file, accept the registry file, skip the component or cancel. You can also edit the file and preview again.",
             Some(issue)=>issue.guidance(),
             None=>"Review both versions with --diff. For updates, try --merge --diff to check for independent edits.",

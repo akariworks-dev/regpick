@@ -344,6 +344,22 @@ test("ambiguous three-way merges agree on conflicts, patches and approval IDs", 
   const report = JSON.parse(run(native, ...args, "--json").stdout);
   const actions = new Set(report.components[0].files.details.map((file) => file.action));
   assert.deepEqual(actions, new Set(["merge", "conflict"]));
+  // Compare the v0.99 terminal-only review separately from the v1 JSON
+  // result. Offsets refer to each side of the patch after earlier edits.
+  const review = ({ status, stdout, stderr }) => {
+    assert.equal(status, 0, stderr);
+    return stdout
+      .split("\n")
+      .filter((line) =>
+        /^\s*(?:conflict\s+item|Overlap |Adjacent edits |Same insertion point |Ambiguous alignment |Also review |\+\d+ more conflict site|Several alignments|A line count|Review the whole file)/.test(
+          line,
+        ),
+      )
+      .map((line) => line.trim());
+  };
+  const expected = review(run(process.execPath, bin, ...args));
+  assert.ok(expected.length > 100);
+  assert.deepEqual(review(run(native, ...args)), expected);
   assert.equal(typeof report.planId, "string");
   for (const { target, local } of cases)
     assert.equal(readFileSync(join(cwd, target), "utf8"), local);

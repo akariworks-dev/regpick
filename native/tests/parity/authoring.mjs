@@ -158,7 +158,13 @@ test("demo uses the reviewed plan, shows both line ranges and cannot touch or lo
   assert.match(stdout, /Local +changed line 4\n +Registry +changed line 6\n +Proposed merge/);
   assert.match(stdout, /Merged src\/components\/ui\/button.tsx/);
   assert.match(stdout, /modified +src\/components\/ui\/button.tsx[\s\S]+No updates found/);
-  assert.match(stdout, /Local +changed line 4\n +Registry +changed line 4\n +Comparison only/);
+  assert.match(
+    stdout,
+    /Local +changed line 4\n +Registry +changed line 4, changed line 6\n +Comparison only/,
+  );
+  assert.match(stdout, /Overlap +local line 4 \| registry line 4/);
+  assert.match(stdout, /Also review +registry line 6/);
+  assert.match(stdout, /Keeping your file now would skip the height change on line 6/);
   assert.match(stdout, /Update blocked by 1 file conflict/);
   assert.match(stdout, /keep_modified[\s\S]+Demo cleaned up/);
   compare("demo");

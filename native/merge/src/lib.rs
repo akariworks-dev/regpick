@@ -6,9 +6,12 @@
 mod alignment;
 mod myers;
 mod patch;
+mod review;
 use alignment::stable;
 pub use patch::patch;
+pub use regpick_policy::Blocker;
 use regpick_policy::{Edit, apply_edits};
+pub use review::{Review, Site, Span};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -71,6 +74,8 @@ pub struct LineChange {
 pub struct Locations {
     pub local: Option<Vec<LineChange>>,
     pub incoming: Option<Vec<LineChange>>,
+    /// Precise sites are available only for blocked, unambiguous scripts.
+    pub review: Option<Review>,
 }
 
 #[derive(Debug)]
@@ -103,15 +108,20 @@ fn ranges(scripts: &[Vec<Edit<'_>>]) -> Option<Vec<LineChange>> {
 }
 
 /// Merge two independently changed texts against the same original.
-/// Optional locations are computed before overlap detection so a blocked
-/// merge can still explain both edits without retaining the source.
+/// The optional report describes both sides even when an overlap blocks
+/// the merge. It contains positions without retaining any source text.
 pub fn analyze(base: &str, local: &str, incoming: &str, report: bool) -> Analysis {
     let mut locations = None;
-    let result = merge(base, local, incoming, |left, right| {
+    let result = merge(base, local, incoming, |left, right, blocked| {
         if report {
             locations = Some(Locations {
                 local: ranges(left),
                 incoming: ranges(right),
+                review: if blocked {
+                    review::conflicts(left, right)
+                } else {
+                    None
+                },
             });
         }
     });
@@ -122,7 +132,7 @@ fn merge(
     base: &str,
     local: &str,
     incoming: &str,
-    aligned: impl FnOnce(&[Vec<Edit<'_>>], &[Vec<Edit<'_>>]),
+    aligned: impl FnOnce(&[Vec<Edit<'_>>], &[Vec<Edit<'_>>], bool),
 ) -> Result<String, Conflict> {
     let inputs = [base, local, incoming];
     if inputs.iter().any(|text| text.len() > 1024 * 1024) {
@@ -153,22 +163,27 @@ fn merge(
     if local == incoming {
         return Ok(inputs[1].to_owned());
     }
-    aligned(&left, &right);
+    let result = compose(&base, &left, &right);
+    aligned(&left, &right, result.is_err());
+    Ok(result?.into_iter().map(|id| lines[id as usize]).collect())
+}
+
+fn compose(
+    base: &[u32],
+    left: &[Vec<Edit<'_>>],
+    right: &[Vec<Edit<'_>>],
+) -> Result<Vec<u32>, Conflict> {
     let mut result = None;
-    for a in &left {
-        for b in &right {
-            let text = apply_edits(&base, a, b).ok_or(Conflict::Overlap)?;
+    for a in left {
+        for b in right {
+            let text = apply_edits(base, a, b).ok_or(Conflict::Overlap)?;
             if result.as_ref().is_some_and(|first| *first != text) {
                 return Err(Conflict::Overlap);
             }
             result = Some(text);
         }
     }
-    Ok(result
-        .ok_or(Conflict::Overlap)?
-        .into_iter()
-        .map(|id| lines[id as usize])
-        .collect())
+    result.ok_or(Conflict::Overlap)
 }
 
 #[cfg(test)]

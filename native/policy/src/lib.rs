@@ -77,3 +77,6 @@ pub use readiness::*;
 
 mod paths;
 pub use paths::*;
+
+mod contact;
+pub use contact::*;

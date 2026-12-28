@@ -118,11 +118,20 @@ fn answers(request: &Request<'_>, session: &mut Session) -> Result<()> {
         let choice = if let Some(action) = all {
             action
         } else {
+            let (keep, replace) = if f.has_overlap() {
+                (
+                    "Leave this path untouched and mark the update as handled",
+                    "Replace the entire file, including local edits",
+                )
+            } else {
+                ("Leave this path untouched", "Write this file")
+            };
             let mut options = vec![
                 ("diff", "Show diff", ""),
-                ("local", "Keep local changes", "Leave this path untouched"),
-                ("registry", "Accept registry version", "Write this file"),
+                ("local", "Keep local changes", keep),
+                ("registry", "Accept registry version", replace),
             ];
+            let remaining;
             if pending.len() > 1 {
                 if request.kind == Kind::Add {
                     options.extend([
@@ -130,7 +139,8 @@ fn answers(request: &Request<'_>, session: &mut Session) -> Result<()> {
                         ("all", "Accept all remaining registry files", ""),
                     ]);
                 } else {
-                    options.push(("group", "Review several files", ""));
+                    remaining = format!("Choose from {} unresolved files", pending.len());
+                    options.push(("group", "Review several files", &remaining));
                 }
             }
             options.extend([
@@ -139,7 +149,15 @@ fn answers(request: &Request<'_>, session: &mut Session) -> Result<()> {
                     "Skip component",
                     "Also skip components that require it",
                 ),
-                ("abort", "Abort", "Cancel installation"),
+                (
+                    "abort",
+                    "Abort",
+                    if request.kind == Kind::Add {
+                        "Cancel installation"
+                    } else {
+                        "Cancel the entire update"
+                    },
+                ),
             ]);
             let title = format!(
                 "Conflict in {} ({} from {})",
@@ -171,40 +189,35 @@ fn answers(request: &Request<'_>, session: &mut Session) -> Result<()> {
                 }));
             }
             "group" => {
+                let choices: Vec<_> = pending
+                    .iter()
+                    .map(|&(i, j)| {
+                        let c = &session.changes[i];
+                        (
+                            c.files[j].description(),
+                            format!("{} from {}", c.item.name, c.source),
+                        )
+                    })
+                    .collect();
                 let picks = prompt::multiselect(
                     "Select conflicts to review together (empty selection goes back)",
                     false,
-                    pending.iter().map(|&(i, j)| {
-                        let c = &session.changes[i];
-                        (c.files[j].path.as_str(), c.item.name.as_str())
-                    }),
+                    choices
+                        .iter()
+                        .map(|(name, hint)| (name.as_str(), hint.as_str())),
                 )?;
                 if picks.is_empty() {
                     continue;
                 }
-                selected = picks.into_iter().map(|k| pending[k]).collect();
-                match prompt::select(
-                    "Review selected conflicts",
-                    &[
-                        ("diff", "Show selected diffs", ""),
-                        ("local", "Keep local changes for selected files", ""),
-                        ("registry", "Accept registry versions", ""),
-                        ("back", "Back", ""),
-                    ],
-                )? {
-                    "diff" => {
-                        for &(i, j) in &selected {
-                            show_diff(request, &session.changes[i].files[j])?;
-                        }
-                        continue;
-                    }
-                    "back" => continue,
-                    "registry" => {
-                        prompt::approve("Replace the selected files?", false, "Update cancelled.")?;
-                        "registry"
-                    }
-                    value => value,
+                for &k in &picks {
+                    let (name, owner) = &choices[k];
+                    output::line!("{} ({})", field(name), field(owner));
                 }
+                selected = picks.into_iter().map(|k| pending[k]).collect();
+                let Some(action) = review_group(request, session, &selected)? else {
+                    continue;
+                };
+                action
             }
             value => value,
         };
@@ -280,6 +293,54 @@ fn answers(request: &Request<'_>, session: &mut Session) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn review_group(
+    request: &Request<'_>,
+    session: &Session,
+    selected: &[(usize, usize)],
+) -> Result<Option<&'static str>> {
+    let count = selected.len();
+    loop {
+        match prompt::select(
+            &format!("Review selected conflicts ({count})"),
+            &[
+                ("diff", "Show selected diffs", ""),
+                (
+                    "local",
+                    "Keep local changes for selected files",
+                    "Keep each whole file",
+                ),
+                (
+                    "registry",
+                    "Accept registry versions for selected files",
+                    "Replace each whole file",
+                ),
+                ("back", "Back to individual review", ""),
+                ("abort", "Abort update", ""),
+            ],
+        )? {
+            "diff" => {
+                for &(i, j) in selected {
+                    let file = &session.changes[i].files[j];
+                    output::line!("{}", field(&file.description()));
+                    show_diff(request, file)?;
+                }
+            }
+            "back" => return Ok(None),
+            "registry" => {
+                let yes = prompt::confirm(
+                    &format!(
+                        "Replace local changes in the selected files ({count}) with registry versions?"
+                    ),
+                    false,
+                )?;
+                return Ok(yes.then_some("registry"));
+            }
+            "local" => return Ok(Some("local")),
+            _ => return Err(prompt::cancelled("Update cancelled.")),
+        }
+    }
 }
 
 fn show_diff(request: &Request<'_>, file: &super::change::File) -> Result<()> {

@@ -194,7 +194,16 @@ impl File {
         )
     }
 
+    pub fn has_overlap(&self) -> bool {
+        self.issue == Some(Issue::Text(regpick_merge::Conflict::Overlap))
+    }
+
     pub fn description(&self) -> String {
+        if self.has_overlap()
+            && let Some(review) = self.locations.as_ref().and_then(|l| l.review.as_ref())
+        {
+            return format!("{} ({})", self.path, review.reason);
+        }
         self.issue.map_or_else(
             || self.path.clone(),
             |issue| format!("{} ({})", self.path, issue.reason()),
