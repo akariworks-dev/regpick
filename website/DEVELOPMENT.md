@@ -113,6 +113,14 @@ offline lifecycle and Git inverse-edit exercises against the installed CLI.
 The examples' dependencies are downloaded with lifecycle scripts disabled.
 CI tests the packed CLI on Linux, Windows and macOS, including a separate
 Linux check on the minimum supported runtime, Node.js 24.0.0.
+The [upgrade test](../scripts/test-upgrade.mjs) starts with
+[saved 0.97.0 project data](../src/__tests__/fixtures/upgrade-0.97.0.json).
+It checks rejection of v1–v4 lockfile headers, then interrupts a v5 update
+after the lockfile replacement. Recovery must restore the local button, shared
+CSS and JSON files and previous lockfile byte for byte. Both verified originals
+stay available. A newly reviewed plan must preserve local edits and the shared
+values until the last owner leaves. Only the installed candidate executes.
+
 The release command also runs `npm run test:package` with npm after setting
 the new version and before publishing. A failed installation, type check
 or CLI test stops the release.

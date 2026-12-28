@@ -21,6 +21,7 @@ import { testExports } from "./test-exports.mjs";
 import { testConsumers } from "./test-consumers.mjs";
 import { testCompatibility } from "./test-compatibility.mjs";
 import { testNativeTypes } from "./test-native-types.mjs";
+import { testUpgrade } from "./test-upgrade.mjs";
 
 const lockfiles = {
   npm: "package-lock.json",
@@ -1024,6 +1025,7 @@ try {
   await testStarters();
   await testProjectApi();
   await testLegacyRecovery();
+  await testUpgrade(consumer);
   await testJsonProperties();
   await testResourcePlugin();
   await testPortableRegistry();
