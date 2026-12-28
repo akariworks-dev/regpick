@@ -2,25 +2,25 @@
 //! the -- separator, so a registry named "--yes" cannot authorize writes.
 use crate::output;
 mod tracking;
-use crate::cli::Args;
 use crate::error::{Error, Result};
+use crate::invocation::Invocation;
 use crate::paths::LOCKFILE;
 use crate::prompt::{guided, input, select};
 use crate::selection::qualified;
 use std::path::Path;
 
-pub fn command(args: &[String]) -> Result<Option<Args>> {
+pub fn command(args: &[String]) -> Result<Option<Invocation>> {
     if !guided() {
-        return Args::parse(args).map(Some);
+        return crate::cli::parse(args).map(Some);
     }
     let direct = match args {
         [] => None,
         [arg] if matches!(arg.as_str(), "add" | "track") => Some(arg.as_str()),
-        _ => return Args::parse(args).map(Some),
+        _ => return crate::cli::parse(args).map(Some),
     };
     let choice = menu(direct)?;
-    let selection = Args::parse(&choice)?;
-    if selection.command == crate::cli::Command::Track {
+    let selection = crate::cli::parse(&choice)?;
+    if selection.command == crate::invocation::Command::Track {
         tracking::guide(selection)
     } else {
         Ok(Some(selection))

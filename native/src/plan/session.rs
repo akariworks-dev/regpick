@@ -78,7 +78,7 @@ impl<'a> Owners<'a> {
 }
 
 fn choose(manifest: &Manifest, request: &Request<'_>) -> Result<Vec<String>> {
-    if request.args.has("all") {
+    if request.args.all {
         return Ok(manifest.items.keys().cloned().collect());
     }
     if request.names.is_empty() {
@@ -192,7 +192,7 @@ impl Planner<'_, '_> {
             .filter(|n| self.request.kind == Kind::Update && self.request.excludes(SHADCN, n))
             .collect();
         let selection;
-        let names = if namespace(source) && names.is_empty() && !self.request.args.has("all") {
+        let names = if namespace(source) && names.is_empty() && !self.request.args.all {
             let index = shadcn::load(
                 &mut self.reader,
                 source,
@@ -252,7 +252,7 @@ impl Planner<'_, '_> {
                 item.name, manifest.source
             )));
         }
-        let policy = if args.has("overwrite") {
+        let policy = if args.overwrite {
             OverwritePolicy::Overwrite
         } else if request.kind == Kind::Add {
             self.config.install.overwrite_policy
@@ -380,7 +380,7 @@ impl Planner<'_, '_> {
         let request = self.request;
         let root = &request.args.root;
         if self.previous.components.is_empty()
-            && (request.args.has("candidate") || !request.filtered())
+            && (request.args.candidate.is_some() || !request.filtered())
         {
             return Ok(None);
         }
@@ -404,7 +404,7 @@ impl Planner<'_, '_> {
         }
         let mut candidate = None;
         let mut id = None;
-        if let Some(path) = request.args.value("candidate") {
+        if let Some(path) = request.args.candidate.as_deref() {
             let scope = request.registry().unwrap_or_default();
             if groups.len() != 1
                 || scope.is_empty()
@@ -522,8 +522,8 @@ impl Session {
         if request.kind != Kind::Update
             || request.mode != Mode::Apply
             || request.filtered()
-            || request.args.has("yes")
-            || request.args.has("all")
+            || request.args.approved
+            || request.args.all
             || request.expected.is_some()
             || self.reason(request).is_some()
         {

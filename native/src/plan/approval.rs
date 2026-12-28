@@ -250,9 +250,9 @@ impl Serialize for Evidence<'_> {
         let request = self.request;
         let args = request.args;
         let root = &args.root;
-        let mut options = json!({"merge":request.merge(),"overwrite":args.has("overwrite"),"portable":args.has("portable"),
+        let mut options = json!({"merge":request.merge(),"overwrite":args.overwrite,"portable":args.portable,
             "registry":if request.kind == Kind::Add {request.source} else {request.registry()},"components":ordered(&request.names),"exclude":ordered(&request.exclude)});
-        if args.has("no-install") {
+        if args.no_install {
             options["noInstall"] = true.into();
         }
         let project = project(session);

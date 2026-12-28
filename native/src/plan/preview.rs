@@ -37,7 +37,7 @@ fn component(request: &Request<'_>, plan: &Prepared, c: &Change) -> Result<Value
         if let Some(issue) = f.issue {
             row["mergeIssue"] = issue.name().into();
         }
-        if request.args.has("diff") && !matches!(action, "sync" | "preserve") {
+        if request.args.diff && !matches!(action, "sync" | "preserve") {
             row["diff"] = json!(file_diff(&request.args.root, f)?);
             if let Some(suggestion) = &f.suggestion {
                 row["suggestion"] = json!(suggestion);
@@ -81,10 +81,10 @@ pub fn preview(request: &Request<'_>, plan: &Prepared) -> Result<Value> {
     };
     let mut result = json!({"schemaVersion":1,"command":request.kind.name(),"status":status,"components":components,
         "skipped":session.skipped,"packages":plan.resolution.packages,"warnings":plan.resolution.warnings});
-    if request.args.has("typecheck") {
+    if request.args.typecheck {
         result["typecheck"] = super::typecheck::check(request, plan);
     }
-    plan.documents.attach(&mut result, request.args.has("diff"));
+    plan.documents.attach(&mut result, request.args.diff);
     if let Some(reason) = session.reason(request) {
         result["reason"] = reason.into();
     }
@@ -104,7 +104,7 @@ pub fn preview(request: &Request<'_>, plan: &Prepared) -> Result<Value> {
             })
             .collect::<HashSet<_>>();
         result["scope"] = json!({"components":session.changes.len(),"registries":sources.len()});
-        if request.args.has("explain") {
+        if request.args.explain {
             result["provenance"]=Value::Array(session.changes.iter().map(|c|json!({
                 "component":c.item.name,"source":c.source,"adapter":c.item.origin.adapter,"version":c.item.version,"changed":c.changed,"plugins":session.plugins.uses(c)})
             ).collect());
@@ -115,7 +115,7 @@ pub fn preview(request: &Request<'_>, plan: &Prepared) -> Result<Value> {
         }
         let checked = request
             .args
-            .has("typecheck")
+            .typecheck
             .then(|| result["typecheck"]["status"] == "passed");
         if let Some(id) = plan.id
             && regpick_policy::review_plan(

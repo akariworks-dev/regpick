@@ -1,8 +1,7 @@
 use crate::output;
 mod command;
 pub mod help;
-pub(crate) mod project;
-pub use command::Command;
+pub use crate::invocation::{Command, Invocation};
 pub mod verdict;
 use crate::error::{Error, Result};
 use indexmap::IndexMap;
@@ -22,65 +21,16 @@ const VALUES: &[&str] = &[
     "exclude",
     "max-rows",
 ];
-#[derive(Default, Debug)]
-pub struct Args {
-    pub command: Command,
-    pub bare: bool,
-    // Set only by the built-in offline walkthrough, never by a CLI option.
-    pub isolated: bool,
-    pub words: Vec<String>,
-    pub root: PathBuf,
+#[derive(Default)]
+struct Parsed {
+    command: Command,
+    words: Vec<String>,
     flags: IndexMap<String, Vec<String>>,
-    // SDK callers supply arrays of exact names, even if they contain commas.
-    structured: bool,
+    root: PathBuf,
+    bare: bool,
 }
 
-impl Args {
-    /// Only a new plan under the writer lock can turn a guided preview
-    /// into a write. Pin the verified Git object, never a moving reference.
-    pub fn track_selection(&mut self, from: Option<&str>, storage: Option<&str>) {
-        debug_assert_eq!(self.command, Command::Track);
-        self.flags.shift_remove("from");
-        if let Some(revision) = from {
-            self.flags.insert("from".into(), vec![revision.into()]);
-        }
-        if let Some(storage) = storage {
-            self.flags.shift_remove("dry-run");
-            if storage == "portable" {
-                self.flags.insert("portable".into(), vec![]);
-            }
-        }
-    }
-
-    pub fn checkout(
-        root: &std::path::Path,
-        registry: &str,
-        candidate: &std::path::Path,
-        offline: bool,
-    ) -> (Self, Self) {
-        let readonly = |command: Command, options: &[&str]| Self {
-            command,
-            root: root.into(),
-            flags: options
-                .iter()
-                .map(|name| ((*name).to_owned(), Vec::new()))
-                .collect(),
-            ..Self::default()
-        };
-        let mut preview = readonly(Command::Update, &["json", "merge", "explain", "typecheck"]);
-        if offline {
-            preview.flags.insert("offline".into(), vec![]);
-        }
-        preview
-            .flags
-            .insert("registry".into(), vec![registry.into()]);
-        preview.flags.insert(
-            "candidate".into(),
-            vec![candidate.to_string_lossy().into_owned()],
-        );
-        (preview, readonly(Command::Doctor, &["json", "bases"]))
-    }
-
+impl Parsed {
     pub fn has(&self, key: &str) -> bool {
         self.flags.contains_key(key)
     }
@@ -93,14 +43,6 @@ impl Args {
         let Some(values) = self.flags.get(name) else {
             return Ok(vec![]);
         };
-        if self.structured {
-            return Ok(values
-                .iter()
-                .cloned()
-                .collect::<indexmap::IndexSet<_>>()
-                .into_iter()
-                .collect());
-        }
         let names: indexmap::IndexSet<_> = values
             .iter()
             .flat_map(|v| v.split(','))
@@ -150,7 +92,8 @@ impl Args {
                     };
                     entries.push(value.into());
                 } else {
-                    if name != "help" && !Command::topics().any(|cmd| cmd.options().contains(&name))
+                    if name != "help"
+                        && !Command::topics().any(|cmd| command::options(cmd).contains(&name))
                     {
                         return Err(Error::validation(format!("Unknown option '--{name}'")));
                     }
@@ -198,7 +141,7 @@ impl Args {
         }
         let command = parsed.map_err(|_| help::unknown(&name))?;
         args.command = command;
-        let allowed = command.options();
+        let allowed = command::options(command);
         if command == Command::Demo && raw.len() != 1 {
             return Err(Error::validation(
                 "Run regpick demo without options or arguments.",
@@ -267,6 +210,55 @@ impl Args {
     }
 }
 
+pub fn parse(raw: &[String]) -> Result<Invocation> {
+    let args = Parsed::parse(raw)?;
+    let names = |key| {
+        if args.command == Command::Help {
+            Ok(Vec::new())
+        } else {
+            args.component_names(key)
+        }
+    };
+    Ok(Invocation {
+        select: names("select")?,
+        exclude: names("exclude")?,
+        interactive: crate::prompt::interactive(),
+        guided: crate::prompt::guided(),
+        approved: args.has("yes"),
+        preview: args.has("dry-run"),
+        machine: args.has("json"),
+        cache: args.has("cache"),
+        offline: args.has("offline"),
+        all: args.has("all"),
+        overwrite: args.has("overwrite"),
+        check: args.has("check"),
+        diff: args.has("diff"),
+        explain: args.has("explain"),
+        typecheck: args.has("typecheck"),
+        portable: args.has("portable"),
+        merge: args.has("merge"),
+        bases: args.has("bases"),
+        no_install: args.has("no-install"),
+        save_base: args.has("save-base"),
+        no_save_base: args.has("no-save-base"),
+        force: args.has("force"),
+        http_only: args.has("http-only"),
+        candidate: args.value("candidate").map(str::to_owned),
+        template: args.value("type").map(str::to_owned),
+        registry: args.value("registry").map(str::to_owned),
+        format: args.value("format").map(str::to_owned),
+        from: args.value("from").map(str::to_owned),
+        expect_plan: args.value("expect-plan").map(str::to_owned),
+        tsconfig: args.value("tsconfig").map(str::to_owned),
+        max_rows: args.value("max-rows").map(str::to_owned),
+        command: args.command,
+        root: args.root,
+        words: args.words,
+        bare: args.bare,
+        ..Invocation::default()
+    })
+}
+
 pub fn count(n: usize, label: &str) -> String {
     format!("{n} {label}{}", if n == 1 { "" } else { "s" })
 }
@@ -291,8 +283,8 @@ pub fn field(s: &str) -> String {
     result
 }
 
-pub fn remove(args: &Args) -> Result<serde_json::Value> {
-    if args.has("json") && !args.has("dry-run") {
+pub fn remove(args: &Invocation) -> Result<serde_json::Value> {
+    if args.machine && !args.preview {
         return Err(Error::validation(
             "Use remove --dry-run with --json to preview changes.",
         ));
@@ -302,17 +294,16 @@ pub fn remove(args: &Args) -> Result<serde_json::Value> {
             "Expected remove <component> [components...].",
         ));
     }
-    crate::transaction::Pending::Recover.preview_or_write(args, args.has("dry-run"), |lock| {
-        remove_selected(args, lock)
-    })
+    crate::transaction::Pending::Recover
+        .preview_or_write(args, args.preview, |lock| remove_selected(args, lock))
 }
 
 fn remove_selected(
-    args: &Args,
+    args: &Invocation,
     lock: Option<&crate::lock::ProjectLock>,
 ) -> Result<serde_json::Value> {
     let filter = crate::selection::Filter {
-        registry: args.value("registry"),
+        registry: args.registry.as_deref(),
         names: &args.words,
         exclude: &[],
     };
@@ -321,12 +312,12 @@ fn remove_selected(
         return Ok(plan.report());
     };
     render_remove(&plan.report());
-    if !args.has("yes") && !crate::prompt::interactive() {
+    if !args.approved && !crate::prompt::interactive() {
         return Err(Error::validation(
             "Review remove --dry-run, then use --yes to remove components in a non-interactive terminal.",
         ));
     }
-    if !args.has("yes") {
+    if !args.approved {
         crate::prompt::approve(
             "Remove the selected components and delete only the files marked for deletion?",
             false,
@@ -359,25 +350,21 @@ pub fn render_remove(report: &serde_json::Value) {
     output::line!("Packages and unselected components will stay installed.");
 }
 
-pub fn cache(args: &Args) -> Result<serde_json::Value> {
+pub fn cache(args: &Invocation) -> Result<serde_json::Value> {
     let store = crate::cache::Cache::new(&args.root)?;
     match args.words.as_slice() {
-        [op] if op == "list" && !args.has("yes") && !args.has("http-only") => Ok(
+        [op] if op == "list" && !args.approved && !args.http_only => Ok(
             serde_json::json!({"schemaVersion":1,"command":"cache","operation":"list","status":"ok","entries":store.list()?}),
         ),
-        [op] if op == "clean" && !args.has("json") => {
+        [op] if op == "clean" && !args.machine => {
             let entries: Vec<_> = store
                 .list()?
                 .into_iter()
-                .filter(|e| !args.has("http-only") || e.name.starts_with("http-"))
+                .filter(|e| !args.http_only || e.name.starts_with("http-"))
                 .collect();
-            if !args.has("yes") && !entries.is_empty() {
+            if !args.approved && !entries.is_empty() {
                 if !crate::prompt::interactive() {
-                    let flag = if args.has("http-only") {
-                        " --http-only"
-                    } else {
-                        ""
-                    };
+                    let flag = if args.http_only { " --http-only" } else { "" };
                     return Err(Error::validation(format!(
                         "Review cache list, then run cache clean{flag} --yes in a non-interactive terminal."
                     )));

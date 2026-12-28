@@ -1,6 +1,6 @@
 //! Fixed CLI vocabulary only. Neither help nor shell completion reads
 //! project configuration, evaluates plugins or interpolates user input.
-use super::{Args, Command};
+use super::{Command, Invocation};
 use crate::error::{Error, Result};
 use std::collections::HashMap;
 
@@ -8,7 +8,7 @@ fn known(command: &str) -> bool {
     Command::topics().any(|cmd| cmd.name() == command)
 }
 
-pub fn usage(args: &Args) -> Result<String> {
+pub fn usage(args: &Invocation) -> Result<String> {
     let second = args.words.get(1).map(String::as_str);
     let topic = match args.words.first().map(String::as_str) {
         Some("help") => {
@@ -32,7 +32,7 @@ pub fn usage(args: &Args) -> Result<String> {
     Ok(topics[topic].join("\n"))
 }
 
-pub fn completion(args: &Args) -> Result<String> {
+pub fn completion(args: &Invocation) -> Result<String> {
     match args.words.as_slice() {
         [shell] if shell == "bash" => Ok(include_str!("../../assets/regpick.bash").into()),
         [shell] if shell == "zsh" => Ok(include_str!("../../assets/regpick.zsh").into()),
@@ -87,13 +87,13 @@ mod tests {
         for command in Command::topics() {
             let name = command.name();
             assert_eq!(name.parse::<Command>(), Ok(command));
-            let args = Args {
+            let args = Invocation {
                 words: vec![name.into()],
-                ..Args::default()
+                ..Invocation::default()
             };
             let text = usage(&args).unwrap();
             let shell = include_str!("../../assets/regpick.bash");
-            for flag in command.options() {
+            for flag in crate::cli::command::options(command) {
                 assert!(text.contains(&format!("--{flag}")), "{name} --{flag}");
                 assert!(shell.contains(&format!("--{flag}")));
             }

@@ -1,9 +1,10 @@
 //! Scaffold only a new direct child. Do not initialize a project, execute
 //! the generated extension, install packages or modify a shell profile.
 use crate::atomic;
-use crate::cli::{Args, field};
+use crate::cli::field;
 use crate::error::{Error, Result};
 use crate::hash::digest;
+use crate::invocation::Invocation;
 use crate::output;
 use crate::paths::metadata;
 use crate::prompt;
@@ -131,7 +132,7 @@ impl Drop for Publishing<'_> {
     }
 }
 
-fn choose(args: &Args, guided: bool) -> Result<(&str, String)> {
+fn choose(args: &Invocation, guided: bool) -> Result<(&str, String)> {
     let invalid = || {
         Error::validation(
             "Use regpick create registry <name> or regpick create plugin <name> --type source|transform|resource. Run regpick help create.",
@@ -139,7 +140,7 @@ fn choose(args: &Args, guided: bool) -> Result<(&str, String)> {
     };
     let kind = args.words.first().map(String::as_str);
     let name = args.words.get(1);
-    let plugin = args.value("type");
+    let plugin = args.template.as_deref();
     if args.words.len() > 2
         || name.is_some_and(|s| s.trim().is_empty())
         || kind.is_some_and(|k| !matches!(k, "registry" | "plugin"))
@@ -193,8 +194,8 @@ fn choose(args: &Args, guided: bool) -> Result<(&str, String)> {
     Ok((template, name))
 }
 
-pub fn run(args: &Args) -> Result<String> {
-    let guided = prompt::guided() && !args.has("yes");
+pub fn run(args: &Invocation) -> Result<String> {
+    let guided = prompt::guided() && !args.approved;
     let (kind, name) = choose(args, guided)?;
     let files = files(kind, &name)?;
     let directory = args.root.join(&name);
@@ -212,10 +213,10 @@ pub fn run(args: &Args) -> Result<String> {
         "Uses regpick@{}. No dependencies will be installed.",
         crate::version()
     );
-    if args.has("dry-run") {
+    if args.preview {
         return Ok("Preview only. No files written.\n".into());
     }
-    if !args.has("yes") {
+    if !args.approved {
         if !guided {
             return Err(Error::validation(
                 "Preview with --dry-run, then pass --yes to create the project.",

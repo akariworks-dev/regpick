@@ -16,6 +16,7 @@ mod http;
 mod imports;
 mod inputs;
 mod inspect;
+mod invocation;
 mod json;
 mod layout;
 mod lock;
@@ -98,7 +99,7 @@ fn run(raw: &[String]) -> Result<Outcome> {
     let Some(args) = start::command(raw)? else {
         return Ok(Outcome::text(String::new()));
     };
-    if !args.has("json")
+    if !args.machine
         && !matches!(
             args.command,
             Command::Help | Command::Demo | Command::Review | Command::Completion
@@ -129,7 +130,7 @@ fn run(raw: &[String]) -> Result<Outcome> {
             let (text, ok) = review::run(&args)?;
             return Ok(Outcome {
                 output: Output::Text(text),
-                verdict: if args.has("check") && !ok {
+                verdict: if args.check && !ok {
                     Verdict::NeedsReview
                 } else {
                     Verdict::Success

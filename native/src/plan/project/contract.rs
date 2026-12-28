@@ -1,7 +1,7 @@
 //! The SDK accepts declarative operations. A caller cannot supply a target,
 //! command, package declaration, working tree snapshot or candidate to apply.
 use super::super::conflicts::Answer;
-use crate::cli::project::{Options, Query, Read};
+use crate::invocation::project::{Options, Query, Read};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]

@@ -258,7 +258,7 @@ pub struct Discovery {
 
 /// Suggest names from regular files only. Do not fetch a registry or
 /// execute configuration modules until the user has made a selection.
-pub fn discover(args: &crate::cli::Args) -> Result<Discovery> {
+pub fn discover(args: &crate::invocation::Invocation) -> Result<Discovery> {
     let mut reader = Reader::new(args, crate::plugins::Plugins::default())?;
     let settings = Settings::load(&mut reader)?;
     let directory = settings.layout(&mut reader)?.directory("ui")?;

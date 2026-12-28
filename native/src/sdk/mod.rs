@@ -1,11 +1,9 @@
 //! One isolated SDK request per process. The parent writes a single JSON
 //! line, keeps the pipe open and closes it to cancel (including on Windows).
 //! Only the final result goes to stdout. No user arguments enter the CLI.
-use crate::cli::{
-    self,
-    project::{Query, Read},
-};
+use crate::cli;
 use crate::error::{Error, Result};
+use crate::invocation::project::{Query, Read};
 use crate::{inspect, output, paths, plan, registry, runtime};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;

@@ -1,8 +1,8 @@
 //! Validate all CLI combinations before evaluating configuration, reading a
 //! registry or acquiring a project lock. Only Apply can enter a transaction.
-use crate::cli::{Args, Command};
 use crate::error::{Error, Result};
 use crate::hash;
+use crate::invocation::{Command, Invocation};
 use crate::selection::{SHADCN, qualified};
 use indexmap::IndexSet;
 
@@ -31,7 +31,7 @@ pub enum Mode {
 }
 
 pub struct Request<'a> {
-    pub args: &'a Args,
+    pub args: &'a Invocation,
     pub kind: Kind,
     pub mode: Mode,
     pub source: Option<&'a str>,
@@ -44,11 +44,10 @@ pub struct Request<'a> {
 }
 
 impl Request<'_> {
-    pub fn parse(args: &Args) -> Result<Request<'_>> {
-        let interactive = !args.isolated && crate::prompt::interactive() && !args.has("json");
-        let preview = ["dry-run", "diff", "typecheck", "check", "explain", "bases"]
-            .iter()
-            .any(|key| args.has(key));
+    pub fn parse(args: &Invocation) -> Result<Request<'_>> {
+        let interactive = !args.isolated && args.interactive && !args.machine;
+        let preview =
+            args.preview || args.diff || args.typecheck || args.check || args.explain || args.bases;
         let conflicts = args.command == Command::Conflicts;
         let mode = if conflicts {
             Mode::Conflicts
@@ -69,7 +68,7 @@ impl Request<'_> {
                 ));
             }
         };
-        if args.has("json") && mode == Mode::Apply {
+        if args.machine && mode == Mode::Apply {
             return Err(Error::validation(format!(
                 "Use {} --dry-run with --json to preview changes.",
                 kind.name()
@@ -78,7 +77,7 @@ impl Request<'_> {
         let mut source = None;
         let mut exclude = vec![];
         let names = if kind == Kind::Update {
-            exclude = args.component_names("exclude")?;
+            exclude = args.exclude.clone();
             words
         } else {
             let registry = words
@@ -88,7 +87,9 @@ impl Request<'_> {
             if conflicts
                 && (registry.is_none()
                     || words.len() < 2
-                    || ["registry", "exclude", "merge"].iter().any(|k| args.has(k)))
+                    || args.registry.is_some()
+                    || !args.exclude.is_empty()
+                    || args.merge)
             {
                 return Err(Error::validation(
                     "Use conflicts add <registry> <components...> without --registry, --exclude or --merge.",
@@ -112,15 +113,15 @@ impl Request<'_> {
             return Err(Error::validation("Expected a non-empty component name."));
         }
         let mut names: IndexSet<String> = names.iter().cloned().collect();
-        names.extend(args.component_names("select")?);
-        if args.has("all") && (!names.is_empty() || source.and_then(qualified).is_some()) {
+        names.extend(args.select.iter().cloned());
+        if args.all && (!names.is_empty() || source.and_then(qualified).is_some()) {
             return Err(Error::validation(
                 "Choose either --all or specific components.",
             ));
         }
         if kind == Kind::Add
             && !interactive
-            && !args.has("all")
+            && !args.all
             && names.is_empty()
             && source.and_then(qualified).is_none()
         {
@@ -128,7 +129,7 @@ impl Request<'_> {
                 "Specify component names or use --all for a non-interactive add.",
             ));
         }
-        if args.has("merge") && args.has("overwrite") {
+        if args.merge && args.overwrite {
             return Err(Error::validation("Choose either --merge or --overwrite."));
         }
         let excluded: std::collections::HashSet<_> = exclude.iter().cloned().collect();
@@ -144,13 +145,14 @@ impl Request<'_> {
             )));
         }
         const PREVIEWS: &str = "--dry-run, --diff, --check, --explain, --typecheck";
-        if args.has("candidate") && (!preview || !args.has("registry")) {
+        if args.candidate.is_some() && (!preview || args.registry.is_none()) {
             return Err(Error::validation(format!(
                 "Use --candidate with --registry and a read-only preview flag ({PREVIEWS})."
             )));
         }
         let expected =
-            args.value("expect-plan")
+            args.expect_plan
+                .as_deref()
                 .map(|value| {
                     hash::parse(value).ok_or_else(|| Error::validation(
                     "Expected a 64-character lowercase SHA-256 identifier for --expect-plan.",
@@ -163,13 +165,13 @@ impl Request<'_> {
                     "Use --expect-plan when applying a reviewed update, without preview flags ({PREVIEWS})."
                 )));
             }
-            if !interactive && !args.has("yes") {
+            if !interactive && !args.approved {
                 return Err(Error::validation(
                     "Use --yes to approve a reviewed update in a non-interactive terminal. --expect-plan only checks the plan.",
                 ));
             }
         }
-        if !interactive && !args.has("yes") && mode == Mode::Apply {
+        if !interactive && !args.approved && mode == Mode::Apply {
             match kind {
                 Kind::Add => {
                     return Err(Error::validation(
@@ -184,8 +186,8 @@ impl Request<'_> {
                 Kind::Update => {}
             }
         }
-        let save_base = args.has("save-base") || args.has("merge") || args.has("portable");
-        if args.has("no-save-base") && save_base {
+        let save_base = args.save_base || args.merge || args.portable;
+        if args.no_save_base && save_base {
             return Err(Error::validation(
                 "Choose --no-save-base, --save-base or --portable.",
             ));
@@ -207,34 +209,34 @@ impl Request<'_> {
     pub fn report_positions(&self) -> bool {
         self.kind == Kind::Update
             && self.merge()
-            && !self.args.has("json")
-            && (self.args.has("diff")
+            && !self.args.machine
+            && (self.args.diff
                 || self.mode == Mode::Apply
                     && self.interactive
-                    && !self.args.has("yes")
-                    && !self.args.has("all")
+                    && !self.args.approved
+                    && !self.args.all
                     && self.expected.is_none())
     }
 
     pub fn guided_update(&self) -> bool {
-        self.kind == Kind::Update && self.args.bare && crate::prompt::guided()
+        self.kind == Kind::Update && self.args.bare && self.args.guided
     }
 
     pub fn merge(&self) -> bool {
-        self.args.has("merge") || self.guided_update()
+        self.args.merge || self.guided_update()
     }
 
     pub fn auto_base(&self) -> bool {
         self.kind == Kind::Add
             && self.mode == Mode::Apply
             && !self.save_base
-            && !self.args.has("no-save-base")
-            && !self.args.has("yes")
-            && crate::prompt::guided()
+            && !self.args.no_save_base
+            && !self.args.approved
+            && self.args.guided
     }
 
     pub fn registry(&self) -> Option<&str> {
-        self.args.value("registry")
+        self.args.registry.as_deref()
     }
 
     pub fn filtered(&self) -> bool {

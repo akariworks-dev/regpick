@@ -249,7 +249,7 @@ impl Prepared {
             Mode::Conflicts => Review::Conflicts,
             Mode::Apply
                 if request.interactive
-                    && !args.has("yes")
+                    && !args.approved
                     && (request.kind == Kind::Add || request.guided_update()) =>
             {
                 Review::Interactive
@@ -362,7 +362,7 @@ impl Prepared {
             return Ok(prepared);
         }
         prepared.resolution.check()?;
-        if args.has("no-install") {
+        if args.no_install {
             packages::validate_targets(root, &prepared.targets)?;
         }
         if request.kind != Kind::Track
@@ -389,7 +389,7 @@ impl Prepared {
         match review_plan(
             request.mode == Mode::Apply,
             self.session.candidate.is_some(),
-            request.args.has("typecheck").then_some(false),
+            request.args.typecheck.then_some(false),
             request.expected,
             self.id,
         ) {

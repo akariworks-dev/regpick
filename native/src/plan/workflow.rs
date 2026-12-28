@@ -5,14 +5,15 @@ use super::installation::Prepared;
 use super::preview;
 use super::request::{Kind, Mode, Request};
 use super::session::Session;
-use crate::cli::{Args, field};
+use crate::cli::field;
 use crate::error::{Error, Result};
+use crate::invocation::Invocation;
 use crate::output;
 use crate::prompt;
 use crate::transaction::{self, Mutation};
 use serde_json::{Value, json};
 
-pub fn run(args: &Args) -> Result<Value> {
+pub fn run(args: &Invocation) -> Result<Value> {
     let request = Request::parse(args)?;
     let pending = if request.expected.is_some() || request.guided_update() {
         transaction::Pending::Reject
@@ -30,9 +31,9 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
     session.select_updates(&request)?;
     if request.mode == Mode::Apply
         && request.interactive
-        && !args.has("yes")
+        && !args.approved
         && request.expected.is_none()
-        && (request.kind == Kind::Add || !args.has("all"))
+        && (request.kind == Kind::Add || !args.all)
     {
         answers(&request, &mut session)?;
     }
@@ -42,7 +43,7 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
             let report = preview::preview(&request, &plan)?;
             // Locations belong to this checked plan only. Present them
             // before dropping it, without extending the JSON contract.
-            if !args.has("json") {
+            if !args.machine {
                 super::render::preview(&request, &plan, &report);
             }
             Ok(report)
@@ -69,7 +70,7 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
                 lock,
                 commands.then_some(transaction::PackageIo::Terminal),
             )?;
-            if args.has("save-base")
+            if args.save_base
                 && plan.session.reason(&request).is_some()
                 && !plan.session.changes.is_empty()
             {
@@ -101,7 +102,7 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
 }
 
 fn approve_documents(request: &Request<'_>, plan: &Prepared) -> Result<()> {
-    let confirmed = request.args.has("yes") || request.expected.is_some();
+    let confirmed = request.args.approved || request.expected.is_some();
     plan.documents.show(request.interactive && !confirmed);
     if !confirmed
         && plan
@@ -177,7 +178,7 @@ fn review(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
 
 fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
     let args = request.args;
-    let yes = args.has("yes");
+    let yes = args.approved;
     if let Some(id) = request.expected
         && !yes
     {
@@ -214,7 +215,7 @@ fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
             )?;
         } else if request.kind == Kind::Update
             && !request.filtered()
-            && !args.has("all")
+            && !args.all
             && plan.session.reason(request).is_none()
         {
             prompt::approve(
@@ -231,7 +232,7 @@ fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
         .map(field)
         .collect::<Vec<_>>()
         .join(", ");
-    if args.has("no-install") && !packages.is_empty() {
+    if args.no_install && !packages.is_empty() {
         output::line!(
             "Skipped package installation (--no-install). Required packages: {packages}. Run regpick doctor to review undeclared dependencies."
         );

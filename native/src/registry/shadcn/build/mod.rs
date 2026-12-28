@@ -4,10 +4,10 @@ mod check;
 mod read;
 
 use super::{Item, Layout, Variables};
-use crate::cli::Args;
 use crate::documents::model::Variable;
 use crate::error::{Error, Result};
 use crate::hash;
+use crate::invocation::Invocation;
 use indexmap::IndexMap;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -132,7 +132,7 @@ impl Publication {
     }
 }
 
-pub fn inspect(args: &Args, source: &str) -> Result<Publication> {
+pub fn inspect(args: &Invocation, source: &str) -> Result<Publication> {
     let read::Catalog {
         dir,
         scope,
@@ -173,7 +173,7 @@ pub fn inspect(args: &Args, source: &str) -> Result<Publication> {
             regpick_registry: &scope,
             items: included.map(Published::from_node).collect(),
         };
-        if args.command == crate::cli::Command::Pack {
+        if args.command == crate::invocation::Command::Pack {
             let mut content = Vec::new();
             candidate.write(&mut content);
             build["candidateId"] = hash::hash(&content).into();

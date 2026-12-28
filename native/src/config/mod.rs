@@ -3,10 +3,10 @@
 pub mod settings;
 
 use crate::atomic;
-use crate::cli::Args;
 use crate::error::{Error, Result};
 use crate::hash::digest;
 use crate::inputs::Inputs;
+use crate::invocation::Invocation;
 use crate::json::unique;
 use crate::paths::read_regular;
 use crate::plugins::{Plugins, Reference};
@@ -365,7 +365,7 @@ impl Config {
     }
 }
 
-pub fn init(args: &Args) -> Result<Value> {
+pub fn init(args: &Invocation) -> Result<Value> {
     if !args.words.is_empty() {
         return Err(Error::validation(
             "Use init --cwd to select a project directory.",
@@ -374,7 +374,7 @@ pub fn init(args: &Args) -> Result<Value> {
     transaction::Pending::Recover.write(args, |lock| initialize(args, lock))
 }
 
-fn initialize(args: &Args, lock: &crate::lock::ProjectLock) -> Result<Value> {
+fn initialize(args: &Invocation, lock: &crate::lock::ProjectLock) -> Result<Value> {
     let root = &args.root;
     let mut inputs = Inputs::default();
     let existing = local(root)?;
@@ -397,8 +397,8 @@ fn initialize(args: &Args, lock: &crate::lock::ProjectLock) -> Result<Value> {
         read_regular(&file).map_err(|_| error("Use a regular local config without symlinks."))?;
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     if before.is_some()
-        && !args.has("force")
-        && (args.has("yes")
+        && !args.force
+        && (args.approved
             || !crate::prompt::interactive()
             || !crate::prompt::confirm(&format!("File {name} already exists. Overwrite?"), false)
                 .unwrap_or(false))

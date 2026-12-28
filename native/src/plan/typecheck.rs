@@ -157,7 +157,7 @@ pub fn check(request: &Request<'_>, plan: &Prepared) -> Value {
     let input = Check {
         method: "typecheck",
         cwd: root,
-        config: request.args.value("tsconfig").unwrap_or("tsconfig.json"),
+        config: request.args.tsconfig.as_deref().unwrap_or("tsconfig.json"),
         sources,
     };
     match Host::start(root).and_then(|mut host| host.call::<Reply>(&input)) {

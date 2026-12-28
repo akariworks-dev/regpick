@@ -1,8 +1,8 @@
 use crate::output;
 mod render;
-use crate::cli::Args;
 use crate::documents::{Documents, Scope};
 use crate::error::Result;
+use crate::invocation::Invocation;
 use crate::layout::{Access, Layout};
 use crate::paths::{JOURNAL, WRITER, metadata};
 use crate::state::State;
@@ -11,11 +11,11 @@ pub use render::{bases as render_bases, render};
 use serde_json::{Value, json};
 use std::path::Path;
 
-pub fn inspect(args: &Args) -> Result<Value> {
+pub fn inspect(args: &Invocation) -> Result<Value> {
     Ok(snapshot(args)?.0)
 }
 
-pub(crate) fn snapshot(args: &Args) -> Result<(Value, Option<regpick_policy::Digest>)> {
+pub(crate) fn snapshot(args: &Invocation) -> Result<(Value, Option<regpick_policy::Digest>)> {
     let root = &args.root;
     let snapshot = State::load(root)?;
     let records = &snapshot.state.components;
@@ -27,7 +27,7 @@ pub(crate) fn snapshot(args: &Args) -> Result<(Value, Option<regpick_policy::Dig
         }
     }
 
-    let bases = args.has("bases");
+    let bases = args.bases;
     let mut audit = crate::bases::Audit::new(root, bases);
     let layout = Layout::read(root, &snapshot.state, Access::Inspect)?;
     let locations = &layout.locations;
@@ -47,7 +47,7 @@ pub(crate) fn snapshot(args: &Args) -> Result<(Value, Option<regpick_policy::Dig
         }
         let mut files = vec![];
         let portable = record.portable_bases == Some(true);
-        let report = (args.command == crate::cli::Command::Doctor && (bases || portable))
+        let report = (args.command == crate::invocation::Command::Doctor && (bases || portable))
             .then(|| audit.inspect(root, record));
         for (index, file) in record.files.iter().enumerate() {
             let path = file.path.as_str();
@@ -110,7 +110,7 @@ pub(crate) fn snapshot(args: &Args) -> Result<(Value, Option<regpick_policy::Dig
         components.push(component);
     }
     let mut warnings = vec![];
-    if args.command == crate::cli::Command::Doctor {
+    if args.command == crate::invocation::Command::Doctor {
         let graph = crate::graph::Installed::read(root, &snapshot.state, None)?;
         issues.extend(graph.issues());
         let declared =
@@ -134,7 +134,7 @@ pub(crate) fn snapshot(args: &Args) -> Result<(Value, Option<regpick_policy::Dig
         "components":components, "issues":issues, "warnings":warnings});
     if bases {
         result["mergeBases"] = audit.summary(snapshot.hash);
-        if !args.has("json")
+        if !args.machine
             && !issues
                 .iter()
                 .any(|issue| issue["code"] == "pending_operation")

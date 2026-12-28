@@ -271,7 +271,7 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
     output::line!("Preview only. No project files or dependencies will be changed.");
     let rows = result["components"].as_array().expect("components");
     for (change, c) in plan.session.changes.iter().filter(|c| c.changed).zip(rows) {
-        let source = if request.args.has("explain") {
+        let source = if request.args.explain {
             registry(&change.source, &change.item.name)
         } else {
             field(&change.source)
@@ -279,7 +279,7 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
         let version = c["availableVersion"]
             .as_str()
             .or_else(|| c["currentVersion"].as_str())
-            .unwrap_or(if request.args.has("explain") {
+            .unwrap_or(if request.args.explain {
                 "unknown"
             } else {
                 "0.0.0"
@@ -345,10 +345,10 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
     }
     if let Some(message) = blocked {
         output::line!("{message}");
-        if !request.args.has("check") {
+        if !request.args.check {
             output::line!("Preview complete. No changes applied.");
         }
-    } else if !request.args.has("check")
+    } else if !request.args.check
         && !matches!(
             result["typecheck"]["status"].as_str(),
             Some("failed" | "incomplete")

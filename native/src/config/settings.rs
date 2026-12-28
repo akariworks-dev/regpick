@@ -2,11 +2,12 @@
 //! emitted by init. Inherited values are displayed but never copied back.
 use super::{Config, Reference, error, local, parse, wrapper};
 use crate::atomic;
-use crate::cli::{Args, field};
+use crate::cli::field;
 use crate::documents::JsonEditor;
 use crate::error::{Error, Result};
 use crate::hash::digest;
 use crate::inputs::Inputs;
+use crate::invocation::Invocation;
 use crate::output;
 use crate::paths::read_regular;
 use crate::prompt;
@@ -212,12 +213,12 @@ impl<'a> Edit<'a> {
         })
     }
 
-    fn apply(&self, args: &Args) -> Result<String> {
+    fn apply(&self, args: &Invocation) -> Result<String> {
         transaction::Pending::Reject
-            .preview_or_write(args, args.has("dry-run"), |lock| self.update(args, lock))
+            .preview_or_write(args, args.preview, |lock| self.update(args, lock))
     }
 
-    fn update(&self, args: &Args, lock: Option<&crate::lock::ProjectLock>) -> Result<String> {
+    fn update(&self, args: &Invocation, lock: Option<&crate::lock::ProjectLock>) -> Result<String> {
         let root = &args.root;
         let file = local(root)?.unwrap_or_else(|| root.join("regpick.config.json"));
         let previous = read_regular(&file)
@@ -265,7 +266,7 @@ impl<'a> Edit<'a> {
         let Some(lock) = lock else {
             return Ok("Preview only. No configuration written.\n".into());
         };
-        if !args.has("yes") {
+        if !args.approved {
             if !prompt::interactive() {
                 return Err(Error::validation(
                     "Preview with --dry-run, then use --yes to write in a non-interactive terminal.",
@@ -291,10 +292,10 @@ impl<'a> Edit<'a> {
     }
 }
 
-pub fn run(args: &Args) -> Result<String> {
-    let registry = args.command == crate::cli::Command::Registry;
+pub fn run(args: &Invocation) -> Result<String> {
+    let registry = args.command == crate::invocation::Command::Registry;
     let read = if registry { "list" } else { "show" };
-    let readonly = !args.has("yes") && !args.has("dry-run");
+    let readonly = !args.approved && !args.preview;
     let (op, rest) = args
         .words
         .split_first()

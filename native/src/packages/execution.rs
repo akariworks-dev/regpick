@@ -1,7 +1,7 @@
 use super::{Packages, valid};
-use crate::cli::Args;
 use crate::error::{Error, Result};
 use crate::inputs::Inputs;
+use crate::invocation::Invocation;
 use crate::transaction::{Mutation, PackageCommand, Target};
 use serde::Serialize;
 use std::collections::HashSet;
@@ -77,17 +77,17 @@ pub fn validate_targets(root: &Path, targets: &[Target]) -> Result<()> {
 }
 
 pub fn prepare(
-    args: &Args,
+    args: &Invocation,
     inputs: &mut Inputs,
     plan: &Packages,
     targets: &[Target],
     configured: &str,
     plugins: &mut crate::plugins::Plugins,
 ) -> Result<Execution> {
-    if args.has("no-install") {
+    if args.no_install {
         validate_targets(&args.root, targets)?;
     }
-    if args.has("no-install") || plan.all().next().is_none() {
+    if args.no_install || plan.all().next().is_none() {
         return Ok(Execution::None);
     }
     for (_, files) in MANAGERS {
@@ -98,7 +98,7 @@ pub fn prepare(
             }
         }
     }
-    if args.has("offline") {
+    if args.offline {
         return Ok(Execution::Offline);
     }
     if !plan.all().all(valid) {

@@ -6,8 +6,8 @@ mod checkout;
 mod markdown;
 mod model;
 
-use crate::cli::Args;
 use crate::error::{Error, Result};
+use crate::invocation::Invocation;
 use crate::json::unique;
 use crate::paths;
 use crate::registry::candidate::Candidate;
@@ -29,7 +29,7 @@ struct Options<'a> {
 }
 
 impl<'a> Options<'a> {
-    fn parse(args: &'a Args) -> Result<Self> {
+    fn parse(args: &'a Invocation) -> Result<Self> {
         let usage = || {
             Error::validation(
                 "Use regpick review projects.json --candidate release.json [--format markdown|json].",
@@ -39,16 +39,18 @@ impl<'a> Options<'a> {
             return Err(usage());
         };
         let candidate = args
-            .value("candidate")
+            .candidate
+            .as_deref()
             .filter(|_| !roster.trim().is_empty())
             .ok_or_else(usage)?;
-        let json = match args.value("format") {
+        let json = match args.format.as_deref() {
             None | Some("markdown") => false,
             Some("json") => true,
             _ => return Err(usage()),
         };
         let limit = args
-            .value("max-rows")
+            .max_rows
+            .as_deref()
             .map(|text| {
                 text.parse::<usize>()
                     .ok()
@@ -221,7 +223,7 @@ fn artifacts(rows: &mut [Row]) -> Result<()> {
     Ok(())
 }
 
-pub fn run(args: &Args) -> Result<(String, bool)> {
+pub fn run(args: &Invocation) -> Result<(String, bool)> {
     let options = Options::parse(args)?;
     let roster = args.root.join(options.roster).clean();
     let input = read(&roster, None)
@@ -239,7 +241,7 @@ pub fn run(args: &Args) -> Result<(String, bool)> {
         }
         if let Origin::Checkout { root, registry } = row.origin {
             let (source, summary) =
-                checkout::collect(index, &root, &registry, &candidate, args.has("offline"));
+                checkout::collect(index, &root, &registry, &candidate, args.offline);
             if let Some(source) = source {
                 let scope = (source == SHADCN).then_some(registry);
                 if !sources.insert((root, source, scope)) {

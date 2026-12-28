@@ -17,6 +17,7 @@ const executable = join(stage, "bin", process.platform === "win32" ? "regpick.ex
 let sdk;
 let nativeWriter;
 before(async () => {
+  process.env.REGPICK_CACHE_DIR = join(stage, "cache");
   await mkdir(join(stage, "bin"));
   await symlink(native, executable);
   await buildSdk(stage);

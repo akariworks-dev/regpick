@@ -5,9 +5,10 @@ use super::preview::file_diff;
 use super::request::{Mode, Request};
 use super::session::Session;
 use crate::bases::Audit;
-use crate::cli::{Args, field};
+use crate::cli::field;
 use crate::error::{Error, Result};
 use crate::history::Tree;
+use crate::invocation::Invocation;
 use crate::output;
 use crate::prompt;
 use crate::transaction::{self, Mutation};
@@ -15,7 +16,7 @@ use path_clean::PathClean;
 use regpick_policy::{Action, Base, Evidence, Tracking, evidence, track_record};
 use serde_json::{Value, json};
 
-pub fn run(args: &Args) -> Result<Value> {
+pub fn run(args: &Invocation) -> Result<Value> {
     let request = Request::parse(args)?;
     transaction::Pending::Reject.preview_or_write(args, request.mode != Mode::Apply, |lock| {
         execute(request, lock)
@@ -44,7 +45,7 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
         }
         return Ok(json!({"message":"The selected files are already tracked."}));
     };
-    if !request.args.has("yes") {
+    if !request.args.approved {
         prompt::approve(
             "Save the verified registry originals and lock records?",
             false,
@@ -53,7 +54,7 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
     }
     let count = verified.plan.session.changes.len();
     verified.commit(lock)?;
-    Ok(json!({"message":format!("TrackingPlan {count} component{}.",if count==1{""}else{"s"})}))
+    Ok(json!({"message":format!("Tracking {count} component{}.",if count==1{""}else{"s"})}))
 }
 
 /// A reviewed plan also binds candidates that are already tracked. Give the
@@ -65,7 +66,8 @@ pub(super) fn prepare(
     let args = request.args;
     let root = &args.root;
     let history = args
-        .value("from")
+        .from
+        .as_deref()
         .map(|revision| Tree::installation(root, revision))
         .transpose()?;
     let mut session = Session::with_history(request, history.as_ref())?;
@@ -122,7 +124,7 @@ pub(super) fn prepare(
             if f.needs_installation_commit && !change.previous {
                 row["needsInstallationCommit"] = true.into();
             }
-            if args.has("diff") && local != "unchanged" {
+            if args.diff && local != "unchanged" {
                 row["diff"] = json!(file_diff(root, f)?);
             }
             files.push(row);
@@ -157,7 +159,7 @@ pub(super) fn prepare(
         }
         if let Some(previous) = existing {
             let mut report = json!(audit.inspect(root, previous));
-            if !args.has("bases") {
+            if !args.bases {
                 report.as_object_mut().unwrap().swap_remove("files");
             }
             component["existingBases"] = report;
@@ -173,7 +175,7 @@ pub(super) fn prepare(
         "ready"
     };
     let mut report = json!({"schemaVersion":1,"command":"track","commit":history.as_ref().map(|t|&t.commit),
-        "status":status,"components":components,"bases":if args.has("portable"){"portable"}else{"private"}});
+        "status":status,"components":components,"bases":if args.portable{"portable"}else{"private"}});
     if blocked || count == 0 {
         return Ok(TrackingPlan {
             report,

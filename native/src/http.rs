@@ -36,9 +36,9 @@ pub struct Http {
 }
 
 impl Http {
-    pub fn new(args: &crate::cli::Args) -> Result<Self> {
-        let offline = args.isolated || args.has("offline");
-        let cache = !args.isolated && (args.has("cache") || offline);
+    pub fn new(args: &crate::invocation::Invocation) -> Result<Self> {
+        let offline = args.isolated || args.offline;
+        let cache = !args.isolated && (args.cache || offline);
         Ok(Self {
             client: OnceLock::new(),
             slots: Semaphore::new(CONCURRENCY),

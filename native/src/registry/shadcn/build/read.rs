@@ -1,8 +1,8 @@
 //! Load only <checked-name>.json next to the index. Neither the index nor
 //! the item is allowed to supply a URL or an alternate path to its content.
 use super::super::{Item, Variables, decode, schema};
-use crate::cli::Args;
 use crate::error::{Error, Result};
+use crate::invocation::Invocation;
 use crate::paths;
 use crate::registry::model::unsupported;
 use crate::selection::{identifier, namespace};
@@ -49,7 +49,7 @@ fn scope(index: &Value, registry: Option<&str>) -> Result<String> {
     }
 }
 
-pub(super) fn catalog(args: &Args, source: &str) -> Result<Catalog> {
+pub(super) fn catalog(args: &Invocation, source: &str) -> Result<Catalog> {
     if !schema::local(source) {
         return Err(Error::validation(
             "Expected a local shadcn build directory.",
@@ -88,7 +88,7 @@ pub(super) fn catalog(args: &Args, source: &str) -> Result<Catalog> {
     if count > 2000 {
         return Err(Error::validation("Registry graph exceeds 2000 items."));
     }
-    let scope = scope(&index, args.value("registry"))?;
+    let scope = scope(&index, args.registry.as_deref())?;
     let mut entries = BTreeMap::new();
     let mut reserved = HashSet::from(["registry".into()]);
     for (i, entry) in index["items"]
@@ -112,8 +112,8 @@ pub(super) fn catalog(args: &Args, source: &str) -> Result<Catalog> {
     }
     let mut selected = HashSet::new();
     let prefix = format!("{scope}/");
-    for name in args.component_names("select")? {
-        let full = format!("{prefix}{}", name.strip_prefix(&prefix).unwrap_or(&name));
+    for name in &args.select {
+        let full = format!("{prefix}{}", name.strip_prefix(&prefix).unwrap_or(name));
         if !entries.contains_key(&full) {
             return Err(Error::validation(format!(
                 "Unknown item in {scope}: {name}."

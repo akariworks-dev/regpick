@@ -1,7 +1,7 @@
 //! Validate against the same two vendored schemas as the npm SDK. The
 //! registry only contains these built-ins and remote retrieval is disabled.
-use crate::cli::Args;
 use crate::error::{Error, Result};
+use crate::invocation::Invocation;
 use crate::paths;
 use jsonschema::error::{TypeKind, ValidationErrorKind};
 use jsonschema::{Draft, Registry, ValidationError, Validator};
@@ -173,8 +173,8 @@ pub(super) fn local(source: &str) -> bool {
         && !matches!(source.as_bytes(), [b'/' | b'\\', b'/' | b'\\', ..])
 }
 
-pub fn validate(args: &Args, source: &str) -> Result<Value> {
-    if args.has("registry") || args.has("select") {
+pub fn validate(args: &Invocation, source: &str) -> Result<Value> {
+    if args.registry.is_some() || !args.select.is_empty() {
         return Err(Error::validation(
             "Use a build directory for --registry or --select.",
         ));

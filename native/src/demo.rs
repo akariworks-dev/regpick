@@ -1,7 +1,7 @@
 //! Exercise actual tracking, reviewed application, conflict detection and
 //! removal in one temporary project. Nothing is read from the user's app.
-use crate::cli::{Args, Command};
 use crate::error::{Error, Result};
+use crate::invocation::Command;
 use crate::output;
 use crate::paths::LOCKFILE;
 use crate::{cli, inspect, plan};
@@ -40,7 +40,7 @@ fn step(root: &Path, words: &[&str]) -> Result<Value> {
     let label = words.join(" ");
     output::line!("\nregpick {label}");
     let raw: Vec<_> = words.iter().map(|s| (*s).to_owned()).collect();
-    let mut args = Args::parse(&raw)?;
+    let mut args = crate::cli::parse(&raw)?;
     args.root = root.to_owned();
     args.isolated = true;
     let report = match args.command {

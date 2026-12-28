@@ -1,11 +1,12 @@
 use crate::output;
 mod links;
 use super::{Manifest, Reader};
-use crate::cli::{Args, field};
+use crate::cli::field;
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::imports;
 use crate::inputs::Inputs;
+use crate::invocation::Invocation;
 use crate::packages;
 use crate::plan::destination;
 use indexmap::{IndexMap, IndexSet};
@@ -85,7 +86,7 @@ fn documents<'a>(manifest: &'a Manifest, issues: &mut Vec<Value>) -> IndexSet<&'
     paths
 }
 
-pub fn validate(args: &Args) -> Result<Value> {
+pub fn validate(args: &Invocation) -> Result<Value> {
     let [source] = args.words.as_slice() else {
         return Err(Error::validation(
             "Expected validate <registry-name-or-url>.",
@@ -96,13 +97,13 @@ pub fn validate(args: &Args) -> Result<Value> {
             "Expected validate <registry-name-or-url>.",
         ));
     }
-    if args.value("format") == Some("shadcn") && !args.has("cache") {
+    if args.format.as_deref() == Some("shadcn") && !args.cache {
         if source.ends_with(".json") {
             return super::shadcn::schema::validate(args, source);
         }
         return Ok(super::shadcn::build::inspect(args, source)?.result);
     }
-    if args.has("format") {
+    if args.format.is_some() {
         return Err(Error::validation(
             "Use validate <file.json|directory> --format shadcn without --cache.",
         ));

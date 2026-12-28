@@ -3,10 +3,10 @@
 use super::model::{
     Bases, Candidate, Counts, Doctor, Health, Outcome, Provenance, Revision, Scope, Summary, Types,
 };
-use crate::cli::Args;
 use crate::error::Result;
 use crate::hash;
 use crate::inspect;
+use crate::invocation::Invocation;
 use crate::merge::Issue;
 use crate::output;
 use crate::plan::{installation::Prepared, request::Request, session::Session, typecheck};
@@ -59,7 +59,7 @@ fn comparison(reason: Option<&str>, counts: &Counts, skipped: bool) -> Outcome {
     }
 }
 
-fn observe(args: &Args) -> Result<Observation> {
+fn observe(args: &Invocation) -> Result<Observation> {
     let request = Request::parse(args)?;
     let plan = Prepared::build(Session::load(&request)?, &request)?;
     let session = &plan.session;
@@ -150,7 +150,7 @@ fn observe(args: &Args) -> Result<Observation> {
     })
 }
 
-fn inspect_project(args: &Args, observed: &Observation) -> Result<(Health, Bases)> {
+fn inspect_project(args: &Invocation, observed: &Observation) -> Result<(Health, Bases)> {
     let (inspection, current) = inspect::snapshot(args)?;
     let count = |key: &str| inspection[key].as_array().map_or(0, Vec::len) as u64;
     let issues = count("issues");
@@ -191,7 +191,7 @@ pub fn collect(
     candidate: &Path,
     offline: bool,
 ) -> (Option<String>, Summary) {
-    let (update, doctor) = Args::checkout(root, registry, candidate, offline);
+    let (update, doctor) = Invocation::checkout(root, registry, candidate, offline);
     let mut observed=observe(&update).unwrap_or_else(|e|{
         output::error!("Review row {index}: Preview failed. Check the installed registry and run regpick help update in the checkout.");
         let outcome=if e.details.as_ref().and_then(|d|d["conflicts"].as_array()).is_some_and(|v|!v.is_empty()){

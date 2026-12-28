@@ -1,10 +1,10 @@
 //! Pack one directory deterministically. Keep source bytes and the Oxc
 //! arena for one file at a time. Only the manifest and import graph survive.
 use crate::atomic;
-use crate::cli::Args;
 use crate::error::{Error, Result};
 use crate::graph::Graph;
 use crate::imports;
+use crate::invocation::Invocation;
 use crate::paths::{self, protected, resolve, slashes};
 use crate::registry::{File, Item, Origin};
 use crate::transaction;
@@ -284,7 +284,7 @@ fn reserved(root: &Path, output: &Path) -> bool {
         || stem.starts_with("jsconfig.")
 }
 
-pub fn pack(args: &Args) -> Result<Value> {
+pub fn pack(args: &Invocation) -> Result<Value> {
     if !(1..=2).contains(&args.words.len()) || args.words.iter().any(|s| s.trim().is_empty()) {
         return Err(Error::validation(
             "Expected pack <directory> [manifest.json].",
@@ -293,12 +293,12 @@ pub fn pack(args: &Args) -> Result<Value> {
     transaction::Pending::Reject.write(args, |lock| publish(args, lock))
 }
 
-fn publish(args: &Args, lock: &crate::lock::ProjectLock) -> Result<Value> {
+fn publish(args: &Invocation, lock: &crate::lock::ProjectLock) -> Result<Value> {
     let root = &args.root;
     let source = root.join(&args.words[0]).clean();
     let output = match args.words.get(1) {
         Some(name) => root.join(name).clean(),
-        None if args.has("format") => root.join("release.json"),
+        None if args.format.is_some() => root.join("release.json"),
         None => source.join("registry.json"),
     };
     let name = output.to_string_lossy();
@@ -312,12 +312,12 @@ fn publish(args: &Args, lock: &crate::lock::ProjectLock) -> Result<Value> {
         return Err(Error::validation("Choose a regular .json output file."));
     }
     let before = dest.hash()?;
-    if before.is_some() && !args.has("force") {
+    if before.is_some() && !args.force {
         return Err(Error::validation(format!(
             "Manifest already exists: {name}. Use --force to replace it."
         )));
     }
-    let (count, bytes, build) = match args.value("format") {
+    let (count, bytes, build) = match args.format.as_deref() {
         None => {
             let (count, bytes) = native(&source, output.parent().expect("manifest directory"))?;
             (count, bytes, Value::Null)

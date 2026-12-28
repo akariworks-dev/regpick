@@ -17,7 +17,7 @@ impl Draft {
         object.swap_remove("kind");
         object.swap_remove("reviewDocuments");
         options["cwd"] = json!(request.args.root);
-        options["offline"] = request.args.has("offline").into();
+        options["offline"] = request.args.offline.into();
         options["components"] = json!(request.names);
         options["exclude"] = json!(request.exclude);
         options["saveBase"] = request.save_base.into();

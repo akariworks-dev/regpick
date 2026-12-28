@@ -140,7 +140,7 @@ impl File {
             }
             Err(issue) => {
                 if issue == Issue::Text(Conflict::Overlap)
-                    && request.args.has("diff")
+                    && request.args.diff
                     && self.path.rsplit_once('.').is_some_and(|(_, ext)| {
                         ext.eq_ignore_ascii_case("jsx") || ext.eq_ignore_ascii_case("tsx")
                     })
@@ -313,7 +313,7 @@ impl Materialized {
                         if !recorded {
                             extra.insert("shadcnTransform".into(), json!({"useClient":"keep"}));
                         }
-                    } else if !request.args.has("from") && file.before == Some(hash) {
+                    } else if request.args.from.is_none() && file.before == Some(hash) {
                         file.needs_installation_commit = true;
                     }
                 }
@@ -326,7 +326,7 @@ impl Materialized {
             }
             let key = hex::encode(file.incoming);
             if (request.kind != Kind::Track || stored.is_none())
-                && (portable || request.args.has("portable"))
+                && (portable || request.args.portable)
             {
                 if bases::sensitive(&file.path, &file.content) {
                     return Err(Error::validation(format!(
@@ -443,7 +443,7 @@ impl Materialized {
                 record.extra.insert("shadcnImports".into(), choices.clone());
             }
         }
-        if request.args.has("portable") && (request.kind != Kind::Track || stored.is_none()) {
+        if request.args.portable && (request.kind != Kind::Track || stored.is_none()) {
             changed |= !portable || original_missing;
             record.portable_bases = Some(true);
         }

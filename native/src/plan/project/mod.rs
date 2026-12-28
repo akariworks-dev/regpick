@@ -22,15 +22,15 @@ use super::preview;
 use super::request::{Mode, Request};
 use super::session::Session;
 use super::{approval, remove::RemovalPlan, track};
-use crate::cli::Args;
 use crate::error::{Error, Result};
+use crate::invocation::Invocation;
 pub(crate) use contract::{Operation, Plan};
 use draft::Draft;
 use files::Files;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
-fn installation<'a>(args: &'a Args, op: &Operation) -> Result<Request<'a>> {
+fn installation<'a>(args: &'a Invocation, op: &Operation) -> Result<Request<'a>> {
     let mut request = Request::parse(args)?;
     if let Some(save) = op.save_base() {
         request.save_base = save;
@@ -70,12 +70,16 @@ pub(crate) fn conflicts(root: PathBuf, offline: bool, op: Operation) -> Result<V
     Ok(report)
 }
 
-fn metadata_plan(args: &Args, op: &Operation, writer: Option<&Approval<'_>>) -> Result<Value> {
+fn metadata_plan(
+    args: &Invocation,
+    op: &Operation,
+    writer: Option<&Approval<'_>>,
+) -> Result<Value> {
     let (id, view) = if matches!(op, Operation::Track { .. }) {
         let request = Request::parse(args)?;
         let mut evidence = approval::Tracking::default();
         let track::TrackingPlan { report, ready } = track::prepare(&request, |session| {
-            evidence.capture(session, args.has("from"))
+            evidence.capture(session, args.from.is_some())
         })?;
         let Some(verified) = ready else {
             if writer.is_some() {
@@ -97,7 +101,7 @@ fn metadata_plan(args: &Args, op: &Operation, writer: Option<&Approval<'_>>) -> 
         (id, report)
     } else {
         let filter = crate::selection::Filter {
-            registry: args.value("registry"),
+            registry: args.registry.as_deref(),
             names: &args.words,
             exclude: &[],
         };

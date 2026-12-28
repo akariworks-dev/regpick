@@ -34,7 +34,7 @@ impl Pending {
 
     pub fn write<T>(
         self,
-        args: &crate::cli::Args,
+        args: &crate::invocation::Invocation,
         run: impl FnOnce(&ProjectLock) -> Result<T>,
     ) -> Result<T> {
         let lock = if args.isolated {
@@ -53,7 +53,7 @@ impl Pending {
 
     pub fn preview_or_write<T>(
         self,
-        args: &crate::cli::Args,
+        args: &crate::invocation::Invocation,
         preview: bool,
         run: impl FnOnce(Option<&ProjectLock>) -> Result<T>,
     ) -> Result<T> {

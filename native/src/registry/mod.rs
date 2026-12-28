@@ -5,12 +5,12 @@ pub mod candidate;
 mod model;
 pub mod shadcn;
 pub mod validate;
-use crate::cli::Args;
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::graph::Graph;
 use crate::http::Http;
 use crate::inputs::Inputs;
+use crate::invocation::Invocation;
 use crate::paths::{local_source, manifest_location, relative_path};
 use indexmap::IndexMap;
 pub use model::{File, Item, Origin};
@@ -233,7 +233,7 @@ pub struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    pub fn new(args: &'a Args, plugins: crate::plugins::Plugins) -> Result<Self> {
+    pub fn new(args: &'a Invocation, plugins: crate::plugins::Plugins) -> Result<Self> {
         Ok(Self {
             root: &args.root,
             plugins,
@@ -438,7 +438,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-pub fn list(args: &Args) -> Result<Value> {
+pub fn list(args: &Invocation) -> Result<Value> {
     if args.words.len() > 1 || args.words.first().is_some_and(|s| s.trim().is_empty()) {
         return Err(Error::validation("Expected at most one registry for list."));
     }

@@ -364,6 +364,7 @@ class Terminal(unittest.TestCase):
         ])
         self.assertEqual(status, 0, log)
         self.assertEqual(target.read_text(), "export const version=2;\n")
+        self.assertIn(b"Tracking 1 component.", log)
         key = hashlib.sha256(original.encode()).hexdigest()
         self.assertEqual((self.root / ".regpick" / "bases" / key).read_text(), original)
 

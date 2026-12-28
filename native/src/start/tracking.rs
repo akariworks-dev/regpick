@@ -1,14 +1,14 @@
 //! Selection yields only a preview. A live track recomputes its evidence
 //! under the writer lock and asks separately before saving originals.
-use crate::cli::Args;
 use crate::error::{Error, Result};
+use crate::invocation::Invocation;
 use crate::plan::track;
 use crate::prompt;
 use crate::registry::shadcn;
 use serde_json::Value;
 
 pub fn choose_ui() -> Result<Vec<String>> {
-    let args = Args::parse(&["track".into()])?;
+    let args = crate::cli::parse(&["track".into()])?;
     let found = shadcn::discover(&args).map_err(|e| {
         Error::validation(format!(
             "Cannot discover shadcn files. Check the UI alias or enter a registry manually. {}",
@@ -62,8 +62,8 @@ fn mismatches(report: &Value) -> impl Iterator<Item = &str> {
         .filter_map(|f| f["path"].as_str())
 }
 
-pub fn guide(mut args: Args) -> Result<Option<Args>> {
-    if !args.has("dry-run") {
+pub fn guide(mut args: Invocation) -> Result<Option<Invocation>> {
+    if !args.preview {
         return Err(Error::validation("Expected a tracking preview."));
     }
     loop {

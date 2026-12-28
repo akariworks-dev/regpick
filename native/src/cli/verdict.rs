@@ -1,6 +1,6 @@
 //! A completed check can request a nonzero exit without failing to produce
 //! a valid result. Keep the terminal explanation out of the JSON envelope.
-use super::{Args, Command, count};
+use super::{Command, Invocation, count};
 use crate::output;
 use crate::prompt;
 use serde_json::Value;
@@ -13,18 +13,18 @@ pub enum Verdict {
 }
 
 impl Verdict {
-    pub fn command(args: &Args, report: &Value) -> Self {
+    pub fn command(args: &Invocation, report: &Value) -> Self {
         let changes = || report["components"].as_array().map_or(0, Vec::len);
         let issues = || report["issues"].as_array().map_or(0, Vec::len);
         match args.command {
-            Command::Conflicts if args.has("check") && report["total"] != 0 => Self::NeedsReview,
-            Command::Update if args.has("candidate") && report["reason"] == "no_components" =>
+            Command::Conflicts if args.check && report["total"] != 0 => Self::NeedsReview,
+            Command::Update if args.candidate.is_some() && report["reason"] == "no_components" =>
                 Self::Failed("The candidate could not be assessed without tracked components.".into()),
             Command::Add | Command::Update if report["typecheck"]["status"] == "failed" =>
                 Self::Failed("The proposed project has TypeScript errors.".into()),
             Command::Add | Command::Update if report["typecheck"]["status"] == "incomplete" =>
                 Self::Failed(format!("TypeScript check incomplete. {}", report["typecheck"]["reason"].as_str().unwrap_or_default())),
-            Command::Update if args.has("check") && report["status"] == "updates_available" => {
+            Command::Update if args.check && report["status"] == "updates_available" => {
                 let conflicts = report["components"].as_array().into_iter().flatten()
                     .any(|c| c["files"]["conflicts"].as_u64().unwrap_or_default() > 0);
                 let advice = if conflicts { "" } else { " Review update --diff before applying changes." };

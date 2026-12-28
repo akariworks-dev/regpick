@@ -130,7 +130,7 @@ pub(super) fn remaining(request: &Request<'_>, session: &Session) -> Result<Vec<
                     question["limit"] = limit.into();
                 }
             }
-            if request.args.has("diff") {
+            if request.args.diff {
                 question["diff"] = json!(preview::file_diff(&request.args.root, f)?);
             }
             Ok(question)
