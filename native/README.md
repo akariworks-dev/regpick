@@ -113,8 +113,10 @@ tracking evidence, path and journal decisions, recovery, approval and review
 gates. For pure insertion or deletion it proves the greedy scans return the
 earliest and latest position of every match, or reject exactly when no full
 embedding exists. For text merges it checks that both kinds of edit scripts
-reconstruct their input, and that consuming two scripts agrees with the sequence
-specification, including rejection of invalid or overlapping edits.
+reconstruct their input. The uncertainty flag on each gap identifies
+disagreement between the supplied alignments. Consuming two scripts agrees
+with the sequence specification, including rejection of invalid or
+overlapping edits.
 
 The proofs start from supplied evidence and line IDs. They do not establish
 the correctness of SHA-256, path resolution, parsers, mixed alignment search, I/O,
@@ -133,6 +135,7 @@ cargo test --locked --workspace
 cargo build --locked
 node --import tsx native/sync-assets.mjs
 node --test native/tests/parity.mjs
+node native/tests/upstream.mjs
 ```
 
 On POSIX, use Python 3.11+ for the terminal suite. The cross-runtime recovery
@@ -152,6 +155,13 @@ write boundaries. The installed first-install and upgrade scenarios use the bund
 entry point for the operation interrupted by a Node filesystem preload.
 Recovery, retry and partial package installations run through the native
 package.
+
+The upstream interoperability runner copies the existing end-to-end tests
+to a temporary directory. CLI subprocesses run Rust, except when the test
+explicitly preloads a Node module to intercept filesystem or HTTP calls.
+In-process TypeScript commands and SDK tests stay in TypeScript. The
+runner prints separate counts for native and preloaded CLI invocations.
+It never retries a failing Rust operation with Node.
 
 Help, completions and starter templates are checked-in data. After changing
 their TypeScript sources run `node --import tsx native/sync-assets.mjs --write`
