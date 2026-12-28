@@ -65,7 +65,9 @@ fn compare(a: &[u32], b: &[u32]) {
     }
 
     let deadline = Instant::now() + Duration::from_secs(5);
-    let extreme = |early| Extreme::trace(a, b, a.len() - longest, deadline, early).unwrap();
+    let extreme = |early| {
+        regpick_policy::extreme_alignment(a, b, longest, early, &Deadline(deadline)).unwrap()
+    };
     let early = extreme(true);
     let late = extreme(false);
     let mut expected = vec![Placement::Deleted; a.len()];

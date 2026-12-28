@@ -89,3 +89,6 @@ pub use frontier::*;
 
 mod cut;
 pub use cut::*;
+
+mod extreme;
+pub use extreme::*;

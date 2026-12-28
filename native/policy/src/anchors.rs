@@ -1,7 +1,7 @@
 //! Translate two candidate alignments into a single edit script.
-//! The mixed-edit search is outside the proof. Even for arbitrary
-//! alignments, the script must reconstruct the other sequence and flag
-//! exactly those gaps that contain a disagreement between the paths.
+//! Independently of how the alignments were obtained, the script must
+//! reconstruct the other sequence and flag every gap containing a
+//! disagreement between the paths, and no other gap.
 // Cargo erases the proof helpers exported alongside Edit.
 use crate::edits::*;
 use vstd::prelude::*;
@@ -124,6 +124,41 @@ pub open spec fn classified(
     exists |lo: int, hi: int| #[trigger] gap(base, other, left, right, edit, lo, hi)
 }
 
+/// A disagreeing rank belongs to an emitted, nonempty ambiguous gap.
+/// Checking only the flags on returned edits would not rule out omissions.
+pub open spec fn covered(
+    base: Seq<u32>, other: Seq<u32>,
+    left: Seq<(usize, usize)>, right: Seq<(usize, usize)>, edits: Seq<Edit>, k: int,
+) -> bool {
+    exists |h: int, lo: int, hi: int|
+        0 <= h < edits.len() && lo <= k < hi
+        && #[trigger] gap(base, other, left, right, edits[h], lo, hi)
+}
+
+proof fn cover_gap<'a>(
+    a: Seq<u32>, b: Seq<u32>, l: Seq<(usize, usize)>, r: Seq<(usize, usize)>,
+    out: Seq<Edit<'a>>, edit: Edit<'a>, start: int, end: int,
+)
+    requires
+        gap(a,b,l,r,edit,start,end),
+        forall |k: int| 0 <= k < start && l[k] != r[k] ==> #[trigger] covered(a,b,l,r,out,k),
+    ensures
+        forall |k: int| 0 <= k < end && l[k] != r[k] ==> #[trigger] covered(a,b,l,r,out.push(edit),k),
+{
+    let next = out.push(edit);
+    assert forall |k: int| 0 <= k < end && l[k] != r[k] implies
+        #[trigger] covered(a,b,l,r,next,k) by {
+        if k < start {
+            assert(covered(a,b,l,r,out,k));
+            let (h,lo,hi) = choose |h: int, lo: int, hi: int|
+                0 <= h < out.len() && lo <= k < hi && #[trigger] gap(a,b,l,r,out[h],lo,hi);
+            assert(gap(a,b,l,r,next[h],lo,hi));
+        } else {
+            assert(gap(a,b,l,r,next[out.len() as int],start,end));
+        }
+    }
+}
+
 fn valid(base: &[u32], other: &[u32], path: &[(usize, usize)], k: usize) -> (ok: bool)
     requires k < path.len(),
     ensures ok == matching_pair(base@, other@, path@, k as int),
@@ -146,6 +181,8 @@ pub fn anchored_edits<'a>(
                 &&& composition(base@, edits@, Seq::empty(), None) == Some(other@)
                 &&& forall |h: int| 0 <= h < edits.len() ==>
                     classified(base@, other@, early@, late@, #[trigger] edits@[h])
+                &&& forall |k: int| 0 <= k < early.len() && early@[k] != late@[k] ==>
+                    #[trigger] covered(base@, other@, early@, late@, edits@, k)
             },
             None => true,
         },
@@ -173,6 +210,9 @@ pub fn anchored_edits<'a>(
                 &&& start == early@[lo-1].0 + 1 && next == early@[lo-1].1 + 1
             },
             uncertain == (lo < rank),
+            lo < rank ==> start <= early@[rank-1].0 && next <= early@[rank-1].1,
+            forall |k: int| 0 <= k < lo && early@[k] != late@[k] ==>
+                #[trigger] covered(base@, other@, early@, late@, out@, k),
             forall |k: int| lo <= k < rank ==> early@[k] != late@[k],
             forall |h: int| 0 <= h < out.len() ==>
                 classified(base@, other@, early@, late@, #[trigger] out@[h]),
@@ -210,6 +250,7 @@ pub fn anchored_edits<'a>(
         }
         assert(start <= i && next <= j);
         if start != i || next != j {
+            let ghost prior = out@;
             let edit = Edit::new(start, i, &other[next..j], uncertain);
             proof {
                 extend(base@, out@, other@.take(written), previous, edit);
@@ -220,9 +261,22 @@ pub fn anchored_edits<'a>(
                 written = j as int;
                 assert(gap(base@, other@, early@, late@, edit, lo, rank as int));
                 assert(classified(base@, other@, early@, late@, edit));
+                cover_gap(base@, other@, early@, late@, out@, edit, lo, rank as int);
             }
             out.push(edit);
+            assert(out@ == prior.push(edit));
+        } else {
+            assert(lo == rank) by {
+                if lo < rank {
+                    assert(matching_pair(base@, other@, early@, rank-1));
+                    if rank < early.len() {
+                        assert(matching_pair(base@, other@, early@, rank as int));
+                    }
+                }
+            }
         }
+        assert forall |k: int| 0 <= k < rank && early@[k] != late@[k] implies
+            #[trigger] covered(base@, other@, early@, late@, out@, k) by {}
         proof {
             assert(base@.subrange(cursor(previous), i as int)
                 =~= other@.subrange(written, j as int));

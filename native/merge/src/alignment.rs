@@ -14,8 +14,16 @@
 //! children partition the edit budget D and halve the base length.
 //! Total time is O((N+M)(D+1)), space O(N+M), including output.
 use super::Lines;
-use regpick_policy::{Edit, alignment_cut, anchored_edits};
+use regpick_policy::{Edit, SearchBudget, stable_edits};
 use std::time::Instant;
+
+struct Deadline(Instant);
+
+impl SearchBudget for Deadline {
+    fn expired(&self) -> bool {
+        Instant::now() >= self.0
+    }
+}
 
 pub(super) fn stable<'a>(
     base: Lines<'_>,
@@ -23,90 +31,8 @@ pub(super) fn stable<'a>(
     removed: usize,
     deadline: Instant,
 ) -> Option<Vec<Edit<'a>>> {
-    let trace = |early| Extreme::trace(base, other, removed, deadline, early);
-    anchored_edits(base, other, &trace(true)?, &trace(false)?)
-}
-
-struct Extreme {
-    /// Prefer early matches in the base and late ones in the other text.
-    early: bool,
-    deadline: Instant,
-    pairs: Vec<(usize, usize)>,
-}
-
-impl Extreme {
-    fn trace(
-        base: Lines<'_>,
-        other: Lines<'_>,
-        removed: usize,
-        deadline: Instant,
-        early: bool,
-    ) -> Option<Vec<(usize, usize)>> {
-        let count = base.len().checked_sub(removed)?;
-        let mut path = Self {
-            early,
-            deadline,
-            pairs: Vec::with_capacity(count),
-        };
-        path.visit(base, other, removed, (0, 0))?;
-        (path.pairs.len() == count).then_some(path.pairs)
-    }
-
-    fn visit(
-        &mut self,
-        a: Lines<'_>,
-        b: Lines<'_>,
-        removed: usize,
-        (x, y): (usize, usize),
-    ) -> Option<()> {
-        if Instant::now() >= self.deadline {
-            return None;
-        }
-        let count = a.len().checked_sub(removed)?;
-        let added = b.len().checked_sub(count)?;
-        if count == 0 {
-            return Some(());
-        }
-        if removed == 0 || added == 0 {
-            return self.embed(a, b, x, y);
-        }
-
-        // All optimal cuts are on the middle row. The largest feasible
-        // column includes the most matches on the left and can postpone
-        // the next one furthest. The smallest gives the opposite extreme.
-        let (left, right) = a.split_at(a.len() / 2);
-        let (j, matches) = alignment_cut(a, b, count, self.early, self)?;
-        self.visit(left, &b[..j], left.len() - matches, (x, y))?;
-        self.visit(
-            right,
-            &b[j..],
-            right.len() - (count - matches),
-            (x + left.len(), y + j),
-        )
-    }
-
-    /// The shorter text must be entirely matched. Scan from the
-    /// preferred end of the longer text, then record in order.
-    fn embed(&mut self, a: Lines<'_>, b: Lines<'_>, x: usize, y: usize) -> Option<()> {
-        let adding = a.len() < b.len();
-        let (short, long) = if adding { (a, b) } else { (b, a) };
-        let indices = regpick_policy::subsequence(short, long, self.early == adding)?;
-        self.pairs
-            .extend(indices.into_iter().enumerate().map(|(i, j)| {
-                if adding {
-                    (x + i, y + j)
-                } else {
-                    (x + j, y + i)
-                }
-            }));
-        Some(())
-    }
-}
-
-impl regpick_policy::SearchBudget for Extreme {
-    fn expired(&self) -> bool {
-        Instant::now() >= self.deadline
-    }
+    let count = base.len().checked_sub(removed)?;
+    stable_edits(base, other, count, &Deadline(deadline))
 }
 
 #[cfg(test)]
