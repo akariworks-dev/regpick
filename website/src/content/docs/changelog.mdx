@@ -1,13 +1,21 @@
 ---
 title: Changelog
-description: Check what changed in Regpick 0.97.0, review CLI and lockfile compatibility and browse previous releases.
+description: Check what changed in Regpick 0.98.0, review CLI and lockfile compatibility and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
+## Regpick 0.98.0
+
+[Install 0.98.0](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.98.0) · [Compare with 0.97.0](https://github.com/akariworks-dev/regpick/compare/v0.97.0...v0.98.0)
+
+- Run `npx regpick@0.98.0 demo` to [try a shadcn update](/getting-started/#try-the-cli-without-a-registry). The temporary project keeps local padding through a height update and stops when the registry edits the same line.
+- Read [which lines each side changed](/getting-started/#review-updates) in `update --merge --diff`. The CLI distinguishes a proposed patch from a comparison that still requires a decision. A file conflict hides the plan ID in the text preview.
+- The [JSON result](/commands_stories/#read-json-in-scripts), TypeScript exports and v5 lockfile remain compatible with 0.97.0. Scripts still need to check each file action. A blocked JSON result can include a plan ID.
+
 ## Regpick 0.97.0
 
-[Install 0.97.0](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.97.0) · [Compare with 0.96.12](https://github.com/akariworks-dev/regpick/compare/v0.96.12...v0.97.0)
+[npm](https://www.npmjs.com/package/regpick/v/0.97.0) · [Compare with 0.96.12](https://github.com/akariworks-dev/regpick/compare/v0.96.12...v0.97.0)
 
 - Read raw JSON output with [`parseRegpickResult`](/commands_stories/#read-json-in-scripts) from `regpick/result`. Check the command status separately, including on exit code 1. The three public JSON schemas and lockfile v5 are unchanged.
 - [`--typecheck`](/commands_stories/#check-proposed-typescript-changes) supports the native TypeScript 7.0.x service alongside TypeScript 5 and 6. If the selected compiler program omits a proposed TypeScript file, the check reports `incomplete` and withholds the update plan ID.
@@ -662,7 +670,7 @@ With the default policy, `add --yes` now stops before writing any file if it fin
 Regpick 0.22.0 can ignore unknown flags. A command with `--dry-run` or `--diff` can still write files in that version.
 :::
 
-Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.97.0. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
+Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.98.0. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
 
 ## Development build
 

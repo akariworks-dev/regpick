@@ -30,6 +30,22 @@ time. A [candidate preview](CLI.md#check-an-unpublished-registry-candidate)
 cannot authorize a write. An agent editing a file directly bypasses the
 plan check.
 
+### What shipped in 0.98.0
+
+Run `npx regpick@0.98.0 demo` with Node.js 24 or later. The
+[released CLI](https://github.com/akariworks-dev/regpick/releases/tag/v0.98.0)
+shows which lines each side edited in the verified original. It labels a
+proposed merge separately from a conflict comparison. The JSON contract
+is unchanged. Even a blocked plan can have an ID in JSON.
+
+The [downloadable example](src/content/docs/getting-started.mdx#review-updates)
+uses a longer React button. Its [guide test](scripts/test-demo.mjs) compares
+both terminal examples against the published CLI and checks the actual
+files after approval, rejection and a stale plan. The optional
+[Chromium test](DEVELOPMENT.md#check-published-buttons-in-chromium) checks
+three public buttons with controlled registry edits. Keep those results
+separate from observed use by teams.
+
 ## Where a clean merge can go wrong
 
 In a controlled button example, the application replaced the visible text
@@ -61,6 +77,11 @@ write cannot reconstruct that history.
 4. Compare the effort and mistakes with an ordinary Git revert and the
    agent's own checkpoints. Build a component history feature only if users
    repeatedly benefit from knowing the component's origin and scope.
+
+The [Git rehearsal](../examples/pilot/undo.mjs) preserves the later edits
+for an independent change. Both approaches require a decision when the
+changes overlap or touch adjacent lines. The comparison with an agent's own
+checkpoints and the cost to developers still need field observations.
 
 ## Rust, verification and iteration speed
 
