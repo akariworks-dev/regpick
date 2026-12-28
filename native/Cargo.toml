@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+regpick-merge = { path = "merge" }
 regpick-policy = { path = "policy" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 httpdate = "1"

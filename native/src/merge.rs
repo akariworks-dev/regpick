@@ -1,25 +1,13 @@
-//! Conservative three-way line merge. Distinct lines are interned once,
-//! so every cell compares integer IDs, even on files with very long lines.
-//! Use linear scans for pure insertions/deletions and a bounded edit band
-//! for mixed changes. No quadratic full-file matrix or script enumeration.
-mod alignment;
-use alignment::stable;
-use regpick_policy::{Edit, Hunk, apply_edits};
-use std::collections::HashMap;
-use std::time::{Duration, Instant};
-
-const MAX_EDITS: usize = 2048;
-const MAX_LINES: usize = 20_000;
-const LIMIT: Duration = Duration::from_millis(500);
+//! Translate source availability and text conflicts into the v1 project
+//! protocol. Keep terminal vocabulary outside the text algorithm.
+use regpick_merge::{Conflict, LineChange};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Issue {
     Untracked,
     Deleted,
     MissingBase,
-    Unsupported,
-    TooLarge,
-    Overlap,
+    Text(Conflict),
 }
 
 impl Issue {
@@ -28,9 +16,9 @@ impl Issue {
             Self::Untracked => "untracked",
             Self::Deleted => "deleted",
             Self::MissingBase => "missing_base",
-            Self::Unsupported => "unsupported",
-            Self::TooLarge => "too_large",
-            Self::Overlap => "overlap",
+            Self::Text(Conflict::Unsupported) => "unsupported",
+            Self::Text(Conflict::TooLarge) => "too_large",
+            Self::Text(Conflict::Overlap) => "overlap",
         }
     }
 
@@ -39,9 +27,9 @@ impl Issue {
             Self::Untracked => "file was never tracked",
             Self::Deleted => "file was deleted locally",
             Self::MissingBase => "no verified merge base",
-            Self::Unsupported => "expected UTF-8 text",
-            Self::TooLarge => "merge limit exceeded",
-            Self::Overlap => "overlapping edits",
+            Self::Text(Conflict::Unsupported) => "expected UTF-8 text",
+            Self::Text(Conflict::TooLarge) => "merge limit exceeded",
+            Self::Text(Conflict::Overlap) => "overlapping edits",
         }
     }
 
@@ -54,49 +42,15 @@ impl Issue {
             Self::MissingBase => {
                 "Run regpick doctor --bases and recover the verified originals before merging."
             }
-            Self::Unsupported => {
+            Self::Text(Conflict::Unsupported) => {
                 "Compare the original and incoming files with a tool that supports their encoding."
             }
-            Self::TooLarge => "Review files above the merge limit separately.",
-            Self::Overlap => {
+            Self::Text(Conflict::TooLarge) => "Review files above the merge limit separately.",
+            Self::Text(Conflict::Overlap) => {
                 "Compare the overlapping edits with --diff and reconcile them manually."
             }
         }
     }
-}
-
-type Lines<'a> = &'a [u32];
-
-fn align<'a>(base: Lines<'_>, other: Lines<'a>) -> Option<Vec<Vec<Edit<'a>>>> {
-    let deadline = Instant::now() + LIMIT;
-    if base.len().abs_diff(other.len()) > MAX_EDITS {
-        return None;
-    }
-    // Try the minimum possible edit budget first. A pure insertion or
-    // deletion needs only two greedy scans, even with repeated lines.
-    if base.len() != other.len()
-        && let Some(edits) = stable(
-            base,
-            other,
-            base.len().saturating_sub(other.len()),
-            deadline,
-        )
-    {
-        return Some(vec![edits]);
-    }
-    let d = crate::myers::distance(base, other, MAX_EDITS, deadline)?;
-    let removed = (base.len() + d - other.len()) / 2;
-    let mut scripts = vec![];
-    if base.len() == other.len() {
-        let replacements = regpick_policy::positional_edits(base, other, MAX_EDITS / 2)?;
-        let shortest = replacements.len() == removed;
-        scripts.push(replacements);
-        if shortest {
-            return Some(scripts);
-        }
-    }
-    scripts.push(stable(base, other, removed, deadline)?);
-    Some(scripts)
 }
 
 #[derive(Debug)]
@@ -105,31 +59,16 @@ pub struct Locations {
     pub registry: String,
 }
 
-fn describe(scripts: &[Vec<Edit<'_>>]) -> String {
-    let [edits] = scripts else {
+fn describe(changes: Option<Vec<LineChange>>) -> String {
+    let Some(changes) = changes else {
         return "ambiguous line positions".into();
     };
+    let count = changes.len();
     let mut labels = Vec::with_capacity(5);
-    let mut changes = edits.iter().map(|edit| edit.range).peekable();
-    let mut count = 0;
-    while let Some(mut range) = changes.next() {
-        if range.uncertain {
-            return "ambiguous line positions".into();
-        }
-        while let Some(next) = changes.next_if(|e| e.start == range.end) {
-            if next.uncertain {
-                return "ambiguous line positions".into();
-            }
-            range.end = next.end;
-            range.lines += next.lines;
-        }
-        count += 1;
-        if count > 4 {
-            continue;
-        }
-        let Hunk {
-            start, end, lines, ..
-        } = range;
+    for change in changes.into_iter().take(4) {
+        let start = change.original.start;
+        let end = change.original.end;
+        let lines = change.added;
         if start == end {
             let at = if start == 0 {
                 "at start".to_owned()
@@ -153,131 +92,18 @@ fn describe(scripts: &[Vec<Edit<'_>>]) -> String {
     labels.join(", ")
 }
 
-/// Positions are terminal-only and bounded to four ranges per side.
-/// The callback runs before overlap detection so a blocked merge can
-/// still explain both edits. It never receives source text.
 pub fn analyze(
     base: &str,
     local: &str,
     incoming: &str,
     report: bool,
 ) -> (Result<String, Issue>, Option<Box<Locations>>) {
-    let mut labels = None;
-    let result = merge(base, local, incoming, |left, right| {
-        if report {
-            labels = Some(Box::new(Locations {
-                local: describe(left),
-                registry: describe(right),
-            }));
-        }
+    let analysis = regpick_merge::analyze(base, local, incoming, report);
+    let locations = analysis.locations.map(|positions| {
+        Box::new(Locations {
+            local: describe(positions.local),
+            registry: describe(positions.incoming),
+        })
     });
-    (result, labels)
-}
-
-fn merge(
-    base: &str,
-    local: &str,
-    incoming: &str,
-    aligned: impl FnOnce(&[Vec<Edit<'_>>], &[Vec<Edit<'_>>]),
-) -> Result<String, Issue> {
-    let inputs = [base, local, incoming];
-    if inputs.iter().any(|text| text.len() > 1024 * 1024) {
-        return Err(Issue::TooLarge);
-    }
-    if inputs.iter().any(|text| text.contains(['\0', '\u{fffd}'])) {
-        return Err(Issue::Unsupported);
-    }
-    let mut lines = vec![];
-    let mut ids = HashMap::new();
-    let [base, local, incoming] = inputs.map(|s| {
-        s.split_inclusive('\n')
-            .take(MAX_LINES + 1)
-            .map(|line| {
-                *ids.entry(line).or_insert_with(|| {
-                    let id = lines.len() as u32;
-                    lines.push(line);
-                    id
-                })
-            })
-            .collect::<Vec<_>>()
-    });
-    if base.len().max(local.len()).max(incoming.len()) > MAX_LINES {
-        return Err(Issue::TooLarge);
-    }
-    let left = align(&base, &local).ok_or(Issue::TooLarge)?;
-    let right = align(&base, &incoming).ok_or(Issue::TooLarge)?;
-    if local == incoming {
-        return Ok(inputs[1].to_owned());
-    }
-    aligned(&left, &right);
-    let mut result = None;
-    for a in &left {
-        for b in &right {
-            let text = apply_edits(&base, a, b).ok_or(Issue::Overlap)?;
-            if result.as_ref().is_some_and(|first| *first != text) {
-                return Err(Issue::Overlap);
-            }
-            result = Some(text);
-        }
-    }
-    Ok(result
-        .ok_or(Issue::Overlap)?
-        .into_iter()
-        .map(|id| lines[id as usize])
-        .collect())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn merge(base: &str, local: &str, incoming: &str) -> Result<String, Issue> {
-        analyze(base, local, incoming, false).0
-    }
-
-    #[test]
-    fn separate_and_adjacent_replacements_preserve_terminators() {
-        assert_eq!(merge("a\r\nb", "A\r\nb", "a\r\nB").unwrap(), "A\r\nB");
-        assert_eq!(
-            merge("a\nb\nc\n", "a\nx\nb\nc\n", "a\nb\nC\n").unwrap(),
-            "a\nx\nb\nC\n"
-        );
-        assert_eq!(merge("a\nb", "a\nx\nb", "a\nB"), Err(Issue::Overlap));
-        assert_eq!(merge("a", "b", "c"), Err(Issue::Overlap));
-    }
-
-    #[test]
-    fn never_guess_a_repeated_line_or_process_binary_text() {
-        assert_eq!(merge("a\na\n", "a\n", "a\nA\n"), Err(Issue::Overlap));
-        assert_eq!(merge("x\0", "a", "b"), Err(Issue::Unsupported));
-        assert_eq!(
-            merge("a", &"x\n".repeat(MAX_LINES + 1), "c"),
-            Err(Issue::TooLarge)
-        );
-        assert_eq!(
-            merge("a", &"x\n".repeat(MAX_EDITS + 3), "c"),
-            Err(Issue::TooLarge)
-        );
-    }
-
-    #[test]
-    fn symmetry_and_identity_for_small_inputs() {
-        let mut texts = vec![String::new()];
-        for count in 1..=3 {
-            for mask in 0..1 << count {
-                texts.push(
-                    (0..count)
-                        .map(|i| if (mask >> i) & 1 == 1 { "a\n" } else { "b\n" })
-                        .collect(),
-                );
-            }
-        }
-        for base in &texts {
-            for a in &texts {
-                assert_eq!(merge(base, base, a).unwrap(), *a);
-                for b in &texts {
-                    assert_eq!(merge(base, a, b), merge(base, b, a));
-                }
-            }
-        }
-    }
+    (analysis.result.map_err(Issue::Text), locations)
 }

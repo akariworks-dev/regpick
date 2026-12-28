@@ -1807,6 +1807,7 @@ dependencies = [
  "path-clean",
  "pathdiff",
  "regex",
+ "regpick-merge",
  "regpick-policy",
  "reqwest",
  "rustix",
@@ -1822,6 +1823,13 @@ dependencies = [
  "uuid",
  "which",
  "winsafe",
+]
+
+[[package]]
+name = "regpick-merge"
+version = "0.1.0"
+dependencies = [
+ "regpick-policy",
 ]
 
 [[package]]

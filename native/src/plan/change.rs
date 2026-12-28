@@ -106,7 +106,7 @@ impl File {
                             None
                         }
                         Err(issue) => {
-                            if issue == Issue::Overlap
+                            if issue == Issue::Text(regpick_merge::Conflict::Overlap)
                                 && request.args.has("diff")
                                 && self.path.rsplit_once('.').is_some_and(|(_, ext)| {
                                     ext.eq_ignore_ascii_case("jsx")

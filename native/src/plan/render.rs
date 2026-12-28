@@ -130,8 +130,8 @@ fn summary(plan: &Prepared) -> Option<String> {
         blocked += 1;
         missing += usize::from(f.issue == Some(Issue::MissingBase));
         guidance.insert(match f.issue {
-            Some(Issue::Overlap) if plan.session.candidate.is_some()=>"This candidate is read-only. Review overlapping edits with the registry author.",
-            Some(Issue::Overlap)=>"Run regpick update in a terminal to keep the local file, accept the registry file, skip the component or cancel. You can also edit the file and preview again.",
+            Some(Issue::Text(regpick_merge::Conflict::Overlap)) if plan.session.candidate.is_some()=>"This candidate is read-only. Review overlapping edits with the registry author.",
+            Some(Issue::Text(regpick_merge::Conflict::Overlap))=>"Run regpick update in a terminal to keep the local file, accept the registry file, skip the component or cancel. You can also edit the file and preview again.",
             Some(issue)=>issue.guidance(),
             None=>"Review both versions with --diff. For updates, try --merge --diff to check for independent edits.",
         });
