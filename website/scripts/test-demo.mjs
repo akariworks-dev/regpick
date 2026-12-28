@@ -1,6 +1,7 @@
 // Test the exact npm version documented by the site or a local candidate.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -19,6 +20,19 @@ const candidate = values.archive && resolve(values.archive);
 const pin = await readFile(new URL("../src/data/release.ts", import.meta.url), "utf8");
 const version = pin.match(/export const version = "(\d+\.\d+\.\d+)"/)?.[1];
 assert.ok(version, "Expected an exact documented release version");
+
+// Compare all project files, including the npm lockfile, manifest and hidden
+// state. Installed dependencies live outside the reviewed application files.
+async function projectFiles(cwd, dir = "") {
+  const files = {};
+  for (const entry of await readdir(join(cwd, dir), { withFileTypes: true })) {
+    if (!dir && entry.name === "node_modules") continue;
+    const name = join(dir, entry.name);
+    if (entry.isDirectory()) Object.assign(files, await projectFiles(cwd, name));
+    else files[name] = await readFile(join(cwd, name));
+  }
+  return files;
+}
 
 async function testArchive(root) {
   const cwd = join(root, "consumer");
@@ -45,6 +59,13 @@ async function testArchive(root) {
     { cwd, timeout: 120000 },
   );
   const cli = join(cwd, "node_modules/regpick/bin/regpick.js");
+  const expected = candidate ? basename(candidate).slice("regpick-".length, -4) : version;
+  const manifest = JSON.parse(
+    await readFile(join(cwd, "node_modules/regpick/package.json"), "utf8"),
+  );
+  assert.equal(manifest.version, expected);
+  const installed = (await exec(process.execPath, [cli, "--version"], { cwd })).stdout.trim();
+  assert.equal(installed, expected);
   const run = async (...args) =>
     (
       await exec(
@@ -90,15 +111,9 @@ async function testArchive(root) {
   assert.equal(await removeAction(), "keep_modified");
   const check = () => run("update", "button", "--merge", "--check", "--json");
   assert.equal(JSON.parse(await check()).status, "up_to_date");
-  const lock = join(cwd, "regpick.lock.json");
-  const initial = await readFile(lock, "utf8");
-  const packages = async () =>
-    Promise.all(
-      ["package.json", "package-lock.json"].map((file) => readFile(join(cwd, file), "utf8")),
-    );
-  const installedPackages = await packages();
   const preview = async (archiveName) => {
     await download(archiveName);
+    const before = await projectFiles(cwd);
     const plan = JSON.parse(await run("update", "button", "--merge", "--diff", "--json"));
     assert.equal(plan.status, "updates_available");
     await assert.rejects(check(), (error) => {
@@ -111,9 +126,7 @@ async function testArchive(root) {
       );
       return true;
     });
-    assert.equal(await readFile(button, "utf8"), local);
-    assert.equal(await readFile(lock, "utf8"), initial);
-    assert.deepEqual(await packages(), installedPackages);
+    assert.deepEqual(await projectFiles(cwd), before);
     assert.deepEqual(plan.packages, { dependencies: [], devDependencies: [] });
     assert.deepEqual(
       plan.components.map((c) => c.files.details.map((file) => file.path)),
@@ -131,24 +144,34 @@ async function testArchive(root) {
   assert.match(padding.diff, /- +className="px-5 py-2"/);
   assert.match(padding.diff, /\+ +className="px-4 py-2"/);
   const apply = (id) => run("update", "button", "--merge", "--expect-plan", id, "--yes");
+  const blocked = await projectFiles(cwd);
   await assert.rejects(apply(height.planId), /no longer matches --expect-plan/);
-  assert.equal(await readFile(button, "utf8"), local);
-  assert.equal(await readFile(lock, "utf8"), initial);
+  assert.deepEqual(await projectFiles(cwd), blocked);
   const reviewed = await preview("demo-height.json");
   assert.deepEqual(reviewed, height);
+  const before = await projectFiles(cwd);
   await apply(reviewed.planId);
-  assert.equal(await readFile(button, "utf8"), local.replace("minHeight: 40", "minHeight: 44"));
-  assert.deepEqual(await packages(), installedPackages);
+  const lock = await readFile(join(cwd, "regpick.lock.json"));
+  const upstream = source.replace("minHeight: 40", "minHeight: 44");
+  assert.equal(
+    JSON.parse(lock).components.button.files[0].hash,
+    createHash("sha256").update(upstream).digest("hex"),
+  );
+  assert.deepEqual(await projectFiles(cwd), {
+    ...before,
+    "regpick.lock.json": lock,
+    [join("src", "components", "ui", "button.tsx")]: Buffer.from(
+      local.replace("minHeight: 40", "minHeight: 44"),
+    ),
+  });
   const status = JSON.parse(await run("status", "--json"));
   assert.equal(status.components[0].files[0].status, "modified");
-  const result = JSON.parse(await run("update", "button", "--check", "--json"));
+  const report = await run("update", "button", "--check", "--json");
+  const result = JSON.parse(report);
   assert.equal(result.status, "up_to_date");
   assert.equal(result.reason, "no_updates");
   console.log("Verified merge, conflict and repeat check with " + (candidate || version));
-  const expected = candidate ? basename(candidate).slice("regpick-".length, -4) : version;
-  const installed = (await exec(process.execPath, [cli, "--version"], { cwd })).stdout.trim();
-  assert.equal(installed, expected);
-  await testCommandIndex(cli, cwd);
+  await testCommandGuide(cli, cwd, report);
   if (candidate || version !== "0.78.0") await testManager(join(cwd, "manager"));
   await testSharedToken(cli, join(cwd, "shared"));
   await testLocalMerge({ root, cli });
@@ -156,7 +179,7 @@ async function testArchive(root) {
   await testTrack({ cli, root, dist, version: installed, shadcn: positionals[0] });
 }
 
-async function testCommandIndex(cli, cwd) {
+async function testCommandGuide(cli, cwd, report) {
   const guide = await readFile(
     new URL("../src/content/docs/COMMANDS_STORIES.md", import.meta.url),
     "utf8",
@@ -170,6 +193,18 @@ async function testCommandIndex(cli, cwd) {
     .filter((name) => name !== "regpick");
   assert.ok(commands.includes("add") && commands.includes("preview"));
   assert.deepEqual(names.sort(), [...new Set(commands)].sort(), "Update the command reference");
+
+  const reader = guide.split("## Read JSON in scripts")[1].split("\n## ")[0];
+  const example = reader.match(/```js\r?\n([\s\S]*?)```/)?.[1];
+  assert.ok(example?.includes("parseRegpickResult"), "Expected the result reader example");
+  const parse = (input) => {
+    const run = exec(process.execPath, ["--input-type=module", "--eval", example], { cwd });
+    run.child.stdin.end(input);
+    return run;
+  };
+  assert.equal((await parse(report)).stdout.trim(), "up_to_date 1");
+  await assert.rejects(parse('{"schemaVersion":1,"schemaVersion":1}'), /invalid_json/);
+  console.log("Verified the documented result reader on an update and duplicate JSON keys.");
 }
 
 async function testManager(cwd) {

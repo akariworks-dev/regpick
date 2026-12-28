@@ -248,7 +248,7 @@ proposed TypeScript writes. `diagnosticCount` covers the entire program. At
 most 20 codes and available project-relative locations appear in `diagnostics`.
 Keep the raw preview local, especially when using `--diff` or `--explain`.
 
-The 0.97 preview supports TypeScript 5 and 6 through `createProgram` and
+Regpick 0.97.0 supports TypeScript 5 and 6 through `createProgram` and
 stable 7.0.x through `typescript/unstable/async` (tested with 7.0.2).
 The latter runs a helper and the project's native compiler service.
 Install the project's platform-specific TypeScript dependency in CI.
@@ -261,7 +261,7 @@ Regpick 0.96.12 reports `incomplete` with TypeScript 7.
 
 On TypeScript 5 and 6, Regpick 0.96.12 added proposed files to the root
 list even when the project would omit them. A global declaration outside
-the program could mask a missing type. The 0.97 preview checks program
+the program could mask a missing type. Regpick 0.97.0 checks program
 membership after resolving imports. Use `tsc --noEmit --listFiles` on
 the reviewed changes in a separate copy to investigate missing files.
 

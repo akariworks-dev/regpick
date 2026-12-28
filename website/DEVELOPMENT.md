@@ -79,9 +79,11 @@ Run `npm run --silent audit:api` after building to check names, export kinds and
 The package suite compiles the [consumer](../scripts/consumer.mts), [plugins](../scripts/plugins.mts) and [plugin tests](../scripts/plugin-tests.mts) against the installed candidate. See the [contract review instructions](src/content/docs/roadmap.md#check-the-current-alpha-contracts).
 
 Run `npm run test:package -- --compatibility` to compare the packed build with
-[0.96.12](https://github.com/akariworks-dev/regpick/releases/tag/v0.96.12).
-The test uses npm and tar, checks the reference archive's SHA-256 before
-extraction and reads its declarations and three JSON schemas. It compares
+[0.96.12](https://github.com/akariworks-dev/regpick/releases/tag/v0.96.12) and
+[0.97.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.97.0).
+The second release adds the `regpick/result` reader and both of its public types.
+The test uses npm and tar, checks each archive's SHA-256 before extraction
+and reads its declarations and three JSON schemas. It compares
 public types, including each operation accepted by `Project.plan`. TypeScript
 cannot directly compare that generic method across two separate installations
 of the same release. The test instantiates it for each operation and the full
@@ -93,7 +95,7 @@ each other and a separate `tsc` run. It verifies read-only previews, plan
 IDs, diagnostic locations and incomplete checks. Keep this compiler out
 of the repository's development installation, which builds with TypeScript 6.
 
-Keep the v1 output contract aligned with 0.96.12. Its objects reject extra
+Keep the v1 output contract aligned with both releases. Its objects reject extra
 keys, so even an optional field emitted by default or a new enum member can
 break existing readers. For an incompatible result, design a new schema
 version and document the transition before changing the reference. Review
