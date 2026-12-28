@@ -9,6 +9,10 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 pub fn inspect(args: &Args) -> Result<Value> {
+    Ok(snapshot(args)?.0)
+}
+
+pub(crate) fn snapshot(args: &Args) -> Result<(Value, Option<regpick_policy::Digest>)> {
     let root = &args.root;
     let snapshot = State::load(root)?;
     let records = &snapshot.state.components;
@@ -140,7 +144,7 @@ pub fn inspect(args: &Args) -> Result<Value> {
             );
         }
     }
-    Ok(result)
+    Ok((result, snapshot.hash))
 }
 
 pub fn render(result: &Value) {

@@ -25,6 +25,7 @@ mod plan;
 mod prefix;
 mod prompt;
 mod registry;
+mod review;
 mod selection;
 mod start;
 mod state;
@@ -49,31 +50,105 @@ fn version() -> &'static str {
         .version
 }
 
-fn run(raw: &[String]) -> Result<Value> {
-    let options: Vec<_> = raw
-        .iter()
-        .map(String::as_str)
-        .filter(|s| *s != "--json")
-        .collect();
-    if matches!(options.as_slice(), ["--version" | "-v"]) {
-        return Ok(json!({"schemaVersion":1,"status":"version","version":version()}));
+enum Output {
+    Command(Value),
+    Text(String),
+}
+
+struct Outcome {
+    output: Output,
+    exit: ExitCode,
+}
+
+fn result_code(args: &Args, value: &Value) -> ExitCode {
+    match args.command.as_str() {
+        "add" | "update"
+            if matches!(
+                value["typecheck"]["status"].as_str(),
+                Some("failed" | "incomplete")
+            ) =>
+        {
+            ExitCode::FAILURE
+        }
+        "track" if value["status"] == "unverified" => ExitCode::FAILURE,
+        "doctor" | "validate" if value["status"] == "issues_found" => ExitCode::FAILURE,
+        "conflicts" if args.has("check") && value["total"] != 0 => ExitCode::from(2),
+        "update"
+            if args.has("check") && value["status"] == "updates_available"
+                || args.has("candidate") && value["reason"] == "no_components" =>
+        {
+            ExitCode::FAILURE
+        }
+        _ => ExitCode::SUCCESS,
+    }
+}
+
+fn run(raw: &[String]) -> Result<Outcome> {
+    let mut options = raw.iter().map(String::as_str).filter(|s| *s != "--json");
+    if matches!(
+        (options.next(), options.next()),
+        (Some("--version" | "-v"), None)
+    ) {
+        return Ok(Outcome {
+            output: Output::Command(
+                json!({"schemaVersion":1,"status":"version","version":version()}),
+            ),
+            exit: ExitCode::SUCCESS,
+        });
     }
     let selected = start::menu(raw)?;
     let args = Args::parse(&selected)?;
-    match args.command.as_str() {
-        "help" => Ok(json!({"schemaVersion":1,"status":"help","usage":USAGE})),
-        "validate" => registry::validate::validate(&args),
-        "list" => registry::list(&args),
-        "pack" => pack::pack(&args),
-        "cache" => cli::cache(&args),
-        "init" => config::init(&args),
-        "add" | "update" | "conflicts" => plan::workflow::run(&args),
-        "track" => plan::track::run(&args),
-        "remove" => cli::remove(&args),
-        "status" | "doctor" => inspect::inspect(&args),
-        command => Err(Error::validation(format!(
-            "Command unavailable in this native build: {command}."
-        ))),
+    let value = match args.command.as_str() {
+        "help" => json!({"schemaVersion":1,"status":"help","usage":USAGE}),
+        "validate" => registry::validate::validate(&args)?,
+        "list" => registry::list(&args)?,
+        "pack" => pack::pack(&args)?,
+        "cache" => cli::cache(&args)?,
+        "init" => config::init(&args)?,
+        "add" | "update" | "conflicts" => plan::workflow::run(&args)?,
+        "track" => plan::track::run(&args)?,
+        "remove" => cli::remove(&args)?,
+        "status" | "doctor" => inspect::inspect(&args)?,
+        "review" => {
+            let (text, ok) = review::run(&args)?;
+            return Ok(Outcome {
+                output: Output::Text(text),
+                exit: if args.has("check") && !ok {
+                    ExitCode::from(2)
+                } else {
+                    ExitCode::SUCCESS
+                },
+            });
+        }
+        command => {
+            return Err(Error::validation(format!(
+                "Command unavailable in this native build: {command}."
+            )));
+        }
+    };
+    Ok(Outcome {
+        exit: result_code(&args, &value),
+        output: Output::Command(value),
+    })
+}
+
+fn render(value: &Value) {
+    if let Some(message) = value["message"].as_str() {
+        println!("{}", field(message));
+        registry::validate::render_build(&value["build"], true);
+        return;
+    }
+    match value["command"].as_str() {
+        Some("add" | "update" | "conflicts") => plan::preview::render(value),
+        Some("validate") => registry::validate::render(value),
+        Some("list") => registry::render(value),
+        Some("track") => plan::track::render(value),
+        Some("remove") => cli::render_remove(value),
+        Some("cache") => cli::render_cache(value),
+        Some("doctor" | "status") => inspect::render(value),
+        _ if value["status"] == "help" => println!("{USAGE}"),
+        _ if value["status"] == "version" => println!("{}", version()),
+        _ => {}
     }
 }
 
@@ -81,59 +156,13 @@ fn main() -> ExitCode {
     let raw: Vec<_> = std::env::args().skip(1).collect();
     let json = raw.iter().take_while(|a| *a != "--").any(|a| a == "--json");
     match run(&raw) {
-        Ok(value) => {
-            if json {
-                println!("{value}");
-            } else {
-                match value["status"].as_str() {
-                    Some("help") => println!("{USAGE}"),
-                    Some("version") => println!("{}", version()),
-                    _ if value["message"].is_string() => {
-                        println!("{}", field(value["message"].as_str().unwrap_or_default()));
-                        registry::validate::render_build(&value["build"], true);
-                    }
-                    _ if matches!(
-                        value["command"].as_str(),
-                        Some("add" | "update" | "conflicts")
-                    ) =>
-                    {
-                        plan::preview::render(&value)
-                    }
-                    _ if value["command"] == "validate" => registry::validate::render(&value),
-                    _ if value["command"] == "list" => registry::render(&value),
-                    _ if value["command"] == "track" => plan::track::render(&value),
-                    _ if value["command"] == "remove" => cli::render_remove(&value),
-                    _ if value["command"] == "cache" => cli::render_cache(&value),
-                    _ => inspect::render(&value),
-                }
+        Ok(Outcome { output, exit }) => {
+            match output {
+                Output::Command(value) if json => println!("{value}"),
+                Output::Command(value) => render(&value),
+                Output::Text(text) => print!("{text}"),
             }
-            let flag = |name: &str| {
-                raw.iter()
-                    .take_while(|s| *s != "--")
-                    .any(|s| s == name || s.strip_prefix(name).is_some_and(|p| p.starts_with('=')))
-            };
-            match value["command"].as_str() {
-                Some("add" | "update")
-                    if matches!(
-                        value["typecheck"]["status"].as_str(),
-                        Some("failed" | "incomplete")
-                    ) =>
-                {
-                    ExitCode::FAILURE
-                }
-                Some("track") if value["status"] == "unverified" => ExitCode::FAILURE,
-                Some("doctor" | "validate") if value["status"] == "issues_found" => {
-                    ExitCode::FAILURE
-                }
-                Some("conflicts") if flag("--check") && value["total"] != 0 => ExitCode::from(2),
-                Some("update")
-                    if flag("--check") && value["status"] == "updates_available"
-                        || flag("--candidate") && value["reason"] == "no_components" =>
-                {
-                    ExitCode::FAILURE
-                }
-                _ => ExitCode::SUCCESS,
-            }
+            exit
         }
         Err(error) => {
             if json {

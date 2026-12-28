@@ -57,6 +57,35 @@ pub struct Args {
 }
 
 impl Args {
+    pub fn checkout(
+        root: &std::path::Path,
+        registry: &str,
+        candidate: &std::path::Path,
+        offline: bool,
+    ) -> (Self, Self) {
+        let readonly = |command: &str, options: &[&str]| Self {
+            command: command.into(),
+            root: root.into(),
+            flags: options
+                .iter()
+                .map(|name| ((*name).to_owned(), Vec::new()))
+                .collect(),
+            ..Self::default()
+        };
+        let mut preview = readonly("update", &["json", "merge", "explain", "typecheck"]);
+        if offline {
+            preview.flags.insert("offline".into(), vec![]);
+        }
+        preview
+            .flags
+            .insert("registry".into(), vec![registry.into()]);
+        preview.flags.insert(
+            "candidate".into(),
+            vec![candidate.to_string_lossy().into_owned()],
+        );
+        (preview, readonly("doctor", &["json", "bases"]))
+    }
+
     pub fn has(&self, key: &str) -> bool {
         self.flags.contains_key(key)
     }

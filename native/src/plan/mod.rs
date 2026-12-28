@@ -7,5 +7,5 @@ pub mod remove;
 pub mod request;
 pub mod session;
 pub mod track;
-mod typecheck;
+pub(crate) mod typecheck;
 pub mod workflow;
