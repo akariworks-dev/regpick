@@ -1073,6 +1073,9 @@ try {
   await testStarters();
   await testProjectApi();
   await testLegacyRecovery();
+  await execa(process.execPath, ["verification/first-install.mjs", consumer, ...managers], {
+    stdout: "inherit",
+  });
   await testUpgrade(consumer);
   await testJsonProperties();
   await testResourcePlugin();

@@ -93,6 +93,17 @@ and unknown versions before applying changes. A journal that embeds a
 retired lockfile also stops recovery. Run `npm test -- src/__tests__/e2e/upgrade.e2e.test.ts`
 to check rejection, local edits, dependency identity and interrupted v5 updates.
 
+After building the CLI, run `npm run test:package` to exercise the installed
+package. The first-install test stops an offline installation at seven points
+while two components share CSS and JSON values. It checks rollback before
+the lockfile commit marker and cleanup after it. The upgrade test repeats
+the lockfile interruption with an existing v5 project and a locally edited
+button. A separate [partial installation](/how_to/#recover-after-a-dependency-install-fails)
+checks that fixing a missing development dependency preserves a local edit.
+CI runs these tests with npm on Linux, macOS and Windows and repeats the
+dependency test with pnpm, Yarn and Bun on Linux. An abrupt shutdown of the
+package manager or a loss of power needs separate testing.
+
 ### Check the lockfile before upgrading
 
 Check `lockfileVersion` in `regpick.lock.json`. If it differs from 5, keep

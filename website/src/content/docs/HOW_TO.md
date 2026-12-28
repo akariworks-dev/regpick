@@ -139,6 +139,31 @@ already written or restored. Compare both state files with the copies you
 saved. A formatting change alone can stop the next file operation. Keep
 the backups until you have verified the project and completed recovery.
 
+### Recover after a dependency install fails
+
+Suppose `add` saved your button and lockfile, then npm installed a runtime
+dependency but failed to install a development dependency. Follow the
+[backup steps above](#recover-after-an-interrupted-write) first.
+
+1. Run `npx regpick doctor --json`. In this example the report contains both
+   `pending_operation` and `missing_package`. Reading the report leaves the
+   journal in place.
+2. Check that the journal records `commit_lockfile` and
+   `installDependencies: true`. If you already have a Regpick configuration,
+   `npx regpick init --yes` can finish recovery while keeping that configuration.
+   Expect a warning about the incomplete installation. Check your package
+   manifest and package manager lockfile before proceeding.
+3. Run `doctor --json` again. The pending operation should be gone. Resolve
+   the cause of the missing dependency, then preview your original `add`
+   command with `--dry-run --json`. Keep the same registry, item and options.
+   Check for `preserve` on your edited button and only the expected package
+   in `packages.devDependencies`.
+4. If the preview matches, repeat the reviewed command without the preview
+   flags. Check `doctor` again, verify the installed packages with your package
+   manager and run your application tests. Inspect any `unverified` warning
+   even when the status is `ok`. A package declaration alone cannot confirm
+   that a local dependency is usable.
+
 ## Install a utility without React
 
 Save <a href="/registry.json" download>the sample registry</a> as `registry.json` next to `package.json`.
