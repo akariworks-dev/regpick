@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.98.0](https://github.com/akariworks-dev/regpick/compare/v0.97.0...v0.98.0) (2026-12-28)
+
+### Features
+
+* measure manual repairs, blocked trials and application review errors in the pilot ([73796eb](https://github.com/akariworks-dev/regpick/commit/73796eb1c87987ac2e1f35047f91250c9ccea2e8))
+* show verified local and registry edits in merge previews ([d37e1ac](https://github.com/akariworks-dev/regpick/commit/d37e1ac47f9e38e257502600fa8f9c72520aa820))
+
+### Bug Fixes
+
+* isolate demo cache and package settings from the caller ([a50e39c](https://github.com/akariworks-dev/regpick/commit/a50e39ce3067d79adf5cc38603f0e661f63fd0f5))
+* normalize staged permissions for repeatable private package builds ([352fc93](https://github.com/akariworks-dev/regpick/commit/352fc93846aeb00857deadac7291646e4d79f3e8))
+
+### Documentation
+
+* record Regpick product direction and evidence needed for 1.0 ([e1549cc](https://github.com/akariworks-dev/regpick/commit/e1549cc890d8225f428c469fe4a92fd0028fb07f))
+
+### Tests
+
+* compare public contracts and replay the guides against Regpick 0.97.0 ([ee5dc0e](https://github.com/akariworks-dev/regpick/commit/ee5dc0ee04c819e31fadc2c847dffd50d0d7d906))
+* distinguish npm candidates from registry fixtures in the package runner ([bf761bb](https://github.com/akariworks-dev/regpick/commit/bf761bb4b13855c3a79d31f030a1e2014c2ecfcc))
+* rehearse an interrupted v5 upgrade in every packed CLI job ([5ab06bf](https://github.com/akariworks-dev/regpick/commit/5ab06bf35270d967740b46c3ce412f01d63b25ce))
+* reproduce the accessible button and selective undo experiments ([8a03ba7](https://github.com/akariworks-dev/regpick/commit/8a03ba74f68394eaa1e08936ccac0d318489c10a))
+* verify npm next against an exact reviewed archive and stable tag ([5cd8020](https://github.com/akariworks-dev/regpick/commit/5cd80208bc4aba066aaaf6dfe30727c79d5e3530))
+
 ## [0.97.0](https://github.com/akariworks-dev/regpick/compare/v0.96.12...v0.97.0) (2026-12-28)
 
 ### Features
