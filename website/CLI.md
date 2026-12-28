@@ -41,7 +41,7 @@ before upgrading.
 Outside an interactive terminal or with `CI=true`, use `npx regpick help start`
 and explicit commands. Review option changes before upgrading scripts.
 
-**Regpick 0.98.0 requires lockfile v5.** It also checks lockfile
+**Regpick 0.99.0 requires lockfile v5.** It also checks lockfile
 backups in recovery journals. For other formats, preserve the project and
 use a matching CLI. Finish pending writes with the CLI that started them.
 Never change the version number by hand or delete the lockfile.
@@ -410,7 +410,7 @@ See the [command guide](src/content/docs/COMMANDS_STORIES.md).
 
 ### Read CLI JSON
 
-Regpick 0.98.0 provides `parseRegpickResult` in `regpick/result`.
+Regpick 0.99.0 provides `parseRegpickResult` in `regpick/result`.
 Use the same Regpick build for the CLI and the reader. Feed it a string or
 UTF-8 bytes directly from stdout. Calling `JSON.parse` first would discard
 duplicate keys. The reader accepts a leading UTF-8 BOM.
@@ -618,7 +618,7 @@ packages or applies the plan, even with `--yes`. Use a single application
 config without project references. Check the [limitations and exit codes](../examples/ci/README.md#check-proposed-typescript-in-memory)
 before using this as a CI gate.
 
-Regpick 0.98.0 uses the JavaScript compiler API in TypeScript 5 and 6.
+Regpick 0.99.0 uses the JavaScript compiler API in TypeScript 5 and 6.
 It also supports native TypeScript 7.0.x through
 `typescript/unstable/async` (tested with 7.0.2). This starts a helper and
 the trusted project's native compiler service. The helper has a two-minute
@@ -628,7 +628,7 @@ check times out, the preview returns `incomplete` and exits 1. Review the
 diff and run the project's own type check on a separate copy with the
 reviewed changes before rolling them out.
 
-In 0.98.0 the compiler's root files and reachable imports or
+In 0.99.0 the compiler's root files and reachable imports or
 references determine coverage on every supported version. For example,
 an unreferenced `types/card.d.ts` outside `include` cannot supply a
 global type to `src/card.ts`. That update is `incomplete` and has no
@@ -676,7 +676,7 @@ for existing installs and cleanup.
 
 ### Read a merge preview
 
-Regpick 0.98.0 shows where each side edited the verified original.
+Regpick 0.99.0 shows where each side edited the verified original.
 For example, the offline button demo prints this before the height patch.
 
 ```text
@@ -687,7 +687,7 @@ For example, the offline button demo prints this before the height patch.
     Proposed merge (local → merged)
 ```
 
-Line numbers refer to the original after registry transforms. The patch
+These numbers refer to the original after registry transforms. The patch
 compares the current working file with the proposed result. A local insertion
 can shift the line numbers in that patch. For long lists the display shows
 the first four ranges per side. Ambiguous positions stay unnumbered.
@@ -696,6 +696,35 @@ If both sides change the padding, **Comparison only** shows your file
 against the incoming registry file. No merge is proposed for that path.
 In an interactive update, keep the local file, accept the entire incoming
 file, skip the component or cancel. A candidate remains read-only.
+
+In the offline demo the next update changes the padding and increases
+the minimum height again. Read the locations under **Comparison only**
+in the two files you are comparing.
+
+```text
+    Comparison only (local → registry). This file needs a decision.
+      Overlap      local line 4 | registry line 4
+      Also review  registry line 6
+    Review the whole file, including changes outside the conflict.
+```
+
+Open line 4 in your working copy and line 4 in the transformed incoming
+file. These numbers can differ if either side inserted or removed lines.
+Keeping the local file as it stands would also skip the change on line 6.
+
+| Label | What to check |
+| --- | --- |
+| Overlap | Both edits cover part of the same original range. |
+| Adjacent edits | One edit changed the line count and no unchanged line separates the two edits. |
+| Same insertion point | Both sides added different text at the same boundary. |
+| Ambiguous alignment | Repeated or moved lines prevent a unique comparison. Check the whole file. |
+| Also review | Look for other edits that a whole-file choice could discard. |
+
+For deletions, look at the start of the file or after the named line.
+`position unclear` withholds the location on that side. The preview lists
+up to four conflict sites and four other edits per side. The same locations
+appear under **Show diff** when you run an interactive update with `--merge`.
+JSON v1 groups all four conflict reasons under `mergeIssue: "overlap"`.
 
 To [combine both versions by hand](src/content/docs/getting-started.mdx#combine-both-versions-by-hand),
 abort, edit the file and preview again. A conflict can remain even after

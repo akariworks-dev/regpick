@@ -5,7 +5,7 @@ const scenarios = {
   resolve: {
     prompt: "Choose how to handle button.tsx",
     guide: "review-conflicting-files",
-    command: "update button --diff",
+    command: "update button --merge --diff",
     options: [
       ["Keep local", "Keep your padding", "Local edits stay on disk. The incoming version becomes the new baseline for future checks."],
       ["Accept registry", "Use px-4", "Replace this file with the registry copy. Your custom padding is lost."],
@@ -54,7 +54,7 @@ const actions = ["", "merge", "conflict"];
         {kind === "resolve" && (
           <div class="button-test">
             <span class="sample" data-registry={i === 1}>Save changes</span>
-            <code>px-<span class="padding">{i === 1 ? 4 : 5}</span> py-2</code>
+            <code>px-<span class="padding">{i === 1 ? 4 : 5}</span> py-2 · <span class="height">40</span> px</code>
           </div>
         )}
         {kind === "check" && (
@@ -72,6 +72,11 @@ const actions = ["", "merge", "conflict"];
         )}
         <strong>{result}</strong>
         <p>{description}</p>
+        {kind === "resolve" && i === 0 && (
+          <p class="skipped-height" hidden>
+            You would miss the height change. <a href="#update-demo">Edit the height first</a> to keep both changes.
+          </p>
+        )}
       </div>
     ))}
   </div>
@@ -91,16 +96,24 @@ const actions = ["", "merge", "conflict"];
         results.forEach((result, index) => result.hidden = index !== Number(input.value));
       };
       if (this.dataset.kind !== "resolve") return;
-      const syncPadding = () => {
-        const size = document.querySelector<HTMLInputElement>('input[name="local-padding"]:checked')!.value;
+      const update = document.querySelector("regpick-update")!;
+      const syncButton = () => {
+        const size = update.querySelector<HTMLInputElement>('input[name="local-padding"]:checked')!.value;
+        const both = update.querySelector<HTMLInputElement>('input[name="upstream"]:checked')!.value === "both";
+        const edited = update.querySelector<HTMLInputElement>('input[name="local-height"]')!.checked;
+        this.querySelector<HTMLElement>(".skipped-height")!.hidden = !both || edited;
         for (const sample of this.querySelectorAll<HTMLElement>(".sample")) {
-          const value = sample.dataset.registry === "true" ? "4" : size;
+          const incoming = sample.dataset.registry === "true";
+          const value = incoming ? "4" : size;
+          const height = both && (incoming || edited) ? "48" : "40";
           sample.style.paddingInline = Number(value) * 4 + "px";
+          sample.style.minHeight = height + "px";
           sample.parentElement!.querySelector(".padding")!.textContent = value;
+          sample.parentElement!.querySelector(".height")!.textContent = height;
         }
       };
-      document.querySelector("regpick-update")!.addEventListener("change", syncPadding);
-      syncPadding();
+      update.addEventListener("change", syncButton);
+      syncButton();
     }
   }
   customElements.define("regpick-decision", RegpickDecision);
@@ -119,11 +132,13 @@ const actions = ["", "merge", "conflict"];
   .outcome {margin:1rem 0;padding:1.25rem;background:var(--soft);border:1px solid var(--rule);border-radius:5px}
   .button-test,.files {padding-bottom:1.2rem;margin:0 0 1rem;border-bottom:1px solid var(--border);font: .85rem/1.75 var(--sl-font-mono)}
   .button-test {flex-wrap:wrap}
-  .sample {font:600 .9rem var(--sl-font);padding:10px 20px;background:var(--ink);color:var(--sl-color-bg);border-radius:4px}
+  .sample {display:inline-flex;align-items:center;font:600 .9rem/18px var(--sl-font);padding:8px 20px;background:var(--ink);color:var(--sl-color-bg);border-radius:4px}
   strong, a, .runner {color:var(--command)}
+  .skipped-height a {color:var(--command);text-decoration:underline;text-underline-offset:.18em;white-space:normal}
   a {white-space:nowrap}
   p {margin-top:.3rem;font-size:.95rem;line-height:1.5}
   .foot {font-size:.81rem;flex-wrap:wrap;color:var(--muted);margin-top:.55rem}
   regpick-decision :global(regpick-copy) {justify-content:space-between;font:.85rem/1.5 var(--sl-font-mono)}
+  regpick-decision :global(regpick-copy code) {text-wrap:balance}
   @media(max-width:32rem){.outcome{padding:1rem}.files{font-size:.75rem}}
 </style>

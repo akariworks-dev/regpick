@@ -99,6 +99,7 @@ async function testArchive(root) {
   const demo = await run("demo");
   assert.match(demo, /Local +changed line 4\n +Registry +changed line 6/);
   assert.match(demo, /Local +changed line 4\n +Registry +changed line 4/);
+  assert.match(demo, /Overlap +local line 4 \| registry line 4\n +Also review +registry line 6/);
   assert.match(demo, /keep_modified[\s\S]+Demo cleaned up/);
   assert.deepEqual(await projectFiles(cwd), initial);
   console.log("Verified the offline demo and the unchanged project.");
@@ -201,7 +202,7 @@ async function testArchive(root) {
   assert.equal(result.reason, "no_updates");
   console.log("Verified merge, conflict and repeat check with " + (candidate || version));
   await testCommandGuide(cli, cwd, report);
-  await testManualResolution({ root, cwd, button, run });
+  await testManualResolution({ root, cwd, button, run, download, example });
   if (candidate || version !== "0.78.0") await testManager(join(cwd, "manager"));
   await testSharedToken(cli, join(cwd, "shared"));
   await testLocalMerge({ root, cli });
@@ -211,19 +212,27 @@ async function testArchive(root) {
 
 // Exercise the choice behind "Keep local changes" through the installed
 // Project API. The CI runner has no interactive terminal.
-async function testManualResolution({ root, cwd, button, run }) {
+async function testManualResolution({ root, cwd, button, run, download, example }) {
   const registry = join(cwd, "demo.json");
   const catalog = JSON.parse(await readFile(registry, "utf8"));
   const file = catalog.items.find((item) => item.name === "button").files[0];
   file.content = file.content.replace("px-3", "px-4").replace("minHeight: 44", "minHeight: 48");
-  await writeFile(registry, JSON.stringify(catalog));
+  await download("demo-both.json");
+  assert.deepEqual(JSON.parse(await readFile(registry, "utf8")), catalog);
   const preview = async () => {
     const before = await projectFiles(cwd);
-    const plan = JSON.parse(await run("update", "button", "--merge", "--diff", "--json"));
+    const args = ["update", "button", "--merge", "--diff"];
+    const text = await run(...args);
+    const plan = JSON.parse(await run(...args, "--json"));
+    const file = plan.components[0].files.details[0];
+    assert.ok(text.includes(file.diff));
+    if (file.action === "conflict") assert.doesNotMatch(text, /Plan ID/);
+    else assert.ok(text.includes("Plan ID " + plan.planId));
     assert.deepEqual(await projectFiles(cwd), before);
-    return plan.components[0].files.details[0];
+    return { ...file, text };
   };
   const pending = await preview();
+  assert.ok(pending.text.includes(example("Combine both versions by hand")));
   assert.equal(pending.mergeIssue, "overlap");
   assert.match(pending.diff, /\+ +style=\{\{ minHeight: 48 \}\}/);
   const edited = (await readFile(button, "utf8")).replace("minHeight: 44", "minHeight: 48");
@@ -231,6 +240,8 @@ async function testManualResolution({ root, cwd, button, run }) {
   await writeFile(button, edited);
   const reviewed = await preview();
   assert.equal(reviewed.mergeIssue, "overlap");
+  assert.match(reviewed.text, /Overlap +local line 6 \| registry line 6/);
+  assert.doesNotMatch(reviewed.text, /Also review/);
   assert.match(reviewed.diff, /- +className="px-5 py-2"/);
   assert.match(reviewed.diff, /\+ +className="px-4 py-2"/);
   assert.doesNotMatch(reviewed.diff, /^[+-].*minHeight/m);

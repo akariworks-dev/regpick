@@ -1,6 +1,6 @@
 # Regpick product direction before 1.0
 
-28 December 2026 · Engineering recommendation based on [Regpick 0.97.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.97.0)
+28 December 2026 · Engineering recommendation and [Regpick 0.99.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.99.0) verification
 
 **Keep the CLI in TypeScript for the next release candidate.** Focus on what
 happens after a team customizes a component. On the next update, developers
@@ -30,6 +30,28 @@ time. A [candidate preview](CLI.md#check-an-unpublished-registry-candidate)
 cannot authorize a write. An agent editing a file directly bypasses the
 plan check.
 
+### Which changes would a decision discard?
+
+Run `npx regpick@0.99.0 demo` with Node.js 24 or later. Look at the second
+update. Both sides changed the padding on line 4, and the registry raised
+the minimum height on line 6. Keeping the current file would skip that height
+change. [Try combining the changes](src/content/docs/getting-started.mdx#combine-both-versions-by-hand)
+in a disposable project. After you edit the height and preview again, only
+the padding should differ.
+
+The [conflict comparison](CLI.md#read-a-merge-preview) points into the two
+actual files. Overlapping ranges, adjacent edits and competing insertions
+can all require review. When matching repeated lines is ambiguous, check
+the whole file. The CLI can still identify a separate conflict outside that
+region. These labels leave the merge rules and v1 result unchanged.
+
+The [historical button test](DEVELOPMENT.md#replay-historical-button-changes)
+replays two overlapping changes and one adjacent change from public Git
+history, each with a controlled local padding edit. It checks the files
+after a manual decision, then verifies a later update in Chromium.
+Observe whether these locations help developers catch other changes before
+they choose a file. The test alone cannot answer that question.
+
 ### What shipped in 0.98.0
 
 Run `npx regpick@0.98.0 demo` with Node.js 24 or later. The
@@ -40,7 +62,7 @@ is unchanged. Even a blocked plan can have an ID in JSON.
 
 The [downloadable example](src/content/docs/getting-started.mdx#review-updates)
 uses a longer React button. Its [guide test](scripts/test-demo.mjs) compares
-both terminal examples against the published CLI and checks the actual
+the current walkthrough against the published CLI and checks the actual
 files after approval, rejection and a stale plan. The optional
 [Chromium test](DEVELOPMENT.md#check-published-buttons-in-chromium) checks
 three public buttons with controlled registry edits. Keep those results

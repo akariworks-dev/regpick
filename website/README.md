@@ -23,8 +23,25 @@ npm run dev
 
 - `npm run check` checks Astro components and TypeScript.
 - `npm run build` runs the type checker, generates the static site and Pagefind index, then verifies links and anchors.
-- `npm run test:demo` installs the documented npm version in temporary projects and replays the offline demo, merge, conflict and tracking walkthroughs. It compares both output snippets in `getting-started.mdx` with the installed CLI, checks the text and JSON patches agree and verifies the files after both rejected and approved writes. For the manual resolution, it exercises **Keep local changes** through the installed Project API and checks that the next height update still merges. Run after the build. Supply a local shadcn 4.24.1 installation with `npm run test:demo -- /path/to/node_modules/shadcn` to install the sample through the reference CLI, as CI does.
+- `npm run test:demo` installs the documented npm version in temporary projects and replays the offline demo, merge, conflict and tracking walkthroughs. It compares all three output snippets in `getting-started.mdx` with the installed CLI, checks the text and JSON patches agree and verifies the files after both rejected and approved writes. For the manual resolution, it checks the combined download, verifies the remaining conflict after a local edit, exercises **Keep local changes** through the installed Project API and checks that the next height update still merges. Run after the build. Supply a local shadcn 4.24.1 installation with `npm run test:demo -- /path/to/node_modules/shadcn` to install the sample through the reference CLI, as CI does.
 - `npm run preview` serves the production build. Use it to test search, the package manager selector, copying commands and the demo on desktop and mobile.
+
+### Compare the interactive update with the CLI
+
+After `npm run build`, use the separate [Chromium tools install](DEVELOPMENT.md#check-published-buttons-in-chromium).
+From `website/`, run the comparison against the same CLI version the site recommends.
+
+```bash
+CHROMIUM_PATH=/usr/bin/chromium node scripts/test-update-demo.mjs "$tools"
+```
+
+The test replays the three padding choices against the height, padding and
+combined downloads. It also checks the comparison after a manual height
+edit. It compares all 12 sets of changed lines with the CLI and checks
+keyboard navigation and the consequences of each file decision at three
+screen widths. Use `--worker` after `npm run build:worker` to exercise the
+`/regpick/` paths. The browser reads the local build with network requests
+intercepted.
 
 ## Observe a walkthrough
 

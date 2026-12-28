@@ -27,7 +27,7 @@ Run `node --version` in the terminal where you use `npx`. Regpick requires Node.
 For a React TypeScript app that already declares `react` and `@types/react`, save <a href="/demo.json" download>demo.json</a> one directory above the project. From the project folder, run this command in a terminal.
 
 ```bash frame=none wrap
-npx regpick@0.98.0 add ../demo.json button
+npx regpick@0.99.0 add ../demo.json button
 ```
 
 On the first run, npm can ask to download Regpick. It caches `regpick`, `jiti` and `semver` outside the project. Since this app already declares `react` and `@types/react`, the command leaves `package.json` and the package manager lockfile unchanged.
@@ -41,26 +41,26 @@ No Regpick config is required. The original source stays in your user cache. Kee
 
 If a package is missing, Regpick asks before installing it. For scripts, [manage packages yourself](/commands_stories/#manage-packages-yourself). To follow the full walkthrough below, start with a fresh project.
 
-## Install Regpick 0.98.0
+## Install Regpick 0.99.0
 
 Upgrading an existing project? [Check Node.js in development and CI](/changelog/#regpick-0960), [check for lockfile v5](/roadmap/#check-the-lockfile-before-upgrading) and finish pending writes with the original CLI before installing. Generate fresh plan IDs after upgrading. [Review configuration and plugin changes](/changelog/#regpick-0921).
 
 To pin the CLI in your project, install it as a development dependency. In an empty project folder, run `npm init -y` first.
 
 ```bash frame=none wrap
-npm install --save-dev --save-exact regpick@0.98.0
+npm install --save-dev --save-exact regpick@0.99.0
 npm ls regpick --depth=0
 ```
 
-Confirm `npx regpick --version` prints `0.98.0`. For a local archive, run `npm pack regpick@0.98.0 --ignore-scripts`.
+Confirm `npx regpick --version` prints `0.99.0`. For a local archive, run `npm pack regpick@0.99.0 --ignore-scripts`.
 
-:::caution[Check for regpick@0.98.0]
+:::caution[Check for regpick@0.99.0]
 On [0.22.0](/changelog/#upgrading-from-0220), `--dry-run` and `--diff` can still write files.
 :::
 
 ## Try the CLI without a registry
 
-Run `npx regpick demo`. Regpick tracks a shadcn button, changes its padding and applies a reviewed height update. When the registry later changes the padding, the demo leaves the conflict pending. It checks that removal keeps the edited file, then deletes the temporary project. The demo runs offline after installation.
+Run `npx regpick demo`. Regpick tracks a shadcn button, changes its padding and applies a reviewed height update. The registry then changes both the padding and the height. Look for **Overlap** and **Also review** to see what keeping your file would skip. The demo leaves the conflict pending, checks that removal keeps the edited file and deletes the temporary project. It runs offline after installation.
 
 The [built-in button](https://github.com/akariworks-dev/regpick/blob/main/website/CLI.md#read-a-merge-preview) has its padding and height on lines 4 and 6. The downloadable React example below has two extra lines above the button.
 
@@ -130,6 +130,7 @@ npx regpick update button --merge --diff
       Local      changed line 6
       Registry   changed line 6
     Comparison only (local → registry). This file needs a decision.
+      Overlap      local line 6 | registry line 6
 ```
 
 The registry now proposes `px-4` on the same line you changed. The displayed comparison would replace your padding. The file still contains `px-5`. An [interactive review](/commands_stories/#review-conflicting-files) lets you keep the local file, accept the entire registry file, skip the component or cancel. For this walkthrough leave the conflict pending.
@@ -153,19 +154,31 @@ Open `button.tsx` to confirm that `px-5` and `minHeight: 44` are both present. T
 
 ### Combine both versions by hand
 
-Try one more update in the demo project. In `demo.json`, edit only the `button` item. Change `px-3` to `px-4` and `minHeight: 44` to `minHeight: 48`. Leave the `input` item alone.
+Replace `demo.json` with the <a href="/demo-both.json" download="demo.json">combined update</a>. It changes the button's padding to `px-4` and raises its minimum height to 48.
 
 ```bash frame=none wrap
 npx regpick update button --merge --diff
 ```
 
-The comparison shows two changes. You want the new height and your own padding. In `src/components/ui/button.tsx`, set `minHeight` to `48` and keep `px-5`. Run the preview again. The conflict remains because the two versions still disagree on padding. Only the padding should differ now.
+```text
+    Compared with the verified original
+      Local      changed line 6
+      Registry   changed line 6, changed line 8
+    Comparison only (local → registry). This file needs a decision.
+      Overlap      local line 6 | registry line 6
+      Also review  registry line 8
+    Review the whole file, including changes outside the conflict.
+```
+
+Line 6 is the conflict. **Also review** points to the height change on line 8. Keeping your file now would skip that change and mark the update as handled.
+
+To keep your padding and take the new height, edit `src/components/ui/button.tsx`. Set `minHeight` to `48` and keep `px-5`. Run the preview again. **Also review** should disappear. The two versions still disagree on padding, so the conflict remains. Check that the patch now shows only the change from `px-5` to `px-4`.
 
 ```bash frame=none wrap
 npx regpick update button --merge
 ```
 
-Select **Show diff**. If the file contains all the edits you want, choose **Keep local changes**. This preserves the entire file and records the new registry original. Choosing it before editing would have left the height at 44 and marked the update as handled. If you still need to review anything, choose **Abort**.
+Select **Show diff**. If the file contains all the edits you want, choose **Keep local changes**. This preserves the entire file and records the new registry original. If you still need to review anything, choose **Abort**.
 
 ```bash frame=none wrap
 npx regpick status

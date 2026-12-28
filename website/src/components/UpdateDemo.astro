@@ -1,7 +1,7 @@
 ---
 import CopyCommand from "./CopyCommand.astro";
 const sizes = [["2", "Compact"], ["5", "Roomy"], ["8", "Wide"]];
-const patches = [["height", "Height"], ["padding", "Padding"]];
+const patches = [["height", "Height"], ["padding", "Padding"], ["both", "Both"]];
 ---
 
 <regpick-update role="region" aria-label="Try a button update" tabindex="-1" data-pagefind-ignore>
@@ -32,6 +32,10 @@ const patches = [["height", "Height"], ["padding", "Padding"]];
         ))}
       </div>
     </fieldset>
+    <label class="manual" hidden>
+      <input type="checkbox" name="local-height" autocomplete="off" />
+      Set the height to 48 px in my file
+    </label>
   </div>
   <div class="review">
     <div class="pane">
@@ -39,11 +43,12 @@ const patches = [["height", "Height"], ["padding", "Padding"]];
         <span>button.tsx</span>
         <span class="badge">Merge available</span>
       </div>
-      <div class="diff" aria-label="Changes to button.tsx">
-        <code class="line"><i> </i><span>className="px-5 py-2"</span></code>
-        <code class="line"><i> </i><span>type="button"</span></code>
-        <code class="line drop"><i>−</i><span>{'style={{ minHeight: 40 }}'}</span></code>
-        <code class="line add"><i>+</i><span>{'style={{ minHeight: 44 }}'}</span></code>
+      <div class="diff" role="group" aria-label="Changes to button.tsx">
+        <code class="line" data-line="6"><i> </i><span>className="px-5 py-2"</span></code>
+        <code class="line" data-line="7"><i> </i><span>type="button"</span></code>
+        <code class="line drop" data-line="8"><i>−</i><span>{'style={{ minHeight: 40 }}'}</span></code>
+        <code class="line add" data-line="8"><i>+</i><span>{'style={{ minHeight: 44 }}'}</span></code>
+        <code class="line" hidden><i> </i><span></span></code>
       </div>
       <p class="decision" role="status">Your px-5 padding stays. The minimum height increases from 40 to 44 pixels.</p>
     </div>
@@ -51,7 +56,7 @@ const patches = [["height", "Height"], ["padding", "Padding"]];
     <div class="links">
       <span class="default-link">Interactive example</span>
       <a class="resolve-link" href="#resolve">Resolve conflict →</a>
-      <a href="/getting-started/#review-updates">Run it locally <span aria-hidden="true">→</span></a>
+      <a class="guide" href="/getting-started/#review-updates">Run it locally <span aria-hidden="true">→</span></a>
     </div>
   </div>
 </regpick-update>
@@ -62,34 +67,57 @@ const patches = [["height", "Height"], ["padding", "Padding"]];
       const badge = this.querySelector(".badge")!;
       const decision = this.querySelector(".decision")!;
       const sample = this.querySelector<HTMLElement>(".sample")!;
-      const label = this.querySelector(".measurement")!;
+      const label = this.querySelector<HTMLElement>(".measurement")!;
+      const manual = this.querySelector<HTMLLabelElement>(".manual")!;
+      const edited = manual.querySelector("input")!;
+      const guide = this.querySelector<HTMLAnchorElement>(".guide")!;
       const lines = [...this.querySelectorAll<HTMLElement>(".line")];
       const read = (name: string) => this.querySelector<HTMLInputElement>('input[name="' + name + '"]:checked')!.value;
       const render = () => {
         const size = read("local-padding");
-        const conflict = read("upstream") === "padding";
+        const upstream = read("upstream");
+        const conflict = upstream !== "height";
+        const both = upstream === "both";
+        manual.hidden = !both;
+        if (!both) edited.checked = false;
+        const localHeight = edited.checked ? 48 : 40;
+        const registryHeight = both ? 48 : upstream === "height" ? 44 : 40;
         const padding = 'className="px-' + size + ' py-2"';
-        const before = "style={{ minHeight: 40 }}";
-        const type = 'type="button"';
-        const changes = conflict
-          ? [padding, 'className="px-4 py-2"', type, before]
-          : [padding, type, before, "style={{ minHeight: 44 }}"];
-        const removed = conflict ? 0 : 2;
+        const changes: [number, string, string][] = [];
+        function compare(number: number, local: string, incoming: string) {
+          if (local === incoming) changes.push([number, " ", local]);
+          else changes.push([number, "−", local], [number, "+", incoming]);
+        }
+        compare(6, padding, conflict ? 'className="px-4 py-2"' : padding);
+        changes.push([7, " ", 'type="button"']);
+        compare(8, "style={{ minHeight: " + localHeight + " }}", "style={{ minHeight: " + registryHeight + " }}");
         lines.forEach((line, index) => {
-          line.classList.toggle("drop", index === removed);
-          line.classList.toggle("add", index === removed + 1);
-          line.querySelector("i")!.textContent = index === removed ? "−" : index === removed + 1 ? "+" : " ";
-          line.querySelector("span")!.textContent = changes[index];
+          const [number, mark, text] = changes[index] ?? ["", "", ""];
+          line.hidden = !mark;
+          line.dataset.line = String(number);
+          line.classList.toggle("drop", mark === "−");
+          line.classList.toggle("add", mark === "+");
+          line.querySelector("i")!.textContent = mark;
+          line.querySelector("span")!.textContent = text;
         });
         this.toggleAttribute("data-conflict", conflict);
-        const height = conflict ? 40 : 44;
+        const height = conflict ? localHeight : registryHeight;
         sample.style.paddingInline = (Number(size) * 4) + "px";
         sample.style.minHeight = height + "px";
+        label.style.height = height + "px";
         label.textContent = height + " px";
         badge.textContent = conflict ? "Conflict" : "Merge available";
-        decision.textContent = conflict
-          ? "Both edits change the same line. Your px-" + size + " stays until you choose between it and px-4."
-          : "Your px-" + size + " padding stays. The minimum height increases from 40 to 44 pixels.";
+        const conflictText = "Overlap on line 6. Your px-" + size + " differs from px-4.";
+        if (both) {
+          decision.textContent = conflictText + (edited.checked
+            ? " Both files now use 48 px. Only the padding differs."
+            : " Also review line 8. Keeping your file now would skip the height change.");
+        } else {
+          decision.textContent = conflict
+            ? conflictText + " Your file stays unchanged until you decide."
+            : "Your px-" + size + " padding stays. The minimum height increases from 40 to 44 pixels.";
+        }
+        guide.setAttribute("href", guide.pathname + (both ? "#combine-both-versions-by-hand" : "#review-updates"));
       };
       // Optional, local-only signals for a moderated walkthrough. No storage
       // or network reporting. A guide click does not imply a CLI installation.
@@ -107,7 +135,7 @@ const patches = [["height", "Height"], ["padding", "Padding"]];
         reached("started");
         if (changed.has("local-padding") && changed.has("upstream")) reached("compared");
       };
-      this.querySelector<HTMLAnchorElement>('.links a[href^="/"]')!.onclick = () => reached("opened_guide");
+      guide.onclick = () => reached("opened_guide");
       render();
     }
   }
@@ -143,8 +171,10 @@ const patches = [["height", "Height"], ["padding", "Padding"]];
     border: 1px solid var(--border);
     border-radius: .6rem;
   }
-  label { position: relative; flex: 1; cursor: pointer; }
-  input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; margin: 0; }
+  .switch label { position: relative; flex: 1; cursor: pointer; }
+  .switch input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; margin: 0; }
+  .manual:not([hidden]) { display: flex; align-items: center; gap: .6rem; font-size: .9rem; cursor: pointer; min-height: 2.75rem; }
+  .manual input { accent-color: var(--command); width: 1.1rem; height: 1.1rem; cursor: pointer; flex: none; }
   label span {
     display: block;
     text-align: center;
@@ -206,7 +236,6 @@ const patches = [["height", "Height"], ["padding", "Padding"]];
     border-top: 1px solid currentColor;
   }
   .measurement::after { top: auto; bottom: 0; }
-  [data-conflict] .measurement { height: 40px; }
   .review { gap: .55rem; }
   .pane {
     border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
@@ -233,6 +262,7 @@ const patches = [["height", "Height"], ["padding", "Padding"]];
   .badge::before { content: ""; width: .43rem; height: .43rem; border-radius: 50%; background: currentColor; }
   [data-conflict] .badge { color: var(--warning); }
   .diff { padding-block: 1rem; }
+  .line[hidden] { display: none; }
   .line {
     display: flex;
     align-items: baseline;
@@ -241,6 +271,7 @@ const patches = [["height", "Height"], ["padding", "Padding"]];
     overflow-wrap: anywhere;
   }
   .line i { font-style: normal; width: 1.65rem; flex-shrink: 0; text-align: center; margin-right: .4rem; }
+  .line::before { content: attr(data-line); color: var(--muted); font-size: .85em; width: 1rem; flex-shrink: 0; text-align: right; }
   .drop { color: var(--remove); background: color-mix(in srgb, var(--remove) 9%, transparent); }
   .add { color: var(--success); background: color-mix(in srgb, var(--success) 9%, transparent); }
   .decision {
@@ -257,6 +288,7 @@ const patches = [["height", "Height"], ["padding", "Padding"]];
   .links a { text-decoration: none; }
   .links a:hover { text-decoration: underline; }
   .review :global(regpick-copy) { justify-content: space-between; font: .81rem/1.55 var(--sl-font-mono); }
+  .review :global(regpick-copy code) { text-wrap: balance; }
   @media (max-width: 50rem) {
     regpick-update { grid-template-columns: 100%; }
     .customize, .review { padding: 1.45rem clamp(1rem, 5vw, 2.5rem); }
