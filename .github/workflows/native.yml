@@ -1,0 +1,60 @@
+name: Rust and Verus
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/native.yml"
+      - "Cargo.*"
+      - "native/**"
+      - "src/**"
+      - "bin/**"
+      - "package*.json"
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: Rust CLI, proofs and npm interoperability
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      HUSKY: "0"
+      RUSTUP_TOOLCHAIN: "1.100.1"
+      VERUS_VERSION: "0.2026.12.27.fb52791"
+      VERUS_SHA256: "5ba9497f2f90cf652b3aced4b5cb259cac6345b69f47c4c704c6a8702e78ac75"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install pinned toolchains and verify executable policies
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
+          archive="$RUNNER_TEMP/verus.zip"
+          curl -fsSL --retry 3 "https://github.com/verus-lang/verus/releases/download/release%2F$VERUS_VERSION/verus-$VERUS_VERSION-x86-linux.zip" -o "$archive"
+          echo "$VERUS_SHA256  $archive" | sha256sum --check
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/verus-x86-linux/verus" --edition=2024 --crate-type=lib native/policy/src/lib.rs
+      - name: Check formatting, lints and tests
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked --workspace
+          cargo build --locked
+      - name: Check interactive choices in a pseudo-terminal
+        run: python3 native/tests/terminal.py -v
+      - name: Compare both CLIs and cross-apply reviewed operations
+        run: |
+          npm ci
+          npm run build
+          node --test native/tests/parity.mjs
