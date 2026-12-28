@@ -1,12 +1,14 @@
 //! Executable extensions live in a single per-command Node process. Only
 //! Rust reads module bytes, records their identity and owns project writes.
+mod manager;
+mod registry;
 mod transform;
 use crate::error::{Error, Result};
 use crate::host::Host;
 use crate::inputs::{Inputs, Module};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -50,6 +52,8 @@ pub struct Plugins {
     host: Option<Host>,
     definitions: Vec<Definition>,
     transforms: Vec<usize>,
+    sources: HashMap<String, usize>,
+    resources: HashMap<String, usize>,
 }
 
 fn error(message: impl Into<String>) -> Error {
@@ -95,19 +99,25 @@ impl Plugins {
         references: Vec<Reference>,
     ) -> Result<()> {
         let mut names = HashSet::new();
-        let mut schemes = HashSet::new();
         for reference in references {
             let plugin = match reference {
                 Reference::Module(name) => self.module(root, inputs, &name)?,
                 Reference::Inline(definition) => definition,
             };
             if let Some(scheme) = &plugin.scheme
-                && !schemes.insert(scheme.clone())
+                && self
+                    .sources
+                    .insert(scheme.clone(), self.definitions.len())
+                    .is_some()
             {
                 return Err(error(format!("Duplicate source scheme: {scheme}")));
             }
             if !names.insert(plugin.name.clone()) {
                 return Err(error(format!("Duplicate extension: {}", plugin.name)));
+            }
+            if plugin.kind == Kind::Resource {
+                self.resources
+                    .insert(plugin.name.clone(), self.definitions.len());
             }
             if plugin.kind == Kind::FileTransform {
                 self.transforms.push(self.definitions.len());
@@ -124,10 +134,18 @@ impl Plugins {
         &self,
         changes: &[crate::plan::change::Change],
     ) -> impl Iterator<Item = &Definition> {
-        let transformed = self.has_transforms() && changes.iter().any(|c| !c.files.is_empty());
+        let mut used = HashSet::new();
+        for change in changes {
+            used.extend(change.item.origin.provider);
+            used.extend(change.item.resource_origins.iter().map(|(i, _)| *i));
+        }
+        if changes.iter().any(|c| !c.files.is_empty()) {
+            used.extend(self.transforms.iter().copied());
+        }
         self.definitions
             .iter()
-            .filter(move |p| p.kind == Kind::FileTransform && transformed)
+            .enumerate()
+            .filter_map(move |(i, p)| used.contains(&i).then_some(p))
     }
 
     pub fn definitions(&self) -> &[Definition] {

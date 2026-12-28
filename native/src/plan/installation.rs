@@ -227,7 +227,7 @@ impl Prepared {
             let namespaced = session
                 .changes
                 .iter()
-                .filter(|c| c.item.origin.adapter == "shadcn")
+                .filter(|c| c.item.origin.adapter.as_ref() == "shadcn")
                 .flat_map(|c| c.files.iter().map(|f| f.path.as_str()))
                 .collect::<HashSet<_>>();
             imports::verify(
@@ -295,6 +295,7 @@ impl Prepared {
                 &prepared.resolution.packages,
                 &prepared.targets,
                 &session.config.install.package_manager,
+                &mut session.plugins,
             )?;
             if request.kind == Kind::Update {
                 prepared.id = Some(super::approval::id(&prepared, request));

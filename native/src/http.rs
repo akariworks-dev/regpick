@@ -95,6 +95,10 @@ impl Http {
         })
     }
 
+    pub fn offline(&self) -> bool {
+        self.offline
+    }
+
     pub fn get(&self, url: &str, json: bool) -> Result<String> {
         let kind = if json { "JSON" } else { "text" };
         let fail = |reason: &str| {

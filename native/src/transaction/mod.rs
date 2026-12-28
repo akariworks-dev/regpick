@@ -115,7 +115,7 @@ impl Target {
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, serde::Deserialize)]
 pub struct PackageCommand {
     pub command: String,
     pub args: Vec<String>,

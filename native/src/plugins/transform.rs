@@ -97,6 +97,14 @@ impl Plugins {
 
     pub fn uses(&self, change: &Change) -> Vec<Value> {
         let mut plugins = Vec::new();
+        if let Some(i) = change.item.origin.provider {
+            plugins.push(self.definitions[i].identity());
+        }
+        for (i, target) in &change.item.resource_origins {
+            let mut identity = self.definitions[*i].identity();
+            identity["target"] = target.clone();
+            plugins.push(identity);
+        }
         for file in &change.files {
             for (&i, &changed) in self.transforms.iter().zip(&file.transforms) {
                 let mut identity = self.definitions[i].identity();

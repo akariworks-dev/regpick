@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone, Default)]
 pub struct Origin {
-    pub adapter: &'static str,
+    pub adapter: Arc<str>,
+    pub provider: Option<usize>,
     pub source: Arc<str>,
 }
 
@@ -73,6 +74,8 @@ pub struct Item {
     pub shadcn_imports: Option<Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<Resource>,
+    #[serde(skip)]
+    pub resource_origins: Vec<(usize, Value)>,
     #[serde(skip)]
     pub origin: Origin,
     #[serde(skip)]

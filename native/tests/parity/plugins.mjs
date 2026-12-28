@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { join } from "node:path";
+import { execFile } from "node:child_process";
+import { createServer } from "node:http";
+import { promisify } from "node:util";
 import { readFileSync, existsSync } from "node:fs";
 import { project, native, bin } from "./project.mjs";
 const plugin = (name, body, version = "1") =>
@@ -91,4 +94,223 @@ test("plugins reject malformed configuration and failed transforms without writi
     assert.doesNotMatch(result.stderr, /SECRET/);
     assert.equal(existsSync(join(cwd, "card.ts")), false);
   }
+});
+
+const sourcePlugin = (load) =>
+  "({type:'source',name:'catalog',version:'1',scheme:'fixture',apiVersion:1,load:" + load + "})";
+const resourcePlugin = (resolve) =>
+  "({type:'resource',name:'team:theme',version:'2',apiVersion:2,resolve:" + resolve + "})";
+test("custom sources and resources share document policy, preview evidence and candidate provenance", (t) => {
+  const { write, cwd, run, compare } = project(t);
+  const item = {
+    name: "button",
+    version: "1",
+    files: [{ target: "button.ts", content: "export {};\n" }],
+    resources: [{ kind: "team:theme", value: "red" }],
+  };
+  const configure = () =>
+    write(
+      "regpick.config.mjs",
+      "export default {install:{jsonTargets:['app.json'],cssTargets:['theme.css']},plugins:[" +
+        sourcePlugin(
+          "async (url,ctx)=>{if(url!=='fixture://team')throw Error();return new TextEncoder().encode(JSON.stringify(" +
+            JSON.stringify(item) +
+            "))}",
+        ) +
+        "," +
+        resourcePlugin(
+          "({component,value})=>[{kind:'json-property',path:'app.json',pointer:'/'+component,value},{kind:'css-variable',path:'theme.css',selector:':root',name:'--primary',value}]",
+        ) +
+        "," +
+        plugin("format", "()=>null") +
+        "]};",
+    );
+  configure();
+  write("app.json", {});
+  write("theme.css", ":root {\n}\n");
+  compare("list", "fixture://team");
+  compare("add", "fixture://team", "--all", "--diff");
+  const add = run(native, "add", "fixture://team", "--all", "--yes");
+  assert.equal(add.status, 0, add.stderr);
+  assert.equal(JSON.parse(readFileSync(join(cwd, "app.json"), "utf8")).button, "red");
+  assert.match(readFileSync(join(cwd, "theme.css"), "utf8"), /--primary: red/);
+  item.resources[0].value = "blue";
+  item.version = "2";
+  configure();
+  compare("update", "--check", "--explain");
+  const report = JSON.parse(run(native, "update", "--json", "--explain").stdout);
+  assert.deepEqual(
+    report.provenance[0].plugins.map((p) => p.name),
+    ["catalog", "team:theme", "team:theme", "format"],
+  );
+  write("candidate.json", { items: [item] });
+  compare(
+    "update",
+    "--check",
+    "--explain",
+    "--registry",
+    "fixture://team",
+    "--candidate",
+    "candidate.json",
+  );
+  const update = run(native, "update", "--yes", "--expect-plan", report.planId);
+  assert.equal(update.status, 0, update.stderr);
+  assert.match(readFileSync(join(cwd, "theme.css"), "utf8"), /--primary: blue/);
+});
+test("source callbacks must return self-contained manifests and resource claims cannot escape allowlists", (t) => {
+  const { write, run, compare } = project(t);
+  const cases = [
+    "()=>new Uint8Array([255])",
+    "()=>'{PRIVATE'",
+    "()=>({})",
+    "()=>{throw Error('PRIVATE')}",
+    "()=>JSON.stringify({name:'x',files:[{url:'file:///private',content:''}]})",
+  ];
+  for (const load of cases) {
+    write("regpick.config.mjs", "export default {plugins:[" + sourcePlugin(load) + "]}");
+    compare("list", "fixture://bad");
+    const result = run(native, "list", "fixture://bad", "--json");
+    assert.equal(result.status, 1);
+    assert.doesNotMatch(result.stdout, /PRIVATE/);
+  }
+  write("items.json", {
+    name: "x",
+    files: [],
+    resources: [{ kind: "team:theme", value: "token" }],
+  });
+  for (const resolve of [
+    "()=>[]",
+    "()=>{throw Error('PRIVATE')}",
+    "()=>[{kind:'json-property',path:'package.json',pointer:'/exports',value:'x'}]",
+    "()=>[{kind:'css-variable',path:'app.css',name:'--prop',selector:':root',value:'url(javascript:bad)'}]",
+  ]) {
+    write("regpick.config.mjs", "export default {plugins:[" + resourcePlugin(resolve) + "]}");
+    compare("list", "items.json");
+    const result = run(native, "list", "items.json", "--json");
+    assert.equal(result.status, 1, result.stdout);
+    assert.doesNotMatch(result.stdout, /PRIVATE/);
+  }
+});
+
+test("getText replies match each request and use the cross-runtime HTTP cache, including offline", async (t) => {
+  const { cwd, write, compare } = project(t);
+  const hits = [];
+  const server = createServer((req, res) => {
+    hits.push(req.url);
+    res.setHeader("cache-control", "max-age=600");
+    res.end(req.url.slice(1));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port;
+  write(
+    "regpick.config.mjs",
+    "export default {plugins:[" +
+      sourcePlugin(
+        "async (_,ctx)=>{const names=await Promise.all(['one','two','three'].map(n=>ctx.getText('" +
+          url +
+          "/'+n)));return JSON.stringify(names.map(name=>({name,files:[]})))}",
+      ) +
+      "]};",
+  );
+  const { stdout } = await promisify(execFile)(
+    native,
+    ["list", "fixture://index", "--cache", "--json"],
+    { cwd, env: { ...process.env, REGPICK_CACHE_DIR: join(cwd, "..", "cache") } },
+  );
+  assert.deepEqual(
+    JSON.parse(stdout).components.map((e) => e.name),
+    ["one", "two", "three"],
+  );
+  compare("list", "fixture://index", "--offline");
+  assert.deepEqual(hits.sort(), ["/one", "/three", "/two"]);
+});
+
+const managerPlugin = (name, detect, commands) =>
+  "({name:'" +
+  name +
+  "',version:'1',type:'package-manager',apiVersion:1,detect:" +
+  detect +
+  ",buildInstallCommands:" +
+  commands +
+  "})";
+test("manager selection observes planned writes, binds probes and runs the same argv once without a shell", (t) => {
+  const { write, cwd, run, compare } = project(t);
+  const item = {
+    name: "view",
+    version: "1",
+    files: [{ target: "view.ts", content: "export {};\n" }],
+  };
+  write("deps.json", item);
+  const add = run(native, "add", "deps.json", "--all", "--yes");
+  assert.equal(add.status, 0, add.stderr);
+  item.version = "2";
+  item.dependencies = ["pkg@^2"];
+  item.devDependencies = ["other@3"];
+  item.files.push({ target: "managed.txt", content: "marker" });
+  write("deps.json", item);
+  write("package.json", { name: "fixture" });
+  const commands =
+    "(deps,dev)=>[{command:process.execPath,args:['-e'," +
+    JSON.stringify(
+      "require('node:fs').appendFileSync('called.json',JSON.stringify(process.argv.slice(1)))",
+    ) +
+    ",...deps,...dev,'$HOME; spaces']}]";
+  write(
+    "regpick.config.mjs",
+    "export default {plugins:[" +
+      managerPlugin("fallback", "(_,fs)=>fs.existsSync('fallback.flag')", "()=>[]") +
+      "," +
+      managerPlugin("fixture", "(cwd,fs)=>fs.existsSync(cwd+'/managed.txt')", commands) +
+      "," +
+      managerPlugin("trap", "()=>{throw Error()}", "()=>[]") +
+      "]};",
+  );
+  compare("update", "--check");
+  const approved = JSON.parse(run(process.execPath, bin, "update", "--dry-run", "--json").stdout);
+  assert.ok(approved.planId, JSON.stringify(approved));
+  assert.equal(existsSync(join(cwd, "called.json")), false);
+  const applied = run(native, "update", "--yes", "--expect-plan", approved.planId);
+  assert.equal(applied.status, 0, applied.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, "called.json"), "utf8")), [
+    "pkg@^2",
+    "other@3",
+    "$HOME; spaces",
+  ]);
+});
+test("invalid package managers fail before writes, explicit managers bypass detection and offline skips commands", (t) => {
+  const { write, cwd, run, compare } = project(t);
+  const item = { name: "view", files: [{ target: "view.ts", content: "export {};\n" }] };
+  write("deps.json", item);
+  assert.equal(run(native, "add", "deps.json", "--all", "--yes").status, 0);
+  item.dependencies = ["pkg"];
+  item.files[0].content = "export const x = 1;\n";
+  write("deps.json", item);
+  const set = (name, detect, commands) =>
+    write(
+      "regpick.config.mjs",
+      "export default {install:{packageManager:'" +
+        name +
+        "'},plugins:[" +
+        managerPlugin("bad", detect, commands) +
+        "]};",
+    );
+  set("auto", "()=>null", "()=>[]");
+  compare("update", "--check");
+  for (const commands of [
+    "()=>[]",
+    "()=>[{command:'  x',args:[]}]",
+    "()=>[{command:'x',args:[null]}]",
+    "()=>[{command:'x',args:['\\0']}]",
+    "()=>{throw Error('PRIVATE')}",
+  ]) {
+    set("bad", "()=>{throw Error()}", commands);
+    compare("update", "--check");
+    const result = run(native, "update", "--yes");
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /Cannot prepare installation commands for bad/);
+    assert.equal(readFileSync(join(cwd, "view.ts"), "utf8"), "export {};\n");
+  }
+  compare("update", "--offline", "--check");
+  compare("update", "--no-install", "--check");
 });

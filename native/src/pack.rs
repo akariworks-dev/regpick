@@ -172,6 +172,7 @@ fn item(
         css_variables: vec![],
         shadcn_imports: None,
         resources: vec![],
+        resource_origins: vec![],
         origin: Origin::default(),
         unsupported: vec![],
         missing_name: false,

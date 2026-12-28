@@ -75,13 +75,14 @@ impl Candidate {
         Ok(())
     }
 
-    pub fn manifest(self, source: &str) -> Result<Manifest> {
+    pub fn manifest(self, source: &str, plugins: &mut crate::plugins::Plugins) -> Result<Manifest> {
         let mut manifest = Manifest {
             source: source.into(),
             items: IndexMap::with_capacity(self.items.len()),
         };
         let origin = Origin {
-            adapter: "candidate",
+            adapter: "candidate".into(),
+            provider: None,
             source: source.into(),
         };
         for raw in self.items.into_values() {
@@ -89,7 +90,7 @@ impl Candidate {
                 .map_err(|e| error(format!("Invalid item in {source}: {}", e.message)))?;
             manifest.insert(item)?;
         }
-        manifest.check_resources()?;
+        plugins.resolve(&mut manifest)?;
         Ok(manifest)
     }
 }

@@ -52,6 +52,7 @@ pub fn prepare(
     plan: &Packages,
     targets: &[Target],
     configured: &str,
+    plugins: &mut crate::plugins::Plugins,
 ) -> Result<Execution> {
     if args.has("no-install") {
         validate_targets(&args.root, targets)?;
@@ -78,13 +79,26 @@ pub fn prepare(
             commands: vec![],
         });
     }
+    if !plan.all().all(valid) {
+        return Err(Error::new(
+            "InstallError",
+            "Invalid dependency specification in registry",
+        ));
+    }
     let mut manager = configured;
-    if manager == "auto" {
-        let planned = targets
+    let planned = if manager == "auto" {
+        targets
             .iter()
             .filter(|t| matches!(t.mutation, Mutation::Write(_)))
             .flat_map(|t| [t.resolved.clone(), args.root.join(&t.path)])
-            .collect::<HashSet<_>>();
+            .collect::<HashSet<_>>()
+    } else {
+        HashSet::new()
+    };
+    if let Some(manager) = plugins.manager(&args.root, inputs, configured, &planned)? {
+        return manager.build(plan);
+    }
+    if manager == "auto" {
         manager = "npm";
         'outer: for (name, files) in MANAGERS {
             for file in files {
@@ -100,12 +114,6 @@ pub fn prepare(
         return Err(Error::new(
             "InstallError",
             format!("Package manager plugin not found for {manager}"),
-        ));
-    }
-    if !plan.all().all(valid) {
-        return Err(Error::new(
-            "InstallError",
-            "Invalid dependency specification in registry",
         ));
     }
     let mut commands = vec![];

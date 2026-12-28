@@ -4,7 +4,7 @@
 import { createInterface } from "node:readline";
 import type { ProposedSource } from "./adapters/typescriptFiles.js";
 import type { RegpickPlugin } from "./sdk/index.js";
-import type { TransformInput } from "./sdk/extensions.js";
+import type { ResourceInput, TransformInput } from "./sdk/extensions.js";
 
 type ModuleRequest = {
   method: "config" | "plugin";
@@ -18,6 +18,10 @@ type Request =
   | ModuleRequest
   | { method: "resolve"; cwd: string; specifier: string }
   | { method: "modules"; cwd: string; modules: { specifier: string; file: string }[] }
+  | { method: "source"; slot: number; locator: string; offline: boolean }
+  | { method: "resources"; slot: number; input: ResourceInput; index: number }
+  | { method: "detect"; slots: number[]; cwd: string; writes: string[] }
+  | { method: "commands"; slot: number; dependencies: string[]; devDependencies: string[] }
   | { method: "transform"; slots: number[]; files: TransformInput[] };
 
 class Failure extends Error {
@@ -121,6 +125,49 @@ async function transform(slots: number[], files: TransformInput[]) {
   return result;
 }
 
+// Source callbacks use Rust's HTTP/cache policy. Multiple concurrent
+// getText calls have distinct replies and expire with their load invocation.
+type FetchReply = { reply: number; text: string | null };
+let counter = 0;
+const pending = new Map<number, (value: string | null) => void>();
+async function source(slot: number, locator: string, offline: boolean) {
+  const plugin = plugins[slot];
+  if (plugin.type !== "source") throw new Error();
+  const controller = new AbortController();
+  const prefix = "Source plugin " + plugin.name;
+  const getText = (url: string) => {
+    const task = new Promise<string>((resolve, reject) => {
+      if (controller.signal.aborted || typeof url !== "string")
+        return reject(new Error("Invalid request."));
+      const request = ++counter;
+      pending.set(request, (value) =>
+        value === null ? reject(new Error("Cannot read URL.")) : resolve(value),
+      );
+      respond(JSON.stringify({ request, url }) + "\n");
+    });
+    void task.catch(() => undefined);
+    return task;
+  };
+  let result;
+  try {
+    result = await plugin.load(locator, { getText, offline, signal: controller.signal });
+  } catch {
+    throw new Failure("RegistryError", prefix + " failed to load the manifest.");
+  } finally {
+    controller.abort();
+    for (const settle of pending.values()) settle(null);
+    pending.clear();
+  }
+  if (typeof result === "string") return result;
+  if (!(result instanceof Uint8Array))
+    throw new Failure("RegistryError", prefix + " must return text or bytes.");
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(result);
+  } catch {
+    throw new Failure("RegistryError", prefix + " must return a valid UTF-8 JSON manifest.");
+  }
+}
+
 async function execute(request: Request) {
   switch (request.method) {
     case "typecheck": {
@@ -140,6 +187,74 @@ async function execute(request: Request) {
       const { modulePathsMatch } = await import("./configuration/module.js");
       return modulePathsMatch(request.cwd, request.modules);
     }
+    case "source":
+      return source(request.slot, request.locator, request.offline);
+    case "resources": {
+      const plugin = plugins[request.slot];
+      if (plugin.type !== "resource") throw new Error();
+      const location = request.input.component + " resources[" + request.index + "]";
+      let claims;
+      try {
+        claims = await plugin.resolve(request.input);
+      } catch {
+        throw new Failure(
+          "RegistryError",
+          "Resource definition " + plugin.name + " failed for " + location + ". Check its value.",
+        );
+      }
+      const { decodeResourceClaims } = await import("./registry/resources.js");
+      try {
+        return decodeResourceClaims(claims);
+      } catch {
+        throw new Failure(
+          "RegistryError",
+          "Resource " +
+            plugin.name +
+            " in " +
+            location +
+            " must resolve to valid JSON properties or CSS variables.",
+        );
+      }
+    }
+    case "detect": {
+      const { existsSync } = await import("node:fs");
+      const { resolve } = await import("node:path");
+      const writes = new Set(request.writes);
+      const probes: [string, boolean][] = [];
+      for (const slot of request.slots) {
+        const plugin = plugins[slot];
+        if (plugin.type !== "package-manager") throw new Error();
+        try {
+          const detected = await plugin.detect(request.cwd, {
+            existsSync(file) {
+              const path = resolve(file);
+              const found = existsSync(path);
+              probes.push([path, found]);
+              return found || writes.has(path);
+            },
+          });
+          if (typeof detected !== "boolean") throw new Error();
+          if (detected) return { slot, probes };
+        } catch {
+          throw new Failure("PluginError", "Failed to detect package manager " + plugin.name);
+        }
+      }
+      return { slot: null, probes };
+    }
+    case "commands": {
+      const plugin = plugins[request.slot];
+      if (plugin.type !== "package-manager") throw new Error();
+      try {
+        const commands = plugin.buildInstallCommands(request.dependencies, request.devDependencies);
+        if (!Array.isArray(commands)) throw new Error();
+        return commands.map(({ command, args }) => ({ command, args }));
+      } catch {
+        throw new Failure(
+          "InstallError",
+          "Cannot prepare installation commands for " + plugin.name,
+        );
+      }
+    }
     case "transform":
       return transform(request.slots, request.files);
   }
@@ -150,9 +265,16 @@ async function execute(request: Request) {
 const respond = process.stdout.write.bind(process.stdout);
 process.stdout.write = (() => true) as typeof process.stdout.write;
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
-for await (const line of lines) {
+async function handle(line: string) {
   try {
-    const value = await execute(JSON.parse(line));
+    const request: Request | FetchReply = JSON.parse(line);
+    if ("reply" in request) {
+      const respondToFetch = pending.get(request.reply);
+      pending.delete(request.reply);
+      respondToFetch?.(request.text);
+      return;
+    }
+    const value = await execute(request);
     respond(JSON.stringify({ value }) + "\n");
   } catch (error) {
     const failure =
@@ -162,3 +284,7 @@ for await (const line of lines) {
     respond(JSON.stringify({ error: failure }) + "\n");
   }
 }
+
+lines.on("line", (line) => {
+  void handle(line);
+});

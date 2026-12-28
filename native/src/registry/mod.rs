@@ -30,18 +30,6 @@ pub struct Manifest {
 }
 
 impl Manifest {
-    pub fn check_resources(&self) -> Result<()> {
-        for item in self.items.values() {
-            if let Some(resource) = item.resources.first() {
-                return Err(error(format!(
-                    "Missing resource definition for {} in {} resources[0].",
-                    resource.kind, item.name
-                )));
-            }
-        }
-        Ok(())
-    }
-
     pub fn graph(&self) -> Graph<'_> {
         Graph::new(
             self.items
@@ -207,6 +195,9 @@ impl<'a> Reader<'a> {
     }
 
     fn read(&mut self, source: &str) -> Result<(Vec<Value>, Origin)> {
+        if let Some(source) = self.plugins.source(source, &self.http)? {
+            return Ok(source);
+        }
         let location = manifest_location(source)?;
         let (adapter, content) = if local_source(source) {
             let is_dir = !source.ends_with(".json");
@@ -245,7 +236,8 @@ impl<'a> Reader<'a> {
         Ok((
             entries(raw)?,
             Origin {
-                adapter,
+                adapter: adapter.into(),
+                provider: None,
                 source: location.into(),
             },
         ))
@@ -296,13 +288,13 @@ impl<'a> Reader<'a> {
                 .map_err(|e| error(format!("Invalid item in {source}: {}", e.message)))?;
             manifest.insert(item)?;
         }
-        manifest.check_resources()?;
+        self.plugins.resolve(&mut manifest)?;
         Ok(manifest)
     }
 
     fn external(&mut self, file: &File, origin: &Origin) -> Result<String> {
         let path = file.path.as_deref().filter(|s| !s.is_empty());
-        match origin.adapter {
+        match origin.adapter.as_ref() {
             "http" | "shadcn-v4" => {
                 let reference = file
                     .url

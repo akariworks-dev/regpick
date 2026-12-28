@@ -128,7 +128,8 @@ fn decode(mut raw: Value, name: &str) -> Result<(Item, Variables)> {
     let mut item = Item::parse(
         raw,
         Origin {
-            adapter: "shadcn",
+            adapter: "shadcn".into(),
+            provider: None,
             source: name.into(),
         },
     )

@@ -43,39 +43,67 @@ impl Host {
         })
     }
 
-    pub fn call<T: DeserializeOwned>(&mut self, request: &impl Serialize) -> Result<T> {
-        serde_json::to_writer(&mut self.input, request).map_err(|_| unavailable())?;
+    fn send(&mut self, data: &impl Serialize) -> Result<()> {
+        serde_json::to_writer(&mut self.input, data).map_err(|_| unavailable())?;
         self.input
             .write_all(b"\n")
             .and_then(|_| self.input.flush())
-            .map_err(|_| unavailable())?;
-        let mut line = Vec::new();
-        self.output
-            .read_until(b'\n', &mut line)
-            .map_err(|_| unavailable())?;
+            .map_err(|_| unavailable())
+    }
+
+    pub fn call<T: DeserializeOwned>(&mut self, request: &impl Serialize) -> Result<T> {
+        self.call_with_http(request, None)
+    }
+
+    pub fn call_with_http<T: DeserializeOwned>(
+        &mut self,
+        request: &impl Serialize,
+        http: Option<&crate::http::Http>,
+    ) -> Result<T> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Failure {
             code: String,
             message: String,
         }
+
         #[derive(serde::Deserialize)]
         #[serde(untagged, deny_unknown_fields)]
         enum Response<T> {
             Ok { value: T },
             Err { error: Failure },
+            Fetch { request: u64, url: String },
         }
-        match serde_json::from_slice::<Response<T>>(&line).map_err(|_| unavailable())? {
-            Response::Ok { value } => Ok(value),
-            Response::Err { error } => Err(Error::new(
-                match error.code.as_str() {
-                    "PluginError" => "PluginError",
-                    "RegistryError" => "RegistryError",
-                    "InstallError" => "InstallError",
-                    _ => "ConfigError",
-                },
-                error.message,
-            )),
+
+        self.send(request)?;
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            self.output
+                .read_until(b'\n', &mut line)
+                .map_err(|_| unavailable())?;
+            match serde_json::from_slice::<Response<T>>(&line).map_err(|_| unavailable())? {
+                Response::Ok { value } => return Ok(value),
+                Response::Err { error } => {
+                    return Err(Error::new(
+                        match error.code.as_str() {
+                            "PluginError" => "PluginError",
+                            "RegistryError" => "RegistryError",
+                            "InstallError" => "InstallError",
+                            _ => "ConfigError",
+                        },
+                        error.message,
+                    ));
+                }
+                Response::Fetch { request, url } => {
+                    let http = http.ok_or_else(unavailable)?;
+                    let text = url::Url::parse(&url)
+                        .ok()
+                        .filter(|u| matches!(u.scheme(), "http" | "https"))
+                        .and_then(|_| http.get(&url, false).ok());
+                    self.send(&serde_json::json!({"reply":request, "text":text}))?;
+                }
+            }
         }
     }
 }

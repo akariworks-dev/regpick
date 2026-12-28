@@ -419,7 +419,7 @@ impl Planner<'_, '_> {
                 continue;
             }
             let mut manifest = match candidate.take() {
-                Some(c) => c.manifest(source)?,
+                Some(c) => c.manifest(source, &mut self.reader.plugins)?,
                 None => self.reader.manifest(source)?,
             };
             // Existing records bind the first installed spelling of a registry.
