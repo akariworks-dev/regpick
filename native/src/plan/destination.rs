@@ -1,0 +1,116 @@
+//! Resolve every destination before opening any target. The order here is
+//! also the stable order used for previews and the journal.
+use crate::config::Config;
+use crate::error::{Error, Result};
+use crate::layout::check_directories;
+use crate::paths::{Location, locate, slashes};
+use crate::registry::{File, Item};
+use indexmap::IndexSet;
+use path_clean::PathClean;
+use std::path::{Path, PathBuf};
+
+pub struct Destination<'a> {
+    pub item: &'a Item,
+    pub file: &'a File,
+    pub path: String,
+    pub location: Location,
+}
+
+pub fn path(root: &Path, config: &Config, item: &Item, file: &File) -> Result<String> {
+    let kind = if !file.kind.is_empty() {
+        file.kind.as_str()
+    } else if !item.kind.is_empty() {
+        &item.kind
+    } else {
+        "registry:file"
+    };
+    let base = config
+        .resolve
+        .targets
+        .get(kind)
+        .map(String::as_str)
+        .filter(|s| !s.is_empty());
+    let output = if let Some(target) = file.target.as_deref().filter(|s| !s.is_empty())
+        && (config.registry.prefer_manifest_target || base.is_none())
+    {
+        target.to_owned()
+    } else {
+        let fallback = format!("{}.txt", item.name);
+        let source = file
+            .path
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&fallback);
+        let filename = source
+            .trim_end_matches(['/', '\\'])
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or_default();
+        if matches!(filename, "" | "." | "..") {
+            return Err(Error::validation(format!(
+                "Missing output filename for {}. Provide a file target.",
+                item.name
+            )));
+        }
+        format!("{}/{filename}", base.unwrap_or("src"))
+    };
+    let absolute = root.join(output.replace('\\', "/")).clean();
+    let relative = pathdiff::diff_paths(&absolute, root).unwrap_or_else(|| absolute.clone());
+    if !config.install.allow_outside_project
+        && (relative.as_os_str().is_empty() || relative.starts_with("..") || relative.is_absolute())
+    {
+        return Err(Error::validation(format!(
+            "Refusing to write outside project: {}",
+            absolute.display()
+        )));
+    }
+    Ok(slashes(&relative))
+}
+
+fn resolve(root: &Path, destinations: &mut IndexSet<PathBuf>, name: &str) -> Result<Location> {
+    let location = locate(root, name)?;
+    if location.blocked_by.is_some() {
+        return Err(Error::validation(format!(
+            "Expected a regular file: {}",
+            root.join(name).display()
+        )));
+    }
+    if !destinations.insert(location.resolved.clone()) {
+        return Err(Error::validation(format!(
+            "Multiple registry files target the same path: {}. Check resolve.targets and file targets.",
+            root.join(name).display()
+        )));
+    }
+    Ok(location)
+}
+
+pub fn plan<'a>(
+    root: &Path,
+    config: &Config,
+    items: impl IntoIterator<Item = &'a Item>,
+    documents: impl IntoIterator<Item = &'a str>,
+) -> Result<Vec<Destination<'a>>> {
+    let mut files = vec![];
+    for item in items {
+        item.check_supported()?;
+        for file in &item.files {
+            files.push((item, file, path(root, config, item, file)?));
+        }
+    }
+    let mut destinations = IndexSet::new();
+    let mut writes = Vec::with_capacity(files.len());
+    for (item, file, path) in files {
+        let location = resolve(root, &mut destinations, &path)?;
+        writes.push(Destination {
+            item,
+            file,
+            path,
+            location,
+        });
+    }
+    for path in documents {
+        resolve(root, &mut destinations, path)?;
+    }
+    check_directories(destinations.iter().map(PathBuf::as_path))?;
+    Ok(writes)
+}

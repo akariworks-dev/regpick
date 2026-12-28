@@ -1,6 +1,7 @@
 //! Registry I/O ends here. Graph walks, target selection and conflict
 //! decisions operate on immutable items without fetching extra manifests.
 mod model;
+pub mod validate;
 use crate::cli::{Args, field};
 use crate::config::Config;
 use crate::error::{Error, Result};

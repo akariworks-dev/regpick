@@ -9,6 +9,7 @@ mod graph;
 mod hash;
 mod history;
 mod http;
+mod imports;
 mod inputs;
 mod inspect;
 mod json;
@@ -43,6 +44,7 @@ fn run(raw: &[String]) -> Result<Value> {
     let args = Args::parse(raw)?;
     match args.command.as_str() {
         "help" => Ok(json!({"schemaVersion":1,"status":"help","usage":USAGE})),
+        "validate" => registry::validate::validate(&args),
         "list" => registry::list(&args),
         "cache" => cli::cache(&args),
         "init" => config::init(&args),
@@ -68,6 +70,7 @@ fn main() -> ExitCode {
                     _ if value["message"].is_string() => {
                         println!("{}", field(value["message"].as_str().unwrap_or_default()))
                     }
+                    _ if value["command"] == "validate" => registry::validate::render(&value),
                     _ if value["command"] == "list" => registry::render(&value),
                     _ if value["command"] == "remove" => cli::render_remove(&value),
                     _ if value["command"] == "cache" => cli::render_cache(&value),
