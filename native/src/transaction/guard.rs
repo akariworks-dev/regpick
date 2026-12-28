@@ -2,7 +2,7 @@
 //! Between them check identity and kernel change notifications on Linux.
 //! Missing watch support uses full hashes before every mutation.
 use super::journal;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::lock::ProjectLock;
 use regpick_policy::Digest;
 
@@ -40,7 +40,7 @@ impl<'a> Batch<'a> {
                 // Invalidate the entire batch on overflow, watch loss, a
                 // rewrite with identical bytes or a change through a hard link.
                 self.full_check()?;
-                return Err(Error::file(
+                return Err(crate::error::Error::file(
                     "State files changed during the operation. Preserve the journal and backups for review.",
                 ));
             }

@@ -26,16 +26,64 @@ pub(super) fn staged(path: &Path) {
 pub(super) fn published(path: &Path) {
     STOP.with(|cell| {
         let Some(stop) = cell.get() else { return };
+        let (action, stop) = stop.split_once('@').unwrap_or(("exit", stop));
         let name = path.file_name().unwrap().to_str().unwrap();
         let reached = if name == JOURNAL && path.exists() {
             let journal: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-            journal["lastCompletedStep"] == *stop
+            journal["lastCompletedStep"] == stop
         } else {
             name == stop
         };
-        if reached {
+        if !reached {
+            return;
+        }
+        let root = path.parent().unwrap();
+        match action {
             // Deliberately leave the writer marker behind (no Drop).
-            std::process::exit(86);
+            "exit" => std::process::exit(86),
+            "int" | "term" => {
+                use rustix::process::{Signal, getpid, kill_process};
+                use std::time::{Duration, Instant};
+                let signal = if action == "int" {
+                    Signal::INT
+                } else {
+                    Signal::TERM
+                };
+                kill_process(getpid(), signal).unwrap();
+                let start = Instant::now();
+                while crate::runtime::check().is_ok() {
+                    assert!(start.elapsed() < Duration::from_secs(3), "missed signal");
+                    std::thread::yield_now();
+                }
+                assert!(root.join(WRITER).is_dir());
+            }
+            "journal" | "lockfile" => {
+                use std::io::Write;
+                let path = root.join(if action == "journal" {
+                    JOURNAL
+                } else {
+                    LOCKFILE
+                });
+                fs::OpenOptions::new()
+                    .append(true)
+                    .open(path)
+                    .unwrap()
+                    .write_all(b"\n")
+                    .unwrap();
+            }
+            "writer" => {
+                let dir = root.join(WRITER);
+                let marker = fs::read_dir(&dir)
+                    .unwrap()
+                    .next()
+                    .unwrap()
+                    .unwrap()
+                    .file_name();
+                fs::rename(&dir, root.join("previous-lock")).unwrap();
+                fs::create_dir(&dir).unwrap();
+                fs::write(dir.join(marker), "replacement").unwrap();
+            }
+            _ => panic!("unexpected failure action"),
         }
     });
 }
@@ -56,7 +104,19 @@ fn child(request: &str) {
         .split_whitespace()
         .map(String::from)
         .collect::<Vec<_>>();
-    let outcome = crate::run(&args).unwrap();
+    crate::runtime::install().unwrap();
+    let outcome = crate::run(&args);
+    if let Some((action, _)) = step.split_once('@') {
+        let failure = outcome.err().expect("mutation should have stopped");
+        match action {
+            "term" | "int" => assert_eq!(failure.code, "UserCancelled"),
+            "writer" => assert!(failure.message.contains("project lock"), "{failure}"),
+            "journal" | "lockfile" => assert!(failure.message.contains("changed"), "{failure}"),
+            _ => panic!("unknown failure action"),
+        }
+        return;
+    }
+    let outcome = outcome.unwrap();
     assert!(matches!(
         outcome.verdict,
         crate::cli::verdict::Verdict::Success
@@ -85,7 +145,11 @@ fn execute(project: &Path, step: &str, operation: &str, npm: bool) {
         .unwrap();
     assert_eq!(
         output.status.code(),
-        Some(if step == "finish" { 0 } else { 86 }),
+        Some(if step == "finish" || step.contains('@') {
+            0
+        } else {
+            86
+        }),
         "{operation}/{step} npm={npm}\n{}\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
@@ -244,4 +308,64 @@ fn never_claim_or_rollback_a_late_editor_save() {
         "editor"
     );
     assert!(root.join(JOURNAL).is_file());
+}
+
+#[test]
+fn signals_and_replaced_ownership_stop_apply_and_rollback_at_the_next_boundary() {
+    for operation in ["add", "remove"] {
+        for action in ["int", "term", "writer", "journal", "lockfile"] {
+            for recovering in [false, true] {
+                let dir = tempfile::tempdir().unwrap();
+                let (root, original) =
+                    fixture(&dir.path().canonicalize().unwrap(), operation == "remove");
+                if recovering {
+                    execute(&root, "commit_files", operation, false);
+                }
+                let stop = format!("{action}@replace.ts");
+                execute(
+                    &root,
+                    &stop,
+                    if recovering { "recover" } else { operation },
+                    false,
+                );
+                let writer = root.join(WRITER);
+                let journal = root.join(JOURNAL);
+                assert!(journal.is_file());
+                assert_eq!(
+                    root.join("create.ts").exists(),
+                    recovering && operation == "add",
+                    "{action}/{operation}/recover={recovering}"
+                );
+                if action == "writer" {
+                    let marker = fs::read_dir(writer)
+                        .unwrap()
+                        .next()
+                        .unwrap()
+                        .unwrap()
+                        .path();
+                    assert_eq!(fs::read_to_string(marker).unwrap(), "replacement");
+                    continue;
+                }
+                assert!(!writer.exists());
+                if action == "journal" || action == "lockfile" {
+                    let changed = if action == "journal" {
+                        journal
+                    } else {
+                        root.join(LOCKFILE)
+                    };
+                    let bytes = fs::read(changed).unwrap();
+                    assert!(bytes.ends_with(b"\n"));
+                    continue;
+                }
+                execute(&root, "finish", "recover", false);
+                assert_eq!(fs::read_to_string(root.join(LOCKFILE)).unwrap(), original);
+                assert_eq!(
+                    fs::read_to_string(root.join("replace.ts")).unwrap(),
+                    "human"
+                );
+                assert!(!root.join("create.ts").exists());
+                assert!(!journal.exists());
+            }
+        }
+    }
 }

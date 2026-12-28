@@ -187,11 +187,12 @@ fn external_writes_are_manual_and_never_rollback_destinations() {
     );
     let revision = entry.publish(&lock, None).unwrap();
     entry.save(&lock, revision).unwrap();
-    let guard = Batch::start(&lock, revision, None).unwrap();
-    for target in &targets {
-        target.apply(&lock, &guard).unwrap();
+    {
+        let guard = Batch::start(&lock, revision, None).unwrap();
+        for target in &targets {
+            target.apply(&lock, &guard).unwrap();
+        }
     }
-    drop(guard);
     drop(lock);
     let lock = begin(&root, false).unwrap();
     assert_eq!(

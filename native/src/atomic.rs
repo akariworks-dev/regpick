@@ -34,6 +34,17 @@ pub fn mode(info: &fs::Metadata) -> u32 {
     }
 }
 
+pub fn create_dir(path: &Path, private: bool) -> std::io::Result<()> {
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::DirBuilderExt;
+        return fs::DirBuilder::new().mode(0o700).create(path);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    fs::create_dir(path)
+}
+
 pub fn ensure_dirs(root: &Path, directory: &Path, private: bool) -> Result<()> {
     let mut path = root.to_path_buf();
     for part in directory
@@ -41,20 +52,11 @@ pub fn ensure_dirs(root: &Path, directory: &Path, private: bool) -> Result<()> {
         .map_err(|_| Error::file("Directory outside project."))?
     {
         path.push(part);
-        if metadata(&path)?.is_none() {
-            let mut builder = fs::DirBuilder::new();
-            #[cfg(unix)]
-            if private {
-                use std::os::unix::fs::DirBuilderExt;
-                builder.mode(0o700);
-            }
-            #[cfg(not(unix))]
-            let _ = private;
-            if let Err(e) = builder.create(&path)
-                && e.kind() != std::io::ErrorKind::AlreadyExists
-            {
-                return Err(e.into());
-            }
+        if metadata(&path)?.is_none()
+            && let Err(e) = create_dir(&path, private)
+            && e.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(e.into());
         }
         if !fs::symlink_metadata(&path)?.is_dir() || path.canonicalize()? != path {
             return Err(Error::file(format!(

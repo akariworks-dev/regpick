@@ -2,8 +2,10 @@
 //! path from component changes to disk. It never loads registry content.
 mod guard;
 mod journal;
+mod manager;
 mod recover;
 
+pub use manager::PackageCommand;
 pub use recover::{begin, begin_command};
 
 use crate::atomic;
@@ -17,9 +19,7 @@ use guard::Batch;
 use indexmap::IndexMap;
 use journal::{Backup, Journal, invalid};
 use regpick_policy::{Digest, JournalTarget, Step, journal_target, next};
-use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -118,31 +118,6 @@ impl Target {
                 verify,
             ),
         }
-    }
-}
-
-#[derive(Clone, Debug, Serialize, serde::Deserialize)]
-pub struct PackageCommand {
-    pub command: String,
-    pub args: Vec<String>,
-}
-
-impl PackageCommand {
-    fn run(&self, root: &Path) -> Result<()> {
-        let status = Command::new(&self.command)
-            .args(&self.args)
-            .current_dir(root)
-            .status();
-        if !status.is_ok_and(|s| s.success()) {
-            return Err(Error::new(
-                "InstallError",
-                format!(
-                    "Package installation failed: {}. Check your package manager and retry.",
-                    self.command
-                ),
-            ));
-        }
-        Ok(())
     }
 }
 

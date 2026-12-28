@@ -364,3 +364,65 @@ test("abrupt plugin exits are contained and release the project lock without pub
   const retry = run(native, "add", "catalog.json", "--all", "--yes");
   assert.equal(retry.status, 0, retry.stderr);
 });
+
+test(
+  "SIGTERM drains or terminates the manager under the project lock and recovery never reinstalls",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    for (const cooperative of [true, false]) {
+      const { cwd, write, run } = project(t);
+      write("deps.json", {
+        name: "demo",
+        files: [{ target: "demo.ts", content: "export {}" }],
+        dependencies: ["example@1"],
+      });
+      write("package.json", { name: "fixture" });
+      const program = [
+        "const fs=require('node:fs')",
+        "fs.appendFileSync('starts.txt','start')",
+        "const held=()=>fs.existsSync('.regpick-lock')?'locked':'unlocked'",
+        "process.on('SIGTERM',()=>{fs.writeFileSync('signalled.txt',held());" +
+          (cooperative
+            ? "setTimeout(()=>{fs.writeFileSync('exit.txt',held());process.exit(0)},100)"
+            : "") +
+          "})",
+        "setTimeout(()=>process.exit(99),15000)",
+        "console.log('MANAGER_READY')",
+      ].join(";\n");
+      const install =
+        "()=>[{command:process.execPath,args:['-e'," + JSON.stringify(program) + "]}]";
+      write(
+        "regpick.config.mjs",
+        "export default {plugins:[" + managerPlugin("fixture", "()=>true", install) + "]}",
+      );
+      const child = promisify(execFile)(native, ["add", "deps.json", "--all", "--yes"], {
+        cwd,
+        timeout: 12000,
+        killSignal: "SIGKILL",
+      });
+      let output = "";
+      let cancelled = false;
+      child.child.stdout.on("data", (chunk) => {
+        output += chunk;
+        if (!cancelled && output.includes("MANAGER_READY")) {
+          cancelled = child.child.kill("SIGTERM");
+        }
+      });
+      const failed = await child.catch((e) => e);
+      assert.equal(cancelled, true, failed.stderr);
+      assert.equal(failed.code, 1, failed.stderr);
+      assert.match(failed.stderr, /Operation cancelled/);
+      assert.equal(readFileSync(join(cwd, "signalled.txt"), "utf8"), "locked");
+      if (cooperative) assert.equal(readFileSync(join(cwd, "exit.txt"), "utf8"), "locked");
+      assert.equal(existsSync(join(cwd, ".regpick-lock")), false);
+      const journal = join(cwd, ".regpick-journal.json");
+      assert.equal(JSON.parse(readFileSync(journal, "utf8")).lastCompletedStep, "commit_lockfile");
+      const recovered = run(native, "init", "--yes");
+      assert.equal(recovered.status, 0, recovered.stderr);
+      assert.match(recovered.stderr, /Dependency installation may be incomplete/);
+      assert.equal(existsSync(journal), false);
+      assert.equal(readFileSync(join(cwd, "starts.txt"), "utf8"), "start");
+      assert.equal(readFileSync(join(cwd, "demo.ts"), "utf8"), "export {}");
+    }
+  },
+);

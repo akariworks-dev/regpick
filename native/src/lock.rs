@@ -77,13 +77,7 @@ impl ProjectLock {
         let directory = root.join(WRITER);
         let marker = format!("{}-{}-{}", host(), std::process::id(), Uuid::new_v4());
         let candidate = root.join(format!("{WRITER}-{marker}"));
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(&candidate)?;
+        crate::atomic::create_dir(&candidate, true)?;
         let publish = || -> Result<Handle> {
             fs::File::create_new(candidate.join(&marker))?;
             let identity = Handle::from_path(&candidate)?;
