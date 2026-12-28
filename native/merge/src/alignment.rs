@@ -14,7 +14,7 @@
 //! children partition the edit budget D and halve the base length.
 //! Total time is O((N+M)(D+1)), space O(N+M), including output.
 use super::Lines;
-use regpick_policy::{Edit, anchored_edits};
+use regpick_policy::{Edit, anchored_edits, deletion_costs};
 use std::time::Instant;
 
 pub(super) fn stable<'a>(
@@ -105,65 +105,26 @@ impl Extreme {
         removed: usize,
         added: usize,
     ) -> Option<(usize, usize)> {
-        let prefix = costs::<false>(left, other, removed, added, self.deadline)?;
-        let suffix = costs::<true>(right, other, removed, added, self.deadline)?;
+        let prefix = deletion_costs(left, other, removed, added, false, self)?;
+        let suffix = deletion_costs(right, other, removed, added, true, self)?;
         let d = removed + added;
         for offset in 0..=d {
             let k = if self.early { d - offset } else { offset };
-            if prefix[k] + suffix[d - k] == d {
-                let j = left.len() + k - removed;
-                let drops = (prefix[k] + left.len() - j) / 2;
-                return Some((j, drops));
+            // The column fixes the insertion count once we know the
+            // deletions. The two halves must consume the entire budget.
+            if prefix[k] + suffix[d - k] == removed {
+                let j = (left.len() + k).checked_sub(removed)?;
+                return Some((j, prefix[k]));
             }
         }
         None
     }
 }
 
-/// Minimum cost to reach each column of the last row inside the edit
-/// band. At (r,s) store the furthest x after r deletions and s insertions.
-/// Each move advances from the better predecessor and greedily follows
-/// matches. Distance cannot decrease along a diagonal. Its first frontier
-/// reaching the last row thus gives that cell's exact minimum cost.
-fn costs<const REVERSE: bool>(
-    a: Lines<'_>,
-    b: Lines<'_>,
-    removed: usize,
-    added: usize,
-    deadline: Instant,
-) -> Option<Vec<usize>> {
-    let mut result = vec![removed + added + 1; removed + added + 1];
-    let mut frontier = vec![0; added + 1];
-    for r in 0..=removed.min(a.len()) {
-        if Instant::now() >= deadline {
-            return None;
-        }
-        for s in 0..=added.min(b.len()) {
-            let mut x = frontier[s] + usize::from(r > 0);
-            if s > 0 {
-                x = x.max(frontier[s - 1]);
-            }
-            let mut y = x - r + s;
-            while x < a.len() && y < b.len() {
-                let equal = if REVERSE {
-                    a[a.len() - x - 1] == b[b.len() - y - 1]
-                } else {
-                    a[x] == b[y]
-                };
-                if !equal {
-                    break;
-                }
-                x += 1;
-                y += 1;
-            }
-            frontier[s] = x;
-            if x >= a.len() && a.len() - r + s <= b.len() {
-                let k = removed - r + s;
-                result[k] = result[k].min(r + s);
-            }
-        }
+impl regpick_policy::SearchBudget for Extreme {
+    fn expired(&self) -> bool {
+        Instant::now() >= self.deadline
     }
-    Some(result)
 }
 
 #[cfg(test)]

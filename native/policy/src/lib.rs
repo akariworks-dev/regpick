@@ -83,3 +83,6 @@ pub use contact::*;
 
 mod subsequence;
 pub use subsequence::*;
+
+mod frontier;
+pub use frontier::*;
