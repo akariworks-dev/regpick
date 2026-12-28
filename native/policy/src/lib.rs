@@ -50,3 +50,6 @@ pub fn status(expected: Option<Digest>, current: Option<Digest>) -> (s: Status)
 
 mod files;
 pub use files::*;
+
+mod transaction;
+pub use transaction::*;

@@ -1,9 +1,9 @@
 //! Logical paths identify claims in the lockfile. Physical paths identify
 //! destinations on disk. Check both before reading any target bytes.
 use crate::error::{Error, Result};
-use crate::hash::digest;
 use path_clean::PathClean;
 use regpick_policy::Digest;
+use sha2::{Digest as _, Sha256};
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -117,7 +117,12 @@ impl Location {
     }
 
     pub fn hash(&self) -> Result<Option<Digest>> {
-        Ok(self.read()?.map(digest))
+        if let Some(path) = &self.blocked_by {
+            return Err(Error::validation(format!(
+                "Expected a regular file: {path}"
+            )));
+        }
+        file_hash(&self.resolved)
     }
 }
 
@@ -206,4 +211,28 @@ pub fn source_id(root: &Path, source: &str) -> Result<String> {
         path.push("registry.json");
     }
     Ok(path.clean().to_string_lossy().into_owned())
+}
+
+/// Only readers that need the original bytes allocate an entire file.
+pub fn file_hash(path: &Path) -> Result<Option<Digest>> {
+    let Some(info) = metadata(path)? else {
+        return Ok(None);
+    };
+    if !info.is_file() {
+        return Err(Error::file(format!(
+            "Expected a regular file: {}",
+            path.display()
+        )));
+    }
+    let mut sha = Sha256::new();
+    let mut file = open_regular(path)?;
+    let mut buf = [0; 32768];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        sha.update(&buf[..n]);
+    }
+    Ok(Some(sha.finalize().into()))
 }

@@ -1,11 +1,14 @@
 #![forbid(unsafe_code)]
+mod atomic;
 mod cli;
 mod error;
 mod hash;
 mod inspect;
 mod json;
+mod lock;
 mod paths;
 mod state;
+mod transaction;
 
 use cli::{Args, field};
 use error::{Error, Result};
