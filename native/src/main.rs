@@ -17,6 +17,7 @@ mod json;
 mod layout;
 mod lock;
 mod merge;
+mod pack;
 mod packages;
 mod paths;
 mod plan;
@@ -51,6 +52,7 @@ fn run(raw: &[String]) -> Result<Value> {
         "help" => Ok(json!({"schemaVersion":1,"status":"help","usage":USAGE})),
         "validate" => registry::validate::validate(&args),
         "list" => registry::list(&args),
+        "pack" => pack::pack(&args),
         "cache" => cli::cache(&args),
         "init" => config::init(&args),
         "add" | "update" | "conflicts" => plan::workflow::run(&args),
