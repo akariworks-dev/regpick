@@ -122,38 +122,6 @@ fn subsequence(base: Lines<'_>, other: Lines<'_>) -> Option<Vec<Placement>> {
     Some(matches)
 }
 
-/// Myers' forward frontier. Only the exact distance is needed here, since
-/// picking a single shortest path would hide ambiguous repeated lines.
-fn distance(a: Lines<'_>, b: Lines<'_>, deadline: Instant) -> Option<usize> {
-    let cap = MAX_EDITS.min(a.len() + b.len());
-    let mut furthest = vec![0; 2 * cap + 3];
-    for d in 0..=cap {
-        if Instant::now() > deadline {
-            return None;
-        }
-        for k in (-(d as isize)..=d as isize).step_by(2) {
-            let slot = (cap as isize + 1 + k) as usize;
-            let mut x = if k == -(d as isize)
-                || (k != d as isize && furthest[slot - 1] < furthest[slot + 1])
-            {
-                furthest[slot + 1]
-            } else {
-                furthest[slot - 1] + 1
-            };
-            let mut y = (x as isize - k) as usize;
-            while x < a.len() && y < b.len() && a[x] == b[y] {
-                x += 1;
-                y += 1;
-            }
-            furthest[slot] = x;
-            if x >= a.len() && y >= b.len() {
-                return Some(d);
-            }
-        }
-    }
-    None
-}
-
 fn stable(a: Lines<'_>, b: Lines<'_>, removed: usize, deadline: Instant) -> Option<Vec<Placement>> {
     const DROP: u8 = 1;
     const INSERT: u8 = 2;
@@ -242,7 +210,7 @@ fn align<'a>(base: Lines<'_>, other: Lines<'a>) -> Option<Vec<Vec<Edit<'a>>>> {
     {
         return Some(vec![anchors(other, matches)]);
     }
-    let d = distance(base, other, deadline)?;
+    let d = crate::myers::distance(base, other, MAX_EDITS, deadline)?;
     let removed = (base.len() + d - other.len()) / 2;
     let mut scripts = vec![];
     if base.len() == other.len() {

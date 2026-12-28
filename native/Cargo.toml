@@ -18,7 +18,6 @@ oxc_ast_visit = "0.165"
 oxc_parser = "0.165"
 oxc_span = "0.165"
 pathdiff = "0.2"
-similar = "3"
 same-file = "1"
 strum = { version = "0.28", features = ["derive"] }
 tempfile = "3"

@@ -20,6 +20,7 @@ mod json;
 mod layout;
 mod lock;
 mod merge;
+mod myers;
 mod pack;
 mod packages;
 mod paths;

@@ -269,3 +269,35 @@ test("merge review coalesces adjacent edits and suppresses ambiguous positions",
   assert.match(review, /Plan ID [a-f0-9]{64}/);
   assert.match(sample("a\na\n", "a\n", "a\nA\n"), /ambiguous line positions/);
 });
+
+test("diff uses npm's line choices across repeats, adjacent context, CRLF and absent final newlines", (t) => {
+  const { write, compare, run } = project(t);
+  let seed = 16;
+  const pick = (n) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % n;
+  };
+  const lines = ["a\n", "b\n", "c\n", "a\n", "x\n", "z\n", "f\r\n", "\n", "✨\n", "d\n"];
+  const text = () =>
+    Array.from({ length: pick(32) }, () => lines[pick(lines.length)]).join("") +
+    (pick(3) === 0 ? "x" : "");
+  const pairs = Array.from({ length: 192 }, () => [text(), text()]);
+  for (const gap of [5, 6, 7, 8]) {
+    const context = "repeat\r\n".repeat(gap);
+    pairs.push(["old\n" + context + "old", "new\n" + context + "new"]);
+  }
+  pairs.push(["", "new"], ["old", ""], ["one\nsame\nsame\nlast", "one\nsame\nlast\n"]);
+  const files = pairs.map(([old, content], i) => {
+    const target = "text" + i + ".txt";
+    write(target, old);
+    return { target, content };
+  });
+  write("catalog.json", { name: "texts", files });
+  const args = ["add", "catalog.json", "--all", "--diff"];
+  compare(...args);
+  const view = JSON.parse(run(native, ...args, "--json").stdout);
+  assert.equal(
+    view.components[0].files.details.filter((x) => typeof x.diff === "string").length,
+    files.length,
+  );
+});
