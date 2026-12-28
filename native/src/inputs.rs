@@ -61,6 +61,12 @@ fn observe<T: PartialEq>(map: &mut IndexMap<PathBuf, T>, file: &Path, value: T) 
 }
 
 impl Inputs {
+    pub fn probe(&mut self, path: &Path) -> Result<bool> {
+        let exists = path.exists();
+        observe(&mut self.probes, path, exists)?;
+        Ok(exists)
+    }
+
     pub fn exists(&mut self, path: &Path) -> Result<bool> {
         let location = InputLocation::new(path)?;
         let exists = location.exists;

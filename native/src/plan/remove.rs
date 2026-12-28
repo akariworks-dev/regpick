@@ -223,20 +223,33 @@ impl RemovalPlan {
                 .flat_map(|(_, r)| &r.files)
                 .map(|file| layout.locations[&file.path].resolved.as_path()),
         )?;
-        if targets
+        let retained = state
+            .components
             .iter()
-            .any(|t| t.resolved == root.join("package.json"))
-            && state.components.iter().any(|(key, r)| {
-                !selected.contains(key)
-                    && r.dependencies
-                        .iter()
-                        .chain(&r.dev_dependencies)
-                        .any(|p| !p.is_empty())
+            .filter(|(k, _)| !selected.contains(*k))
+            .map(|(_, r)| r);
+        if !targets.is_empty()
+            && state.components.values().any(|r| {
+                r.dependencies
+                    .iter()
+                    .chain(&r.dev_dependencies)
+                    .any(|p| !p.is_empty())
             })
         {
-            return Err(Error::validation(
-                "The planned change to package.json removes declarations still required by installed components.",
-            ));
+            let file = root.join("package.json");
+            inputs.exists(&file)?;
+            if targets
+                .iter()
+                .any(|t| t.resolved == inputs.locations[&file].resolved)
+            {
+                crate::packages::project(
+                    root,
+                    &mut inputs,
+                    retained,
+                    &crate::packages::Selection::default(),
+                    &targets,
+                )?;
+            }
         }
         Ok(Self {
             components,

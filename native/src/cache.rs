@@ -206,8 +206,10 @@ impl Cache {
             entries.push(Entry {
                 name,
                 bytes: info.len(),
-                modified_at: DateTime::<Utc>::from(info.modified()?)
-                    .to_rfc3339_opts(SecondsFormat::Millis, true),
+                // fs.Stats.mtime uses Math.round(mtimeMs), including fractions.
+                modified_at: (DateTime::<Utc>::from(info.modified()?)
+                    + chrono::Duration::microseconds(500))
+                .to_rfc3339_opts(SecondsFormat::Millis, true),
             });
         }
         entries.sort_unstable_by(|a, b| a.name.cmp(&b.name));

@@ -1,17 +1,20 @@
 #![forbid(unsafe_code)]
 mod atomic;
+mod bases;
 mod cache;
 mod cli;
 mod config;
 mod error;
 mod graph;
 mod hash;
+mod history;
 mod http;
 mod inputs;
 mod inspect;
 mod json;
 mod layout;
 mod lock;
+mod packages;
 mod paths;
 mod plan;
 mod registry;
@@ -44,7 +47,7 @@ fn run(raw: &[String]) -> Result<Value> {
         "cache" => cli::cache(&args),
         "init" => config::init(&args),
         "remove" => cli::remove(&args),
-        "status" => inspect::inspect(&args),
+        "status" | "doctor" => inspect::inspect(&args),
         command => Err(Error::validation(format!(
             "Command unavailable in this native build: {command}."
         ))),
@@ -71,7 +74,13 @@ fn main() -> ExitCode {
                     _ => inspect::render(&value),
                 }
             }
-            ExitCode::SUCCESS
+            if matches!(value["command"].as_str(), Some("doctor" | "validate"))
+                && value["status"] == "issues_found"
+            {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
         }
         Err(error) => {
             if json {

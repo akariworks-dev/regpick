@@ -19,6 +19,8 @@ pub fn inspect(args: &Args) -> Result<Value> {
         }
     }
 
+    let bases = args.has("bases");
+    let mut audit = crate::bases::Audit::new(root, bases);
     let layout = Layout::read(root, &snapshot.state, Access::Inspect)?;
     let locations = &layout.locations;
     for record in records.values() {
@@ -34,7 +36,10 @@ pub fn inspect(args: &Args) -> Result<Value> {
             issues.push(json!({"code":"missing_source","component":identity}));
         }
         let mut files = vec![];
-        for file in &record.files {
+        let portable = record.portable_bases == Some(true);
+        let report =
+            (args.command == "doctor" && (bases || portable)).then(|| audit.inspect(root, record));
+        for (index, file) in record.files.iter().enumerate() {
             let path = file.path.as_str();
             let location = &locations[path];
             let tracked_parent = layout
@@ -71,16 +76,68 @@ pub fn inspect(args: &Args) -> Result<Value> {
                 };
                 issues.push(json!({"code":code,"component":identity,"path":path}));
             }
+            if let Some(report) = &report
+                && portable
+                && file.hash.is_some()
+                && report.files[index].status != "verified"
+            {
+                let code = if report.files[index].status == "missing" {
+                    "missing_portable_base"
+                } else {
+                    "invalid_portable_base"
+                };
+                issues.push(json!({"code":code,"component":identity,"path":path}));
+            }
             files.push(json!({"path":path,"status":state}));
         }
         for path in record.skipped() {
             files.push(json!({"path":path,"status":"skipped"}));
         }
-        components.push(json!({"name":record.name,"source":record.source,"version":record.version,"files":files}));
+        let mut component = json!({"name":record.name,"source":record.source,"version":record.version,"files":files});
+        if bases {
+            component["mergeBases"] = json!(report);
+        }
+        components.push(component);
     }
-    Ok(json!({"schemaVersion":1,"command":args.command,
+    let mut warnings = vec![];
+    if args.command == "doctor" {
+        let graph = crate::graph::Installed::read(root, &snapshot.state, None)?;
+        issues.extend(graph.issues());
+        let declared =
+            crate::packages::Declared::read(root, &mut crate::inputs::Inputs::default())?;
+        let plan = crate::packages::resolve(
+            records.values().map(crate::packages::Requirements::from),
+            &declared,
+            None,
+            None,
+        );
+        issues.extend(plan.conflicts.iter().map(crate::packages::Issue::finding));
+        warnings = plan.warnings;
+        issues.extend(
+            plan.packages
+                .all()
+                .map(|spec| json!({"code":"missing_package","spec":spec})),
+        );
+    }
+    let mut result = json!({"schemaVersion":1,"command":args.command,
         "status":if issues.is_empty() {"ok"} else {"issues_found"},
-        "components":components, "issues":issues, "warnings":[]}))
+        "components":components, "issues":issues, "warnings":warnings});
+    if bases {
+        result["mergeBases"] = audit.summary(snapshot.hash);
+        if !args.has("json")
+            && !issues
+                .iter()
+                .any(|issue| issue["code"] == "pending_operation")
+            && let Some((total, head)) =
+                crate::bases::inventory(root, &snapshot, audit.tree.as_ref())
+        {
+            let note = head.map(|n| format!(" ({n} in HEAD)")).unwrap_or_default();
+            println!(
+                "Unreferenced portable bases: {total}{note}. Other branches may still need them."
+            );
+        }
+    }
+    Ok(result)
 }
 
 pub fn render(result: &Value) {
