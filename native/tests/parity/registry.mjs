@@ -312,3 +312,140 @@ test("registry setup errors include actionable advice only on the terminal", (t)
     compare(...args);
   }
 });
+
+test("conditional GET never revives unvalidated data or retains redirected responses", async (t) => {
+  const { cwd, run } = project(t);
+  const hits = new Map();
+  const url = await fixtureServer(t, (req, res) => {
+    const n = (hits.get(req.url) ?? 0) + 1;
+    hits.set(req.url, n);
+    res.setHeader("cache-control", "max-age=0");
+    const body = JSON.stringify([{ name: "v" + n, type: "registry:file", files: [] }]);
+    switch (req.url.split("/").pop()) {
+      case "empty":
+        if (n === 1) res.setHeader("etag", "");
+        else if (req.headers["if-none-match"] !== undefined) return res.writeHead(304).end();
+        break;
+      case "weak":
+        if (n === 1) res.setHeader("etag", '"version"');
+        else if (req.headers["if-none-match"] === '"version"')
+          return res.writeHead(304, { etag: 'W/"version"', "cache-control": 'max-age="90"' }).end();
+        break;
+      case "changed":
+        if (n === 1) res.setHeader("etag", '"version"');
+        else return res.writeHead(304, { etag: '"different"' }).end();
+        break;
+      case "recheck":
+        if (n === 1) res.setHeader("etag", '"version"');
+        else if (n === 2) return res.writeHead(302, { location: "./return" }).end();
+        else return res.writeHead(304, { etag: '"version"' }).end();
+        break;
+      case "return":
+        return res.writeHead(302, { location: "./recheck" }).end();
+      case "redirect":
+        if (n === 1) return res.writeHead(302, { location: "./back" }).end();
+        break;
+      case "back":
+        return res.writeHead(302, { location: "./redirect" }).end();
+      case "variants":
+        res.setHeader("vary", ["Accept-Encoding", "Accept-Encoding"]);
+        break;
+      case "age":
+        res.setHeader("age", ["0", "1800"]);
+        res.setHeader("cache-control", "max-age=1200, must-revalidate");
+        break;
+    }
+    res.end(body);
+  });
+  const sequence = async (label, cmd, ...prefix) => {
+    const read = async (path) => {
+      const flags = ["list", url + "/" + label + "/" + path, "--json"];
+      const online = () =>
+        promisify(execFile)(cmd, [...prefix, ...flags, "--cache"], {
+          cwd,
+          timeout: 8000,
+          env: { ...process.env, REGPICK_CACHE_DIR: join(cwd, "..", "cache") },
+        }).then(
+          ({ stdout }) => JSON.parse(stdout).components[0].name,
+          (error) => {
+            assert.match(error.stdout, /HTTP 304 does not match/);
+            return "mismatch";
+          },
+        );
+      const first = await online();
+      const second = ["empty", "weak", "changed", "recheck"].includes(path) ? await online() : null;
+      const offline = run(cmd, ...prefix, ...flags, "--offline");
+      return [
+        path,
+        [
+          first,
+          second,
+          offline.status === 0 ? JSON.parse(offline.stdout).components[0].name : "evicted",
+        ],
+      ];
+    };
+    return Object.fromEntries(
+      await Promise.all(
+        ["empty", "weak", "changed", "recheck", "redirect", "variants", "age"].map(read),
+      ),
+    );
+  };
+  const expected = await sequence("npm", process.execPath, bin);
+  const actual = await sequence("rust", native);
+  assert.deepEqual(actual, expected);
+  assert.deepEqual(expected, {
+    empty: ["v1", "v2", "v2"],
+    weak: ["v1", "v1", "v1"],
+    changed: ["v1", "mismatch", "evicted"],
+    recheck: ["v1", "mismatch", "evicted"],
+    redirect: ["v2", null, "evicted"],
+    variants: ["v1", null, "evicted"],
+    age: ["v1", null, "evicted"],
+  });
+});
+
+test("concurrent registry references keep independent redirect and cache decisions", async (t) => {
+  const { cwd, run } = project(t);
+  let direct, destination;
+  const content = (name) => JSON.stringify({ name, type: "registry:file", files: [] });
+  const url = await fixtureServer(t, (req, res) => {
+    res.setHeader("cache-control", "max-age=300");
+    if (req.url === "/registry.json")
+      return res.end(
+        JSON.stringify([
+          { name: "direct", href: "direct.json" },
+          { name: "hop", href: "hop.json" },
+        ]),
+      );
+    if (req.url === "/hop.json") return res.writeHead(302, { location: "./target.json" }).end();
+    if (req.url === "/direct.json") direct = res;
+    if (req.url === "/target.json") destination = res;
+    if (direct && destination) {
+      // The direct request finishes after its sibling has followed a hop.
+      direct.end(content("direct"));
+      destination.end(content("hop"));
+    }
+  });
+  const result = await promisify(execFile)(
+    native,
+    ["list", url + "/registry.json", "--cache", "--json"],
+    {
+      cwd,
+      timeout: 8000,
+      env: { ...process.env, REGPICK_CACHE_DIR: join(cwd, "..", "cache") },
+    },
+  );
+  assert.deepEqual(
+    JSON.parse(result.stdout).components.map((c) => c.name),
+    ["direct", "hop"],
+  );
+  for (const [file, status] of [
+    ["direct", 0],
+    ["hop", 1],
+    ["target", 1],
+  ]) {
+    const offline = run(native, "list", url + "/" + file + ".json", "--offline", "--json");
+    assert.equal(offline.status, status, offline.stdout);
+    if (status) assert.match(offline.stdout, /No usable offline copy/);
+  }
+});

@@ -5,10 +5,13 @@ use chrono::Utc;
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use reqwest::{Client, header::HeaderMap};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::sync::OnceLock;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 use tokio::sync::Semaphore;
+
+mod transport;
 
 pub const CONCURRENCY: usize = 8;
 
@@ -49,18 +52,36 @@ fn seconds(value: &str) -> Option<i64> {
         .filter(|v| *v <= 9_007_199_254_740_991)
 }
 
-fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
-    headers.get(name)?.to_str().ok()
+// Match Fetch's Headers.get rather than picking the first field. For
+// example, multiple Age fields do not represent a valid freshness bound.
+fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<Cow<'a, str>> {
+    let mut fields = headers.get_all(name).iter();
+    let mut value = Cow::Borrowed(fields.next()?.to_str().ok()?);
+    for field in fields {
+        let combined = value.to_mut();
+        combined.push_str(", ");
+        combined.push_str(field.to_str().ok()?);
+    }
+    Some(value)
+}
+
+fn nonempty(value: &Option<String>) -> Option<&str> {
+    value.as_deref().filter(|v| !v.is_empty())
 }
 
 fn expires(headers: &HeaderMap, max_age: Option<&&str>) -> i64 {
     let date = |name| {
-        let time = httpdate::parse_http_date(header(headers, name)?).ok()?;
+        let time = httpdate::parse_http_date(&header(headers, name)?).ok()?;
         i64::try_from(time.duration_since(UNIX_EPOCH).ok()?.as_millis()).ok()
     };
     let now = Utc::now().timestamp_millis();
-    let Some(age) = seconds(header(headers, "age").unwrap_or("0")) else {
-        return 0;
+    let age = match header(headers, "age") {
+        Some(value) => match seconds(&value) {
+            Some(ms) => ms,
+            None => return 0,
+        },
+        None if headers.contains_key("age") => return 0,
+        None => 0,
     };
     let sent = date("date").unwrap_or(now);
     let start = sent.min(now - age);
@@ -161,41 +182,34 @@ impl Http {
         }
         let client = self
             .client
-            .get_or_init(|| {
-                Client::builder()
-                    .redirect(reqwest::redirect::Policy::limited(20))
-                    .timeout(Duration::from_secs(15))
-                    .user_agent(format!("regpick/{}", crate::version()))
-                    .build()
-            })
+            .get_or_init(transport::client)
             .as_ref()
             .map_err(|_| fail("Cannot initialize HTTP client."))?;
         let initial = url::Url::parse(url).map_err(|_| fail("Invalid URL."))?;
-        let mut request = client.get(initial.clone());
+        let mut request = client.get(initial);
         let mut conditional = false;
         if let Some(entry) = &stored {
-            if let Some(etag) = &entry.etag {
+            if let Some(etag) = nonempty(&entry.etag) {
                 request = request.header("if-none-match", etag);
                 conditional = true;
             }
-            if let Some(modified) = &entry.modified {
+            if let Some(modified) = nonempty(&entry.modified) {
                 request = request.header("if-modified-since", modified);
                 conditional = true;
             }
         }
-        let response = request
-            .send()
+        let (response, redirected) = transport::send(request)
             .await
             .map_err(|e| fail(&e.without_url().to_string()))?;
-        let redirected = response.url() != &initial;
         let status = response.status().as_u16();
         let headers = response.headers();
-        let etag = header(headers, "etag").map(str::to_owned);
+        let etag = header(headers, "etag").map(Cow::into_owned);
         if status == 304 {
-            let mismatch = etag
-                .as_ref()
-                .zip(stored.as_ref().and_then(|e| e.etag.as_ref()))
-                .is_some_and(|(a, b)| a.trim_start_matches("W/") != b.trim_start_matches("W/"));
+            let mismatch = nonempty(&etag)
+                .zip(stored.as_ref().and_then(|e| nonempty(&e.etag)))
+                .is_some_and(|(a, b)| {
+                    a.strip_prefix("W/").unwrap_or(a) != b.strip_prefix("W/").unwrap_or(b)
+                });
             if !conditional || redirected || mismatch {
                 if let Some(cache) = &self.cache {
                     cache.forget_http(url)?;
@@ -205,25 +219,21 @@ impl Http {
         } else {
             stored = None;
         }
-        let policies: Vec<_> = headers
-            .get_all("cache-control")
-            .iter()
-            .filter_map(|v| v.to_str().ok())
-            .collect();
-        let policy = if policies.is_empty() {
-            stored
+        let policy = match header(headers, "cache-control") {
+            Some(text) => text.into_owned(),
+            None if headers.contains_key("cache-control") => "no-store".to_owned(),
+            None => stored
                 .as_ref()
                 .map(|e| e.policy.clone())
-                .unwrap_or_default()
-        } else {
-            policies.join(",")
+                .unwrap_or_default(),
         };
         let rules = directives(&policy);
-        let vary = headers.get_all("vary").iter().all(|v| {
-            v.to_str().is_ok_and(|s| {
-                s.trim().is_empty() || s.trim().eq_ignore_ascii_case("accept-encoding")
-            })
-        });
+        let vary = match header(headers, "vary") {
+            Some(value) => {
+                value.trim().is_empty() || value.trim().eq_ignore_ascii_case("accept-encoding")
+            }
+            None => !headers.contains_key("vary"),
+        };
         let reusable = !redirected && vary && !rules.contains_key("no-store");
         if let Some(cache) = &self.cache
             && (!reusable || matches!(status, 401 | 403 | 404 | 410))
@@ -232,7 +242,7 @@ impl Http {
         }
         let fresh_until = expires(headers, rules.get("max-age"));
         let modified = header(headers, "last-modified")
-            .map(str::to_owned)
+            .map(Cow::into_owned)
             .or_else(|| stored.as_ref()?.modified.clone());
         let etag = etag.or_else(|| stored.as_ref()?.etag.clone());
         let text = if let Some(previous) = stored {
