@@ -365,6 +365,49 @@ and lifecycle scripts disabled. It compares the installed package version
 with the checkout before executing any Regpick commands. A mismatch fails
 the job. It cannot undo a publication.
 
+### Check published buttons in Chromium
+
+The optional [browser test](../verification/browser-buttons.mjs) renders
+three public components with their own `cn` helpers. It uses a temporary
+React app, a small Tailwind utility set and a local registry for each pair.
+Install the tools in a separate directory and use a local Chromium executable.
+To test a reviewed package instead, substitute its tarball for `regpick@0.98.0`.
+
+```bash
+tools=$(mktemp -d)
+npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund --save-exact \
+  regpick@0.98.0 esbuild@0.28.2 playwright-core@1.66.1 typescript@6.0.3 \
+  react@19.3.1 react-dom@19.3.1 @types/react@19.3.4 @types/react-dom@19.3.0 \
+  @base-ui/react@1.9.0 @radix-ui/react-slot@1.2.4 radix-ui@1.4.3 \
+  class-variance-authority@0.7.1 clsx@2.1.1 @ngard/tiny-isequal@1.1.0 \
+  tailwindcss@4.3.5 tailwind-merge@3.7.1
+CHROMIUM_PATH=/usr/bin/chromium node verification/browser-buttons.mjs "$tools" \
+  --fetch --output "$tools/results.json"
+```
+
+`--fetch` reads just the button and utility module from each pinned GitHub
+commit. For an offline run, replace it with `--sources /path/to/checkouts`
+containing Git repositories named `shadcn-admin`, `next-shadcn-dashboard-starter`
+and `tweakcn` with the referenced blobs available. Both modes check SHA-256
+before compiling third-party code. Review the files and hashes together when
+changing a pin. The optional JSON output requires a new filename.
+
+| Button source | Original padding per side | Original height |
+| --- | ---: | ---: |
+| [shadcn-admin](https://github.com/satnaing/shadcn-admin/blob/62734d4c33633f6a81a507d5f64ce6e704d61ef9/src/components/ui/button.tsx) | 16 px | 36 px |
+| [next-shadcn-dashboard-starter](https://github.com/Kiranism/next-shadcn-dashboard-starter/blob/52ff8c144d8c169be7f9f1d242bd0caec0d05b2f/src/components/ui/button.tsx) | 10 px | 32 px |
+| [tweakcn](https://github.com/jnsahaj/tweakcn/blob/a3b47b37cba97dd637de517aab52c45ec0f83456/components/ui/button.tsx) | 16 px | 36 px |
+
+Check the original button, a local change to 20 px of padding, a reviewed
+44 px height update and a blocked padding update. At every step the test
+checks TypeScript, rendered dimensions, accessible names, focus, keyboard
+and pointer activation and disabled behavior. It also checks the proposed
+patch and the files on disk after each approval or rejection. The reviewed
+update should change only the button, the lockfile and one portable original.
+The host app and both registry updates are controlled examples. Run the
+full application's own tests before rollout and keep these trials out of
+[team measurements](../examples/pilot/README.md).
+
 ### Verify an npm candidate separately
 
 Before a candidate publication, record the exact stable version from
@@ -378,7 +421,7 @@ version and the **exact** candidate archive. Substitute your own values for
 these illustrative versions.
 
 ```bash
-npm run test:package -- --archive /path/to/regpick-0.98.0-rc.1.tgz --verify-next 0.97.0
+npm run test:package -- --archive /path/to/regpick-0.99.0-rc.1.tgz --verify-next 0.98.0
 ```
 
 This mode checks `next` and `latest` before the install. It installs
