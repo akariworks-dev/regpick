@@ -82,10 +82,12 @@ compiler and arbitrary plugin or package commands have separate costs.
   budget per side. Ambiguity can suppress a line number. Exceeding the work
   limit leaves the change for review.
 - **Publishing.** For F file operations and J bytes of journal and previous
-  lockfile, a quiet Linux batch with working change watches spends O(F + J)
-  on state guards. It hashes at both boundaries. Watch loss, file changes
-  and unsupported platforms require rechecking or stopping. Full hashing
-  before every mutation costs O(F × J) in the fallback. In addition, the
+  lockfile, a quiet batch spends O(F + J) on state guards with inotify
+  on Linux or kqueue on macOS. The writer compares path identities and
+  checks for inode events before each change. It hashes at both batch
+  boundaries. Watch loss, file changes and unsupported platforms require
+  rechecking or stopping. The fallback hashes both files before every
+  mutation at a total cost of O(F × J). In addition, the
   writer reads targets, stages changed bytes and retains backups on disk.
   Saving, validating and restoring a file each stream B bytes in O(B) time
   and O(1) auxiliary space with a 32 KiB buffer. Restoring a lockfile also

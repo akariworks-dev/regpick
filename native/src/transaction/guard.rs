@@ -1,17 +1,20 @@
 //! Pin the two state revisions across a file batch. Hash at both boundaries.
-//! Between them check identity and kernel change notifications on Linux.
-//! Missing watch support uses full hashes before every mutation.
+//! Between them check identity and kernel change notifications on Linux
+//! and macOS. Without watches, hash again before every mutation.
 use super::journal;
 use crate::error::Result;
 use crate::lock::ProjectLock;
 use regpick_policy::Digest;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod watch;
+
 pub struct Batch<'a> {
     lock: &'a ProjectLock,
     revision: Digest,
     expected: Option<Digest>,
-    #[cfg(target_os = "linux")]
-    watch: Option<linux::Watch>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    watch: Option<watch::Watch>,
 }
 
 impl<'a> Batch<'a> {
@@ -20,26 +23,26 @@ impl<'a> Batch<'a> {
         revision: Digest,
         expected: Option<Digest>,
     ) -> Result<Self> {
-        #[cfg(target_os = "linux")]
-        let watch = linux::Watch::start(&lock.root, expected.is_some()).ok();
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let watch = watch::Watch::start(&lock.root, expected.is_some()).ok();
         journal::guard(lock, revision, expected)?;
         Ok(Self {
             lock,
             revision,
             expected,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             watch,
         })
     }
 
     pub fn verify(&self) -> Result<()> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(watch) = &self.watch {
             self.lock.verify()?;
-            return match watch.inspect(&self.lock.root) {
-                linux::Observation::Unchanged => Ok(()),
-                linux::Observation::Closed => self.full_check(),
-                linux::Observation::Changed => {
+            return match watch.inspect() {
+                watch::Observation::Unchanged => Ok(()),
+                watch::Observation::Recheck => self.full_check(),
+                watch::Observation::Changed => {
                     // Invalidate on overflow, watch loss, a rewrite with
                     // identical bytes or a change through a hard link.
                     self.full_check()?;
@@ -54,105 +57,6 @@ impl<'a> Batch<'a> {
 
     pub fn full_check(&self) -> Result<()> {
         journal::guard(self.lock, self.revision, self.expected)
-    }
-}
-
-#[cfg(target_os = "linux")]
-mod linux {
-    use crate::paths::{JOURNAL, LOCKFILE};
-    use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
-    use std::mem::MaybeUninit;
-    use std::os::fd::OwnedFd;
-    use std::os::unix::fs::MetadataExt;
-    use std::path::Path;
-    use std::{fs, io};
-
-    #[derive(PartialEq, Eq)]
-    struct Identity {
-        device: u64,
-        inode: u64,
-        size: u64,
-        mtime: (i64, i64),
-        ctime: (i64, i64),
-    }
-
-    fn identify(path: &Path) -> io::Result<Option<Identity>> {
-        let m = match fs::symlink_metadata(path) {
-            Ok(m) if m.is_file() => m,
-            Ok(_) => return Err(io::Error::other("Not a regular state file")),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e),
-        };
-        Ok(Some(Identity {
-            device: m.dev(),
-            inode: m.ino(),
-            size: m.len(),
-            mtime: (m.mtime(), m.mtime_nsec()),
-            ctime: (m.ctime(), m.ctime_nsec()),
-        }))
-    }
-
-    pub enum Observation {
-        Unchanged,
-        Closed,
-        Changed,
-    }
-
-    pub struct Watch {
-        fd: OwnedFd,
-        journal: Option<Identity>,
-        lockfile: Option<Identity>,
-    }
-
-    impl Watch {
-        pub fn start(root: &Path, exists: bool) -> io::Result<Self> {
-            let fd = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
-            let flags = WatchFlags::ATTRIB
-                | WatchFlags::MODIFY
-                | WatchFlags::CLOSE_WRITE
-                | WatchFlags::DELETE_SELF
-                | WatchFlags::MOVE_SELF
-                | WatchFlags::DONT_FOLLOW;
-            let journal = identify(&root.join(JOURNAL))?;
-            let lockfile = identify(&root.join(LOCKFILE))?;
-            if journal.is_none() || lockfile.is_some() != exists {
-                return Err(io::Error::other("State revision unavailable"));
-            }
-            inotify::add_watch(&fd, root.join(JOURNAL), flags)?;
-            if exists {
-                inotify::add_watch(&fd, root.join(LOCKFILE), flags)?;
-            }
-            Ok(Self {
-                fd,
-                journal,
-                lockfile,
-            })
-        }
-
-        pub fn inspect(&self, root: &Path) -> Observation {
-            if identify(&root.join(JOURNAL)).ok().as_ref() != Some(&self.journal)
-                || identify(&root.join(LOCKFILE)).ok().as_ref() != Some(&self.lockfile)
-            {
-                return Observation::Changed;
-            }
-            let mut buffer = [MaybeUninit::uninit(); 512];
-            let mut reader = inotify::Reader::new(&self.fd, &mut buffer);
-            let mut result = Observation::Unchanged;
-            // A writable descriptor opened before the watch can close later,
-            // e.g. after another thread forks. CLOSE_WRITE alone says nothing
-            // about bytes written. Rehash both files in that case. Inspect
-            // every queued event and fail closed on a continuous stream.
-            for _ in 0..32 {
-                match reader.next() {
-                    Ok(event) if event.events() == inotify::ReadFlags::CLOSE_WRITE => {
-                        result = Observation::Closed;
-                    }
-                    Err(rustix::io::Errno::AGAIN) => return result,
-                    _ => return Observation::Changed,
-                }
-            }
-            Observation::Changed
-        }
     }
 }
 
@@ -182,6 +86,27 @@ mod tests {
         // Rewriting even the same bytes is a different event.
         fs::write(&marker, "marker").unwrap();
         if guard.watch.is_some() {
+            assert!(guard.verify().is_err());
+        }
+    }
+
+    #[test]
+    fn fallback_rehashes_both_files_even_if_their_length_is_unchanged() {
+        let project = tempfile::tempdir().unwrap();
+        let root = crate::paths::canonical(project.path()).unwrap();
+        let lock = ProjectLock::acquire(&root).unwrap();
+        let guard = Batch {
+            lock: &lock,
+            revision: digest("pending"),
+            expected: Some(digest("before")),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            watch: None,
+        };
+        for (file, edit) in [(JOURNAL, "changed"), (LOCKFILE, "edited")] {
+            fs::write(root.join(JOURNAL), "pending").unwrap();
+            fs::write(root.join(LOCKFILE), "before").unwrap();
+            guard.verify().unwrap();
+            fs::write(root.join(file), edit).unwrap();
             assert!(guard.verify().is_err());
         }
     }
