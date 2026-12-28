@@ -151,4 +151,27 @@ npx regpick update button --check
 
 Open `button.tsx` to confirm that `px-5` and `minHeight: 44` are both present. The last command should report no updates. Run `npx regpick status` to see why the button still shows as locally modified. Regpick compares your file with the latest registry original, which still has `px-3`. See [how merges work](/commands_stories/#merge-local-edits) for existing projects.
 
+### Combine both versions by hand
+
+Try one more update in the demo project. In `demo.json`, edit only the `button` item. Change `px-3` to `px-4` and `minHeight: 44` to `minHeight: 48`. Leave the `input` item alone.
+
+```bash frame=none wrap
+npx regpick update button --merge --diff
+```
+
+The comparison shows two changes. You want the new height and your own padding. In `src/components/ui/button.tsx`, set `minHeight` to `48` and keep `px-5`. Run the preview again. The conflict remains because the two versions still disagree on padding. Only the padding should differ now.
+
+```bash frame=none wrap
+npx regpick update button --merge
+```
+
+Select **Show diff**. If the file contains all the edits you want, choose **Keep local changes**. This preserves the entire file and records the new registry original. Choosing it before editing would have left the height at 44 and marked the update as handled. If you still need to review anything, choose **Abort**.
+
+```bash frame=none wrap
+npx regpick status
+npx regpick update button --check
+```
+
+The button should still be `modified` with no pending update. Check that the file contains `px-5` and `minHeight: 48`. [Test the button in the application](/how_to/#check-the-merged-button).
+
 [Install a TypeScript utility without React](/how_to/#install-a-utility-without-react)

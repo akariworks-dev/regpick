@@ -695,8 +695,14 @@ the first four ranges per side. Ambiguous positions stay unnumbered.
 If both sides change the padding, **Comparison only** shows your file
 against the incoming registry file. No merge is proposed for that path.
 In an interactive update, keep the local file, accept the entire incoming
-file, skip the component or cancel. To combine parts of both versions,
-edit the file yourself and preview again. A candidate remains read-only.
+file, skip the component or cancel. A candidate remains read-only.
+
+To [combine both versions by hand](src/content/docs/getting-started.mdx#combine-both-versions-by-hand),
+abort, edit the file and preview again. A conflict can remain even after
+you have incorporated all the changes you want. In a terminal, run
+`regpick update button --merge` and select **Show diff**. Choose
+**Keep local changes** only after checking the whole file. This records the
+new registry original while leaving the working file exactly as you edited it.
 
 Text previews hide the plan ID when file conflicts block the update.
 The v1 JSON result and SDK still return the same patches and can include

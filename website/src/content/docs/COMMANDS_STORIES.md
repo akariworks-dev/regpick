@@ -269,6 +269,8 @@ When both copies changed, choose what happens before Regpick writes any files or
 
 A new target you keep stays untracked. Use `add --overwrite` to track it later. Tracked edits still show as modified in `status`. Regpick asks again when the registry file changes.
 
+To [combine both versions by hand](/getting-started/#combine-both-versions-by-hand), abort the update and put the edits you want in your working file first. Preview again. Even a finished edit can still differ from the registry and appear as a conflict. Review the remaining differences with **Show diff** before choosing **Keep local changes**. That choice accepts your whole file as it stands. It will not copy any remaining changes from the registry.
+
 In scripts, select names or use `--all` or `--yes`. Use `--yes` to approve new packages or `--yes --no-install` to manage them yourself. Unresolved file conflicts block the update unless you explicitly pass `--overwrite`, which replaces local file changes. Missing components and unreachable registries stop the update before writes.
 
 ### Merge local edits

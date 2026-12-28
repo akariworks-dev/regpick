@@ -23,7 +23,7 @@ npm run dev
 
 - `npm run check` checks Astro components and TypeScript.
 - `npm run build` runs the type checker, generates the static site and Pagefind index, then verifies links and anchors.
-- `npm run test:demo` installs the documented npm version in temporary projects and replays the offline demo, merge, conflict and tracking walkthroughs. It compares both output snippets in `getting-started.mdx` with the installed CLI, checks the text and JSON patches agree and verifies the files after both rejected and approved writes. Run after the build. Supply a local shadcn 4.24.1 installation with `npm run test:demo -- /path/to/node_modules/shadcn` to install the sample through the reference CLI, as CI does.
+- `npm run test:demo` installs the documented npm version in temporary projects and replays the offline demo, merge, conflict and tracking walkthroughs. It compares both output snippets in `getting-started.mdx` with the installed CLI, checks the text and JSON patches agree and verifies the files after both rejected and approved writes. For the manual resolution, it exercises **Keep local changes** through the installed Project API and checks that the next height update still merges. Run after the build. Supply a local shadcn 4.24.1 installation with `npm run test:demo -- /path/to/node_modules/shadcn` to install the sample through the reference CLI, as CI does.
 - `npm run preview` serves the production build. Use it to test search, the package manager selector, copying commands and the demo on desktop and mobile.
 
 ## Observe a walkthrough

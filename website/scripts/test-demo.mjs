@@ -201,11 +201,84 @@ async function testArchive(root) {
   assert.equal(result.reason, "no_updates");
   console.log("Verified merge, conflict and repeat check with " + (candidate || version));
   await testCommandGuide(cli, cwd, report);
+  await testManualResolution({ root, cwd, button, run });
   if (candidate || version !== "0.78.0") await testManager(join(cwd, "manager"));
   await testSharedToken(cli, join(cwd, "shared"));
   await testLocalMerge({ root, cli });
   await testOwnership({ root, cli });
   await testTrack({ cli, root, dist, version: installed, shadcn: positionals[0] });
+}
+
+// Exercise the choice behind "Keep local changes" through the installed
+// Project API. The CI runner has no interactive terminal.
+async function testManualResolution({ root, cwd, button, run }) {
+  const registry = join(cwd, "demo.json");
+  const catalog = JSON.parse(await readFile(registry, "utf8"));
+  const file = catalog.items.find((item) => item.name === "button").files[0];
+  file.content = file.content.replace("px-3", "px-4").replace("minHeight: 44", "minHeight: 48");
+  await writeFile(registry, JSON.stringify(catalog));
+  const preview = async () => {
+    const before = await projectFiles(cwd);
+    const plan = JSON.parse(await run("update", "button", "--merge", "--diff", "--json"));
+    assert.deepEqual(await projectFiles(cwd), before);
+    return plan.components[0].files.details[0];
+  };
+  const pending = await preview();
+  assert.equal(pending.mergeIssue, "overlap");
+  assert.match(pending.diff, /\+ +style=\{\{ minHeight: 48 \}\}/);
+  const edited = (await readFile(button, "utf8")).replace("minHeight: 44", "minHeight: 48");
+  assert.match(edited, /px-5/);
+  await writeFile(button, edited);
+  const reviewed = await preview();
+  assert.equal(reviewed.mergeIssue, "overlap");
+  assert.match(reviewed.diff, /- +className="px-5 py-2"/);
+  assert.match(reviewed.diff, /\+ +className="px-4 py-2"/);
+  assert.doesNotMatch(reviewed.diff, /^[+-].*minHeight/m);
+  const before = await projectFiles(cwd);
+  const keepLocal = `
+    import assert from "node:assert/strict";
+    import { openProject } from "regpick";
+    import { openWriter } from "regpick/write";
+    const project = openProject({ offline: true });
+    const request = { kind: "update", components: ["button"], merge: true };
+    const draft = await project.plan(request, { diff: true });
+    assert.equal(draft.status, "needs_decision");
+    assert.equal(draft.questions.length, 1);
+    const [question] = draft.questions;
+    assert.equal(question.path, "src/components/ui/button.tsx");
+    assert.equal(question.diff, JSON.parse(process.argv[1]));
+    const plan = await project.resolve(draft, [{ id: question.id, choice: "local" }]);
+    assert.equal(plan.status, "ready");
+    assert.equal(plan.view.components[0].files.details[0].action, "preserve");
+    const writer = openWriter({ offline: true });
+    const receipt = await writer.apply(plan.ref, { project: true, packages: "deny" });
+    assert.equal(receipt.status, "applied");
+  `;
+  await exec(
+    process.execPath,
+    ["--input-type=module", "--eval", keepLocal, JSON.stringify(reviewed.diff)],
+    {
+      cwd,
+      env: { ...process.env, REGPICK_CACHE_DIR: join(root, "cache"), CI: "1" },
+      timeout: 30000,
+    },
+  );
+  const lock = await readFile(join(cwd, "regpick.lock.json"));
+  assert.deepEqual(await projectFiles(cwd), { ...before, "regpick.lock.json": lock });
+  assert.equal(
+    JSON.parse(lock).components.button.files[0].hash,
+    createHash("sha256").update(file.content).digest("hex"),
+  );
+  assert.equal(JSON.parse(await run("status", "--json")).components[0].files[0].status, "modified");
+  assert.equal(JSON.parse(await run("update", "button", "--check", "--json")).status, "up_to_date");
+  // A later merge needs the new registry original, distinct from the edited copy.
+  file.content = file.content.replace("minHeight: 48", "minHeight: 52");
+  await writeFile(registry, JSON.stringify(catalog));
+  const next = await preview();
+  assert.equal(next.action, "merge");
+  assert.match(next.diff, /px-5 py-2/);
+  assert.match(next.diff, /\+ +style=\{\{ minHeight: 52 \}\}/);
+  console.log("Verified manual resolution, the saved original and a subsequent merge.");
 }
 
 async function testCommandGuide(cli, cwd, report) {
