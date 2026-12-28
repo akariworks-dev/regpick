@@ -6,6 +6,8 @@ mod css;
 mod decision;
 mod edit;
 mod index;
+mod question;
+pub use question::{Answers, Question, Resolution};
 mod json;
 pub mod model;
 pub(crate) use json::Editor as JsonEditor;
@@ -21,7 +23,7 @@ use edit::Observation;
 pub use index::{Review, Scope};
 use model::Field;
 use regpick_policy::MemberAction;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::Path;
 
 enum Editor<'a> {
@@ -55,7 +57,8 @@ impl Editor<'_> {
 #[derive(Default)]
 pub struct Documents {
     pub changes: Vec<Value>,
-    pub conflicts: Vec<Value>,
+    pub questions: Vec<Question>,
+    pub decisions: Vec<Value>,
     pub skip: Option<String>,
     ownership: Vec<Management>,
 }
@@ -77,6 +80,9 @@ impl Documents {
         targets: &mut Vec<Target>,
     ) -> Result<Self> {
         let mut result = Self::default();
+        let mut applied = 0;
+        let drift =
+            || Error::validation("Shared document changed during review. Restart the update.");
         for (path, members) in index::groups(previous, next, scope)? {
             let css = path.ends_with(".css");
             let resource = if css { "stylesheet" } else { "json" };
@@ -115,6 +121,7 @@ impl Documents {
             } else {
                 Editor::Json(json::Editor::parse(path, text)?)
             };
+            let hash = digest(&bytes);
             let mut edited = false;
             for (key, member) in members {
                 let question = Decision {
@@ -125,19 +132,30 @@ impl Documents {
                 };
                 let mut decision = question.automatic();
                 if member.disagreement || decision.action == MemberAction::Conflict {
+                    let id = question.id(&hex::encode(hash));
                     match scope.review() {
                         Review::Strict => return Err(question.error()),
                         Review::Conflicts => {
-                            result.conflicts.push(question.conflict());
+                            result.questions.push(question.question(scope, id));
                             continue;
                         }
+                        Review::Resolved(answers) => {
+                            let choice = answers.get(&id).ok_or_else(drift)?;
+                            if member.disagreement {
+                                return Err(drift());
+                            }
+                            applied += 1;
+                            decision = question.resolve(*choice);
+                        }
                         Review::Interactive => match question.ask(scope)? {
-                            Answer::Choose(answer) => decision = answer,
+                            Answer::Choose(answer) => {
+                                result.decisions.push(json!({"id":id,"choice":answer}));
+                                decision = question.resolve(answer);
+                            }
                             Answer::Skip(key) => {
-                                return Ok(Self {
-                                    skip: Some(key),
-                                    ..Self::default()
-                                });
+                                result.decisions.push(json!({"id":question::skip_id(&id,&key),"choice":"skip-component"}));
+                                result.skip = Some(key);
+                                return Ok(result);
                             }
                         },
                     }
@@ -195,10 +213,15 @@ impl Documents {
                 path: path.to_owned(),
                 resolved: dest.resolved.clone(),
                 external: false,
-                before: Some(digest(&bytes)),
+                before: Some(hash),
                 resource,
                 mutation,
             });
+        }
+        if let Review::Resolved(answers) = scope.review()
+            && answers.len() != applied
+        {
+            return Err(drift());
         }
         Ok(result)
     }

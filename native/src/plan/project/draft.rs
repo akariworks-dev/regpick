@@ -4,6 +4,7 @@ use super::super::approval::{self, Canonical};
 use super::super::request::{Kind, Request};
 use super::super::session::Session;
 use super::contract::Operation;
+use crate::documents::Question;
 use crate::hash;
 use serde_json::{Value, json};
 
@@ -42,7 +43,8 @@ impl Draft {
         Self(evidence)
     }
 
-    pub fn id(&mut self, session: &Session) -> String {
+    pub fn id(&mut self, session: &Session, documents: &[&Question]) -> String {
+        self.0["members"] = Value::Array(documents.iter().map(|q| q.id.clone().into()).collect());
         self.0["answers"] = json!(session.decisions);
         hash::json(&Canonical(&self.0))
     }
@@ -52,9 +54,13 @@ impl Draft {
         operation: &Operation,
         session: &Session,
         questions: Vec<Value>,
+        documents: &[&Question],
     ) -> Value {
-        let mut draft = json!({"status":"needs_decision","draftId":self.id(session),
+        let mut draft = json!({"status":"needs_decision","draftId":self.id(session,documents),
             "replay":{"version":1,"request":operation,"answers":session.decisions}});
+        if !documents.is_empty() {
+            draft["documents"] = json!(documents);
+        }
         draft["questions"] = Value::Array(questions);
         draft
     }

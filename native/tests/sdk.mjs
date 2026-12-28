@@ -291,3 +291,95 @@ test("tracking a verified Git original binds the commit and omits the display di
   assert.deepEqual(ready.ref, (await reader.plan(op)).ref);
   assert.equal((await npmWriter({ cwd }).apply(ready.ref, deny)).status, "applied");
 });
+
+test("shared member questions bind owners, redact values and drop answers after a skip", async (t) => {
+  const { cwd, write } = project(t);
+  const registry = "lib.json";
+  const path = "theme.json";
+  write("regpick.config.json", { install: { jsonTargets: [path] } });
+  const fixture = (value) =>
+    write(
+      registry,
+      ["a", "b"].map((name) => ({
+        name,
+        files: [],
+        jsonProperties: [
+          { path, pointer: "/theme/size", value },
+          { path, pointer: "/theme/radius", value },
+        ],
+      })),
+    );
+  fixture(8);
+  write(path, { theme: {}, private: "sensitive unrelated text" });
+  const reader = sdk.openProject({ cwd });
+  const reference = npm.openProject({ cwd });
+  const writer = npmWriter({ cwd });
+  const initial = await reader.plan({ kind: "add", registry, components: ["a", "b"] });
+  assert.equal((await writer.apply(initial.ref, deny)).status, "applied");
+  write(path, { theme: { size: 11, radius: 14 }, private: "sensitive unrelated text" });
+  fixture(12);
+  const op = { kind: "update", reviewDocuments: true };
+  const draft = await reader.plan(op);
+  assert.deepEqual(draft, await reference.plan(op));
+  assert.equal(draft.status, "needs_decision");
+  assert.doesNotMatch(JSON.stringify(draft), /sensitive|unrelated/);
+  const conflicts = await reader.reviewConflicts(op);
+  assert.deepEqual(conflicts, await reference.reviewConflicts(op));
+  assert.deepEqual(conflicts.draft, draft);
+  const [first, second] = draft.documents;
+  const answers = [
+    { id: first.id, choice: "local" },
+    { id: second.owners[0].id, choice: "skip-component" },
+  ];
+  const skipped = await reference.resolve(draft, answers);
+  assert.deepEqual(await reader.resolve(draft, answers), skipped);
+  assert.equal(skipped.documents.length, 2);
+  assert.equal(skipped.documents[0].allowRegistry, false);
+  const reject = {
+    ...skipped,
+    documents: skipped.documents.map((q) => ({ ...q, allowRegistry: true })),
+  };
+  const decision = [{ id: skipped.documents[0].id, choice: "registry" }];
+  assert.deepEqual(
+    await reader.resolve(reject, decision),
+    await reference.resolve(reject, decision),
+  );
+  assert.equal((await reader.resolve(reject, decision)).error.code, "ValidationError");
+  const keep = (q) => [{ ids: q.documents.map((d) => d.id), choice: "local" }];
+  // Remaining owners require different values. Neither local nor registry
+  // is admissible until the incompatible ownership is resolved.
+  const refused = await reader.resolve(skipped, keep(skipped));
+  assert.deepEqual(refused, await reference.resolve(skipped, keep(skipped)));
+  assert.equal(refused.error.code, "ValidationError");
+  const accepted = await reader.resolve(draft, keep(draft));
+  assert.deepEqual(accepted, await reference.resolve(draft, keep(draft)));
+  assert.equal(accepted.status, "ready");
+  assert.equal((await writer.apply(accepted.ref, deny)).status, "applied");
+});
+
+test("keeping all edited files on removal does not add a package manifest observation", async (t) => {
+  const { cwd, write } = project(t);
+  const registry = "lib.json";
+  const path = "theme.json";
+  write("regpick.config.json", { install: { jsonTargets: [path] } });
+  write(path, "{}");
+  write("package.json", { dependencies: { "package-a": "^1" } });
+  write(registry, [
+    {
+      name: "a",
+      dependencies: ["package-a@^1"],
+      files: [{ target: "a.ts", content: "incoming" }],
+      jsonProperties: [{ path, pointer: "/size", value: 2 }],
+    },
+  ]);
+  const reader = sdk.openProject({ cwd });
+  const writer = npmWriter({ cwd });
+  const add = await reader.plan({ kind: "add", registry, components: ["a"] });
+  assert.equal((await writer.apply(add.ref, deny)).status, "applied");
+  write("a.ts", "local");
+  write(path, { size: 3 });
+  const remove = { kind: "remove", components: ["a"] };
+  const ready = await reader.plan(remove);
+  assert.deepEqual(ready, await npm.openProject({ cwd }).plan(remove));
+  assert.equal((await writer.apply(ready.ref, deny)).status, "applied");
+});

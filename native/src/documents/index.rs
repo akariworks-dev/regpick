@@ -9,7 +9,8 @@ use indexmap::{IndexMap, IndexSet};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Review {
+pub enum Review<'a> {
+    Resolved(&'a super::Answers),
     Strict,
     Conflicts,
     Interactive,
@@ -22,12 +23,12 @@ pub enum Scope<'a> {
     Install {
         changed: &'a IndexSet<String>,
         access: &'a Install,
-        review: Review,
+        review: Review<'a>,
     },
 }
 
-impl Scope<'_> {
-    pub fn review(self) -> Review {
+impl<'a> Scope<'a> {
+    pub fn review(self) -> Review<'a> {
         if let Scope::Install { review, .. } = self {
             review
         } else {
@@ -45,7 +46,7 @@ impl Scope<'_> {
 
 pub struct Claim<'a> {
     pub owner: &'a str,
-    source: Option<&'a str>,
+    pub(super) source: Option<&'a str>,
     pub value: Scalar<'a>,
     pub managed: bool,
     pub record: usize,
@@ -83,7 +84,7 @@ impl Member<'_> {
         keys.sort_unstable_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
         keys
     }
-    fn check(&mut self, path: &str, field: Field<'_>, review: Review) -> Result<()> {
+    fn check(&mut self, path: &str, field: Field<'_>, review: Review<'_>) -> Result<()> {
         let mut prior = HashSet::new();
         let mut proposed = HashSet::new();
         for (old, claims) in [(true, &self.previous), (false, &self.proposed)] {

@@ -587,7 +587,7 @@ impl Session {
 
     /// Keep the smallest dependency-closed set containing every remaining
     /// feasible root. State validation checks providers outside this proposal.
-    pub fn prune(&mut self, kind: Kind, skipped: &HashSet<String>) -> Result<()> {
+    pub(super) fn remove_skipped(&mut self, skipped: &HashSet<String>) -> Result<Vec<String>> {
         let keep = super::scope::select(&self.changes, |key| skipped.contains(key))?;
         let mut flags = keep.into_iter();
         let mut removed = Vec::new();
@@ -598,6 +598,11 @@ impl Session {
             }
             include
         });
+        Ok(removed)
+    }
+
+    pub fn prune(&mut self, kind: Kind, skipped: &HashSet<String>) -> Result<()> {
+        let removed = self.remove_skipped(skipped)?;
         if !removed.is_empty() {
             let label = if kind == Kind::Update {
                 "updates"

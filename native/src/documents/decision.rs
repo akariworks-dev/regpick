@@ -1,3 +1,4 @@
+use super::Resolution;
 use super::edit::Observation;
 use super::index::{Member, Scope};
 use super::model::{Field, Scalar};
@@ -5,7 +6,7 @@ use crate::cli::field;
 use crate::error::{Error, Result};
 use crate::output;
 use crate::prompt;
-use regpick_policy::{MemberAction, MemberDecision, MemberFacts, decide_member, resolve_member};
+use regpick_policy::{MemberAction, MemberDecision, MemberFacts, decide_member};
 use serde_json::{Value, json};
 
 impl Scalar<'_> {
@@ -29,7 +30,7 @@ pub struct Decision<'a, 'b> {
 }
 
 pub enum Answer {
-    Choose(MemberDecision),
+    Choose(Resolution),
     Skip(String),
 }
 
@@ -165,10 +166,7 @@ impl Decision<'_, '_> {
             field(&self.key.key()),
             field(&owners.join(", "))
         );
-        let structured = matches!(
-            self.local.value,
-            Some(Scalar::Json(Value::Array(_) | Value::Object(_)))
-        );
+        let structured = self.structured();
         let mut choices = vec![];
         if self.member.disagreement {
             output::line!(
@@ -219,12 +217,8 @@ impl Decision<'_, '_> {
         match prompt::select("Resolve shared document conflict", &choices)? {
             Choice::Abort => Err(prompt::cancelled("Shared document changes cancelled.")),
             Choice::Skip(owner) => Ok(Answer::Skip(owner.to_owned())),
-            choice => Ok(Answer::Choose(resolve_member(
-                choice == Choice::Registry,
-                self.local.raw.is_some(),
-                structured,
-                self.local.missing_parent,
-            ))),
+            Choice::Registry => Ok(Answer::Choose(Resolution::Registry)),
+            Choice::Local => Ok(Answer::Choose(Resolution::Local)),
         }
     }
 }

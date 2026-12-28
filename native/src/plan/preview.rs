@@ -143,12 +143,12 @@ pub fn conflicts(request: &Request<'_>, plan: &Prepared) -> Value {
     let file_count = conflicts.len();
     let css = plan
         .documents
-        .conflicts
+        .questions
         .iter()
-        .filter(|row| row["kind"] == "css-variable")
+        .filter(|row| row.conflict["kind"] == "css-variable")
         .count();
-    let json_count = plan.documents.conflicts.len() - css;
-    conflicts.extend(plan.documents.conflicts.iter().cloned());
+    let json_count = plan.documents.questions.len() - css;
+    conflicts.extend(plan.documents.questions.iter().map(|q| q.conflict.clone()));
     let mut owners: HashMap<&str, HashSet<&str>> = HashMap::new();
     if !plan.resolution.conflicts.is_empty() {
         for (key, record) in &plan.next.components {

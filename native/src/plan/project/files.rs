@@ -32,6 +32,10 @@ impl Files {
 
     pub fn empty(&self) -> bool {
         self.pending.is_empty()
+            || self
+                .active
+                .as_ref()
+                .is_some_and(|active| self.pending.values().all(|&(i, _)| !active.contains(i)))
     }
 
     fn available(&self, id: &str) -> bool {

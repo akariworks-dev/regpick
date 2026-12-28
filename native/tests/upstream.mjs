@@ -52,6 +52,7 @@ try {
     "bin",
     "dist",
     "examples",
+    "website/src/data",
     "scripts",
     "verification",
   ]) {
@@ -80,9 +81,14 @@ try {
     [
       join(root, "node_modules/vitest/vitest.mjs"),
       "run",
-      ...(process.argv.slice(2).some((option) => option.startsWith("src/__tests__/e2e/"))
+      ...(process.argv.slice(2).some((option) => option.startsWith("src/"))
         ? []
-        : ["src/__tests__/e2e"]),
+        : [
+            "src/__tests__/e2e",
+            "src/__tests__/examples.test.ts",
+            "src/__tests__/bootstrap.test.ts",
+            "src/__tests__/updateConflicts.test.ts",
+          ]),
       "--maxWorkers=2",
       "--testTimeout=40000",
       ...process.argv.slice(2),

@@ -3,6 +3,16 @@
 mod contract;
 mod draft;
 mod files;
+mod members;
+use members::Members;
+
+fn inactive() -> Error {
+    Error::validation("Unknown, duplicate or inactive conflict answer.")
+}
+
+fn stale() -> Value {
+    json!({"status":"stale"})
+}
 
 use super::installation::Prepared;
 use super::preview;
@@ -34,8 +44,9 @@ pub(crate) fn conflicts(root: PathBuf, offline: bool, op: Operation) -> Result<V
     request.mode = Mode::Conflicts;
     let session = Session::load(&request)?;
     let remaining = files::remaining(&request, &session)?;
-    let draft = (!remaining.is_empty())
-        .then(|| Draft::capture(&op, &request, &session).response(&op, &session, remaining));
+    let documents = op.review_documents() && remaining.is_empty();
+    let draft = (!remaining.is_empty() || (documents && Prepared::has_documents(&session)))
+        .then(|| Draft::capture(&op, &request, &session));
     let plan = Prepared::build(session, &request)?;
     let mut report = preview::conflicts(&request, &plan);
     let object = report.as_object_mut().expect("conflict report");
@@ -44,7 +55,14 @@ pub(crate) fn conflicts(root: PathBuf, offline: bool, op: Operation) -> Result<V
     }
     report["version"] = 1.into();
     if let Some(draft) = draft {
-        report["draft"] = draft;
+        let members = if documents {
+            plan.documents.questions.iter().collect::<Vec<_>>()
+        } else {
+            vec![]
+        };
+        if !remaining.is_empty() || !members.is_empty() {
+            report["draft"] = draft.response(&op, &plan.session, remaining, &members);
+        }
     }
     Ok(report)
 }
@@ -94,22 +112,31 @@ pub(crate) fn read(root: PathBuf, offline: bool, input: Plan) -> Result<Value> {
     let request = installation(&args, op)?;
     let mut session = Session::load(&request)?;
     let mut files = Files::new(&session, request.kind)?;
-    let mut draft =
-        (!files.empty() || input.resume.is_some()).then(|| Draft::capture(op, &request, &session));
-    for answer in &input.answers {
-        if !files.restore(&mut session, request.kind, answer)? {
-            return Ok(json!({"status":"stale"}));
+    let documents = op.review_documents();
+    let mut resume = input.resume;
+    let mut draft = (!files.empty() || (documents && Prepared::has_documents(&session)))
+        .then(|| Draft::capture(op, &request, &session));
+    // Restore only the file prefix here. Document questions are computed
+    // from the surviving owners once the last file has been resolved.
+    let mut prior = input.answers.as_slice();
+    while let Some((decision, tail)) = prior.split_first() {
+        if !files.restore(&mut session, request.kind, decision)? {
+            break;
         }
+        prior = tail;
     }
-    if let Some(resume) = input.resume {
-        if draft.as_mut().expect("replayed draft").id(&session) != resume.draft_id {
-            return Ok(json!({"status":"stale"}));
+    if !files.empty() {
+        if !prior.is_empty() {
+            return Ok(stale());
         }
-        for selection in &resume.answers {
-            if !files.answer(&mut session, request.kind, selection)? {
-                return Err(Error::validation(
-                    "Unknown, duplicate or inactive conflict answer.",
-                ));
+        if let Some(input) = resume.take() {
+            if draft.as_mut().expect("file draft").id(&session, &[]) != input.draft_id {
+                return Ok(stale());
+            }
+            for selection in &input.answers {
+                if !files.answer(&mut session, request.kind, selection)? {
+                    return Err(inactive());
+                }
             }
         }
     }
@@ -117,11 +144,37 @@ pub(crate) fn read(root: PathBuf, offline: bool, input: Plan) -> Result<Value> {
     let remaining = files::remaining(&request, &session)?;
     if !remaining.is_empty() {
         return Ok(draft
-            .expect("file questions")
-            .response(op, &session, remaining));
+            .expect("file draft")
+            .response(op, &session, remaining, &[]));
+    }
+    let mut members = Members::default();
+    if documents {
+        if !members.restore(&args.root, &mut session, prior)? {
+            return Ok(stale());
+        }
+        if let Some(input) = resume {
+            let Some(draft) = draft.as_mut() else {
+                return Ok(stale());
+            };
+            if draft.id(&session, &members.remaining()) != input.draft_id {
+                return Ok(stale());
+            }
+            for selection in &input.answers {
+                members.answer(&mut session, selection)?;
+            }
+            members.load(&args.root, &session)?;
+        }
+        let pending = members.remaining();
+        if !pending.is_empty() {
+            return Ok(draft
+                .expect("document draft")
+                .response(op, &session, vec![], &pending));
+        }
+    } else if !prior.is_empty() || resume.is_some() {
+        return Ok(stale());
     }
     drop(draft);
-    let plan = Prepared::reviewed(session, &request)?;
+    let plan = Prepared::reviewed(session, &request, &members.answers)?;
     let view = preview::preview(&request, &plan)?;
     let Some(id) = plan.id else {
         return Ok(json!({"status":"unchanged","view":view}));

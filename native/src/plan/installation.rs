@@ -3,7 +3,7 @@
 use super::request::{Kind, Mode, Request};
 use super::session::Session;
 use crate::bases::{self, Storage};
-use crate::documents::{Documents, Review, Scope};
+use crate::documents::{Answers, Documents, Question, Review, Scope};
 use crate::error::{Error, Result};
 use crate::graph::Installed;
 use crate::imports;
@@ -117,16 +117,24 @@ pub struct Prepared {
 
 impl Prepared {
     pub fn build(session: Session, request: &Request<'_>) -> Result<Self> {
-        Self::prepare(session, request, false)
+        Self::prepare(session, request, None)
     }
 
-    pub(super) fn reviewed(session: Session, request: &Request<'_>) -> Result<Self> {
-        Self::prepare(session, request, true)
+    pub(super) fn reviewed(
+        session: Session,
+        request: &Request<'_>,
+        answers: &Answers,
+    ) -> Result<Self> {
+        Self::prepare(session, request, Some(answers))
     }
 
-    fn prepare(mut session: Session, request: &Request<'_>, reviewed: bool) -> Result<Self> {
+    fn prepare(
+        mut session: Session,
+        request: &Request<'_>,
+        answers: Option<&Answers>,
+    ) -> Result<Self> {
         loop {
-            let mut plan = Self::propose(session, request, reviewed)?;
+            let mut plan = Self::propose(session, request, answers)?;
             let Some(owner) = plan.documents.skip else {
                 plan.session.plugins.finish();
                 return Ok(plan);
@@ -142,13 +150,10 @@ impl Prepared {
         }
     }
 
-    fn propose(session: Session, request: &Request<'_>, reviewed: bool) -> Result<Self> {
-        let args = request.args;
-        let root = &args.root;
+    fn next(session: &Session) -> (State, IndexSet<String>) {
         let mut next = session.previous.state.clone();
         let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
         let mut changed = IndexSet::new();
-        let mut targets = vec![];
         for change in &session.changes {
             if change.changed {
                 let mut record = change.record.clone();
@@ -156,8 +161,67 @@ impl Prepared {
                 changed.insert(change.key.clone());
                 next.components.insert(change.key.clone(), record);
             }
-            targets.extend(change.files.iter().map(|f| f.target(change.changed)));
         }
+        (next, changed)
+    }
+
+    fn layout(root: &Path, session: &Session, next: &State) -> Result<(Layout, Layout)> {
+        let access = Access::Install {
+            allow_outside: session.config.install.allow_outside_project,
+        };
+        let previous = Layout::read(root, &session.previous.state, access)?;
+        let layout = Layout::read(root, next, access)?;
+        layout.check_transfer(&previous)?;
+        layout.check_next(next)?;
+        Ok((previous, layout))
+    }
+
+    pub(super) fn has_documents(session: &Session) -> bool {
+        session.changes.iter().any(|change| {
+            change.changed
+                && (change.record.has_members()
+                    || session
+                        .previous
+                        .state
+                        .components
+                        .get(&change.key)
+                        .is_some_and(|r| r.has_members()))
+        })
+    }
+
+    /// Inspect only shared members. Package resolution and import checks
+    /// must wait until the user has selected the final set of owners.
+    pub(super) fn questions(root: &Path, session: &Session) -> Result<Vec<Question>> {
+        if !Self::has_documents(session) {
+            return Ok(vec![]);
+        }
+        let (next, changed) = Self::next(session);
+        let (_, layout) = Self::layout(root, session, &next)?;
+        let scope = Scope::Install {
+            changed: &changed,
+            access: &session.config.install,
+            review: Review::Conflicts,
+        };
+        Ok(Documents::plan(
+            root,
+            &session.previous.state,
+            &next,
+            scope,
+            &layout,
+            &mut vec![],
+        )?
+        .questions)
+    }
+
+    fn propose(session: Session, request: &Request<'_>, answers: Option<&Answers>) -> Result<Self> {
+        let args = request.args;
+        let root = &args.root;
+        let (next, changed) = Self::next(&session);
+        let targets = session
+            .changes
+            .iter()
+            .flat_map(|change| change.files.iter().map(|f| f.target(change.changed)))
+            .collect();
         let mut prepared = Self {
             session,
             next,
@@ -181,14 +245,11 @@ impl Prepared {
             return Ok(prepared);
         }
 
-        let access = Access::Install {
-            allow_outside: session.config.install.allow_outside_project,
-        };
-        let previous = Layout::read(root, &session.previous.state, access)?;
-        let layout = Layout::read(root, &prepared.next, access)?;
-        layout.check_transfer(&previous)?;
-        layout.check_next(&prepared.next)?;
+        let (previous, layout) = Self::layout(root, session, &prepared.next)?;
         let review = match request.mode {
+            _ if answers.is_some_and(|a| !a.is_empty()) => {
+                Review::Resolved(answers.expect("member choices"))
+            }
             Mode::Conflicts => Review::Conflicts,
             Mode::Apply
                 if request.interactive
@@ -212,6 +273,7 @@ impl Prepared {
             &layout,
             &mut prepared.targets,
         )?;
+        session.decisions.append(&mut prepared.documents.decisions);
         if prepared.documents.skip.is_some() {
             return Ok(prepared);
         }
@@ -309,7 +371,7 @@ impl Prepared {
         }
         if request.kind != Kind::Track
             && session.candidate.is_none()
-            && (request.kind == Kind::Update || request.mode == Mode::Apply || reviewed)
+            && (request.kind == Kind::Update || request.mode == Mode::Apply || answers.is_some())
         {
             prepared.execution = packages::prepare(
                 args,
@@ -319,7 +381,7 @@ impl Prepared {
                 &session.config.install.package_manager,
                 &mut session.plugins,
             )?;
-            if request.kind == Kind::Update || reviewed {
+            if request.kind == Kind::Update || answers.is_some() {
                 prepared.id = Some(super::approval::id(&prepared, request));
             }
         }

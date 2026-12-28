@@ -623,7 +623,8 @@ it("opens the private cache once per inspection across files and components", as
     files: Array.from({ length: 8 }, (_, i) => ({ path: name + i + ".ts", content: name + i })),
   }));
   await manifest(...items);
-  const run = workspace.command;
+  // This spy observes calls inside the Node adapter, in this process.
+  const run = (...args: string[]) => runCommand(createMockPrompt(), ...args);
   await run("add", "registry.json", "--all", "--yes", "--save-base");
   const open = vi.spyOn(cacheStore, "createProjectCache");
   await run("status");

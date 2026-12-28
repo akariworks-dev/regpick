@@ -243,7 +243,11 @@ impl RemovalPlan {
             .iter()
             .filter(|(k, _)| !selected.contains(*k))
             .map(|(_, r)| r);
-        if !targets.is_empty()
+        // Shared document checks do not authorize a file deletion.
+        // Observe the manifest only if a deletion could remove it.
+        if targets
+            .iter()
+            .any(|t| matches!(t.mutation, Mutation::Delete { .. }))
             && state.components.values().any(|r| {
                 r.dependencies
                     .iter()
@@ -253,10 +257,10 @@ impl RemovalPlan {
         {
             let file = root.join("package.json");
             inputs.exists(&file)?;
-            if targets
-                .iter()
-                .any(|t| t.resolved == inputs.locations[&file].resolved)
-            {
+            if targets.iter().any(|t| {
+                matches!(t.mutation, Mutation::Delete { .. })
+                    && t.resolved == inputs.locations[&file].resolved
+            }) {
                 crate::packages::project(
                     root,
                     &mut inputs,
