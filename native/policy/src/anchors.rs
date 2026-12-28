@@ -1,7 +1,7 @@
 //! Translate two candidate alignments into a single edit script.
-//! The search for extremal alignments is outside the proof. Even for
-//! arbitrary alignments, a returned script must reconstruct the exact
-//! other sequence under the same semantics used by the two-way composer.
+//! The mixed-edit search is outside the proof. Even for arbitrary
+//! alignments, the script must reconstruct the other sequence and flag
+//! exactly those gaps that contain a disagreement between the paths.
 // Cargo erases the proof helpers exported alongside Edit.
 use crate::edits::*;
 use vstd::prelude::*;
@@ -94,6 +94,36 @@ pub open spec fn alignment(
     forall |k: int| 0 <= k < path.len() ==> #[trigger] matching_pair(base, other, path, k)
 }
 
+// Each emitted edit is the open interval between two consecutive
+// agreed matches (or the file boundaries). The half-open rank interval
+// [lo, hi) contains all and only the skipped, ambiguous matches.
+pub open spec fn gap(
+    base: Seq<u32>, other: Seq<u32>,
+    left: Seq<(usize, usize)>, right: Seq<(usize, usize)>,
+    edit: Edit, lo: int, hi: int,
+) -> bool {
+    let a = if lo == 0 { 0int } else { left[lo - 1].0 + 1 };
+    let b = if lo == 0 { 0int } else { left[lo - 1].1 + 1 };
+    let x = if hi == left.len() { base.len() as int } else { left[hi].0 as int };
+    let y = if hi == left.len() { other.len() as int } else { left[hi].1 as int };
+    &&& 0 <= lo <= hi <= left.len() == right.len()
+    &&& lo == 0 || left[lo - 1] == right[lo - 1]
+    &&& hi == left.len() || left[hi] == right[hi]
+    &&& forall |k: int| lo <= k < hi ==> left[k] != right[k]
+    &&& 0 <= a <= x <= base.len() && 0 <= b <= y <= other.len()
+    &&& a != x || b != y
+    &&& edit.range.start == a && edit.range.end == x
+    &&& edit.replacement@ == other.subrange(b, y)
+    &&& edit.range.uncertain == (lo < hi)
+}
+
+pub open spec fn classified(
+    base: Seq<u32>, other: Seq<u32>,
+    left: Seq<(usize, usize)>, right: Seq<(usize, usize)>, edit: Edit,
+) -> bool {
+    exists |lo: int, hi: int| #[trigger] gap(base, other, left, right, edit, lo, hi)
+}
+
 fn valid(base: &[u32], other: &[u32], path: &[(usize, usize)], k: usize) -> (ok: bool)
     requires k < path.len(),
     ensures ok == matching_pair(base@, other@, path@, k as int),
@@ -112,7 +142,11 @@ pub fn anchored_edits<'a>(
         result.is_some() == (early.len() == late.len()
             && alignment(base@, other@, early@) && alignment(base@, other@, late@)),
         match result {
-            Some(edits) => composition(base@, edits@, Seq::empty(), None) == Some(other@),
+            Some(edits) => {
+                &&& composition(base@, edits@, Seq::empty(), None) == Some(other@)
+                &&& forall |h: int| 0 <= h < edits.len() ==>
+                    classified(base@, other@, early@, late@, #[trigger] edits@[h])
+            },
             None => true,
         },
 {
@@ -124,6 +158,7 @@ pub fn anchored_edits<'a>(
     let mut next = 0usize;
     let mut uncertain = false;
     let mut rank = 0usize;
+    let ghost mut lo = 0int;
     let ghost mut previous: Option<Edit<'a>> = None;
     let ghost mut written = 0int;
     proof {
@@ -132,7 +167,15 @@ pub fn anchored_edits<'a>(
     }
     loop
         invariant
-            rank <= early.len() == late.len(),
+            0 <= lo <= rank <= early.len() == late.len(),
+            if lo == 0 { start == 0 && next == 0 } else {
+                &&& early@[lo-1] == late@[lo-1]
+                &&& start == early@[lo-1].0 + 1 && next == early@[lo-1].1 + 1
+            },
+            uncertain == (lo < rank),
+            forall |k: int| lo <= k < rank ==> early@[k] != late@[k],
+            forall |h: int| 0 <= h < out.len() ==>
+                classified(base@, other@, early@, late@, #[trigger] out@[h]),
             forall |k: int| 0 <= k < rank ==> #[trigger] matching_pair(base@, other@, early@, k),
             forall |k: int| 0 <= k < rank ==> #[trigger] matching_pair(base@, other@, late@, k),
             if rank == 0 { start == 0 && next == 0 }
@@ -175,6 +218,8 @@ pub fn anchored_edits<'a>(
                     =~= other@.take(j as int));
                 previous = Some(edit);
                 written = j as int;
+                assert(gap(base@, other@, early@, late@, edit, lo, rank as int));
+                assert(classified(base@, other@, early@, late@, edit));
             }
             out.push(edit);
         }
@@ -196,6 +241,7 @@ pub fn anchored_edits<'a>(
         next = j + 1;
         uncertain = false;
         rank += 1;
+        proof { lo = rank as int; }
     }
 }
 
