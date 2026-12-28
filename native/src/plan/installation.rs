@@ -377,6 +377,10 @@ impl Prepared {
         Ok(saved.len())
     }
 
+    pub fn required_bases(&self) -> Result<bases::Required<'_>> {
+        bases::Required::from_records(self.session.changes.iter().map(|change| &change.record))
+    }
+
     pub fn apply(&self, request: &Request<'_>, lock: &ProjectLock, install: bool) -> Result<()> {
         self.check(request)?;
         let root = &lock.root;
@@ -400,11 +404,17 @@ impl Prepared {
                 "Project lockfile changed while planning. Retry the command.",
             ));
         }
-        self.originals.save(root, request.save_base)?;
-        if self.session.reason(request).is_some() {
-            return Ok(());
+        let required = self.required_bases()?;
+        if request.save_base || !self.originals.portable.is_empty() {
+            for target in &self.targets {
+                target.verify(root, false)?;
+            }
+            self.originals.save(root, request.save_base)?;
+            self.session.inputs.verify(root)?;
         }
-        self.session.inputs.verify(root)?;
+        if self.session.reason(request).is_some() {
+            return required.verify(root);
+        }
         let operation = match request.kind {
             Kind::Update => Operation::Update,
             Kind::Add => Operation::Add,
@@ -415,6 +425,7 @@ impl Prepared {
             previous: self.session.previous.hash,
             next: &self.next,
             targets: &self.targets,
+            bases: required,
             packages: if install {
                 &self.execution.commands
             } else {

@@ -85,6 +85,19 @@ pub fn publish(
     permissions: Option<u32>,
     verify: impl Fn() -> Result<()>,
 ) -> Result<()> {
+    publish_checked(path, bytes, expected, permissions, verify, || Ok(()))
+}
+
+/// Run an expensive snapshot check once, after staging and syncing the
+/// proposed bytes. The session guard still runs on both sides of staging.
+pub fn publish_checked(
+    path: &Path,
+    bytes: &[u8],
+    expected: Option<Digest>,
+    permissions: Option<u32>,
+    verify: impl Fn() -> Result<()>,
+    check: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| Error::file("Expected file path."))?;
@@ -123,6 +136,9 @@ pub fn publish(
     #[cfg(not(unix))]
     let _ = permissions;
     temp.as_file().sync_all()?;
+    #[cfg(all(test, unix))]
+    failures::staged(path);
+    check()?;
     verify()?;
     if parent.canonicalize()? != parent
         || same_file::Handle::from_path(temp.path())?

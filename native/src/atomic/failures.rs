@@ -2,7 +2,7 @@
 //! site only exist in the Unix test binary. No timers or racing file watches.
 use crate::paths::{JOURNAL, LOCKFILE, WRITER};
 use serde_json::{Value, json};
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -10,6 +10,17 @@ use std::process::Command;
 
 thread_local! {
     static STOP: OnceCell<String> = const { OnceCell::new() };
+    static EDIT: Cell<Option<Edit>> = const { Cell::new(None) };
+}
+
+type Edit = fn(&Path);
+
+pub(super) fn staged(path: &Path) {
+    if path.ends_with(LOCKFILE)
+        && let Some(edit) = EDIT.take()
+    {
+        edit(path.parent().unwrap());
+    }
 }
 
 pub(super) fn published(path: &Path) {
@@ -158,4 +169,79 @@ fn recovery_cli() {
             );
         }
     }
+}
+
+fn run_with_edit(root: &Path, operation: &str, edit: Edit) -> crate::error::Error {
+    let mut args = operation
+        .split_whitespace()
+        .map(String::from)
+        .collect::<Vec<_>>();
+    args.extend([
+        "--cwd".into(),
+        root.to_str().unwrap().into(),
+        "--yes".into(),
+    ]);
+    EDIT.set(Some(edit));
+    let err = crate::run(&args)
+        .err()
+        .expect("drift must prevent publication");
+    assert!(EDIT.take().is_none(), "missed publication: {err}");
+    assert!(!root.join(WRITER).exists());
+    err
+}
+
+#[test]
+fn portable_originals_are_rechecked_when_the_lockfile_is_staged() {
+    fn original(root: &Path) -> PathBuf {
+        root.join(crate::paths::BASES)
+            .join(crate::hash::hash("registry"))
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (root, previous) = fixture(&dir.path().canonicalize().unwrap(), false);
+    let add = "add registry.json pair --overwrite --portable";
+    let err = run_with_edit(&root, add, |p| fs::remove_file(original(p)).unwrap());
+    assert!(
+        err.message.contains("Missing portable base for replace.ts"),
+        "{err}"
+    );
+    assert_eq!(fs::read_to_string(root.join(LOCKFILE)).unwrap(), previous);
+    assert!(root.join(JOURNAL).is_file());
+    drop(crate::transaction::begin(&root, false).unwrap());
+    assert_eq!(
+        fs::read_to_string(root.join("replace.ts")).unwrap(),
+        "human"
+    );
+    assert!(!root.join("create.ts").exists());
+
+    fs::write(root.join("replace.ts"), "registry").unwrap();
+    fs::write(root.join("create.ts"), "new").unwrap();
+    let track = "track registry.json pair --portable";
+    let err = run_with_edit(&root, track, |p| fs::write(original(p), "changed").unwrap());
+    assert!(err.message.contains("Cannot verify portable base"), "{err}");
+    assert_eq!(fs::read_to_string(root.join(LOCKFILE)).unwrap(), previous);
+    assert!(!root.join(JOURNAL).exists());
+}
+
+#[test]
+fn never_claim_or_rollback_a_late_editor_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, previous) = fixture(&dir.path().canonicalize().unwrap(), false);
+    let err = run_with_edit(&root, "add registry.json pair --overwrite", |p| {
+        fs::write(p.join("create.ts"), "editor").unwrap()
+    });
+    assert!(
+        err.message.contains("Target changed while writing"),
+        "{err}"
+    );
+    assert_eq!(fs::read_to_string(root.join(LOCKFILE)).unwrap(), previous);
+    assert!(crate::transaction::begin(&root, false).is_err());
+    assert_eq!(
+        fs::read_to_string(root.join("replace.ts")).unwrap(),
+        "registry"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("create.ts")).unwrap(),
+        "editor"
+    );
+    assert!(root.join(JOURNAL).is_file());
 }

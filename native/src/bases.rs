@@ -87,6 +87,54 @@ pub fn read(root: &Path, key: &str, shared: bool) -> Result<Option<String>> {
     }
 }
 
+/// Commit-time obligations for portable records. Keep one path per
+/// distinct original for diagnostics, with no second copy of the content.
+#[derive(Default)]
+pub struct Required<'a>(indexmap::IndexMap<&'a str, &'a str>);
+
+fn missing(path: &str) -> Error {
+    Error::validation(format!(
+        "Missing portable base for {path}. Restore the original before retrying."
+    ))
+}
+
+impl<'a> Required<'a> {
+    pub fn from_records(records: impl Iterator<Item = &'a Record>) -> Result<Self> {
+        let mut keys = indexmap::IndexMap::new();
+        for file in records
+            .filter(|r| r.portable_bases == Some(true))
+            .flat_map(|r| &r.files)
+        {
+            let hash = file.hash.as_deref().ok_or_else(|| missing(&file.path))?;
+            keys.insert(hash, file.path.as_str());
+        }
+        Ok(Self(keys))
+    }
+
+    pub fn verify(&self, root: &Path) -> Result<()> {
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        let folder = directory(root)?;
+        for (&key, &logical) in &self.0 {
+            let digest = parse(key).ok_or_else(|| missing(logical))?;
+            let dir = folder.as_ref().ok_or_else(|| missing(logical))?;
+            let actual = crate::paths::file_hash(&dir.join(key))
+                .map_err(|e| invalid(key, e))?
+                .ok_or_else(|| missing(logical))?;
+            if !regpick_policy::same(&digest, &actual) {
+                return Err(invalid(
+                    key,
+                    Error::file(
+                        "Checksum mismatch. Restore the original base from source control.",
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 pub fn save(root: &Path, key: &str, content: &str, shared: bool) -> Result<()> {
     if hash(content) != key {
         return Err(Error::file(

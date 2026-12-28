@@ -152,6 +152,7 @@ pub struct Transition<'a> {
     pub next: &'a State,
     pub targets: &'a [Target],
     pub packages: &'a [PackageCommand],
+    pub bases: crate::bases::Required<'a>,
 }
 
 fn encode(state: &State, root: &Path) -> Result<Vec<u8>> {
@@ -247,12 +248,19 @@ impl Transition<'_> {
                     guard.full_check()?;
                 }
                 Step::Lockfile => {
-                    for target in self.targets {
-                        target.verify(root, true)?;
-                    }
-                    atomic::publish(&entry.lockfile_path, &bytes, self.previous, None, || {
-                        journal::guard(lock, revision, self.previous)
-                    })?;
+                    atomic::publish_checked(
+                        &entry.lockfile_path,
+                        &bytes,
+                        self.previous,
+                        None,
+                        || journal::guard(lock, revision, self.previous),
+                        || {
+                            for target in self.targets {
+                                target.verify(root, true)?;
+                            }
+                            self.bases.verify(root)
+                        },
+                    )?;
                 }
                 Step::Packages => {
                     for command in self.packages {
@@ -282,17 +290,25 @@ pub fn track(
     previous: Option<Digest>,
     state: &State,
     checks: &[Target],
+    bases: crate::bases::Required<'_>,
 ) -> Result<()> {
     let bytes = encode(state, &lock.root)?;
-    atomic::publish(&lock.root.join(LOCKFILE), &bytes, previous, None, || {
-        for target in checks {
-            if !matches!(target.mutation, Mutation::Check) {
-                return Err(Error::validation("Tracking cannot write source files."));
+    atomic::publish_checked(
+        &lock.root.join(LOCKFILE),
+        &bytes,
+        previous,
+        None,
+        || lock.idle(),
+        || {
+            for target in checks {
+                if !matches!(target.mutation, Mutation::Check) {
+                    return Err(Error::validation("Tracking cannot write source files."));
+                }
+                target.verify(&lock.root, false)?;
             }
-            target.verify(&lock.root, false)?;
-        }
-        lock.idle()
-    })
+            bases.verify(&lock.root)
+        },
+    )
 }
 
 #[cfg(test)]

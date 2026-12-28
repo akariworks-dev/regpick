@@ -41,6 +41,7 @@ fn crash_recovery_is_idempotent() {
                 next: &state,
                 targets: &targets,
                 packages: &[],
+                bases: Default::default(),
             };
             let mut j = op.prepare(&lock, NEW.as_bytes()).unwrap();
             let mut revision = j.publish(&lock, None).unwrap();
@@ -106,6 +107,7 @@ fn later_edit_blocks_the_entire_rollback() {
         next: &state,
         targets: &targets,
         packages: &[],
+        bases: Default::default(),
     };
     let j = op.prepare(&lock, NEW.as_bytes()).unwrap();
     j.publish(&lock, None).unwrap();
@@ -138,6 +140,7 @@ fn commit_rejects_stale_bytes_before_opening_a_journal() {
         next: &state,
         targets: &targets,
         packages: &[],
+        bases: Default::default(),
     };
     fs::write(root.join("two"), "edited").unwrap();
     assert!(op.commit(&lock).is_err());
@@ -174,6 +177,7 @@ fn external_writes_are_manual_and_never_rollback_destinations() {
         next: &next,
         targets: &targets,
         packages: &[],
+        bases: Default::default(),
     };
     let entry = op.prepare(&lock, NEW.as_bytes()).unwrap();
     assert!(entry.has_external_files && entry.backups.is_empty());

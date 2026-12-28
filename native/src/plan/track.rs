@@ -183,7 +183,13 @@ pub fn run(args: &Args) -> Result<Value> {
     }
     plan.originals.save(root, true)?;
     plan.session.inputs.verify(root)?;
-    transaction::track(&lock, plan.session.previous.hash, &plan.next, &checks)?;
+    transaction::track(
+        &lock,
+        plan.session.previous.hash,
+        &plan.next,
+        &checks,
+        plan.required_bases()?,
+    )?;
     Ok(json!({"message":format!("Tracking {count} component{}.",if count==1{""}else{"s"})}))
 }
 

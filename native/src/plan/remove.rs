@@ -295,6 +295,7 @@ impl RemovalPlan {
             next: &next,
             targets: &self.targets,
             packages: &[],
+            bases: Default::default(),
         }
         .commit(lock)
     }
