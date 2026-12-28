@@ -2,94 +2,18 @@
 use crate::cache::{Cache, Kind};
 use crate::error::{Error, Result};
 use chrono::Utc;
+use fields::Cached;
 use futures_util::{StreamExt, stream::FuturesUnordered};
-use reqwest::{Client, header::HeaderMap};
-use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
-use std::collections::{HashMap, VecDeque};
+use regpick_policy::http::{self, Body, Lookup, Storage};
+use reqwest::Client;
+use std::collections::VecDeque;
 use std::sync::OnceLock;
-use std::time::UNIX_EPOCH;
 use tokio::sync::Semaphore;
 
+mod fields;
 mod transport;
 
 pub const CONCURRENCY: usize = 8;
-
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Cached {
-    text: String,
-    etag: Option<String>,
-    modified: Option<String>,
-    policy: String,
-    fresh_until: i64,
-}
-
-fn directives(policy: &str) -> HashMap<String, &str> {
-    let mut rules = HashMap::new();
-    for part in policy.split(',') {
-        let (key, value) = part.split_once('=').unwrap_or((part, ""));
-        rules
-            .entry(key.trim().to_ascii_lowercase())
-            .and_modify(|v| *v = "")
-            .or_insert(value.trim());
-    }
-    rules
-}
-
-fn seconds(value: &str) -> Option<i64> {
-    let decimal = value
-        .strip_prefix('"')
-        .and_then(|v| v.strip_suffix('"'))
-        .unwrap_or(value);
-    if !decimal.bytes().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    decimal
-        .parse::<i64>()
-        .ok()?
-        .checked_mul(1000)
-        .filter(|v| *v <= 9_007_199_254_740_991)
-}
-
-// Match Fetch's Headers.get rather than picking the first field. For
-// example, multiple Age fields do not represent a valid freshness bound.
-fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<Cow<'a, str>> {
-    let mut fields = headers.get_all(name).iter();
-    let mut value = Cow::Borrowed(fields.next()?.to_str().ok()?);
-    for field in fields {
-        let combined = value.to_mut();
-        combined.push_str(", ");
-        combined.push_str(field.to_str().ok()?);
-    }
-    Some(value)
-}
-
-fn nonempty(value: &Option<String>) -> Option<&str> {
-    value.as_deref().filter(|v| !v.is_empty())
-}
-
-fn expires(headers: &HeaderMap, max_age: Option<&&str>) -> i64 {
-    let date = |name| {
-        let time = httpdate::parse_http_date(&header(headers, name)?).ok()?;
-        i64::try_from(time.duration_since(UNIX_EPOCH).ok()?.as_millis()).ok()
-    };
-    let now = Utc::now().timestamp_millis();
-    let age = match header(headers, "age") {
-        Some(value) => match seconds(&value) {
-            Some(ms) => ms,
-            None => return 0,
-        },
-        None if headers.contains_key("age") => return 0,
-        None => 0,
-    };
-    let sent = date("date").unwrap_or(now);
-    let start = sent.min(now - age);
-    match max_age {
-        Some(value) => start + seconds(value).unwrap_or_default(),
-        None => date("expires").map_or(0, |expiry| start + expiry - sent),
-    }
-}
 
 pub struct Http {
     client: OnceLock<std::result::Result<Client, reqwest::Error>>,
@@ -159,27 +83,26 @@ impl Http {
                 )
                 .is_ok()
         };
-        let mut stored = None;
-        if let Some(cache) = &self.cache
-            && let Some(data) = cache.read(Kind::Http, url)?
-            && let Ok(entry) = serde_json::from_str::<Cached>(&data)
+        let stored = if let Some(cache) = &self.cache {
+            cache
+                .read(Kind::Http, url)?
+                .and_then(|data| serde_json::from_str::<Cached>(&data).ok())
+                .filter(|entry| valid(&entry.text))
+        } else {
+            None
+        };
+        let observed = stored.as_ref().map(Cached::evidence);
+        let conditional = match http::lookup(observed, Utc::now().timestamp_millis(), self.offline)
         {
-            let rules = directives(&entry.policy);
-            if !rules.contains_key("no-store") && valid(&entry.text) {
-                if !rules.contains_key("no-cache")
-                    && (entry.fresh_until > Utc::now().timestamp_millis()
-                        || (self.offline && !rules.contains_key("must-revalidate")))
-                {
-                    return Ok(entry.text);
-                }
-                stored = Some(entry);
+            Lookup::Serve => return Ok(stored.expect("verified cache hit").text),
+            Lookup::OfflineMiss => {
+                return Err(fail(
+                    "No usable offline copy. Fetch this registry with --cache while online.",
+                ));
             }
-        }
-        if self.offline {
-            return Err(fail(
-                "No usable offline copy. Fetch this registry with --cache while online.",
-            ));
-        }
+            Lookup::Revalidate => stored,
+            Lookup::Fetch => None,
+        };
         let client = self
             .client
             .get_or_init(transport::client)
@@ -187,91 +110,50 @@ impl Http {
             .map_err(|_| fail("Cannot initialize HTTP client."))?;
         let initial = url::Url::parse(url).map_err(|_| fail("Invalid URL."))?;
         let mut request = client.get(initial);
-        let mut conditional = false;
-        if let Some(entry) = &stored {
-            if let Some(etag) = nonempty(&entry.etag) {
-                request = request.header("if-none-match", etag);
-                conditional = true;
-            }
-            if let Some(modified) = nonempty(&entry.modified) {
-                request = request.header("if-modified-since", modified);
-                conditional = true;
-            }
+        if let Some(entry) = &conditional {
+            request = entry.validate(request);
         }
         let (response, redirected) = transport::send(request)
             .await
             .map_err(|e| fail(&e.without_url().to_string()))?;
-        let status = response.status().as_u16();
-        let headers = response.headers();
-        let etag = header(headers, "etag").map(Cow::into_owned);
-        if status == 304 {
-            let mismatch = nonempty(&etag)
-                .zip(stored.as_ref().and_then(|e| nonempty(&e.etag)))
-                .is_some_and(|(a, b)| {
-                    a.strip_prefix("W/").unwrap_or(a) != b.strip_prefix("W/").unwrap_or(b)
-                });
-            if !conditional || redirected || mismatch {
-                if let Some(cache) = &self.cache {
-                    cache.forget_http(url)?;
-                }
-                return Err(fail("HTTP 304 does not match the cached response."));
-            }
-        } else {
-            stored = None;
-        }
-        let policy = match header(headers, "cache-control") {
-            Some(text) => text.into_owned(),
-            None if headers.contains_key("cache-control") => "no-store".to_owned(),
-            None => stored
-                .as_ref()
-                .map(|e| e.policy.clone())
-                .unwrap_or_default(),
-        };
-        let rules = directives(&policy);
-        let vary = match header(headers, "vary") {
-            Some(value) => {
-                value.trim().is_empty() || value.trim().eq_ignore_ascii_case("accept-encoding")
-            }
-            None => !headers.contains_key("vary"),
-        };
-        let reusable = !redirected && vary && !rules.contains_key("no-store");
+        let decision = fields::evaluate(&response, redirected, conditional.as_ref());
         if let Some(cache) = &self.cache
-            && (!reusable || matches!(status, 401 | 403 | 404 | 410))
+            && decision.storage == Storage::Evict
         {
             cache.forget_http(url)?;
         }
-        let fresh_until = expires(headers, rules.get("max-age"));
-        let modified = header(headers, "last-modified")
-            .map(Cow::into_owned)
-            .or_else(|| stored.as_ref()?.modified.clone());
-        let etag = etag.or_else(|| stored.as_ref()?.etag.clone());
-        let text = if let Some(previous) = stored {
-            previous.text
-        } else {
-            if status != 200 {
-                return Err(fail(&format!("HTTP {status}")));
+        let text = match decision.body {
+            Body::Reject => {
+                let status = response.status().as_u16();
+                return Err(if status == 304 {
+                    fail("HTTP 304 does not match the cached response.")
+                } else {
+                    fail(&format!("HTTP {status}"))
+                });
             }
-            let bytes = response
-                .bytes()
-                .await
-                .map_err(|e| fail(&e.without_url().to_string()))?;
-            let text =
-                String::from_utf8(bytes.into()).map_err(|_| fail("Expected valid UTF-8 text."))?;
-            if !valid(&text) {
-                return Err(fail("Expected valid JSON."));
+            Body::Reuse => conditional.expect("verified conditional GET").text,
+            Body::Download => {
+                // A new representation supersedes any stale body.
+                drop(conditional);
+                let bytes = response
+                    .bytes()
+                    .await
+                    .map_err(|e| fail(&e.without_url().to_string()))?;
+                let text = String::from_utf8(bytes.into())
+                    .map_err(|_| fail("Expected valid UTF-8 text."))?;
+                if !valid(&text) {
+                    return Err(fail("Expected valid JSON."));
+                }
+                text
             }
-            text
         };
         crate::runtime::check()?;
         if let Some(cache) = &self.cache
-            && reusable
+            && decision.storage == Storage::Write
         {
             let entry = Cached {
                 text,
-                etag,
-                modified,
-                policy,
-                fresh_until,
+                metadata: decision.metadata,
             };
             cache.write(
                 Kind::Http,
@@ -347,14 +229,5 @@ mod tests {
         })
         .unwrap();
         assert_eq!(consumed.get(), total);
-    }
-
-    #[test]
-    fn ambiguous_cache_lifetimes_never_extend_freshness() {
-        let rules = directives("No-Cache, max-age=7200, MAX-AGE=30");
-        assert!(rules.contains_key("no-cache"));
-        assert_eq!(seconds(rules["max-age"]), None);
-        assert_eq!(seconds("\"42\""), Some(42000));
-        assert_eq!(seconds("18446744073709551615"), None);
     }
 }

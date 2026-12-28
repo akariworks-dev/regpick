@@ -1,6 +1,7 @@
 // One entry point keeps the CLI comparison suite sequential on CI.
 import "./parity/state.mjs";
 import "./parity/registry.mjs";
+import "./parity/http.mjs";
 import "./parity/inspection.mjs";
 import "./parity/validation.mjs";
 import "./parity/installation.mjs";

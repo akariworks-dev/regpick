@@ -128,6 +128,13 @@ intact backups, correctly indexed files, atomic publication and no other
 writes for the convergence proof. The refusal rules are checked separately
 for outside edits. External destinations remain outside automatic recovery.
 
+The HTTP policy distinguishes immediate reuse, conditional fetch, a new GET
+and an offline miss. Verus checks that offline mode cannot request data, a
+stale entry requiring revalidation cannot be served, and a 304 response
+needs a validator, an unchanged tag if present and no redirects. A new
+body requires a 200 response. Checks cover invalidation and storage given
+parsed headers. The adapter verifies UTF-8 and JSON before saving a body.
+
 For a dependency-ordered proposal, Verus checks that the selected
 set contains all feasible requests, excludes skipped components and keeps
 exactly the dependencies needed by those requests. Invalid edge offsets
