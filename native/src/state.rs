@@ -92,6 +92,15 @@ pub struct Record {
 }
 
 impl Record {
+    pub fn has_members(&self) -> bool {
+        ["cssVariables", "jsonProperties"].iter().any(|key| {
+            self.extra
+                .get(*key)
+                .and_then(Value::as_array)
+                .is_some_and(|v| !v.is_empty())
+        })
+    }
+
     pub fn skipped(&self) -> &[String] {
         self.skipped_paths.as_deref().unwrap_or_default()
     }

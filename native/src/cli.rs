@@ -193,3 +193,57 @@ pub fn field(s: &str) -> String {
     }
     result
 }
+
+pub fn remove(args: &Args) -> Result<serde_json::Value> {
+    if args.has("json") && !args.has("dry-run") {
+        return Err(Error::validation(
+            "Use remove --dry-run with --json to preview changes.",
+        ));
+    }
+    if args.words.is_empty() || args.words.iter().any(|s| s.trim().is_empty()) {
+        return Err(Error::validation(
+            "Expected remove <component> [components...].",
+        ));
+    }
+    let filter = crate::selection::Filter {
+        registry: args.value("registry"),
+        names: &args.words,
+        exclude: &[],
+    };
+    let lock = (!args.has("dry-run"))
+        .then(|| crate::transaction::begin(&args.root, false))
+        .transpose()?;
+    let plan = crate::plan::remove::RemovalPlan::prepare(&args.root, &filter)?;
+    let Some(lock) = lock else {
+        return Ok(plan.report());
+    };
+    render_remove(&plan.report());
+    if !args.has("yes") {
+        return Err(Error::validation(
+            "Review remove --dry-run, then use --yes to remove components in a non-interactive terminal.",
+        ));
+    }
+    let count = plan.components.len();
+    plan.commit(&lock)?;
+    Ok(
+        serde_json::json!({"message":format!("Removed {count} component{}.",if count==1{""}else{"s"})}),
+    )
+}
+
+pub fn render_remove(report: &serde_json::Value) {
+    for component in report["components"].as_array().expect("removal") {
+        println!(
+            "Remove {} ({})",
+            field(component["name"].as_str().unwrap_or_default()),
+            field(component["source"].as_str().unwrap_or("unknown registry"))
+        );
+        for file in component["files"].as_array().expect("files") {
+            println!(
+                "  {:14} {}",
+                file["action"].as_str().unwrap_or_default(),
+                field(file["path"].as_str().unwrap_or_default())
+            );
+        }
+    }
+    println!("Packages and unselected components will stay installed.");
+}

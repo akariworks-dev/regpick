@@ -100,8 +100,9 @@ fn check_project(root: &Path, path: &Path, logical: &Path) -> Result<()> {
     Ok(())
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Location {
+    pub special: bool,
     pub resolved: PathBuf,
     pub blocked_by: Option<String>,
 }
@@ -131,6 +132,21 @@ impl Location {
 pub fn locate(root: &Path, name: &str) -> Result<Location> {
     let absolute = root.join(name).clean();
     check_project(root, &absolute, &absolute)?;
+    let dest = resolve(root, name)?;
+    check_project(root, &dest.resolved, &absolute)?;
+    if dest.special {
+        return Err(Error::validation(format!(
+            "Expected a regular file: {}",
+            absolute.display()
+        )));
+    }
+    Ok(dest)
+}
+
+/// Ownership checks must also see unsafe legacy destinations. Only locate()
+/// may authorize a read or a write through a logical path.
+pub fn resolve(root: &Path, name: &str) -> Result<Location> {
+    let absolute = root.join(name).clean();
     let mut parent = absolute.as_path();
     let info = loop {
         match fs::symlink_metadata(parent) {
@@ -162,21 +178,16 @@ pub fn locate(root: &Path, name: &str) -> Result<Location> {
     } else {
         physical.join(suffix)
     };
-    check_project(root, &resolved, &absolute)?;
+    let special = parent == absolute && !info.is_dir() && !info.is_file();
     let blocked = if parent == absolute {
-        if !info.is_file() && !info.is_dir() {
-            return Err(Error::validation(format!(
-                "Expected a regular file: {}",
-                absolute.display()
-            )));
-        }
         info.is_dir()
     } else {
         !fs::metadata(parent)?.is_dir()
     };
     Ok(Location {
+        special,
         resolved,
-        blocked_by: blocked.then(|| slashes(parent.strip_prefix(root).expect("project path"))),
+        blocked_by: blocked.then(|| slashes(parent.strip_prefix(root).unwrap_or(parent))),
     })
 }
 

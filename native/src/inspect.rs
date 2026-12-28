@@ -1,10 +1,10 @@
 use crate::cli::{Args, field};
 use crate::error::{Error, Result};
-use crate::paths::{JOURNAL, Location, WRITER, locate, metadata};
+use crate::layout::{Access, Layout};
+use crate::paths::{JOURNAL, WRITER, metadata};
 use crate::state::State;
 use regpick_policy::{Status, status};
 use serde_json::{Value, json};
-use std::collections::HashMap;
 use std::path::Path;
 
 pub fn inspect(args: &Args) -> Result<Value> {
@@ -19,39 +19,13 @@ pub fn inspect(args: &Args) -> Result<Value> {
         }
     }
 
-    let mut locations: HashMap<&str, Location> = HashMap::new();
-    let mut owners: HashMap<_, (&str, &str)> = HashMap::new();
-    for (owner, record) in records {
-        if ["cssVariables", "jsonProperties"].iter().any(|key| {
-            record
-                .extra
-                .get(*key)
-                .and_then(Value::as_array)
-                .is_some_and(|v| !v.is_empty())
-        }) {
+    let layout = Layout::read(root, &snapshot.state, Access::Inspect)?;
+    let locations = &layout.locations;
+    for record in records.values() {
+        if record.has_members() {
             return Err(Error::validation(
                 "This project requires document member inspection.",
             ));
-        }
-        for file in &record.files {
-            let path = &file.path;
-            let location = locate(root, path)?;
-            if let Some((prior, alias)) = owners.insert(location.resolved.clone(), (owner, path)) {
-                if prior != owner {
-                    return Err(Error::validation(format!(
-                        "Multiple registry files target the same path: {path} is already owned by {prior} (requested by {owner})."
-                    )));
-                }
-                if path != alias {
-                    return Err(Error::validation(format!(
-                        "Multiple resource paths target the same file: {alias} and {path}."
-                    )));
-                }
-                return Err(Error::validation(format!(
-                    "Multiple registry files target the same path: {path}"
-                )));
-            }
-            locations.insert(path, location);
         }
     }
     for record in records.values() {
@@ -63,11 +37,8 @@ pub fn inspect(args: &Args) -> Result<Value> {
         for file in &record.files {
             let path = file.path.as_str();
             let location = &locations[path];
-            let tracked_parent = location
-                .resolved
-                .ancestors()
-                .skip(1)
-                .find_map(|dir| owners.get(dir).map(|p| p.1))
+            let tracked_parent = layout
+                .parent(&location.resolved)
                 .filter(|&p| locations[p].blocked_by.is_none());
             let conflict = if let Some(blocker) = &location.blocked_by {
                 let reason = if Path::new(blocker) == Path::new(path) {

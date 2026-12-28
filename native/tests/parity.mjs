@@ -207,3 +207,80 @@ test(
     }
   },
 );
+
+test("remove protects edits, dependency closure and untracked paths", (t) => {
+  const { cwd, write, compare, run } = project(t);
+  const original = hash("original");
+  const record = {
+    name: "item",
+    source: "registry.json",
+    version: "1",
+    installedAt: "",
+    registryDependencies: [],
+    files: ["clean", "modified", "missing", "legacy"].map((path) => ({
+      path,
+      ...(path !== "legacy" && { hash: original }),
+    })),
+    skippedPaths: ["skipped"],
+  };
+  const child = {
+    ...record,
+    name: "child",
+    files: [],
+    registryDependencies: ["item"],
+    extension: "keep",
+  };
+  write("regpick.lock.json", {
+    lockfileVersion: 5,
+    custom: true,
+    components: { a: record, b: child },
+  });
+  write("clean", "original");
+  write("modified", "user");
+  write("legacy", "original");
+  write("skipped", "local");
+  write("regpick.config.mjs", "throw new Error('removal must not load this file')");
+  compare("preview", "remove", "item");
+  compare("remove", "item", "child", "--dry-run");
+  compare("remove", "unknown", "--dry-run");
+  const preview = run(native, "remove", "item", "child", "--json");
+  assert.equal(preview.status, 1);
+  assert.equal(readFileSync(join(cwd, "clean"), "utf8"), "original");
+  const result = run(native, "remove", "child", "item", "--yes");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(join(cwd, "clean")), false);
+  for (const [name, bytes] of [
+    ["modified", "user"],
+    ["legacy", "original"],
+    ["skipped", "local"],
+  ]) {
+    assert.equal(readFileSync(join(cwd, name), "utf8"), bytes);
+  }
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, "regpick.lock.json"))), {
+    lockfileVersion: 5,
+    custom: true,
+    components: {},
+  });
+  compare("status");
+});
+
+test("remove resolves duplicate names by source and leaves retained owners intact", (t) => {
+  const { cwd, write, compare, run } = project(t);
+  const a = {
+    name: "card",
+    source: "lib/registry.json",
+    installedAt: "",
+    files: [],
+    registryDependencies: [],
+  };
+  const b = { ...a, source: "alt.json", tag: "preserve" };
+  write("regpick.config.json", { registry: { sources: { lib: "./lib" } } });
+  write("regpick.lock.json", { lockfileVersion: 5, components: { first: a, second: b } });
+  compare("preview", "remove", "card");
+  compare("preview", "remove", "card", "--registry", "lib");
+  const result = run(native, "remove", "card", "--registry", "lib", "--yes");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, "regpick.lock.json"))).components, {
+    second: b,
+  });
+});

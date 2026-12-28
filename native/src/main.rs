@@ -7,8 +7,11 @@ mod hash;
 mod inputs;
 mod inspect;
 mod json;
+mod layout;
 mod lock;
 mod paths;
+mod plan;
+mod selection;
 mod state;
 mod transaction;
 
@@ -34,6 +37,7 @@ fn run(raw: &[String]) -> Result<Value> {
     match args.command.as_str() {
         "help" => Ok(json!({"schemaVersion":1,"status":"help","usage":USAGE})),
         "init" => config::init(&args),
+        "remove" => cli::remove(&args),
         "status" => inspect::inspect(&args),
         command => Err(Error::validation(format!(
             "Command unavailable in this native build: {command}."
@@ -55,6 +59,7 @@ fn main() -> ExitCode {
                     _ if value["message"].is_string() => {
                         println!("{}", field(value["message"].as_str().unwrap_or_default()))
                     }
+                    _ if value["command"] == "remove" => cli::render_remove(&value),
                     _ => inspect::render(&value),
                 }
             }
