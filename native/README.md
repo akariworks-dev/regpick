@@ -110,12 +110,15 @@ The first command uses the release's precompiled standard library. The second
 also checks the locked `vstd` sources. Verus checks the functions compiled by
 Cargo. Their contracts cover classification, removal, member ownership,
 tracking evidence, path and journal decisions, recovery, approval and review
-gates. For text merges it checks that both kinds of edit scripts reconstruct
+gates. For pure insertion or deletion it proves the greedy scans return the
+earliest and latest position of every match, or reject exactly when no full
+embedding exists. For text merges it checks that both kinds of edit scripts
+reconstruct
 their input, and that consuming two scripts agrees with the sequence
 specification, including rejection of invalid or overlapping edits.
 
 The proofs start from supplied evidence and line IDs. They do not establish
-the correctness of SHA-256, path resolution, parsers, alignment search, I/O,
+the correctness of SHA-256, path resolution, parsers, mixed alignment search, I/O,
 the compiler, plugin code or the operating system. Integration tests exercise
 these boundaries. In particular filesystem checks cannot make arbitrary
 outside writers participate in a project lock.

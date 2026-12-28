@@ -80,3 +80,6 @@ pub use paths::*;
 
 mod contact;
 pub use contact::*;
+
+mod subsequence;
+pub use subsequence::*;

@@ -1,4 +1,18 @@
-use regpick_policy::{anchored_edits, apply_edits};
+use regpick_policy::{anchored_edits, apply_edits, subsequence};
+
+#[test]
+fn one_sided_changes_have_earliest_and_latest_embeddings_or_neither() {
+    let a = [1, 2, 1];
+    let b = [1, 1, 2, 1, 2, 1];
+    assert_eq!(subsequence(&a, &b, false).unwrap(), [0, 2, 3]);
+    assert_eq!(subsequence(&a, &b, true).unwrap(), [3, 4, 5]);
+    for last in [true, false] {
+        assert!(subsequence(&[1, 2, 2, 2], &b, last).is_none());
+        assert!(subsequence(&b, &a, last).is_none());
+        assert!(subsequence(&a, &[], last).is_none());
+        assert!(subsequence(&[], &b, last).unwrap().is_empty());
+    }
+}
 
 #[test]
 fn rejects_partial_invalid_and_non_monotone_matches_on_either_side() {

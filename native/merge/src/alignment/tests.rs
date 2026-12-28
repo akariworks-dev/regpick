@@ -64,8 +64,21 @@ fn compare(a: &[u32], b: &[u32]) {
         }
     }
 
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let extreme = |early| Extreme::trace(a, b, a.len() - longest, deadline, early).unwrap();
+    let early = extreme(true);
+    let late = extreme(false);
     let mut expected = vec![Placement::Deleted; a.len()];
-    for choices in ranks {
+    for (rank, choices) in ranks.into_iter().enumerate() {
+        // Check the actual extremal alignments, including inside a gap
+        // where several different paths would emit an identical edit.
+        let rows = choices.iter().map(|&(i, _)| i);
+        let columns = choices.iter().map(|&(_, j)| j);
+        assert_eq!(
+            early[rank],
+            (rows.clone().min().unwrap(), columns.clone().max().unwrap())
+        );
+        assert_eq!(late[rank], (rows.max().unwrap(), columns.min().unwrap()));
         if let [(i, j)] = choices[..] {
             expected[i] = Placement::At(j);
         } else {
@@ -75,7 +88,6 @@ fn compare(a: &[u32], b: &[u32]) {
             }
         }
     }
-    let deadline = Instant::now() + Duration::from_secs(5);
     let result = stable(a, b, a.len() - longest, deadline).unwrap();
     // An ambiguous gap needs only one mark, compare the emitted ranges.
     let edits = |changes: Vec<Edit<'_>>| {

@@ -23,16 +23,7 @@ pub(super) fn stable<'a>(
     removed: usize,
     deadline: Instant,
 ) -> Option<Vec<Edit<'a>>> {
-    let count = base.len().checked_sub(removed)?;
-    let trace = |early| {
-        let mut path = Extreme {
-            early,
-            deadline,
-            pairs: Vec::with_capacity(count),
-        };
-        path.visit(base, other, removed, (0, 0))?;
-        (path.pairs.len() == count).then_some(path.pairs)
-    };
+    let trace = |early| Extreme::trace(base, other, removed, deadline, early);
     anchored_edits(base, other, &trace(true)?, &trace(false)?)
 }
 
@@ -44,6 +35,23 @@ struct Extreme {
 }
 
 impl Extreme {
+    fn trace(
+        base: Lines<'_>,
+        other: Lines<'_>,
+        removed: usize,
+        deadline: Instant,
+        early: bool,
+    ) -> Option<Vec<(usize, usize)>> {
+        let count = base.len().checked_sub(removed)?;
+        let mut path = Self {
+            early,
+            deadline,
+            pairs: Vec::with_capacity(count),
+        };
+        path.visit(base, other, removed, (0, 0))?;
+        (path.pairs.len() == count).then_some(path.pairs)
+    }
+
     fn visit(
         &mut self,
         a: Lines<'_>,
@@ -75,26 +83,17 @@ impl Extreme {
     /// The shorter text must be entirely matched. Scan from the
     /// preferred end of the longer text, then record in order.
     fn embed(&mut self, a: Lines<'_>, b: Lines<'_>, x: usize, y: usize) -> Option<()> {
-        let start = self.pairs.len();
         let adding = a.len() < b.len();
         let (short, long) = if adding { (a, b) } else { (b, a) };
-        let reverse = self.early == adding;
-        let index = |i: usize, n: usize| if reverse { n - 1 - i } else { i };
-        let mut cursor = 0;
-        for i in 0..short.len() {
-            let i = index(i, short.len());
-            let next = (cursor..long.len()).find(|&j| short[i] == long[index(j, long.len())])?;
-            let j = index(next, long.len());
-            self.pairs.push(if adding {
-                (x + i, y + j)
-            } else {
-                (x + j, y + i)
-            });
-            cursor = next + 1;
-        }
-        if reverse {
-            self.pairs[start..].reverse();
-        }
+        let indices = regpick_policy::subsequence(short, long, self.early == adding)?;
+        self.pairs
+            .extend(indices.into_iter().enumerate().map(|(i, j)| {
+                if adding {
+                    (x + i, y + j)
+                } else {
+                    (x + j, y + i)
+                }
+            }));
         Some(())
     }
 
