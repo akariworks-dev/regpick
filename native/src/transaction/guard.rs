@@ -36,15 +36,18 @@ impl<'a> Batch<'a> {
         #[cfg(target_os = "linux")]
         if let Some(watch) = &self.watch {
             self.lock.verify()?;
-            if !watch.unchanged(&self.lock.root) {
-                // Invalidate the entire batch on overflow, watch loss, a
-                // rewrite with identical bytes or a change through a hard link.
-                self.full_check()?;
-                return Err(crate::error::Error::file(
-                    "State files changed during the operation. Preserve the journal and backups for review.",
-                ));
-            }
-            return Ok(());
+            return match watch.inspect(&self.lock.root) {
+                linux::Observation::Unchanged => Ok(()),
+                linux::Observation::Closed => self.full_check(),
+                linux::Observation::Changed => {
+                    // Invalidate on overflow, watch loss, a rewrite with
+                    // identical bytes or a change through a hard link.
+                    self.full_check()?;
+                    Err(crate::error::Error::file(
+                        "State files changed during the operation. Preserve the journal and backups for review.",
+                    ))
+                }
+            };
         }
         self.full_check()
     }
@@ -89,6 +92,12 @@ mod linux {
         }))
     }
 
+    pub enum Observation {
+        Unchanged,
+        Closed,
+        Changed,
+    }
+
     pub struct Watch {
         fd: OwnedFd,
         journal: Option<Identity>,
@@ -120,12 +129,29 @@ mod linux {
             })
         }
 
-        pub fn unchanged(&self, root: &Path) -> bool {
+        pub fn inspect(&self, root: &Path) -> Observation {
+            if identify(&root.join(JOURNAL)).ok().as_ref() != Some(&self.journal)
+                || identify(&root.join(LOCKFILE)).ok().as_ref() != Some(&self.lockfile)
+            {
+                return Observation::Changed;
+            }
             let mut buffer = [MaybeUninit::uninit(); 512];
             let mut reader = inotify::Reader::new(&self.fd, &mut buffer);
-            identify(&root.join(JOURNAL)).is_ok_and(|id| id == self.journal)
-                && identify(&root.join(LOCKFILE)).is_ok_and(|id| id == self.lockfile)
-                && matches!(reader.next(), Err(rustix::io::Errno::AGAIN))
+            let mut result = Observation::Unchanged;
+            // A writable descriptor opened before the watch can close later,
+            // e.g. after another thread forks. CLOSE_WRITE alone says nothing
+            // about bytes written. Rehash both files in that case. Inspect
+            // every queued event and fail closed on a continuous stream.
+            for _ in 0..32 {
+                match reader.next() {
+                    Ok(event) if event.events() == inotify::ReadFlags::CLOSE_WRITE => {
+                        result = Observation::Closed;
+                    }
+                    Err(rustix::io::Errno::AGAIN) => return result,
+                    _ => return Observation::Changed,
+                }
+            }
+            Observation::Changed
         }
     }
 }
@@ -138,6 +164,27 @@ mod tests {
         paths::{JOURNAL, LOCKFILE},
     };
     use std::fs;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn closing_a_writable_descriptor_does_not_invalidate_the_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::canonical(dir.path()).unwrap();
+        let lock = ProjectLock::acquire(&root).unwrap();
+        let marker = root.join(JOURNAL);
+        fs::write(&marker, "marker").unwrap();
+        let handle = fs::OpenOptions::new().write(true).open(&marker).unwrap();
+        let guard = Batch::start(&lock, digest("marker"), None).unwrap();
+        guard.verify().unwrap();
+        drop(handle);
+        guard.verify().unwrap();
+        guard.verify().unwrap();
+        // Rewriting even the same bytes is a different event.
+        fs::write(&marker, "marker").unwrap();
+        if guard.watch.is_some() {
+            assert!(guard.verify().is_err());
+        }
+    }
 
     #[test]
     fn refuses_same_size_edits_and_replacements_between_files() {
