@@ -13,16 +13,17 @@
 //! Use Hirschberg splits with a Myers frontier for each half. The two
 //! children partition the edit budget D and halve the base length.
 //! Total time is O((N+M)(D+1)), space O(N+M), including output.
-use super::{Lines, Placement};
+use super::Lines;
+use regpick_policy::{Edit, anchored_edits};
 use std::time::Instant;
 
-pub(super) fn stable(
+pub(super) fn stable<'a>(
     base: Lines<'_>,
-    other: Lines<'_>,
+    other: Lines<'a>,
     removed: usize,
     deadline: Instant,
-) -> Option<Vec<Placement>> {
-    let count = base.len() - removed;
+) -> Option<Vec<Edit<'a>>> {
+    let count = base.len().checked_sub(removed)?;
     let trace = |early| {
         let mut path = Extreme {
             early,
@@ -32,17 +33,7 @@ pub(super) fn stable(
         path.visit(base, other, removed, (0, 0))?;
         (path.pairs.len() == count).then_some(path.pairs)
     };
-    let mut placements = vec![Placement::Deleted; base.len()];
-    for ((i, j), alternative) in trace(true)?.into_iter().zip(trace(false)?) {
-        // Only one mark per ambiguous gap is needed by anchors(). Each
-        // alternative is between the same two stable base positions.
-        placements[i] = if (i, j) == alternative {
-            Placement::At(j)
-        } else {
-            Placement::Uncertain
-        };
-    }
-    Some(placements)
+    anchored_edits(base, other, &trace(true)?, &trace(false)?)
 }
 
 struct Extreme {

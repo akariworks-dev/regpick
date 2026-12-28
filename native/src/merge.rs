@@ -67,37 +67,6 @@ impl Issue {
 
 type Lines<'a> = &'a [u32];
 
-#[derive(Clone, Copy)]
-enum Placement {
-    Deleted,
-    Uncertain,
-    At(usize),
-}
-
-fn anchors(other: Lines<'_>, matches: Vec<Placement>) -> Vec<Edit<'_>> {
-    let mut edits = vec![];
-    let (mut start, mut next, mut uncertain) = (0, 0, false);
-    for (i, column) in matches
-        .into_iter()
-        .chain([Placement::At(other.len())])
-        .enumerate()
-    {
-        match column {
-            Placement::Uncertain => uncertain = true,
-            Placement::Deleted => {}
-            Placement::At(j) => {
-                if i != start || j != next {
-                    edits.push(Edit::new(start, i, &other[next..j], uncertain));
-                }
-                start = i + 1;
-                next = j + 1;
-                uncertain = false;
-            }
-        }
-    }
-    edits
-}
-
 fn align<'a>(base: Lines<'_>, other: Lines<'a>) -> Option<Vec<Vec<Edit<'a>>>> {
     let deadline = Instant::now() + LIMIT;
     if base.len().abs_diff(other.len()) > MAX_EDITS {
@@ -106,35 +75,27 @@ fn align<'a>(base: Lines<'_>, other: Lines<'a>) -> Option<Vec<Vec<Edit<'a>>>> {
     // Try the minimum possible edit budget first. A pure insertion or
     // deletion needs only two greedy scans, even with repeated lines.
     if base.len() != other.len()
-        && let Some(matches) = stable(
+        && let Some(edits) = stable(
             base,
             other,
             base.len().saturating_sub(other.len()),
             deadline,
         )
     {
-        return Some(vec![anchors(other, matches)]);
+        return Some(vec![edits]);
     }
     let d = crate::myers::distance(base, other, MAX_EDITS, deadline)?;
     let removed = (base.len() + d - other.len()) / 2;
     let mut scripts = vec![];
     if base.len() == other.len() {
-        let mut replacements = Vec::new();
-        for (i, (a, b)) in base.iter().zip(other).enumerate() {
-            if a != b {
-                replacements.push(Edit::new(i, i + 1, &other[i..=i], false));
-                if replacements.len() * 2 > MAX_EDITS {
-                    return None;
-                }
-            }
-        }
+        let replacements = regpick_policy::positional_edits(base, other, MAX_EDITS / 2)?;
         let shortest = replacements.len() == removed;
         scripts.push(replacements);
         if shortest {
             return Some(scripts);
         }
     }
-    scripts.push(anchors(other, stable(base, other, removed, deadline)?));
+    scripts.push(stable(base, other, removed, deadline)?);
     Some(scripts)
 }
 

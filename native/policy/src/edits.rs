@@ -111,7 +111,7 @@ fn check(previous: Option<Edit>, edit: Edit, length: usize) -> (d: Combine)
 }
 
 
-proof fn associative(x: Seq<u32>, y: Seq<u32>, rest: Option<Seq<u32>>)
+pub(crate) proof fn associative(x: Seq<u32>, y: Seq<u32>, rest: Option<Seq<u32>>)
     ensures prepend(x, prepend(y, rest)) == prepend(x + y, rest),
 {
     if let Some(tail) = rest {

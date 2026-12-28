@@ -60,6 +60,9 @@ pub use merge::*;
 mod edits;
 pub use edits::*;
 
+mod anchors;
+pub use anchors::*;
+
 mod tracking;
 pub use tracking::*;
 

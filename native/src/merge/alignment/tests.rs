@@ -4,6 +4,37 @@
 use super::*;
 use std::time::Duration;
 
+#[derive(Clone, Copy)]
+enum Placement {
+    Deleted,
+    Uncertain,
+    At(usize),
+}
+
+fn anchors(other: Lines<'_>, matches: Vec<Placement>) -> Vec<Edit<'_>> {
+    let mut edits = vec![];
+    let (mut start, mut next, mut uncertain) = (0, 0, false);
+    for (i, column) in matches
+        .into_iter()
+        .chain([Placement::At(other.len())])
+        .enumerate()
+    {
+        match column {
+            Placement::Uncertain => uncertain = true,
+            Placement::Deleted => {}
+            Placement::At(j) => {
+                if i != start || j != next {
+                    edits.push(Edit::new(start, i, &other[next..j], uncertain));
+                }
+                start = i + 1;
+                next = j + 1;
+                uncertain = false;
+            }
+        }
+    }
+    edits
+}
+
 fn lcs(a: &[u32], b: &[u32]) -> Vec<Vec<usize>> {
     let mut table = vec![vec![0; b.len() + 1]; a.len() + 1];
     for (i, u) in a.iter().enumerate() {
@@ -47,13 +78,17 @@ fn compare(a: &[u32], b: &[u32]) {
     let deadline = Instant::now() + Duration::from_secs(5);
     let result = stable(a, b, a.len() - longest, deadline).unwrap();
     // An ambiguous gap needs only one mark, compare the emitted ranges.
-    let edits = |positions| {
-        super::super::anchors(b, positions)
+    let edits = |changes: Vec<Edit<'_>>| {
+        changes
             .into_iter()
             .map(|edit| (edit.range, edit.replacement.to_owned()))
             .collect::<Vec<_>>()
     };
-    assert_eq!(edits(result), edits(expected), "base={a:?}, other={b:?}");
+    assert_eq!(
+        edits(result),
+        edits(anchors(b, expected)),
+        "base={a:?}, other={b:?}"
+    );
 }
 
 #[test]
