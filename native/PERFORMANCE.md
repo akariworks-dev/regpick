@@ -29,7 +29,7 @@ compiler and arbitrary plugin or package commands have separate costs.
   recovery. Immutable text and identical originals share storage. Eight
   slots bound pending and completed file requests together. A slow earlier
   response cannot cause an unbounded queue of later bodies. Scheduling F
-  files costs O(F) queue operations and O(8) slots, excluding network
+  files costs O(F) queue operations and O(1) slots, excluding network
   polling and response bytes. The plan still retains the content it needs.
   Installation cancels the window on a failed read. Validation visits every
   result in input order.
@@ -72,6 +72,10 @@ compiler and arbitrary plugin or package commands have separate costs.
   and unsupported platforms require rechecking or stopping. Full hashing
   before every mutation costs O(F × J) in the fallback. In addition, the
   writer reads targets, stages changed bytes and retains backups on disk.
+  Saving, validating and restoring a file each stream B bytes in O(B) time
+  and O(1) auxiliary space with a 32 KiB buffer. Restoring a lockfile also
+  parses its JSON and requires O(J) space. A failed digest check discards
+  the staged output. Publication and cleanup check the open file's identity.
   The project lock coordinates Regpick writers. Unrelated programs can still
   race a filesystem operation.
 
@@ -94,6 +98,7 @@ node scripts/benchmark-registry.mjs --native target/release/regpick \
 node scripts/benchmark-registry.mjs --native target/release/regpick \
   --latency 20 --size 80 --runs 3 --json
 node native/benchmark-merge.mjs
+node native/benchmark-backups.mjs
 ```
 
 The tables below use medians of three fresh processes on a shared Linux
@@ -129,6 +134,25 @@ not representative of all registries.
 |      1,000 |                 18.75 |               349.87 |    12.05 |   81.55 |
 |      5,000 |                 77.00 |             2,985.16 |    22.77 |  153.75 |
 |     10,000 |                123.01 |            10,964.82 |    37.13 |  286.77 |
+
+### File backups
+
+`benchmark-backups.mjs` creates one tracked binary asset. It measures
+`remove --yes` and a separate `init --yes` recovering a removal interrupted
+in the npm writer. Setup and verification run outside the measured process.
+The benchmark checks restored bytes, the exact old lockfile and cleanup.
+
+| Operation | File MiB | Before ms | Streaming ms | Before MiB | Streaming MiB |
+| --------- | -------: | --------: | -----------: | ---------: | ------------: |
+| Remove    |        1 |     32.50 |        24.54 |      10.91 |          8.89 |
+| Recover   |        1 |     14.82 |        17.89 |      10.80 |          8.71 |
+| Remove    |       64 |    448.67 |       348.45 |      73.91 |          9.02 |
+| Recover   |       64 |    237.50 |       248.18 |      73.74 |          8.74 |
+
+The baseline is `4c05234`. Pass the path to a built binary as the first
+argument to repeat the comparison. Recovery times varied with disk load.
+The memory saving comes from streaming each file even when the last byte
+fails verification. Plans and lockfiles still scale with project size.
 
 ### Near the merge limit
 

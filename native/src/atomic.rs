@@ -9,6 +9,8 @@ use std::path::Path;
 
 #[cfg(test)]
 mod failures;
+mod staged;
+pub use staged::{Publication, Staged};
 
 pub fn require_hash(path: &Path, expected: Option<Digest>, message: &str) -> Result<()> {
     let current = file_hash(path)?;
@@ -52,11 +54,12 @@ pub fn ensure_dirs(root: &Path, directory: &Path, private: bool) -> Result<()> {
         .map_err(|_| Error::file("Directory outside project."))?
     {
         path.push(part);
-        if metadata(&path)?.is_none()
-            && let Err(e) = create_dir(&path, private)
-            && e.kind() != std::io::ErrorKind::AlreadyExists
-        {
-            return Err(e.into());
+        if metadata(&path)?.is_none() {
+            match create_dir(&path, private) {
+                Ok(()) => sync_directory(path.parent().expect("created directory has a parent"))?,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e.into()),
+            }
         }
         if !fs::symlink_metadata(&path)?.is_dir() || crate::paths::canonical(&path)? != path {
             return Err(Error::file(format!(
@@ -68,13 +71,18 @@ pub fn ensure_dirs(root: &Path, directory: &Path, private: bool) -> Result<()> {
     Ok(())
 }
 
-fn sync_parent(path: &Path) -> Result<()> {
+pub fn sync_directory(path: &Path) -> Result<()> {
     #[cfg(unix)]
-    if let Some(parent) = path.parent() {
-        fs::File::open(parent)?.sync_all()?;
-    }
+    fs::File::open(path)?.sync_all()?;
     #[cfg(not(unix))]
     let _ = path;
+    Ok(())
+}
+
+fn sync_parent(path: &Path) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        sync_directory(parent)?;
+    }
     #[cfg(test)]
     failures::published(path);
     Ok(())
@@ -95,6 +103,26 @@ pub fn publish(
 pub fn publish_checked(
     path: &Path,
     bytes: &[u8],
+    expected: Option<Digest>,
+    permissions: Option<u32>,
+    verify: impl Fn() -> Result<()>,
+    check: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    publish_from(
+        path,
+        |file| Ok(file.write_all(bytes)?),
+        expected,
+        permissions,
+        verify,
+        check,
+    )
+}
+
+/// Fill a same-directory temporary file before publication. A failed producer
+/// (including a backup digest mismatch) discards the entire staged file.
+pub fn publish_from(
+    path: &Path,
+    stage: impl FnOnce(&mut fs::File) -> Result<()>,
     expected: Option<Digest>,
     permissions: Option<u32>,
     verify: impl Fn() -> Result<()>,
@@ -127,33 +155,31 @@ pub fn publish_checked(
         use std::os::unix::fs::PermissionsExt;
         builder.permissions(fs::Permissions::from_mode(0o666));
     }
-    let mut temp = builder.tempfile_in(parent)?;
-    temp.write_all(bytes)?;
+    let mut temp = Staged::new(builder.tempfile_in(parent)?);
+    stage(temp.file())?;
     #[cfg(unix)]
     if let Some(bits) = permissions {
         use std::os::unix::fs::PermissionsExt;
-        temp.as_file()
+        temp.file()
             .set_permissions(fs::Permissions::from_mode(bits & 0o777))?;
     }
     #[cfg(not(unix))]
     let _ = permissions;
-    temp.as_file().sync_all()?;
+    temp.file().sync_all()?;
     #[cfg(test)]
     failures::staged(path);
     check()?;
     verify()?;
-    if crate::paths::canonical(parent)? != parent
-        || same_file::Handle::from_path(temp.path())?
-            != same_file::Handle::from_file(temp.as_file().try_clone()?)?
-    {
+    if crate::paths::canonical(parent)? != parent {
         return Err(Error::file(changed));
     }
     require_hash(path, expected, &changed)?;
-    if expected.is_some() {
-        temp.persist(path).map_err(|e| e.error)?;
+    let publication = if expected.is_some() {
+        Publication::Replace
     } else {
-        temp.persist_noclobber(path).map_err(|e| e.error)?;
-    }
+        Publication::Create
+    };
+    temp.publish(path, publication)?;
     sync_parent(path)
 }
 
@@ -187,6 +213,42 @@ mod tests {
     use super::*;
     use crate::hash::digest;
     use std::cell::Cell;
+
+    #[test]
+    fn cleanup_preserves_a_replaced_temporary_name() {
+        for guard_error in [false, true] {
+            let project = tempfile::tempdir().unwrap();
+            let dir = crate::paths::canonical(project.path()).unwrap();
+            let target = dir.join("file");
+            fs::write(&target, b"before").unwrap();
+            let alias = std::cell::OnceCell::new();
+            let result = publish_checked(
+                &target,
+                b"proposed",
+                Some(digest(b"before")),
+                None,
+                || Ok(()),
+                || {
+                    let staged = fs::read_dir(&dir)?
+                        .map(|e| e.unwrap().path())
+                        .find(|p| p.extension().is_some_and(|ext| ext == "tmp"))
+                        .unwrap();
+                    fs::rename(&staged, dir.join("moved"))?;
+                    fs::write(&staged, b"editor")?;
+                    alias.set(staged).unwrap();
+                    if guard_error {
+                        Err(Error::file("guard"))
+                    } else {
+                        Ok(())
+                    }
+                },
+            );
+            assert!(result.is_err());
+            assert_eq!(fs::read(&target).unwrap(), b"before");
+            assert_eq!(fs::read(dir.join("moved")).unwrap(), b"proposed");
+            assert_eq!(fs::read(alias.get().unwrap()).unwrap(), b"editor");
+        }
+    }
 
     #[test]
     fn rechecks_before_publishing_and_preserves_a_racing_save() {

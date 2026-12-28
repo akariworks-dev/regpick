@@ -157,12 +157,20 @@ fn rollback(
                     continue;
                 }
                 Restore::RestoreBytes => {
-                    let bytes = file.bytes(lock, &entry.id)?;
                     if apply {
-                        atomic::publish(&path, &bytes, after, file.mode, || {
-                            guard.verify()?;
-                            physical(root, &file.path).map(|_| ())
-                        })?;
+                        atomic::publish_from(
+                            &path,
+                            |staged| file.copy(lock, &entry.id, staged),
+                            after,
+                            file.mode,
+                            || {
+                                guard.verify()?;
+                                physical(root, &file.path).map(|_| ())
+                            },
+                            || Ok(()),
+                        )?;
+                    } else {
+                        file.copy(lock, &entry.id, &mut std::io::sink())?;
                     }
                 }
                 _ => return Err(changed(&file.path)),
@@ -211,8 +219,8 @@ fn checked_lock_backup(lock: &ProjectLock, entry: &Journal, file: &Backup) -> Re
             "Cannot verify lockfile backup: {message}. Check the journal before retrying."
         ))
     };
-    let bytes = file
-        .bytes(lock, &entry.id)
+    let mut bytes = vec![];
+    file.copy(lock, &entry.id, &mut bytes)
         .map_err(|e| failed(&e.message))?;
     let parsed = unique(&bytes).map_err(|_| failed("Invalid lockfile"))?;
     if Some(&parsed) != entry.lockfile_backup.as_ref() {

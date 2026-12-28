@@ -5,7 +5,7 @@ use crate::error::{Error, Result};
 use crate::hash::{self, digest, hash};
 use crate::json::unique;
 use crate::lock::ProjectLock;
-use crate::paths::{JOURNAL, LOCKFILE, locate, read_regular};
+use crate::paths::{JOURNAL, LOCKFILE, copy_hash, locate};
 use crate::state::State;
 use indexmap::IndexMap;
 use path_clean::PathClean;
@@ -46,16 +46,16 @@ impl Backup {
         lock.backup_dir.join(format!("regpick-{key}.bak"))
     }
 
-    pub fn bytes(&self, lock: &ProjectLock, id: &str) -> Result<Vec<u8>> {
-        let data = read_regular(&self.location(lock, id))?
+    pub fn copy(&self, lock: &ProjectLock, id: &str, out: &mut impl Write) -> Result<()> {
+        let saved = copy_hash(&self.location(lock, id), out)?
             .ok_or_else(|| Error::file(format!("Missing backup: {}", self.path)))?;
-        if hash(&data) != self.before {
+        if Some(saved) != hash::parse(&self.before) {
             return Err(Error::file(format!(
                 "Backup checksum mismatch: {}",
                 self.path
             )));
         }
-        Ok(data)
+        Ok(())
     }
 
     fn save(&self, lock: &ProjectLock, id: &str) -> Result<()> {
@@ -64,9 +64,6 @@ impl Backup {
         } else {
             physical(&lock.root, &self.path)?
         };
-        let bytes = read_regular(&path)?
-            .filter(|b| hash(b) == self.before)
-            .ok_or_else(|| Error::file(format!("Target changed while planning: {}", self.path)))?;
         if let Some(bits) = self.mode
             && atomic::mode(&fs::symlink_metadata(&path)?) != bits
         {
@@ -75,18 +72,22 @@ impl Backup {
                 self.path
             )));
         }
-        let mut options = fs::OpenOptions::new();
-        options.create_new(true).write(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
         lock.verify()?;
-        let mut file = options.open(self.location(lock, id))?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        Ok(())
+        let mut backup = atomic::Staged::new(
+            tempfile::Builder::new()
+                .prefix("regpick-")
+                .tempfile_in(&lock.backup_dir)?,
+        );
+        let expected = hash::parse(&self.before).ok_or_else(invalid)?;
+        if copy_hash(&path, backup.file())? != Some(expected) {
+            return Err(Error::file(format!(
+                "Target changed while planning: {}",
+                self.path
+            )));
+        }
+        backup.file().sync_all()?;
+        lock.verify()?;
+        backup.publish(&self.location(lock, id), atomic::Publication::Create)
     }
 }
 
@@ -288,6 +289,11 @@ impl Journal {
         for file in self.lock_backup().iter().chain(&self.backups) {
             file.save(lock, &self.id)?;
         }
+        // One directory sync covers the entire group. Do it before the
+        // first destructive operation can depend on a backup name.
+        if !self.lockfile_was_absent || !self.backups.is_empty() {
+            atomic::sync_directory(&lock.backup_dir)?;
+        }
         guard(lock, revision, self.before())
     }
 
@@ -344,4 +350,70 @@ pub fn discard_link(target: &Path, id: &str) -> Result<()> {
         fs::remove_file(alias)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paths::canonical;
+
+    #[test]
+    fn streamed_backups_never_publish_an_unverified_prefix() {
+        let project = tempfile::tempdir().unwrap();
+        let storage = tempfile::tempdir().unwrap();
+        let root = canonical(project.path()).unwrap();
+        let mut lock = ProjectLock::acquire(&root).unwrap();
+        lock.backup_dir = canonical(storage.path()).unwrap();
+        let mut original = vec![0xff; 3 * 32 * 1024];
+        original.push(0);
+        let mut damaged = original.clone();
+        *damaged.last_mut().unwrap() = 1;
+        let new = b"published";
+        let target = root.join("asset.bin");
+        let backup = Backup {
+            path: "asset.bin".into(),
+            before: hash(&original),
+            after: Some(hash(new)),
+            mode: None,
+        };
+        let id = "stream";
+        let slot = backup.location(&lock, id);
+        // A change since planning must never be published under a known digest.
+        fs::write(&target, &damaged).unwrap();
+        assert!(backup.save(&lock, id).is_err());
+        assert_eq!(fs::read_dir(storage.path()).unwrap().count(), 0);
+        fs::write(&target, &original).unwrap();
+        backup.save(&lock, id).unwrap();
+        assert!(backup.save(&lock, id).is_err(), "exclusive backup creation");
+        assert_eq!(fs::read_dir(storage.path()).unwrap().count(), 1);
+        #[cfg(unix)]
+        assert_eq!(atomic::mode(&fs::metadata(&slot).unwrap()) & 0o077, 0);
+
+        fs::write(&target, new).unwrap();
+        backup.copy(&lock, id, &mut std::io::sink()).unwrap();
+        // Corrupt only the final byte between preflight and the real restore.
+        fs::write(&slot, &damaged).unwrap();
+        let restore = || {
+            atomic::publish_from(
+                &target,
+                |staged| backup.copy(&lock, id, staged),
+                Some(digest(new)),
+                None,
+                || lock.verify(),
+                || Ok(()),
+            )
+        };
+        let error = restore().unwrap_err();
+        assert!(error.message.contains("checksum mismatch"), "{error}");
+        assert_eq!(fs::read(&target).unwrap(), new);
+        assert_eq!(fs::read(&slot).unwrap(), damaged);
+        assert_eq!(
+            fs::read_dir(&root).unwrap().count(),
+            2,
+            "file and writer lock"
+        );
+        fs::write(&slot, &original).unwrap();
+        restore().unwrap();
+        assert_eq!(fs::read(&target).unwrap(), original);
+    }
 }

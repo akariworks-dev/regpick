@@ -61,7 +61,7 @@ pub(crate) fn open_regular(path: &Path) -> Result<File> {
     Ok(file)
 }
 
-pub fn read_regular(path: &Path) -> Result<Option<Vec<u8>>> {
+fn regular(path: &Path) -> Result<Option<File>> {
     let Some(info) = metadata(path)? else {
         return Ok(None);
     };
@@ -71,8 +71,15 @@ pub fn read_regular(path: &Path) -> Result<Option<Vec<u8>>> {
             path.display()
         )));
     }
+    open_regular(path).map(Some)
+}
+
+pub fn read_regular(path: &Path) -> Result<Option<Vec<u8>>> {
+    let Some(mut file) = regular(path)? else {
+        return Ok(None);
+    };
     let mut bytes = vec![];
-    open_regular(path)?.read_to_end(&mut bytes)?;
+    file.read_to_end(&mut bytes)?;
     Ok(Some(bytes))
 }
 
@@ -320,26 +327,28 @@ pub fn source_id(root: &Path, source: &str) -> Result<String> {
     }
 }
 
-/// Only readers that need the original bytes allocate an entire file.
 pub fn file_hash(path: &Path) -> Result<Option<Digest>> {
-    let Some(info) = metadata(path)? else {
+    copy_hash(path, &mut io::sink())
+}
+
+/// Compute the digest of exactly the bytes copied. Callers must only
+/// publish staged data after comparing that digest with the approved one.
+pub fn copy_hash(path: &Path, out: &mut impl io::Write) -> Result<Option<Digest>> {
+    let Some(mut file) = regular(path)? else {
         return Ok(None);
     };
-    if !info.is_file() {
-        return Err(Error::file(format!(
-            "Expected a regular file: {}",
-            path.display()
-        )));
-    }
     let mut sha = Sha256::new();
-    let mut file = open_regular(path)?;
-    let mut buf = [0; 32768];
+    let mut buf = [0; 32 * 1024];
     loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
+        crate::runtime::check()?;
+        let n = match file.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.into()),
+        };
         sha.update(&buf[..n]);
+        out.write_all(&buf[..n])?;
     }
     Ok(Some(sha.finalize().into()))
 }
