@@ -21,8 +21,13 @@ export class PluginError extends Data.TaggedError("PluginError")<ErrorFields> {}
 // Internal distinctions retain the published error codes. A failed command
 // runs after commit, while a failed command builder has not written anything.
 export class PackageCommandError extends InstallError {
-  constructor(command: string, cause: unknown) {
-    super({ message: `Failed to execute ${command}`, cause });
+  constructor(
+    readonly command: string,
+    cause: unknown,
+    readonly unlockWarning?: string,
+  ) {
+    const message = `Failed to execute ${command}`;
+    super({ message: unlockWarning ? message + " " + unlockWarning : message, cause });
   }
 }
 
@@ -104,6 +109,8 @@ export function operationError(cause: Cause.Cause<unknown>, signal?: AbortSignal
       return Cause.hasInterrupts(cause)
         ? new FileSystemError({ message: "Operation interrupted. " + unlock.message })
         : unlock;
+    if (primary instanceof PackageCommandError)
+      return new PackageCommandError(primary.command, primary.cause, unlock.message);
     const message = primary.message + " " + unlock.message;
     return primary instanceof ValidationError
       ? new ValidationError({ message, details: primary.details, cause: primary.cause })

@@ -7,12 +7,13 @@ import { join } from "node:path";
 import { execa } from "execa";
 import { inspectApi } from "./audit-api.mjs";
 
-// Keep the pre-reader contracts, the first regpick/result release and the
-// last published version before the terminal conflict review.
+// Keep the pre-reader contracts, the first regpick/result release and
+// the releases on either side of the terminal conflict review.
 const releases = {
   "0.96.12": "fc021c6a9b6cd9e12ea8a16d6fbaec9e4f4f0933253e410cdf47d03f43534d9e",
   "0.97.0": "af6fe0962530f705d70da25f0c2c0fbb30cc65e1e9c5cd4c0090f048d2f9208f",
   "0.98.0": "aca93c89a373b765063cb9482a3f75c4eb383901a1d2bca8d5c38982c593aeea",
+  "0.99.0": "1ece88ac3e30973239d92c42efbf42bd0fe1d5bff56b8e292ca3ec393628f425",
 };
 const json = async (file) => JSON.parse(await readFile(file, "utf8"));
 

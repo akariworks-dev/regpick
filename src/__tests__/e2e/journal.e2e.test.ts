@@ -867,25 +867,38 @@ describe("CLI recovery", () => {
       plugins: [{
         name: "local-test", type: "package-manager", apiVersion: 1, version: "1",
         detect: () => true,
-        buildInstallCommands: () => [{ command: "node", args: ["failure.cjs"] }],
+        buildInstallCommands: () => [{ command: "node", args: ["failure.cjs", "private-argument"] }],
       }],
     }`,
     );
-    await write("failure.cjs", "process.exit(2)");
+    await write("failure.cjs", "console.error('manager diagnostic'); process.exit(2)");
     await project.manifest({
       name: "button",
       dependencies: ["test-dependency"],
       files: [{ path: "button.ts", target: "button.ts", content: "generated" }],
     });
-    await expect(run("add", "registry.json", "button", "--yes")).rejects.toThrow(/InstallError/);
+    const failed = await project.attempt("add", "registry.json", "button", "--yes");
+    expect(failed.exitCode).toBe(1);
+    expect(failed.stderr).toContain("manager diagnostic");
+    expect(failed.stderr).toContain("[InstallError] Failed to execute node (exit code 2)");
+    expect(failed.stderr).toContain("Regpick saved the component files and regpick.lock.json");
+    expect(failed.stderr).toContain(JOURNAL_NAME);
+    expect(failed.stderr).toContain("regpick doctor");
+    expect(failed.stderr).not.toMatch(/private-argument|failure\.cjs|SubprocessError|Cause:/);
     const committed = await read(LOCKFILE_NAME);
     expect(committed).toContain("button.ts");
     expect(JSON.parse(await read(JOURNAL_NAME))).toMatchObject({
       lastCompletedStep: "commit_lockfile",
       installDependencies: true,
     });
+    const pending = await read(JOURNAL_NAME);
     await run("list", "registry.json");
-    expect(await read(JOURNAL_NAME)).toContain("commit_lockfile");
+    expect(await read(JOURNAL_NAME)).toBe(pending);
+    const check = await project.attempt("doctor");
+    expect(check.exitCode).toBe(1);
+    expect(check.stdout + check.stderr).toContain("active write");
+    expect(check.stdout + check.stderr).toContain("backups");
+    expect(await read(JOURNAL_NAME)).toBe(pending);
     const result = await run("update", "--yes");
     expect(result.stdout + result.stderr).toMatch(/Dependency installation may be incomplete/);
     expect(await read("button.ts")).toBe("generated");

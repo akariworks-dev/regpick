@@ -141,28 +141,48 @@ the backups until you have verified the project and completed recovery.
 
 ### Recover after a dependency install fails
 
-Suppose `add` saved your button and lockfile, then npm installed a runtime
-dependency but failed to install a development dependency. Follow the
-[backup steps above](#recover-after-an-interrupted-write) first.
+An `add` or `update` can exit with code 1 after saving the component and
+`regpick.lock.json`. A merged button may already contain your local label
+and the author's new height. Check the files before running another write.
 
-1. Run `npx regpick doctor --json`. In this example the report contains both
-   `pending_operation` and `missing_package`. Reading the report leaves the
-   journal in place.
-2. Check that the journal records `commit_lockfile` and
-   `installDependencies: true`. If you already have a Regpick configuration,
-   `npx regpick init --yes` can finish recovery while keeping that configuration.
-   Expect a warning about the incomplete installation. Check your package
-   manifest and package manager lockfile before proceeding.
-3. Run `doctor --json` again. The pending operation should be gone. Resolve
-   the cause of the missing dependency, then preview your original `add`
-   command with `--dry-run --json`. Keep the same registry, item and options.
-   Check for `preserve` on your edited button and only the expected package
-   in `packages.devDependencies`.
-4. If the preview matches, repeat the reviewed command without the preview
-   flags. Check `doctor` again, verify the installed packages with your package
-   manager and run your application tests. Inspect any `unverified` warning
-   even when the status is `ok`. A package declaration alone cannot confirm
-   that a local dependency is usable.
+1. Follow the [backup steps above](#recover-after-an-interrupted-write).
+   Include `package.json` and your package manager's lockfile. Use the same
+   version of Regpick in the affected package.
+2. Run `npx regpick doctor --json`. Reading the report leaves the journal in
+   place. Check for `pending_operation`. You may also see `missing_package`
+   if a dependency is still undeclared.
+3. Check that the journal records `lastCompletedStep` as `commit_lockfile`
+   and `installDependencies` as `true`. For any other step, follow the
+   [recovery table](/architecture/#recovery-limits). If the project already
+   has a Regpick configuration, `npx regpick init --yes` can finish recovery
+   while keeping that configuration. Expect a warning that dependency
+   installation may be incomplete.
+4. Run `npx regpick doctor --json` again and compare both lockfiles and
+   `package.json` with the copies you saved.
+
+| What you see after recovery | What to do |
+| --- | --- |
+| `pending_operation` remains | Stop writes. Check for an active writer or a recovery error. Keep the journal and backups. |
+| `missing_package` | Fix the original installation problem. Preview the missing dependency as shown below or install it with your package manager. |
+| The dependency is declared | Verify that your application can load it. If files are missing, use your project's normal install procedure with its reviewed package manager lockfile. |
+
+Suppose the original command installed `button` from `./registry.json`
+with portable originals. After an interrupted update, `update --diff --json`
+can report `up_to_date` because the registry revision is already recorded.
+Discard the old plan ID. Preview `add` with the same source, item and options.
+
+```bash frame=none wrap
+npx regpick add ./registry.json button --portable --dry-run --json
+```
+
+Look for `preserve` on the edited button. If only a development dependency
+is missing, expect that one entry in `packages.devDependencies` and an
+empty `packages.dependencies`. Review the whole plan. If it matches, run
+the command without `--dry-run --json` and confirm the preview.
+
+Check `doctor` again and inspect any `unverified` warning. A status of `ok`
+can coexist with missing files in `node_modules`. Verify the installed
+packages and run the application's build and tests before the next update.
 
 ## Install a utility without React
 

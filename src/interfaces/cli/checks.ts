@@ -90,7 +90,7 @@ export const showInspection = Effect.fnUntraced(function* (result: InspectionRes
       }
       case "pending_operation":
         yield* prompt.warn(
-          `${terminalField(issue.path)} present. A write may be active or interrupted. Check again after it completes.`,
+          `${terminalField(issue.path)} present. Wait for any active write to finish. If it stopped early, preserve your files, the journal and temporary backups before retrying.`,
         );
         break;
       case "missing_registry_dependency":

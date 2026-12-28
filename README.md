@@ -77,6 +77,10 @@ No Regpick configuration is required. If packages are missing, Regpick asks
 before installing them. Interactive `add` saves a private original in your local
 cache for future merges. For a shared project, see [sharing merge bases](https://github.com/akariworks-dev/regpick/blob/main/website/CLI.md#share-merge-bases-with-a-team).
 
+If the package manager stops, Regpick may have already saved your files
+and `regpick.lock.json`. Keep the journal and backups. Run `regpick doctor`
+in the affected project and [check the installation before retrying](https://github.com/akariworks-dev/regpick/blob/main/website/src/content/docs/HOW_TO.md#recover-after-a-dependency-install-fails).
+
 ### Review an update
 
 In `src/components/ui/button.tsx`, change `px-3` to `px-5`. Follow the

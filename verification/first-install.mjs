@@ -1,9 +1,18 @@
-// Exercise a real first install of a packed CLI. The preload below runs
-// only in the child that is supposed to exit during publication.
+// Exercise a real first install of a packed CLI in disposable projects.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -20,7 +29,14 @@ for (const name of managers) assert(Object.hasOwn(lockfiles, name), name);
 const tools = await realpath(process.argv[2]);
 const bin = await realpath(join(tools, "node_modules/regpick/bin/regpick.js"));
 const fixture = new URL("../examples/resource-plugin/", import.meta.url);
-const button = "export const Button = () => <button>Save</button>;\n";
+const button = `export const Button = () => (
+  <button style={{ minHeight: 40 }}>
+    <span>
+      Save
+    </span>
+  </button>
+);
+`;
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const hash = sha(button);
 const base = ".regpick/bases/" + hash;
@@ -52,8 +68,9 @@ async function snapshot(cwd) {
 const root = await mkdtemp(join(tools, "first install "));
 const tmp = join(root, "backups");
 const preload = join(root, "stop.mjs");
+const managerPreload = new URL("./interrupt-manager.mjs", import.meta.url).href;
 
-function run(cwd, args, code = 0, stop = "") {
+function run(cwd, args, code = 0, env = {}) {
   const result = spawnSync(process.execPath, args, {
     cwd,
     timeout: 30000,
@@ -61,7 +78,6 @@ function run(cwd, args, code = 0, stop = "") {
     env: {
       ...process.env,
       CI: "1",
-      STOP_AFTER: stop,
       TMPDIR: tmp,
       TMP: tmp,
       TEMP: tmp,
@@ -70,26 +86,83 @@ function run(cwd, args, code = 0, stop = "") {
       npm_config_ignore_scripts: "true",
       npm_config_audit: "false",
       npm_config_fund: "false",
+      npm_config_update_notifier: "false",
       npm_config_cache: join(tmp, "npm"),
       YARN_OFFLINE: "true",
       YARN_IGNORE_SCRIPTS: "true",
       YARN_CACHE_FOLDER: join(tmp, "yarn"),
       BUN_INSTALL_CACHE_DIR: join(tmp, "bun"),
+      ...env,
     },
   });
   if (result.error) throw result.error;
-  assert.equal(result.status, code, stop + "\n" + result.stderr + result.stdout);
-  return result.stdout;
+  assert.equal(result.status, code, cwd + "\n" + result.stderr + result.stdout);
+  return result;
 }
 
-// The real manager installs a runtime dependency, then encounters a
-// malformed local dev package. No registry access is needed.
-async function partialInstall(packageManager) {
-  const cwd = join(root, "partial-" + packageManager);
+function failInstall(cwd, packageManager, args, stage) {
+  const command = [bin, ...args, "--yes"];
+  const env = {};
+  if (stage !== "malformed") {
+    env.REGPICK_TEST_INTERRUPT = stage;
+    // Observe the child from the CLI during a transfer. For Node managers
+    // the other two interruptions happen inside the manager itself.
+    if (stage === "fetch") command.unshift("--import", managerPreload);
+    else env.NODE_OPTIONS = "--import=" + managerPreload;
+  }
+  const { stderr } = run(cwd, command, 1, env);
+  const start = stderr.indexOf("[InstallError] Failed to execute " + packageManager);
+  assert.notEqual(start, -1, stderr);
+  const message = stderr.slice(start);
+  if (stage === "fetch") assert.match(message, /SIGKILL/);
+  assert.match(message, /regpick\.lock\.json/);
+  assert.match(message, /\.regpick-journal\.json/);
+  assert.match(message, /regpick doctor/);
+  assert.doesNotMatch(message, /SubprocessError|file:\.\/dev/);
+}
+
+// Each check gets a fresh Node process so module caching cannot hide
+// a missing installation.
+function checkImports(cwd, expectMissing = false) {
+  const probe = `
+    const assert = require("node:assert/strict");
+    assert.equal(require("test-runtime"), "runtime");
+    if (process.argv[1] === "missing") {
+      assert.throws(() => require("test-dev"), { code: "MODULE_NOT_FOUND" });
+    } else {
+      assert.equal(require("test-dev"), "dev");
+    }
+  `;
+  run(cwd, ["-e", probe, expectMissing ? "missing" : "installed"]);
+}
+
+// In the read case the dependency arrives with a reviewed update. The
+// manager must run only after Regpick has saved the merged component.
+async function prepareUpdate(cwd, registry, args) {
+  const [item] = registry.items;
+  const [source] = item.files;
+  const prior = source.content.replace("minHeight: 40", "minHeight: 36");
+  const first = { ...item, devDependencies: [], files: [{ ...source, content: prior }] };
+  const path = join(cwd, "registry.json");
+  await writeFile(path, JSON.stringify({ items: [first] }));
+  run(cwd, [bin, ...args, "--yes"]);
+  await writeFile(join(cwd, source.target), prior.replace("Save", "Zapisz"));
+  await writeFile(path, JSON.stringify(registry));
+  const update = ["update", "button", "--merge"];
+  const view = JSON.parse(run(cwd, [bin, ...update, "--diff", "--json"]).stdout);
+  assert.match(view.planId, /^[0-9a-f]{64}$/);
+  assert.equal(view.components[0].files.details[0].action, "merge");
+  assert.deepEqual(view.packages, { dependencies: [], devDependencies: ["file:./dev"] });
+  return [...update, "--expect-plan", view.planId];
+}
+
+// The runtime install succeeds. Only the development install fails.
+async function partialInstall(packageManager, stage) {
+  const cwd = join(root, stage + "-" + packageManager);
   const file = (name) => join(cwd, name);
   const read = (name) => readFile(file(name), "utf8");
   const json = (name, data) => writeFile(file(name), JSON.stringify(data));
-  const cli = (args, code) => run(cwd, [bin, ...args], code);
+  const cli = (args, code, env) => run(cwd, [bin, ...args], code, env).stdout;
   const doctor = (code) => JSON.parse(cli(["doctor", "--json"], code));
   const target = "src/button.tsx";
   const local = button.replace("Save", "Zapisz");
@@ -99,8 +172,12 @@ async function partialInstall(packageManager) {
   await json("package.json", { name: "fixture", private: true, version: "1.0.0" });
   await json("regpick.config.json", { install: { packageManager } });
   await json("runtime/package.json", { name: "test-runtime", version: "1.0.0" });
-  await writeFile(file("dev/package.json"), "{");
-  await json("registry.json", {
+  const dev = { name: "test-dev", version: "1.0.0" };
+  await writeFile(file("dev/package.json"), stage === "malformed" ? "{" : JSON.stringify(dev));
+  for (const name of ["runtime", "dev"]) {
+    await writeFile(file(name + "/index.js"), 'module.exports = "' + name + '";\n');
+  }
+  const registry = {
     items: [
       {
         name: "button",
@@ -109,41 +186,70 @@ async function partialInstall(packageManager) {
         devDependencies: ["file:./dev"],
       },
     ],
-  });
-  cli([...args, "--yes"], 1);
+  };
+  const updating = stage === "read";
+  if (!updating) await json("registry.json", registry);
+  const command = updating ? await prepareUpdate(cwd, registry, args) : args;
+  failInstall(cwd, packageManager, command, stage);
+  if (stage !== "malformed") assert.equal(await read("interrupted"), stage);
+  assert(!(await readdir(cwd)).includes(".regpick-lock"));
   const pending = await read(journal);
   const record = JSON.parse(pending);
+  assert.equal(record.command, command[0]);
   assert.equal(record.lastCompletedStep, "commit_lockfile");
   assert.equal(record.installDependencies, true);
   assert.equal(sha(await read(lock)), record.lockfileAfterHash);
-  assert.equal(await read(target), button);
+  assert.equal(await read(target), updating ? local : button);
+  assert.equal(await read(base), button);
   assert.equal(
     JSON.parse(await read("node_modules/test-runtime/package.json")).name,
     "test-runtime",
   );
-  await writeFile(file(target), local);
+  if (!updating) await writeFile(file(target), local);
   const managerLock = lockfiles[packageManager];
   assert.match(await read(managerLock), /test-runtime/);
-  const files = () => Promise.all([target, base, lock, "package.json", managerLock].map(read));
+  const manifests = ["package.json", managerLock, "regpick.config.json"];
+  const files = () => Promise.all([target, base, lock, ...manifests].map(read));
   const saved = await files();
+  const missing = stage !== "exit";
+  checkImports(cwd, missing);
   assert.deepEqual(
     doctor(1)
       .issues.map((i) => i.code)
       .sort(),
-    ["missing_package", "pending_operation"],
+    missing ? ["missing_package", "pending_operation"] : ["pending_operation"],
   );
+  if (updating) {
+    const refused = run(cwd, [bin, ...command, "--yes"], 1);
+    assert.match(refused.stderr, /pending operation/i);
+  }
   assert.equal(await read(journal), pending);
+  assert.deepEqual(await files(), saved);
   assert.match(cli(["init", "--yes"]), /Dependency installation may be incomplete/);
   await assert.rejects(read(journal), { code: "ENOENT" });
-  assert.deepEqual(doctor(1).issues, [{ code: "missing_package", spec: "file:./dev" }]);
+  assert.deepEqual(
+    doctor(missing ? 1 : 0).issues,
+    missing ? [{ code: "missing_package", spec: "file:./dev" }] : [],
+  );
   assert.deepEqual(await files(), saved);
 
-  await json("dev/package.json", { name: "test-dev", version: "1.0.0" });
+  if (updating) {
+    // The registry revision is current even though the package is missing.
+    const fresh = JSON.parse(cli(["update", "button", "--merge", "--diff", "--json"]));
+    assert.equal(fresh.status, "up_to_date");
+    const refused = run(cwd, [bin, ...command, "--yes"], 1);
+    assert.match(refused.stderr, /no longer matches --expect-plan/);
+    assert.deepEqual(await files(), saved);
+  }
+  if (stage === "malformed" || stage === "fetch") await json("dev/package.json", dev);
   const retry = JSON.parse(cli([...args, "--dry-run", "--json"]));
-  assert.deepEqual(retry.packages, { dependencies: [], devDependencies: ["file:./dev"] });
+  assert.deepEqual(retry.packages, {
+    dependencies: [],
+    devDependencies: missing ? ["file:./dev"] : [],
+  });
   assert.deepEqual(retry.components[0].files.details, [{ action: "preserve", path: target }]);
   assert.deepEqual(await files(), saved);
-  cli([...args, "--yes"]);
+  if (missing) cli([...args, "--yes"]);
   assert.equal(doctor(0).status, "ok");
   assert.equal(await read(target), local);
   assert.equal(await read(base), button);
@@ -153,8 +259,37 @@ async function partialInstall(packageManager) {
   for (const dep of ["test-runtime", "test-dev"]) {
     assert.equal(JSON.parse(await read("node_modules/" + dep + "/package.json")).name, dep);
   }
+  if (!missing) {
+    // A separate control. The manager itself installed both packages before exit.
+    await rename(file("node_modules/test-dev"), file("held-dev"));
+    assert.equal(doctor(0).status, "ok");
+    checkImports(cwd, true);
+    await rename(file("held-dev"), file("node_modules/test-dev"));
+  }
+  checkImports(cwd);
+
+  // A fresh cache forces the next merge to use the project's portable original.
+  const upstream = button.replace("minHeight: 40", "minHeight: 44");
+  registry.items[0].files[0].content = upstream;
+  await json("registry.json", registry);
+  const update = ["update", "button", "--merge", "--offline"];
+  const fresh = { REGPICK_CACHE_DIR: join(tmp, "fresh-" + stage + "-" + packageManager) };
+  const before = await files();
+  const installed = await Promise.all(manifests.map(read));
+  const view = JSON.parse(cli([...update, "--diff", "--json"], 0, fresh));
+  assert.match(view.planId, /^[0-9a-f]{64}$/);
+  assert.equal(view.components[0].files.details[0].action, "merge");
+  assert.deepEqual(view.packages, { dependencies: [], devDependencies: [] });
+  assert.deepEqual(await files(), before);
+  cli([...update, "--yes", "--expect-plan", view.planId], 0, fresh);
+  assert.equal(await read(target), upstream.replace("Save", "Zapisz"));
+  assert.equal(await read(base), button);
+  assert.equal(await read(".regpick/bases/" + sha(upstream)), upstream);
+  assert.equal(JSON.parse(await read(lock)).components.button.files[0].hash, sha(upstream));
+  assert.deepEqual(await Promise.all(manifests.map(read)), installed);
+  await assert.rejects(read(journal), { code: "ENOENT" });
   console.log(
-    "Verified partial " + packageManager + " installation, diagnosis and retry with a local edit.",
+    `Verified ${packageManager} ${command[0]} recovery (${stage}), imports and the next button merge.`,
   );
 }
 
@@ -191,7 +326,7 @@ try {
     await writeFile(join(cwd, "theme.css"), ":root {\r\n  --spacing: 6px;\r\n}\r\n");
     await writeFile(join(cwd, "tokens.json"), '{"theme":{"spacing": 6.00}}\r\n');
     const before = await snapshot(cwd);
-    run(cwd, ["--import", pathToFileURL(preload).href, bin, ...add], 86, stop);
+    run(cwd, ["--import", pathToFileURL(preload).href, bin, ...add], 86, { STOP_AFTER: stop });
     const pending = await snapshot(cwd);
     const record = JSON.parse(pending[journal]);
     assert.equal(record.lastCompletedStep, marker);
@@ -254,7 +389,13 @@ try {
   console.log(
     "Verified first install across seven interruption points, rollback, cleanup and retry.",
   );
-  for (const manager of managers) await partialInstall(manager);
+  for (const manager of managers) {
+    await partialInstall(manager, "malformed");
+    if (process.platform !== "win32") await partialInstall(manager, "fetch");
+    if (manager === "bun") continue;
+    await partialInstall(manager, "read");
+    await partialInstall(manager, "exit");
+  }
 } finally {
   await rm(root, { recursive: true, force: true, maxRetries: 3 });
 }
