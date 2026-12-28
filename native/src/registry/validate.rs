@@ -260,6 +260,18 @@ pub fn validate(args: &Args) -> Result<Value> {
     )
 }
 
+pub(crate) fn missing_dependency(name: &str, component: &str) -> String {
+    let dep = if name.trim().is_empty() {
+        json!(name).to_string()
+    } else {
+        field(name)
+    };
+    format!(
+        "Missing registry dependency: {dep} (required by {})",
+        field(component)
+    )
+}
+
 fn describe(issue: &Value) -> String {
     let value = |k: &str| issue[k].as_str().unwrap_or_default();
     let component = value("component");
@@ -271,10 +283,8 @@ fn describe(issue: &Value) -> String {
             "Missing component name or title at items[{}].",
             issue["index"]
         ),
-        "missing_registry_dependency" => format!(
-            "Missing registry dependency: {} (required by {component})",
-            value("dependency")
-        ),
+        "missing_registry_dependency" => missing_dependency(value("dependency"), component),
+        "dependency_conflict" => packages::Issue::description(issue),
         "invalid_package" => format!(
             "Invalid dependency specification in {component}: {}",
             issue["spec"]
@@ -365,7 +375,7 @@ pub fn render(result: &Value) {
     );
     let issues = result["issues"].as_array().expect("validation issues");
     for issue in issues {
-        println!("- {}", field(&describe(issue)));
+        println!("{}", crate::prompt::label(&describe(issue)));
     }
     if result["build"].is_object() {
         render_build(&result["build"], false);

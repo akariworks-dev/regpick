@@ -57,7 +57,7 @@ fn recover_pending(lock: &ProjectLock) -> Result<()> {
         Recovery::WarnPackages => "warn_deps_incomplete",
         Recovery::Cleanup => "cleanup_journal",
     };
-    eprintln!("Previous incomplete operation detected. Recovering ({name})...");
+    println!("Previous incomplete operation detected. Recovering ({name})...");
     let expected = match action {
         Recovery::RollbackFiles | Recovery::RollbackFull => {
             if entry.has_external_files {

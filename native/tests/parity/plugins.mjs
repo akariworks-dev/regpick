@@ -314,3 +314,35 @@ test("invalid package managers fail before writes, explicit managers bypass dete
   compare("update", "--offline", "--check");
   compare("update", "--no-install", "--check");
 });
+
+test("recheck the manifest after project code without installing or writing files", (t) => {
+  const { write, cwd, run } = project(t);
+  write("lib.json", {
+    name: "x",
+    files: [{ target: "x.ts", content: "export {}" }],
+    dependencies: ["pkg"],
+  });
+  for (const [newValue, expected] of [
+    [Buffer.from([0xff]), /Failed to read JSON/],
+    [Buffer.from('{"name":"new"}'), /inputs changed while planning/],
+    [Buffer.from('{"dependencies":{"pkg":"3"}}'), /package declarations changed while planning/],
+  ]) {
+    write("package.json", { name: "before" });
+    const command =
+      "()=>{writeFileSync('package.json',Buffer.from(" +
+      JSON.stringify([...newValue]) +
+      "));return [{command:process.execPath,args:['-v']}]}";
+    write(
+      "regpick.config.mjs",
+      "import {writeFileSync} from 'node:fs';export default {plugins:[" +
+        managerPlugin("custom", "()=>true", command) +
+        "]}",
+    );
+    const result = run(native, "add", "lib.json", "x", "--yes");
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, expected);
+    assert.deepEqual(readFileSync(join(cwd, "package.json")), newValue);
+    for (const f of ["x.ts", "regpick.lock.json", ".regpick-lock", ".regpick-journal.json"])
+      assert.equal(existsSync(join(cwd, f)), false);
+  }
+});

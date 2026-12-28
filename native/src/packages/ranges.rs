@@ -264,7 +264,7 @@ fn parse(s: &str) -> Option<IndexSet<Interval>> {
     Some(set)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Reason {
     Incompatible,

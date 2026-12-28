@@ -141,6 +141,7 @@ pub fn run(args: &Args) -> Result<Value> {
         if lock.is_none() {
             return Ok(report);
         }
+        render(&report);
         if blocked {
             return Err(Error::validation(
                 "Could not verify every original. Supply the installation commit and matching registry files. Nothing was tracked.",
@@ -187,6 +188,7 @@ pub fn run(args: &Args) -> Result<Value> {
 }
 
 pub fn render(result: &Value) {
+    crate::documents::render_report(result);
     println!(
         "Comparing against {}.",
         result["commit"].as_str().unwrap_or("working files")
@@ -205,20 +207,102 @@ pub fn render(result: &Value) {
                 field(file["path"].as_str().unwrap_or_default()),
                 file["local"].as_str().unwrap_or_default()
             );
-            if let Some(diff) = file["diff"].as_str() {
-                print!("{}", prompt::text(diff));
+            match file["evidence"].as_str() {
+                Some("not_in_commit") => {
+                    println!("  Choose a --from commit that contains this path.")
+                }
+                Some("missing") => println!("  Restore the missing working file before tracking."),
+                Some("mismatch") if c["existingBases"].is_object() => {
+                    println!("  Review the existing installation with regpick update --diff.")
+                }
+                Some("mismatch") if result["commit"].is_string() => {
+                    println!("  Check the registry version and aliases used at installation.")
+                }
+                Some("mismatch") => println!(
+                    "  Use --from <install-commit> to verify the original before local edits."
+                ),
+                _ => {}
+            }
+            if file["needsInstallationCommit"] == true {
+                println!(
+                    "  This file retains \"use client\" with rsc disabled. Verify it with --from <install-commit>."
+                );
+            } else if file["shadcnTransform"]["useClient"] == "keep" {
+                println!("  Keep the original \"use client\" directive on updates.");
+            }
+            if let Some(diff) = file.get("diff") {
+                println!(
+                    "{}",
+                    prompt::text(
+                        diff.as_str()
+                            .unwrap_or("Diff too large. Review this file separately.")
+                    )
+                );
             }
         }
+        if c["files"].as_array().is_some_and(Vec::is_empty) {
+            println!("No files to verify for this item.");
+        }
+        if c["blockReason"] == "paths_changed" {
+            println!("The lock contains skipped or removed paths. Review them with update --diff.");
+        }
         if let Some(bases) = c.get("existingBases") {
+            crate::inspect::render_bases(bases);
+            let name = c["name"].as_str().unwrap_or_default();
+            let selection = if crate::selection::identifier(name)
+                || crate::selection::qualified(name).is_some()
+            {
+                format!(" {name}")
+            } else {
+                String::new()
+            };
+            let storage = bases["storage"].as_str().unwrap_or("private");
             println!(
-                "  Verified originals: {}/{}.",
+                "Existing {storage} bases verified for {}/{} files. Track leaves them unchanged.",
                 bases["verified"], bases["total"]
             );
+            if bases["unreadable"] != 0 {
+                println!(
+                    "Some bases could not be read. Check the cache or restore the original portable files."
+                );
+            }
+            if storage == "private" && result["bases"] == "portable" {
+                println!(
+                    "To share these bases, preview regpick update{selection} --portable --diff. Review any upstream changes too."
+                );
+            } else if bases["verified"] != bases["total"] && bases["unreadable"] == 0 {
+                let save = if storage == "portable" {
+                    "--portable"
+                } else {
+                    "--save-base"
+                };
+                println!("Missing merge bases. Review regpick update{selection} {save} --diff.");
+            }
+        }
+        let packages = ["dependencies", "devDependencies"]
+            .into_iter()
+            .flat_map(|key| c[key].as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .map(field)
+            .collect::<Vec<_>>();
+        if !packages.is_empty() {
+            println!("  No package installation for {}", packages.join(", "));
         }
     }
-    if result["status"] == "unverified" {
+    if result["status"] == "ready" {
         println!(
-            "No files will be tracked. Check the installation commit and matching registry version."
+            "Track saves lock records and {} merge bases only for new components. Existing code and package declarations stay unchanged.",
+            result["bases"].as_str().unwrap_or_default()
         );
+    } else if result["status"] == "unverified" {
+        if result["commit"].is_string() {
+            println!(
+                "No files will be tracked. Check the installation commit, paths and matching registry version."
+            );
+        } else {
+            println!(
+                "No files will be tracked. Review track --diff and use --from <install-commit> for edited files."
+            );
+        }
     }
 }

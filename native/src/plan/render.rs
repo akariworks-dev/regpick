@@ -3,7 +3,7 @@
 use super::change::File;
 use super::installation::Prepared;
 use super::request::{Kind, Request};
-use crate::cli::field;
+use crate::cli::{count, field};
 use crate::hash::hash;
 use crate::merge::Issue;
 use crate::prompt;
@@ -11,10 +11,6 @@ use crate::selection::{SHADCN, qualified};
 use indexmap::IndexSet;
 use serde_json::Value;
 use std::collections::HashSet;
-
-fn count(n: usize, label: &str) -> String {
-    format!("{n} {label}{}", if n == 1 { "" } else { "s" })
-}
 
 fn text(v: &Value, key: &str) -> String {
     field(v[key].as_str().unwrap_or_default())
@@ -158,19 +154,48 @@ fn summary(plan: &Prepared) -> Option<String> {
 }
 
 pub fn conflicts(result: &Value) {
+    println!(
+        "Initial {} review: {}",
+        text(result, "operation"),
+        count(
+            result["total"].as_u64().unwrap_or_default() as usize,
+            "conflict"
+        )
+    );
     for row in result["conflicts"].as_array().expect("conflicts") {
         let target = match row["kind"].as_str() {
             Some("package") => text(row, "name"),
             Some("json-property") => format!("{} {}", text(row, "path"), text(row, "pointer")),
             Some("css-variable") => format!(
-                "{} {} {}",
+                "{}{} {} {}",
                 text(row, "path"),
+                if row["position"].is_object() {
+                    format!(":{}:{}", row["position"]["line"], row["position"]["column"])
+                } else {
+                    String::new()
+                },
                 text(row, "selector"),
                 text(row, "name")
             ),
             _ => text(row, "path"),
         };
-        println!("  {} {target} ({})", text(row, "kind"), text(row, "reason"));
+        let owners = if row["kind"] == "file" {
+            text(row, "component")
+        } else {
+            row["owners"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(field)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        println!(
+            "{}  {target} ({}, {owners})",
+            text(row, "kind"),
+            text(row, "reason")
+        );
     }
     for name in result["unverifiedPackages"]
         .as_array()
@@ -181,7 +206,6 @@ pub fn conflicts(result: &Value) {
             field(name.as_str().unwrap_or_default())
         );
     }
-    println!("Conflicts: {}", result["total"]);
     println!("Initial review only. No changes applied.");
 }
 
@@ -204,7 +228,12 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
             if dep["status"] == "retained" {
                 println!("{label} kept installed. Registry revision not checked.");
             } else {
-                println!("{label} revision {:.12}", text(dep, "revision"));
+                let version = dep["version"]
+                    .as_str()
+                    .filter(|v| !v.is_empty())
+                    .map(|_| format!(" (version {})", field(&dep["version"].to_string())))
+                    .unwrap_or_default();
+                println!("{label} revision {:.12}{version}", text(dep, "revision"));
             }
         }
     }
@@ -310,5 +339,15 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
     }
     if let Some(message) = blocked {
         println!("{message}");
+        if !request.args.has("check") {
+            println!("Preview complete. No changes applied.");
+        }
+    } else if !request.args.has("check")
+        && !matches!(
+            result["typecheck"]["status"].as_str(),
+            Some("failed" | "incomplete")
+        )
+    {
+        println!("Done.");
     }
 }

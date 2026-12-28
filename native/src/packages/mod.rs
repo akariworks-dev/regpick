@@ -13,7 +13,7 @@ use indexmap::{IndexMap, IndexSet};
 use path_clean::PathClean;
 use ranges::Reason;
 use regex::Regex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -104,7 +104,7 @@ impl<'a> From<&'a Record> for Requirements<'a> {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, serde::Deserialize)]
 pub struct Requirement {
     component: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -113,7 +113,7 @@ pub struct Requirement {
     version: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, serde::Deserialize)]
 pub struct Issue {
     pub package: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -123,6 +123,10 @@ pub struct Issue {
 }
 
 impl Issue {
+    pub fn description(value: &Value) -> String {
+        Self::deserialize(value).expect("package issue").describe()
+    }
+
     pub fn describe(&self) -> String {
         let (prefix, advice) = match self.reason {
             Reason::Incompatible => (
@@ -204,9 +208,16 @@ pub struct Declared {
 impl Declared {
     fn parse(bytes: &[u8], name: &str) -> Result<Self> {
         let invalid = || Error::validation(format!("Invalid package declarations in {name}"));
-        let value: Value =
-            serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes))
-                .map_err(|_| Error::validation(format!("Expected valid JSON in {name}.")))?;
+        let value: Value = serde_json::from_slice(
+            bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes),
+        )
+        .map_err(|_| {
+            if name == "the planned package.json" {
+                Error::validation("Expected valid JSON in the planned package.json.")
+            } else {
+                Error::new("JsonError", format!("Failed to read JSON: {name}"))
+            }
+        })?;
         let root = value.as_object().ok_or_else(invalid)?;
         let mut versions = HashMap::new();
         for section in ["devDependencies", "dependencies", "optionalDependencies"] {

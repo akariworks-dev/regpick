@@ -1,4 +1,5 @@
 pub mod help;
+pub mod verdict;
 use crate::error::{Error, Result};
 use indexmap::IndexMap;
 use std::path::PathBuf;
@@ -272,12 +273,22 @@ impl Args {
         if command == "completion" {
             return Ok(args);
         }
-        args.root = PathBuf::from(args.value("cwd").unwrap_or(".")).canonicalize()?;
+        let directory = PathBuf::from(args.value("cwd").unwrap_or("."));
+        if command == "create" && !directory.is_dir() {
+            return Err(Error::validation(
+                "Use --cwd to select an existing parent directory.",
+            ));
+        }
+        args.root = directory.canonicalize()?;
         if !args.root.is_dir() {
             return Err(Error::validation("Expected a project directory."));
         }
         Ok(args)
     }
+}
+
+pub fn count(n: usize, label: &str) -> String {
+    format!("{n} {label}{}", if n == 1 { "" } else { "s" })
 }
 
 /// Human fields must not inject terminal control codes or forge a second row.
@@ -414,11 +425,26 @@ pub fn render_cache(value: &serde_json::Value) {
     let entries = value["entries"].as_array().expect("cache entries");
     for e in entries {
         println!(
-            "{}  {} bytes  {}",
+            "{}  {}  {}",
             e["name"].as_str().unwrap_or_default(),
-            e["bytes"],
+            count(e["bytes"].as_u64().unwrap_or_default() as usize, "byte"),
             e["modifiedAt"].as_str().unwrap_or_default()
         );
     }
     println!("Cached entries for this project: {}", entries.len());
+    for (prefix, label) in [("base-", "Private originals"), ("http-", "HTTP responses")] {
+        let (size, bytes) = entries
+            .iter()
+            .filter(|v| v["name"].as_str().is_some_and(|s| s.starts_with(prefix)))
+            .fold((0usize, 0u64), |(n, bytes), v| {
+                (
+                    n + 1,
+                    bytes.saturating_add(v["bytes"].as_u64().unwrap_or_default()),
+                )
+            });
+        println!(
+            "{label}: {size} ({bytes} byte{})",
+            if bytes == 1 { "" } else { "s" }
+        );
+    }
 }

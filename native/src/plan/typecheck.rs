@@ -172,10 +172,6 @@ pub fn render(result: &Value) {
         Some("no_changes") => println!(
             "TypeScript check skipped. No changes proposed. Run your project's type check for local edits."
         ),
-        Some("incomplete") => println!(
-            "TypeScript check incomplete. {}",
-            field(result["reason"].as_str().unwrap_or_default())
-        ),
         Some(status @ ("passed" | "failed")) => {
             println!(
                 "TypeScript check {status}. Proposed files checked in memory: {}. Diagnostics: {}.",

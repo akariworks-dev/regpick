@@ -113,3 +113,39 @@ test("doctor --bases distinguishes portable files, HEAD and working tree", (t) =
   compare("status");
   assert.equal(readFileSync(join(cwd, base), "utf8"), "tampered");
 });
+
+test("terminal verdicts explain completed checks and keep JSON free of guidance", (t) => {
+  const { write, run, compare } = project(t);
+  const pkg = (version) => ({
+    name: "tile",
+    version,
+    dependencies: ["react@^18"],
+    files: [{ path: "tile.ts", target: "tile.ts", content: "from tile " + version }],
+  });
+  write("lib.json", pkg("1.0.0"));
+  const installed = run(native, "add", "lib.json", "tile", "--no-install", "--yes");
+  assert.equal(installed.status, 0, installed.stderr);
+  const doctor = run(native, "doctor");
+  assert.equal(doctor.status, 1);
+  assert.match(doctor.stderr, /Found 1 project issue\./);
+  assert.match(doctor.stdout, /Undeclared package in package.json: react@\^18/);
+  write("package.json", { dependencies: { react: "17" } });
+  compare("doctor");
+  assert.match(run(native, "doctor").stdout, /No compatible version found for react/);
+  write("package.json", { dependencies: { react: "18" } });
+  assert.match(run(native, "doctor").stdout, /Project checks passed\./);
+  write("lib.json", pkg("2.0.0"));
+  compare("update", "--check");
+  const update = run(native, "update", "--check");
+  assert.equal(update.status, 1);
+  assert.match(update.stderr, /Updates available for 1 component\. Review update --diff/);
+  write("lib.json", { ...pkg("3.0.0"), registryDependencies: [""] });
+  const validate = run(native, "validate", "lib.json");
+  assert.equal(validate.status, 1);
+  assert.match(validate.stdout, /Missing registry dependency: ""/);
+  assert.match(validate.stderr, /Found 1 registry issue\./);
+  write("lib.json", { ...pkg("4.0.0"), name: "\x1b[34mbutton\x1b[0m\x07" });
+  const list = run(native, "list", "lib.json");
+  assert.match(list.stdout, /Registry loaded \(1 item\)\n- button \[registry:file\]/);
+  compare("list", "lib.json");
+});

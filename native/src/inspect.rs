@@ -1,10 +1,12 @@
-use crate::cli::{Args, field};
+mod render;
+use crate::cli::Args;
 use crate::documents::{Documents, Scope};
 use crate::error::Result;
 use crate::layout::{Access, Layout};
 use crate::paths::{JOURNAL, WRITER, metadata};
 use crate::state::State;
 use regpick_policy::{Status, status};
+pub use render::{bases as render_bases, render};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -138,49 +140,13 @@ pub(crate) fn snapshot(args: &Args) -> Result<(Value, Option<regpick_policy::Dig
             && let Some((total, head)) =
                 crate::bases::inventory(root, &snapshot, audit.tree.as_ref())
         {
-            let note = head.map(|n| format!(" ({n} in HEAD)")).unwrap_or_default();
+            let note = head
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "unknown".into());
             println!(
-                "Unreferenced portable bases: {total}{note}. Other branches may still need them."
+                "Portable base files outside the current lockfile: {total}. Present in Git HEAD: {note}. Other revisions may need them. Review .regpick/bases before committing."
             );
         }
     }
     Ok((result, snapshot.hash))
-}
-
-pub fn render(result: &Value) {
-    let components = result["components"].as_array().expect("inspection");
-    if components.is_empty() {
-        println!("No components tracked. Existing files are outside this check.");
-    }
-    for record in components {
-        println!(
-            "{} @ {} ({})",
-            field(record["name"].as_str().unwrap_or_default()),
-            field(record["version"].as_str().unwrap_or("unknown")),
-            field(
-                record["source"]
-                    .as_str()
-                    .unwrap_or("missing registry source")
-            )
-        );
-        for file in record["files"].as_array().expect("files") {
-            println!(
-                "  {:10} {}",
-                file["status"].as_str().unwrap_or_default(),
-                field(file["path"].as_str().unwrap_or_default())
-            );
-        }
-    }
-    for issue in result["issues"].as_array().expect("issues") {
-        let path = field(issue["path"].as_str().unwrap_or_default());
-        match issue["code"].as_str() {
-            Some("path_conflict") => println!(
-                "Path conflict at {path}. Back up local edits and review regpick remove <name> --dry-run before confirming."
-            ),
-            Some("pending_operation") => {
-                println!("{path} present. A write may be active or interrupted.")
-            }
-            _ => {}
-        }
-    }
 }

@@ -34,7 +34,7 @@ mod start;
 mod state;
 mod transaction;
 
-use cli::{Args, field};
+use cli::{field, verdict::Verdict};
 use error::{Error, Result};
 use serde_json::{Value, json};
 use std::process::ExitCode;
@@ -67,38 +67,15 @@ enum Output {
 
 struct Outcome {
     output: Output,
-    exit: ExitCode,
+    verdict: Verdict,
 }
 
 impl Outcome {
     fn text(text: String) -> Self {
         Self {
             output: Output::Text(text),
-            exit: ExitCode::SUCCESS,
+            verdict: Verdict::Success,
         }
-    }
-}
-
-fn result_code(args: &Args, value: &Value) -> ExitCode {
-    match args.command.as_str() {
-        "add" | "update"
-            if matches!(
-                value["typecheck"]["status"].as_str(),
-                Some("failed" | "incomplete")
-            ) =>
-        {
-            ExitCode::FAILURE
-        }
-        "track" if value["status"] == "unverified" => ExitCode::FAILURE,
-        "doctor" | "validate" if value["status"] == "issues_found" => ExitCode::FAILURE,
-        "conflicts" if args.has("check") && value["total"] != 0 => ExitCode::from(2),
-        "update"
-            if args.has("check") && value["status"] == "updates_available"
-                || args.has("candidate") && value["reason"] == "no_components" =>
-        {
-            ExitCode::FAILURE
-        }
-        _ => ExitCode::SUCCESS,
     }
 }
 
@@ -112,7 +89,7 @@ fn run(raw: &[String]) -> Result<Outcome> {
             output: Output::Command(
                 json!({"schemaVersion":1,"status":"version","version":version()}),
             ),
-            exit: ExitCode::SUCCESS,
+            verdict: Verdict::Success,
         });
     }
     let Some(args) = start::command(raw)? else {
@@ -137,10 +114,10 @@ fn run(raw: &[String]) -> Result<Outcome> {
             let (text, ok) = review::run(&args)?;
             return Ok(Outcome {
                 output: Output::Text(text),
-                exit: if args.has("check") && !ok {
-                    ExitCode::from(2)
+                verdict: if args.has("check") && !ok {
+                    Verdict::NeedsReview
                 } else {
-                    ExitCode::SUCCESS
+                    Verdict::Success
                 },
             });
         }
@@ -151,7 +128,7 @@ fn run(raw: &[String]) -> Result<Outcome> {
         }
     };
     Ok(Outcome {
-        exit: result_code(&args, &value),
+        verdict: Verdict::command(&args, &value),
         output: Output::Command(value),
     })
 }
@@ -166,8 +143,14 @@ fn render(value: &Value) {
         Some("conflicts") => plan::render::conflicts(value),
         Some("validate") => registry::validate::render(value),
         Some("list") => registry::render(value),
-        Some("track") => plan::track::render(value),
-        Some("remove") => cli::render_remove(value),
+        Some(command @ ("track" | "remove")) => {
+            println!("Preview only. No project files will be changed.");
+            if command == "track" {
+                plan::track::render(value);
+            } else {
+                cli::render_remove(value);
+            }
+        }
         Some("cache") => cli::render_cache(value),
         Some("doctor" | "status") => inspect::render(value),
         _ if value["status"] == "help" => {
@@ -182,13 +165,13 @@ fn main() -> ExitCode {
     let raw: Vec<_> = std::env::args().skip(1).collect();
     let json = raw.iter().take_while(|a| *a != "--").any(|a| a == "--json");
     match run(&raw) {
-        Ok(Outcome { output, exit }) => {
+        Ok(Outcome { output, verdict }) => {
             match output {
                 Output::Command(value) if json => println!("{value}"),
                 Output::Command(value) => render(&value),
                 Output::Text(text) => print!("{text}"),
             }
-            exit
+            verdict.finish(json)
         }
         Err(error) => {
             if json {

@@ -7,7 +7,6 @@ use crate::{cli, inspect, plan};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
-use std::process::ExitCode;
 
 const FILE: &str = "src/components/ui/button.tsx";
 
@@ -51,7 +50,10 @@ fn step(root: &Path, words: &[&str]) -> Result<Value> {
         _ => return Err(Error::validation("Invalid demo step.")),
     };
     crate::render(&report);
-    if crate::result_code(&args, &report) != ExitCode::SUCCESS {
+    if !matches!(
+        cli::verdict::Verdict::command(&args, &report),
+        cli::verdict::Verdict::Success
+    ) {
         return Err(Error::validation(format!("Demo command failed: {label}")));
     }
     Ok(report)

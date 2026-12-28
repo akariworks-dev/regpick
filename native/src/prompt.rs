@@ -18,8 +18,38 @@ pub fn cancelled(message: impl Into<String>) -> Error {
     Error::new("UserCancelled", message)
 }
 
-fn answer<T>(result: io::Result<T>) -> Result<T> {
-    result.map_err(|e| match e.kind() {
+// console switches to raw mode for one key at a time. A Ctrl-C typed
+// while cliclack renders a question must also reach its Cancel state,
+// so the caller can unwind and release the project lock.
+#[cfg(unix)]
+struct Question(rustix::termios::Termios);
+
+#[cfg(unix)]
+impl Question {
+    fn begin() -> io::Result<Self> {
+        use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
+        let original = tcgetattr(io::stdin())?;
+        let mut settings = original.clone();
+        settings
+            .local_modes
+            .remove(LocalModes::ISIG | LocalModes::ECHO | LocalModes::ICANON);
+        tcsetattr(io::stdin(), OptionalActions::Now, &settings)?;
+        Ok(Self(original))
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Question {
+    fn drop(&mut self) {
+        use rustix::termios::{OptionalActions, tcsetattr};
+        let _ = tcsetattr(io::stdin(), OptionalActions::Now, &self.0);
+    }
+}
+
+fn answer<T>(ask: impl FnOnce() -> io::Result<T>) -> Result<T> {
+    #[cfg(unix)]
+    let _mode = Question::begin()?;
+    ask().map_err(|e| match e.kind() {
         io::ErrorKind::Interrupted => cancelled("User cancelled"),
         io::ErrorKind::NotConnected => Error::validation("An interactive terminal is required."),
         _ => Error::file(format!("Cannot read terminal input. {e}")),
@@ -39,16 +69,16 @@ pub fn text(value: &str) -> String {
         .collect()
 }
 
-fn label(value: &str) -> String {
+pub fn label(value: &str) -> String {
     text(value).replace(['\t', '\n', '\u{2028}', '\u{2029}'], " ")
 }
 
 pub fn confirm(question: &str, initial: bool) -> Result<bool> {
-    answer(
+    answer(|| {
         cliclack::confirm(label(question))
             .initial_value(initial)
-            .interact(),
-    )
+            .interact()
+    })
 }
 
 pub fn approve(question: &str, initial: bool, declined: &str) -> Result<()> {
@@ -60,16 +90,16 @@ pub fn approve(question: &str, initial: bool, declined: &str) -> Result<()> {
 }
 
 pub fn input(question: &str) -> Result<String> {
-    answer(cliclack::input(label(question)).required(true).interact())
+    answer(|| cliclack::input(label(question)).required(true).interact())
 }
 
 pub fn input_or(question: &str, default: &str) -> Result<String> {
-    answer(
+    answer(|| {
         cliclack::input(label(question))
             .placeholder(default)
             .default_input(default)
-            .interact(),
-    )
+            .interact()
+    })
 }
 
 pub fn select<T: Clone + Eq>(question: &str, choices: &[(T, &str, &str)]) -> Result<T> {
@@ -77,7 +107,7 @@ pub fn select<T: Clone + Eq>(question: &str, choices: &[(T, &str, &str)]) -> Res
     for (id, name, hint) in choices {
         prompt = prompt.item(id.clone(), label(name), label(hint));
     }
-    answer(prompt.interact())
+    answer(|| prompt.interact())
 }
 
 pub fn multiselect<'a>(
@@ -99,7 +129,7 @@ pub fn multiselect<'a>(
     if count > 12 {
         prompt = prompt.filter_mode();
     }
-    answer(prompt.interact())
+    answer(|| prompt.interact())
 }
 
 #[cfg(test)]

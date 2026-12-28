@@ -4,7 +4,7 @@ pub mod candidate;
 mod model;
 pub mod shadcn;
 pub mod validate;
-use crate::cli::{Args, field};
+use crate::cli::Args;
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::graph::Graph;
@@ -368,12 +368,15 @@ pub fn list(args: &Args) -> Result<Value> {
 
 pub fn render(value: &Value) {
     let components = value["components"].as_array().expect("registry list");
-    println!("Registry loaded ({} items)", components.len());
+    println!(
+        "Registry loaded ({})",
+        crate::cli::count(components.len(), "item")
+    );
     for item in components {
         println!(
             "- {} [{}]",
-            field(item["name"].as_str().unwrap_or_default()),
-            field(item["type"].as_str().unwrap_or_default())
+            crate::prompt::label(item["name"].as_str().unwrap_or_default()),
+            crate::prompt::label(item["type"].as_str().unwrap_or_default())
         );
     }
 }

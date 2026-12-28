@@ -58,6 +58,12 @@ pub fn run(args: &Args) -> Result<Value> {
             };
             let lock = lock.expect("apply lock");
             plan.apply(&request, &lock, commands)?;
+            if args.has("save-base")
+                && plan.session.reason(&request).is_some()
+                && !plan.session.changes.is_empty()
+            {
+                println!("Saved merge bases: {}", plan.originals.private_count());
+            }
             for file in plan
                 .session
                 .changes

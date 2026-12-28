@@ -38,4 +38,4 @@ jsonc-parser = { version = "0.35.0", features = ["serde"] }
 jsonschema = { version = "0.68.0", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["fs", "process", "system"] }
+rustix = { version = "1", features = ["fs", "process", "system", "termios"] }

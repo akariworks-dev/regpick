@@ -1,0 +1,54 @@
+//! A completed check can request a nonzero exit without failing to produce
+//! a valid result. Keep the terminal explanation out of the JSON envelope.
+use super::{Args, count};
+use crate::prompt;
+use serde_json::Value;
+use std::process::ExitCode;
+
+pub enum Verdict {
+    Success,
+    NeedsReview,
+    Failed(String),
+}
+
+impl Verdict {
+    pub fn command(args: &Args, report: &Value) -> Self {
+        let changes = || report["components"].as_array().map_or(0, Vec::len);
+        let issues = || report["issues"].as_array().map_or(0, Vec::len);
+        match args.command.as_str() {
+            "conflicts" if args.has("check") && report["total"] != 0 => Self::NeedsReview,
+            "update" if args.has("candidate") && report["reason"] == "no_components" =>
+                Self::Failed("The candidate could not be assessed without tracked components.".into()),
+            "add" | "update" if report["typecheck"]["status"] == "failed" =>
+                Self::Failed("The proposed project has TypeScript errors.".into()),
+            "add" | "update" if report["typecheck"]["status"] == "incomplete" =>
+                Self::Failed(format!("TypeScript check incomplete. {}", report["typecheck"]["reason"].as_str().unwrap_or_default())),
+            "update" if args.has("check") && report["status"] == "updates_available" => {
+                let conflicts = report["components"].as_array().into_iter().flatten()
+                    .any(|c| c["files"]["conflicts"].as_u64().unwrap_or_default() > 0);
+                let advice = if conflicts { "" } else { " Review update --diff before applying changes." };
+                Self::Failed(format!("Updates available for {}.{advice}", count(changes(), "component")))
+            }
+            "track" if report["status"] == "unverified" =>
+                Self::Failed("Could not verify every original. Supply the installation commit and matching registry files.".into()),
+            command @ ("doctor" | "validate") if issues() > 0 => {
+                let noun = if command == "validate" { "registry issue" } else { "project issue" };
+                Self::Failed(format!("Found {}. Review the entries above.", count(issues(), noun)))
+            }
+            _ => Self::Success,
+        }
+    }
+
+    pub fn finish(self, json: bool) -> ExitCode {
+        match self {
+            Self::Success => ExitCode::SUCCESS,
+            Self::NeedsReview => ExitCode::from(2),
+            Self::Failed(message) => {
+                if !json {
+                    eprintln!("[ValidationError] {}", prompt::text(&message));
+                }
+                ExitCode::FAILURE
+            }
+        }
+    }
+}

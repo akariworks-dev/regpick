@@ -91,6 +91,10 @@ impl Originals {
         Ok(())
     }
 
+    pub fn private_count(&self) -> usize {
+        self.private.len()
+    }
+
     pub fn save_private(&self, root: &Path) -> Result<usize> {
         for (key, content) in &self.private {
             bases::save(root, key, content, false)?;
@@ -105,6 +109,7 @@ pub struct Prepared {
     pub targets: Vec<Target>,
     pub documents: Documents,
     pub resolution: Resolution,
+    declarations: Option<HashMap<String, String>>,
     pub execution: Execution,
     pub originals: Originals,
     pub id: Option<regpick_policy::Digest>,
@@ -150,6 +155,7 @@ impl Prepared {
             targets,
             documents: Documents::default(),
             resolution: Resolution::default(),
+            declarations: None,
             originals: Originals::default(),
             id: None,
             execution: Execution {
@@ -274,7 +280,7 @@ impl Prepared {
                 .filter(|c| c.changed)
                 .map(|c| &c.packages),
         );
-        let (_, resolution) = packages::project(
+        let (previous, resolution) = packages::project(
             root,
             &mut session.inputs,
             prepared.next.components.values(),
@@ -282,6 +288,9 @@ impl Prepared {
             &prepared.targets,
         )?;
         prepared.resolution = resolution;
+        if request.mode == Mode::Apply {
+            prepared.declarations = Some(previous.versions);
+        }
         if request.mode == Mode::Conflicts {
             return Ok(prepared);
         }
@@ -372,7 +381,20 @@ impl Prepared {
         self.check(request)?;
         let root = &lock.root;
         lock.idle()?;
-        self.session.inputs.verify(root)?;
+        if let Err(mismatch) = self.session.inputs.verify(root) {
+            // The input snapshot already covers the entire manifest. Reparse
+            // only on mismatch, to distinguish a broken manifest from drift.
+            if let Some(previous) = &self.declarations {
+                let current =
+                    packages::Declared::read(root, &mut crate::inputs::Inputs::default())?;
+                if previous != &current.versions {
+                    return Err(Error::validation(
+                        "Project package declarations changed while planning. Retry the command.",
+                    ));
+                }
+            }
+            return Err(mismatch);
+        }
         if file_hash(&root.join(LOCKFILE))? != self.session.previous.hash {
             return Err(Error::validation(
                 "Project lockfile changed while planning. Retry the command.",
