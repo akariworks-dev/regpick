@@ -143,6 +143,9 @@ pub fn validate(args: &Args) -> Result<Value> {
             "Expected validate <registry-name-or-url>.",
         ));
     }
+    if args.value("format") == Some("shadcn") && !args.has("cache") && source.ends_with(".json") {
+        return super::shadcn::schema::validate(args, source);
+    }
     if args.has("format") {
         return Err(Error::validation(
             "Use validate <file.json|directory> --format shadcn without --cache.",

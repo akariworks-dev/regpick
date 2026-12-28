@@ -2,6 +2,7 @@
 //! supplies URL templates, alias paths and the target stylesheet. Resolve
 //! dependency identities before applying any project-specific transform.
 mod config;
+pub mod schema;
 mod transform;
 pub use config::Layout;
 

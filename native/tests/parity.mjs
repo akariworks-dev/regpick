@@ -1215,3 +1215,40 @@ test("shadcn tracks a kept client directive only with Git evidence", (t) => {
   const state = JSON.parse(readFileSync(join(cwd, "regpick.lock.json"), "utf8"));
   assert.deepEqual(state.components["@team/row"].files[0].shadcnTransform, { useClient: "keep" });
 });
+
+test("shadcn schema validation is offline, data-only and redacts private keys", (t) => {
+  const { compare, write, run } = project(t);
+  write("regpick.config.mjs", "throw new Error('schema validation must not load this')");
+  const item = {
+    name: "button",
+    type: "registry:ui",
+    files: [{ type: "registry:ui", path: "ui/button.tsx" }],
+  };
+  const check = (...args) => compare("validate", "build.json", "--format", "shadcn", ...args);
+  check();
+  for (const document of [
+    item,
+    { name: "acme", items: [item] },
+    { ...item, type: "registry:none" },
+    { ...item, files: [{ type: "registry:page", path: "x.ts" }] },
+    { items: [{ ...item, type: "registry:font" }] },
+    { ...item, envVars: { SECRET_KEY: 5 }, css: { "#private": { key: [] } } },
+    { items: [{ ...item, cssVars: { light: { private: 25 } } }] },
+    { ...item, style: "default", font: {} },
+    { items: [{}] },
+    7,
+    {},
+    '{"name":"a","name":"b"}',
+    Buffer.from([255]),
+    { items: [], include: ["url"] },
+  ]) {
+    write("build.json", document);
+    check();
+  }
+  check("--registry", "@scope");
+  compare("validate", "https://example.invalid/build.json", "--format", "shadcn");
+  write("build.json", { ...item, envVars: { SECRET_KEY: 2 } });
+  const result = run(native, "validate", "build.json", "--format", "shadcn", "--json");
+  assert.equal(result.status, 1);
+  assert.doesNotMatch(result.stdout, /SECRET_KEY/);
+});
