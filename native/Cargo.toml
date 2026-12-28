@@ -28,7 +28,7 @@ indexmap = { version = "2", features = ["serde"] }
 path-clean = "1"
 regex = "1"
 serde = { version = "1", features = ["derive", "rc"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.11"
 url = "2"
 cliclack = "0.5.8"

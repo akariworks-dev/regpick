@@ -218,9 +218,49 @@ pub fn propose<T: Declaration>(
     (changed, Some(next))
 }
 
+/// Find parent/child conflicts in time proportional to the total pointer
+/// bytes and reported conflicts. Hash each segment, never all byte prefixes.
+/// The flat arena also avoids recursive destruction on deep pointers.
+pub fn overlaps<'a>(pointers: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut edges = HashMap::new();
+    let mut nodes = vec![(0, false)];
+    let mut ends = Vec::new();
+    for pointer in pointers {
+        let mut current = 0;
+        for segment in pointer.split('/').skip(1) {
+            current = *edges.entry((current, segment)).or_insert_with(|| {
+                nodes.push((current, false));
+                nodes.len() - 1
+            });
+        }
+        nodes[current].1 = true;
+        ends.push((pointer, current));
+    }
+    let mut errors = Vec::new();
+    for (pointer, mut id) in ends {
+        while id != 0 {
+            id = nodes[id].0;
+            if nodes[id].1 {
+                errors.push(pointer);
+            }
+        }
+    }
+    errors
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn checks_all_ancestors_even_with_deep_or_reordered_paths() {
+        let deep = "/x".repeat(30000);
+        assert_eq!(
+            overlaps(["/a/b/c", "/a/b", "/a", "/ab/c", "/b"]),
+            ["/a/b/c", "/a/b/c", "/a/b"]
+        );
+        assert_eq!(overlaps([deep.as_str(), "/x"]), [deep.as_str()]);
+    }
+
     #[test]
     fn restricts_functions_and_declarations() {
         for s in [

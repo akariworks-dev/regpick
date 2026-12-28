@@ -166,6 +166,30 @@ class Terminal(unittest.TestCase):
         self.assertFalse((self.root / "main.ts").exists())
         self.assertFalse((self.root / "regpick.lock.json").exists())
 
+    def test_shared_property_requires_specific_consent(self):
+        target = self.root / "theme.json"
+        config = dict(install=dict(jsonTargets=["theme.json"]))
+        (self.root / "regpick.config.json").write_text(json.dumps(config))
+        prop = dict(path="theme.json", pointer="/radius", value=5)
+        item = dict(name="theme", files=[], jsonProperties=[prop])
+        (self.root / "lib.json").write_text(json.dumps([item]))
+        target.write_text('{"radius":3}')
+        lock = self.root / "regpick.lock.json"
+        for key in (b"\r", b"y\r"):
+            status, log = self.run_cli(["add", "lib.json", "theme"], [
+                (b"Resolve shared document conflict", b"\x1b[B\r"),
+                (b"Apply these changes to shared", key),
+            ])
+            if key == b"\r":
+                self.assertNotEqual(status, 0, log)
+                self.assertEqual(target.read_text(), '{"radius":3}')
+                self.assertFalse(lock.exists())
+            else:
+                self.assertEqual(status, 0, log)
+                self.assertEqual(target.read_text(), '{"radius":5}')
+                record = json.loads(lock.read_bytes())["components"]["theme"]
+                self.assertTrue(record["jsonProperties"][0]["managed"])
+
     def test_json_is_prompt_free_even_on_a_terminal(self):
         status, log = self.run_cli(["status", "--json"], [])
         self.assertEqual(status, 0, log)

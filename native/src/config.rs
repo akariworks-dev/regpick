@@ -38,12 +38,47 @@ pub struct Registry {
     pub prefer_manifest_target: bool,
 }
 
+fn target_list<'de, D: serde::Deserializer<'de>>(
+    d: D,
+    extension: &str,
+) -> std::result::Result<Option<Vec<String>>, D::Error> {
+    let paths = Vec::<String>::deserialize(d)?;
+    if let Some(path) = paths
+        .iter()
+        .find(|p| !crate::documents::model::document_path(p, extension))
+    {
+        return Err(serde::de::Error::custom(format!(
+            "Invalid {extension} document target {path:?}."
+        )));
+    }
+    Ok(Some(paths))
+}
+
+fn stylesheets<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Vec<String>>, D::Error> {
+    target_list(d, ".css")
+}
+fn json_documents<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Vec<String>>, D::Error> {
+    target_list(d, ".json")
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Install {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "stylesheets",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub css_targets: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "json_documents",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub json_targets: Option<Vec<String>>,
     pub package_manager: String,
     pub overwrite_policy: OverwritePolicy,

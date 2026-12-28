@@ -220,16 +220,14 @@ pub fn groups<'a>(old: &'a State, next: &'a State, scope: Scope<'_>) -> Result<G
             member.check(path, key, scope.review())?;
         }
         // A scalar cannot simultaneously be a parent, even in a transfer.
-        for key in fields.keys() {
-            if let Field::Json(pointer) = *key {
-                for (offset, _) in pointer.match_indices('/').skip(1) {
-                    if fields.contains_key(&Field::Json(&pointer[..offset])) {
-                        return Err(Error::validation(format!(
-                            "Overlapping jsonProperties at {path} {pointer}."
-                        )));
-                    }
-                }
-            }
+        let pointers = fields.keys().filter_map(|field| match field {
+            Field::Json(p) => Some(*p),
+            Field::Css(..) => None,
+        });
+        if let Some(pointer) = super::model::overlaps(pointers).first() {
+            return Err(Error::validation(format!(
+                "Overlapping jsonProperties at {path} {pointer}."
+            )));
         }
         fields.retain(|_, m| m.affected);
     }

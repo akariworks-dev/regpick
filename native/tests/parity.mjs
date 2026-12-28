@@ -950,3 +950,41 @@ test("CSS members isolate direct declarations, unmanaged edits and local keyfram
     style.replace("\r\n    --token: 1px;", "").replace(" --b: blue;", ""),
   );
 });
+
+test("member agreement handles JS numeric spellings and preserves owner notes after reordering", (t) => {
+  const { write, cwd, run, compare } = project(t);
+  const cfg = { install: { jsonTargets: ["numbers.json"] } };
+  write("regpick.config.json", cfg);
+  write("numbers.json", "{}");
+  const registry = (values) => [
+    {
+      name: "numbers",
+      files: [],
+      jsonProperties: Object.entries(values).map(([name, value]) => ({
+        path: "numbers.json",
+        pointer: "/" + name,
+        value,
+      })),
+    },
+  ];
+  write("lib.json", registry({ a: 1e-6, b: 1e-7, c: 1e20, d: 1e21 }));
+  compare("add", "lib.json", "numbers", "--diff");
+  const result = run(native, "add", "lib.json", "numbers", "--yes");
+  assert.equal(result.status, 0, result.stderr);
+  const file = join(cwd, "regpick.lock.json");
+  const state = JSON.parse(readFileSync(file, "utf8"));
+  state.components.numbers.jsonProperties[0].annotation = "preserve";
+  write("regpick.lock.json", state);
+  write("lib.json", registry({ d: 1e21, c: 1e20, b: 1e-7, a: 0.000002 }));
+  compare("update", "--diff");
+  assert.equal(run(native, "update", "--yes").status, 0);
+  const snapshot = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(snapshot.components.numbers.jsonProperties[3].annotation, "preserve");
+  compare("status");
+  for (const paths of [["package.json"], ["../file.json"], ["file.css"], null]) {
+    write("regpick.config.json", { install: { jsonTargets: paths } });
+    const error = run(native, "list", "lib.json", "--json");
+    assert.equal(error.status, 1);
+    assert.equal(JSON.parse(error.stdout).error.code, "ConfigError");
+  }
+});

@@ -45,14 +45,10 @@ fn documents<'a>(manifest: &'a Manifest, issues: &mut Vec<Value>) -> IndexSet<&'
         pointers.entry(path).or_default().insert(key);
     }
     for (path, keys) in &pointers {
-        for &pointer in keys {
-            for (end, _) in pointer.match_indices('/').skip(1) {
-                if keys.contains(&pointer[..end]) {
-                    issues.push(invalid(format!(
-                        "Overlapping jsonProperties at {path} {pointer}."
-                    )));
-                }
-            }
+        for pointer in crate::documents::model::overlaps(keys.iter().copied()) {
+            issues.push(invalid(format!(
+                "Overlapping jsonProperties at {path} {pointer}."
+            )));
         }
     }
     pointers.into_keys().collect()
