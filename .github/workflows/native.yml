@@ -59,3 +59,5 @@ jobs:
           npm run build
           node --import tsx native/sync-assets.mjs
           node --test native/tests/parity.mjs
+      - name: Recover interrupted Rust transactions with the npm CLI
+        run: REGPICK_TEST_NPM_RECOVERY=1 cargo test --locked --bin regpick recovery_cli

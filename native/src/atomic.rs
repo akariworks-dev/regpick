@@ -7,6 +7,9 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 
+#[cfg(all(test, unix))]
+mod failures;
+
 pub fn require_hash(path: &Path, expected: Option<Digest>, message: &str) -> Result<()> {
     let current = file_hash(path)?;
     if !matches_snapshot(current, expected) {
@@ -70,6 +73,8 @@ fn sync_parent(path: &Path) -> Result<()> {
     }
     #[cfg(not(unix))]
     let _ = path;
+    #[cfg(all(test, unix))]
+    failures::published(path);
     Ok(())
 }
 
