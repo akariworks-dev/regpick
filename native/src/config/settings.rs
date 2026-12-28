@@ -7,6 +7,7 @@ use crate::documents::JsonEditor;
 use crate::error::{Error, Result};
 use crate::hash::digest;
 use crate::inputs::Inputs;
+use crate::output;
 use crate::paths::read_regular;
 use crate::prompt;
 use crate::selection::identifier;
@@ -253,8 +254,8 @@ impl<'a> Edit<'a> {
             .ok_or_else(invalid)?;
         super::defaults(&mut next, json!(Config::default()));
         serde_json::from_value::<Config>(next).map_err(|_| invalid())?;
-        println!("{}", field(&file.to_string_lossy()));
-        println!(
+        output::line!("{}", field(&file.to_string_lossy()));
+        output::line!(
             "{}: {} → {}",
             self.key,
             label(old.as_ref(), "(no local value)"),

@@ -4,6 +4,7 @@ use crate::atomic;
 use crate::cli::{Args, field};
 use crate::error::{Error, Result};
 use crate::hash::digest;
+use crate::output;
 use crate::paths::metadata;
 use crate::prompt;
 use indexmap::IndexMap;
@@ -203,11 +204,11 @@ pub fn run(args: &Args) -> Result<String> {
             "Destination already exists: {label}"
         )));
     }
-    println!("Create {kind} project in {label}");
+    output::line!("Create {kind} project in {label}");
     for path in files.keys() {
-        println!("  + {path}");
+        output::line!("  + {path}");
     }
-    println!(
+    output::line!(
         "Uses regpick@{}. No dependencies will be installed.",
         crate::version()
     );

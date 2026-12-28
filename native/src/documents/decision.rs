@@ -3,6 +3,7 @@ use super::index::{Member, Scope};
 use super::model::{Field, Scalar};
 use crate::cli::field;
 use crate::error::{Error, Result};
+use crate::output;
 use crate::prompt;
 use regpick_policy::{MemberAction, MemberDecision, MemberFacts, decide_member, resolve_member};
 use serde_json::{Value, json};
@@ -158,7 +159,7 @@ impl Decision<'_, '_> {
             Abort,
         }
         let owners = self.member.owners();
-        println!(
+        output::line!(
             "{} · {} · Owners: {}",
             field(self.path),
             field(&self.key.key()),
@@ -170,14 +171,16 @@ impl Decision<'_, '_> {
         );
         let mut choices = vec![];
         if self.member.disagreement {
-            println!("Owners require different values. Select compatible components together.");
+            output::line!(
+                "Owners require different values. Select compatible components together."
+            );
         } else {
             let value = if structured {
                 "(object or array)"
             } else {
                 self.local.raw.unwrap_or("(missing)")
             };
-            println!("Local: {}", field(value));
+            output::line!("Local: {}", field(value));
             choices.push((
                 Choice::Local,
                 if self.local.raw.is_some() {
@@ -188,11 +191,11 @@ impl Decision<'_, '_> {
                 "Leave this member unmanaged",
             ));
             if structured {
-                println!("A scalar cannot replace a local object or array.");
+                output::line!("A scalar cannot replace a local object or array.");
             } else if self.local.missing_parent {
-                println!("Create the missing parent object before restoring this property.");
+                output::line!("Create the missing parent object before restoring this property.");
             } else {
-                println!("Registry: {}", field(&self.incoming()));
+                output::line!("Registry: {}", field(&self.incoming()));
                 choices.push((
                     Choice::Registry,
                     "Accept registry value",

@@ -1,6 +1,7 @@
 //! One immutable snapshot and at most one checked write per document.
 //! The readers supply evidence. Verified policy determines which edits
 //! are authorized. Inspection and conflict reports never enter a writer.
+use crate::output;
 mod css;
 mod decision;
 mod edit;
@@ -266,9 +267,9 @@ pub fn render<'a>(rows: impl IntoIterator<Item = &'a Value>, diff: bool) {
         } else {
             format!("{} {}", text("selector"), text("name"))
         };
-        println!("  {} {} {}", text("action"), text("path"), key);
+        output::line!("  {} {} {}", text("action"), text("path"), key);
         if diff && let Some(patch) = row["diff"].as_str() {
-            println!("{}", crate::prompt::text(patch));
+            output::line!("{}", crate::prompt::text(patch));
         }
     }
 }

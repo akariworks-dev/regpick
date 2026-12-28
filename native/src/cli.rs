@@ -1,3 +1,4 @@
+use crate::output;
 mod command;
 pub mod help;
 pub use command::Command;
@@ -324,13 +325,13 @@ pub fn remove(args: &Args) -> Result<serde_json::Value> {
 
 pub fn render_remove(report: &serde_json::Value) {
     for component in report["components"].as_array().expect("removal") {
-        println!(
+        output::line!(
             "Remove {} ({})",
             field(component["name"].as_str().unwrap_or_default()),
             field(component["source"].as_str().unwrap_or("unknown registry"))
         );
         for file in component["files"].as_array().expect("files") {
-            println!(
+            output::line!(
                 "  {:14} {}",
                 file["action"].as_str().unwrap_or_default(),
                 field(file["path"].as_str().unwrap_or_default())
@@ -338,7 +339,7 @@ pub fn render_remove(report: &serde_json::Value) {
         }
     }
     crate::documents::render_report(report);
-    println!("Packages and unselected components will stay installed.");
+    output::line!("Packages and unselected components will stay installed.");
 }
 
 pub fn cache(args: &Args) -> Result<serde_json::Value> {
@@ -369,7 +370,7 @@ pub fn cache(args: &Args) -> Result<serde_json::Value> {
                     .filter(|e| e.name.starts_with("base-"))
                     .count();
                 if bases > 0 {
-                    println!(
+                    output::line!(
                         "This removes {bases} private merge originals. Use cache clean --http-only to keep them."
                     );
                 }
@@ -392,14 +393,14 @@ pub fn cache(args: &Args) -> Result<serde_json::Value> {
 pub fn render_cache(value: &serde_json::Value) {
     let entries = value["entries"].as_array().expect("cache entries");
     for e in entries {
-        println!(
+        output::line!(
             "{}  {}  {}",
             e["name"].as_str().unwrap_or_default(),
             count(e["bytes"].as_u64().unwrap_or_default() as usize, "byte"),
             e["modifiedAt"].as_str().unwrap_or_default()
         );
     }
-    println!("Cached entries for this project: {}", entries.len());
+    output::line!("Cached entries for this project: {}", entries.len());
     for (prefix, label) in [("base-", "Private originals"), ("http-", "HTTP responses")] {
         let (size, bytes) = entries
             .iter()
@@ -410,7 +411,7 @@ pub fn render_cache(value: &serde_json::Value) {
                     bytes.saturating_add(v["bytes"].as_u64().unwrap_or_default()),
                 )
             });
-        println!(
+        output::line!(
             "{label}: {size} ({bytes} byte{})",
             if bytes == 1 { "" } else { "s" }
         );

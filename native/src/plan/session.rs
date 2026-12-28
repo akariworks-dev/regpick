@@ -8,6 +8,7 @@ use crate::error::{Error, Result};
 use crate::graph::Graph;
 use crate::imports::Aliases;
 use crate::inputs::Inputs;
+use crate::output;
 use crate::paths::source_id;
 use crate::prompt;
 use crate::registry::candidate::Candidate;
@@ -551,12 +552,12 @@ impl Session {
                 conflicts += usize::from(file.conflict());
                 missing += usize::from(file.issue == Some(crate::merge::Issue::MissingBase));
             }
-            println!(
+            output::line!(
                 "Available updates for {} component(s). {merges} automatic merge(s), {conflicts} file conflict(s).",
                 updates.len()
             );
             if missing > 0 {
-                println!(
+                output::line!(
                     "Missing verified originals for {missing} file(s). Run regpick doctor --bases to investigate before replacing local edits."
                 );
             }

@@ -1,5 +1,6 @@
 //! The menu produces normal command arguments. Untrusted input follows
 //! the -- separator, so a registry named "--yes" cannot authorize writes.
+use crate::output;
 mod tracking;
 use crate::cli::Args;
 use crate::error::{Error, Result};
@@ -122,7 +123,7 @@ fn source(action: &str, catalog: bool, shadcn: bool) -> Result<Vec<String>> {
         "catalog" => "./registry.json".into(),
         "local" => input("Registry path")?,
         "shadcn" if !shadcn => {
-            println!(
+            output::line!(
                 "Set up shadcn in your app first (npx shadcn@latest init). Regpick init only creates Regpick configuration."
             );
             return Ok(vec!["help".into(), "start".into()]);

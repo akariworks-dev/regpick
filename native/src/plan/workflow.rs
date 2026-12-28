@@ -6,6 +6,7 @@ use super::request::{Kind, Mode, Request};
 use super::session::Session;
 use crate::cli::{Args, field};
 use crate::error::{Error, Result};
+use crate::output;
 use crate::prompt;
 use crate::transaction::{self, Mutation};
 use regpick_policy::{Action, Base};
@@ -62,7 +63,7 @@ pub fn run(args: &Args) -> Result<Value> {
                 && plan.session.reason(&request).is_some()
                 && !plan.session.changes.is_empty()
             {
-                println!("Saved merge bases: {}", plan.originals.private_count());
+                output::line!("Saved merge bases: {}", plan.originals.private_count());
             }
             for file in plan
                 .session
@@ -72,13 +73,13 @@ pub fn run(args: &Args) -> Result<Value> {
                 .flat_map(|c| &c.files)
                 .filter(|f| f.merged.is_some())
             {
-                println!("Merged {}", field(&file.path));
+                output::line!("Merged {}", field(&file.path));
             }
             if auto_base && plan.session.reason(&request).is_none() {
                 match plan.cache_writes(&lock) {
                     Ok(0) => {}
-                    Ok(count) => println!("Saved private originals for {count} file(s)."),
-                    Err(e) => eprintln!(
+                    Ok(count) => output::line!("Saved private originals for {count} file(s)."),
+                    Err(e) => output::error!(
                         "Could not cache private originals. {}",
                         prompt::text(&e.message)
                     ),
@@ -266,7 +267,7 @@ fn answers(request: &Request<'_>, session: &mut Session) -> Result<()> {
                 .map(|c| indices.remove(&c.key).unwrap_or_default())
                 .collect();
             for key in indices.keys() {
-                println!("Skipped component: {}", field(key));
+                output::line!("Skipped component: {}", field(key));
             }
             pending = questions(session);
         }
@@ -316,9 +317,9 @@ fn review(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
     let mut writes = vec![];
     for change in plan.session.changes.iter().filter(|c| c.changed) {
         changes += 1;
-        println!("{} ({})", field(&change.item.name), field(&change.source));
+        output::line!("{} ({})", field(&change.item.name), field(&change.source));
         for file in change.files.iter().filter(|f| f.writes()) {
-            println!("  {} {}", file.action(), field(&file.path));
+            output::line!("  {} {}", file.action(), field(&file.path));
             private |= change.record.portable_bases != Some(true);
             writes.push(file);
         }
@@ -375,18 +376,18 @@ fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
         )?;
     }
     for warning in &plan.resolution.warnings {
-        println!("{}", prompt::text(&warning.describe()));
+        output::line!("{}", prompt::text(&warning.describe()));
     }
     for change in plan.session.changes.iter().filter(|c| c.changed) {
         for path in &change.detached {
-            println!("No longer tracked, left on disk: {}", field(path));
+            output::line!("No longer tracked, left on disk: {}", field(path));
         }
     }
     if request.interactive && !yes && request.expected.is_none() && !request.guided_update() {
         let mut count = 0;
         for t in &plan.targets {
             if t.resource == "file" && matches!(t.mutation, Mutation::Write(_)) {
-                println!("{}", field(&t.path));
+                output::line!("{}", field(&t.path));
                 count += 1;
             }
         }
@@ -419,12 +420,12 @@ fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
         .collect::<Vec<_>>()
         .join(", ");
     if args.has("no-install") && !packages.is_empty() {
-        println!(
+        output::line!(
             "Skipped package installation (--no-install). Required packages: {packages}. Run regpick doctor to review undeclared dependencies."
         );
     }
     if plan.execution.kind == "offline" {
-        println!(
+        output::line!(
             "Offline mode skipped package installation. Run regpick doctor to review undeclared dependencies."
         );
     }
@@ -439,7 +440,7 @@ fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
             "New packages require approval. Review the plan with --dry-run, then pass --yes to install them or --yes --no-install to skip package installation.",
         ));
     }
-    println!("Required packages: {packages}");
+    output::line!("Required packages: {packages}");
     let manager = plan.execution.manager.as_deref().unwrap_or_default();
     prompt::confirm(&format!("Install dependencies using {manager}?"), true)
 }

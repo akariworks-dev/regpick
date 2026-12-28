@@ -1,3 +1,4 @@
+use crate::output;
 mod links;
 use super::{Manifest, Reader};
 use crate::cli::{Args, field};
@@ -253,11 +254,11 @@ pub fn render_build(build: &Value, packed: bool) {
     let checked = build["checked"].as_u64().unwrap_or_default();
     let total = build["total"].as_u64().unwrap_or_default();
     if checked < total {
-        println!("Selected {checked} of {total} registry items including dependencies.");
+        output::line!("Selected {checked} of {total} registry items including dependencies.");
     }
     if !packed {
         let passed = checked.saturating_sub(build["blocked"].as_array().map_or(0, Vec::len) as u64);
-        println!(
+        output::line!(
             "Standalone checks for {}: {passed} of {checked} passed in the default src/ layout.",
             field(build["registry"].as_str().unwrap_or_default())
         );
@@ -275,11 +276,11 @@ pub fn render_build(build: &Value, packed: bool) {
         } else {
             "not checked"
         };
-        println!("External dependencies {label}: {}", external.join(", "));
+        output::line!("External dependencies {label}: {}", external.join(", "));
     }
     if !packed {
         for import in build["externalImports"].as_array().into_iter().flatten() {
-            println!(
+            output::line!(
                 "Check external import {} in {} in a consumer.",
                 field(&import["specifier"].to_string()),
                 field(import["file"].as_str().unwrap_or_default())
@@ -287,7 +288,7 @@ pub fn render_build(build: &Value, packed: bool) {
         }
     }
     if let Some(id) = build["candidateId"].as_str() {
-        println!("Candidate SHA-256: {id}");
+        output::line!("Candidate SHA-256: {id}");
     }
 }
 
@@ -296,7 +297,7 @@ pub fn render(result: &Value) {
         let n = result[key].as_u64().unwrap_or_default();
         format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
     };
-    println!(
+    output::line!(
         "Checked {} ({}, {})",
         field(result["source"].as_str().unwrap_or_default()),
         count("componentCount", "component"),
@@ -304,18 +305,18 @@ pub fn render(result: &Value) {
     );
     let issues = result["issues"].as_array().expect("validation issues");
     for issue in issues {
-        println!("{}", crate::prompt::label(&describe(issue)));
+        output::line!("{}", crate::prompt::label(&describe(issue)));
     }
     if result["build"].is_object() {
         render_build(&result["build"], false);
     } else if let Some(schema) = result["schema"].as_str() {
-        println!(
+        output::line!(
             "Checked the shadcn {schema} JSON Schema only. No includes, dependencies or install targets were resolved."
         );
         if issues.is_empty() {
-            println!("Schema check passed.");
+            output::line!("Schema check passed.");
         }
     } else if issues.is_empty() {
-        println!("Registry checks passed.");
+        output::line!("Registry checks passed.");
     }
 }

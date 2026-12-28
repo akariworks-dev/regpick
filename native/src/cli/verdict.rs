@@ -1,6 +1,7 @@
 //! A completed check can request a nonzero exit without failing to produce
 //! a valid result. Keep the terminal explanation out of the JSON envelope.
 use super::{Args, Command, count};
+use crate::output;
 use crate::prompt;
 use serde_json::Value;
 use std::process::ExitCode;
@@ -45,7 +46,7 @@ impl Verdict {
             Self::NeedsReview => ExitCode::from(2),
             Self::Failed(message) => {
                 if !json {
-                    eprintln!("[ValidationError] {}", prompt::text(&message));
+                    output::error!("[ValidationError] {}", prompt::text(&message));
                 }
                 ExitCode::FAILURE
             }

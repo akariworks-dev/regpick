@@ -6,6 +6,7 @@ use super::request::{Kind, Request};
 use crate::cli::{count, field};
 use crate::hash::hash;
 use crate::merge::Issue;
+use crate::output;
 use crate::prompt;
 use crate::selection::{SHADCN, qualified};
 use indexmap::IndexSet;
@@ -30,7 +31,7 @@ fn origins(rows: &[Value]) {
         .flat_map(|row| row["plugins"].as_array().expect("plugin uses"))
         .map(|p| p["name"].as_str())
         .collect();
-    println!(
+    output::line!(
         "Checked {} · {pending} pending · {}",
         count(rows.len(), "component"),
         count(plugins.len(), "plugin")
@@ -50,7 +51,7 @@ fn origins(rows: &[Value]) {
             .filter(|s| !s.is_empty())
             .map(|s| format!("@{}", field(s)))
             .unwrap_or_default();
-        println!(
+        output::line!(
             "  {status}  {}{version}  [{}, {label}]",
             text(row, "component"),
             text(row, "adapter")
@@ -77,7 +78,7 @@ fn origins(rows: &[Value]) {
                 }
                 _ => String::new(),
             };
-            println!(
+            output::line!(
                 "    {} {}@{} (API v{}){detail}",
                 text(plugin, "type"),
                 text(plugin, "name"),
@@ -90,25 +91,25 @@ fn origins(rows: &[Value]) {
 
 fn locations(file: &File) {
     if let Some(edits) = &file.locations {
-        println!("    Compared with the verified original");
-        println!("      Local      {}", edits.local);
-        println!("      Registry   {}", edits.registry);
+        output::line!("    Compared with the verified original");
+        output::line!("      Local      {}", edits.local);
+        output::line!("      Registry   {}", edits.registry);
     }
 }
 
 pub fn diff(file: &File, patch: Option<&str>) {
     locations(file);
     match file.action() {
-        "merge" => println!("    Proposed merge (local → merged)"),
+        "merge" => output::line!("    Proposed merge (local → merged)"),
         "conflict" => {
-            println!("    Comparison only (local → registry). This file needs a decision.")
+            output::line!("    Comparison only (local → registry). This file needs a decision.")
         }
         _ => {}
     }
     if let Some(patch) = patch {
-        print!("{}", prompt::text(patch));
+        output::text(format_args!("{}", prompt::text(patch)));
     } else {
-        println!(
+        output::line!(
             "Diff too large for {}. Review separately.",
             field(&file.path)
         );
@@ -154,7 +155,7 @@ fn summary(plan: &Prepared) -> Option<String> {
 }
 
 pub fn conflicts(result: &Value) {
-    println!(
+    output::line!(
         "Initial {} review: {}",
         text(result, "operation"),
         count(
@@ -191,7 +192,7 @@ pub fn conflicts(result: &Value) {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        println!(
+        output::line!(
             "{}  {target} ({}, {owners})",
             text(row, "kind"),
             text(row, "reason")
@@ -201,12 +202,12 @@ pub fn conflicts(result: &Value) {
         .as_array()
         .expect("package warnings")
     {
-        println!(
+        output::line!(
             "Unverified package: {}",
             field(name.as_str().unwrap_or_default())
         );
     }
-    println!("Initial review only. No changes applied.");
+    output::line!("Initial review only. No changes applied.");
 }
 
 pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
@@ -219,37 +220,39 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
     }
     crate::documents::render_report(result);
     for path in &plan.session.skipped {
-        println!("skip     {}", field(path));
+        output::line!("skip     {}", field(path));
     }
     if let Some(id) = &plan.session.candidate {
-        println!("Read-only registry candidate {id}");
+        output::line!("Read-only registry candidate {id}");
         for dep in &plan.session.external {
             let label = format!("External {} [{:.12}]", text(dep, "name"), text(dep, "id"));
             if dep["status"] == "retained" {
-                println!("{label} kept installed. Registry revision not checked.");
+                output::line!("{label} kept installed. Registry revision not checked.");
             } else {
                 let version = dep["version"]
                     .as_str()
                     .filter(|v| !v.is_empty())
                     .map(|_| format!(" (version {})", field(&dep["version"].to_string())))
                     .unwrap_or_default();
-                println!("{label} revision {:.12}{version}", text(dep, "revision"));
+                output::line!("{label} revision {:.12}{version}", text(dep, "revision"));
             }
         }
     }
     if let Some(reason) = result["reason"].as_str() {
         match reason {
-            "no_components" => println!("No components tracked. No registry updates were checked."),
+            "no_components" => {
+                output::line!("No components tracked. No registry updates were checked.")
+            }
             "no_updates" => {
                 let scope = &result["scope"];
                 let checked = count(plan.session.changes.len(), "component");
                 let n = scope["registries"].as_u64().unwrap_or_default();
                 let unit = if n == 1 { "registry" } else { "registries" };
-                println!(
+                output::line!(
                     "No updates found. Checked {checked} across {n} {unit}. Run regpick doctor separately to check the local project."
                 );
             }
-            _ => println!("No components selected."),
+            _ => output::line!("No components selected."),
         }
         return;
     }
@@ -257,12 +260,12 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
         .then(|| summary(plan))
         .flatten();
     if let Some(id) = result["planId"].as_str().filter(|_| blocked.is_none()) {
-        println!("Plan ID {id}");
+        output::line!("Plan ID {id}");
     }
     for warning in &plan.resolution.warnings {
-        println!("{}", prompt::text(&warning.describe()));
+        output::line!("{}", prompt::text(&warning.describe()));
     }
-    println!("Preview only. No project files or dependencies will be changed.");
+    output::line!("Preview only. No project files or dependencies will be changed.");
     let rows = result["components"].as_array().expect("components");
     for (change, c) in plan.session.changes.iter().filter(|c| c.changed).zip(rows) {
         let source = if request.args.has("explain") {
@@ -278,13 +281,13 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
             } else {
                 "0.0.0"
             });
-        println!(
+        output::line!(
             "{} @ {} ({source})",
             field(&change.item.name),
             field(version)
         );
         if c["portableBases"] == true {
-            println!("  Save verified registry originals in .regpick/bases.");
+            output::line!("  Save verified registry originals in .regpick/bases.");
         }
         if let Some(deps) = &change.registry_dependencies {
             let list = |v: &Value| match v.as_array() {
@@ -297,7 +300,7 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
                     .join(", "),
                 None => "not recorded".to_owned(),
             };
-            println!(
+            output::line!(
                 "  registry dependencies: {} -> {}",
                 list(&deps["current"]),
                 list(&deps["planned"])
@@ -308,39 +311,39 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
             .iter()
             .zip(c["files"]["details"].as_array().expect("files"))
         {
-            println!("  {:10} {}", f.action(), field(&f.description()));
+            output::line!("  {:10} {}", f.action(), field(&f.description()));
             if let Some(patch) = row.get("diff") {
                 diff(f, patch.as_str());
             } else if f.action() == "sync" && request.report_positions() {
                 locations(f);
-                println!(
+                output::line!(
                     "    Your file already includes the registry edits. No source write needed."
                 );
             }
             if let Some(suggestion) = row.get("suggestion") {
-                println!("JSX suggestion for review only. The conflict still blocks writing.");
-                println!(
+                output::line!("JSX suggestion for review only. The conflict still blocks writing.");
+                output::line!(
                     "{}",
                     prompt::text(suggestion["openingTag"].as_str().unwrap_or_default())
                 );
-                println!("{}", text(suggestion, "warning"));
+                output::line!("{}", text(suggestion, "warning"));
             }
         }
         for file in &change.detached {
-            println!("  untrack    {} (keep on disk)", field(file));
+            output::line!("  untrack    {} (keep on disk)", field(file));
         }
     }
     let packages = &plan.resolution.packages;
     for name in &packages.dependencies {
-        println!("  dependency {}", field(name));
+        output::line!("  dependency {}", field(name));
     }
     for name in &packages.dev_dependencies {
-        println!("  dev        {}", field(name));
+        output::line!("  dev        {}", field(name));
     }
     if let Some(message) = blocked {
-        println!("{message}");
+        output::line!("{message}");
         if !request.args.has("check") {
-            println!("Preview complete. No changes applied.");
+            output::line!("Preview complete. No changes applied.");
         }
     } else if !request.args.has("check")
         && !matches!(
@@ -348,6 +351,6 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
             Some("failed" | "incomplete")
         )
     {
-        println!("Done.");
+        output::line!("Done.");
     }
 }

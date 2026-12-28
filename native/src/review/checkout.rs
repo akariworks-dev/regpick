@@ -8,6 +8,7 @@ use crate::error::Result;
 use crate::hash;
 use crate::inspect;
 use crate::merge::Issue;
+use crate::output;
 use crate::plan::{installation::Prepared, request::Request, session::Session, typecheck};
 use crate::selection::{SHADCN, qualified};
 use crate::transaction::Mutation;
@@ -192,7 +193,7 @@ pub fn collect(
 ) -> (Option<String>, Summary) {
     let (update, doctor) = Args::checkout(root, registry, candidate, offline);
     let mut observed=observe(&update).unwrap_or_else(|e|{
-        eprintln!("Review row {index}: Preview failed. Check the installed registry and run regpick help update in the checkout.");
+        output::error!("Review row {index}: Preview failed. Check the installed registry and run regpick help update in the checkout.");
         let outcome=if e.details.as_ref().and_then(|d|d["conflicts"].as_array()).is_some_and(|v|!v.is_empty()){
             Outcome::DependencyConflict
         }else{Outcome::Failed};
@@ -207,7 +208,7 @@ pub fn collect(
             observed.summary.bases = bases;
         }
         Err(_) => {
-            eprintln!(
+            output::error!(
                 "Review row {index}: Project inspection failed. Run regpick doctor --bases in the checkout."
             );
             observed.summary.candidate.doctor.status = Doctor::Failed;

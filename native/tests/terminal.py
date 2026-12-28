@@ -80,6 +80,52 @@ class Terminal(unittest.TestCase):
                 except ProcessLookupError:
                     pass
 
+    def test_rejects_non_utf8_arguments_before_entering_a_project(self):
+        for args in [
+            [b"init", b"--cwd", b"\xff", b"--yes"],
+            [b"list", b"\xff", b"--json"],
+        ]:
+            with self.subTest(args=args):
+                result = subprocess.run(
+                    [BINARY, *args], cwd=self.root, capture_output=True, timeout=5
+                )
+                self.assertEqual(result.returncode, 1, result)
+                self.assertNotIn(b"panic", result.stderr)
+                if b"--json" in args:
+                    self.assertEqual(result.stderr, b"")
+                    error = json.loads(result.stdout)["error"]
+                    self.assertEqual(error["code"], "ValidationError")
+                self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_closed_pipes_do_not_panic_or_change_the_command_verdict(self):
+        for args, status in [
+            (["--help"], 0),
+            (["--version", "--json"], 0),
+            (["unknown", "--json"], 1),
+            (["init", "--yes"], 0),
+        ]:
+            read_end, write_end = os.pipe()
+            os.close(read_end)
+            with self.subTest(args=args), os.fdopen(write_end, "wb") as pipe:
+                result = subprocess.run(
+                    [BINARY, *args], cwd=self.root, stdout=pipe,
+                    stderr=subprocess.PIPE, timeout=5
+                )
+                self.assertEqual(result.returncode, status, result)
+                self.assertNotIn(b"panic", result.stderr)
+        self.assertEqual([p.name for p in self.root.iterdir()], ["regpick.config.mjs"])
+
+    @unittest.skipUnless(Path("/dev/full").exists(), "needs a failing output device")
+    def test_a_real_output_error_is_reported(self):
+        with open("/dev/full", "wb") as full:
+            result = subprocess.run(
+                [BINARY, "--version", "--json"], cwd=self.root, stdout=full,
+                stderr=subprocess.PIPE, timeout=5
+            )
+        self.assertEqual(result.returncode, 1, result)
+        self.assertNotIn(b"panic", result.stderr)
+        self.assertIn(b"FileSystemError", result.stderr)
+
     def test_create_refuses_a_directory_added_during_confirmation(self):
         target = self.root / "my-registry"
 

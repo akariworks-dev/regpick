@@ -1,5 +1,6 @@
 //! Validate the trusted roster before running any checkout. Snapshot all
 //! CI summaries first so a config module cannot rewrite a later observation.
+use crate::output;
 mod assess;
 mod checkout;
 mod markdown;
@@ -234,7 +235,7 @@ pub fn run(args: &Args) -> Result<(String, bool)> {
     for (i, mut row) in rows.into_iter().enumerate() {
         let index = i + 1;
         if let Some(warning) = row.warning {
-            eprintln!("Review row {index}: {warning}");
+            output::error!("Review row {index}: {warning}");
         }
         if let Origin::Checkout { root, registry } = row.origin {
             let (source, summary) =

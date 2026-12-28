@@ -2,6 +2,7 @@
 //! An abandoned marker is removable only after positive evidence of a dead
 //! process on this host. Never recursively delete a project lock.
 use crate::error::{Error, Result};
+use crate::output;
 use crate::paths::{JOURNAL, WRITER, metadata};
 use same_file::Handle;
 use std::fs;
@@ -165,7 +166,7 @@ impl Drop for ProjectLock {
             && let Err(error) = release(&self.directory, &self.marker)
             && error.kind() != std::io::ErrorKind::NotFound
         {
-            eprintln!("Cannot release Regpick project lock. {error}");
+            output::error!("Cannot release Regpick project lock. {error}");
         }
     }
 }

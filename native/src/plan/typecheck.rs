@@ -4,6 +4,7 @@ use super::installation::Prepared;
 use super::request::Request;
 use crate::cli::field;
 use crate::host::Host;
+use crate::output;
 use crate::transaction::Mutation;
 use path_clean::PathClean;
 use serde::{Deserialize, Serialize};
@@ -169,19 +170,25 @@ pub fn check(request: &Request<'_>, plan: &Prepared) -> Value {
 
 pub fn render(result: &Value) {
     match result["status"].as_str() {
-        Some("no_changes") => println!(
+        Some("no_changes") => output::line!(
             "TypeScript check skipped. No changes proposed. Run your project's type check for local edits."
         ),
         Some(status @ ("passed" | "failed")) => {
-            println!(
+            output::line!(
                 "TypeScript check {status}. Proposed files checked in memory: {}. Diagnostics: {}.",
-                result["checkedFiles"], result["diagnosticCount"]
+                result["checkedFiles"],
+                result["diagnosticCount"]
             );
             for d in result["diagnostics"].as_array().into_iter().flatten() {
                 if let Some(path) = d["file"].as_str() {
-                    print!("{}:{}:{} ", field(path), d["line"], d["column"]);
+                    output::text(format_args!(
+                        "{}:{}:{} ",
+                        field(path),
+                        d["line"],
+                        d["column"]
+                    ));
                 }
-                println!("TS{}", d["code"]);
+                output::line!("TS{}", d["code"]);
             }
         }
         _ => {}

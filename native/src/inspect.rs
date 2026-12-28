@@ -1,3 +1,4 @@
+use crate::output;
 mod render;
 use crate::cli::Args;
 use crate::documents::{Documents, Scope};
@@ -143,7 +144,7 @@ pub(crate) fn snapshot(args: &Args) -> Result<(Value, Option<regpick_policy::Dig
             let note = head
                 .map(|n| n.to_string())
                 .unwrap_or_else(|| "unknown".into());
-            println!(
+            output::line!(
                 "Portable base files outside the current lockfile: {total}. Present in Git HEAD: {note}. Other revisions may need them. Review .regpick/bases before committing."
             );
         }

@@ -1,6 +1,7 @@
 //! Human-readable inspection. Inline identifiers are quoted individually
 //! so a project path cannot insert an extra finding or a terminal escape.
 use crate::cli::field;
+use crate::output;
 use crate::packages::Issue;
 use crate::prompt::label;
 use crate::registry::validate::missing_dependency;
@@ -26,7 +27,7 @@ pub fn bases(report: &Value) {
             .as_str()
             .map(|s| format!(" · HEAD {s}"))
             .unwrap_or_default();
-        println!(
+        output::line!(
             "  {} · {} base {}{head}",
             text(file, "path"),
             text(report, "storage"),
@@ -35,18 +36,18 @@ pub fn bases(report: &Value) {
         let portable = report["storage"] == "portable";
         match file["status"].as_str() {
             Some("unknown_hash") => {
-                println!("  Recover the lock record with the verified installation hash.")
+                output::line!("  Recover the lock record with the verified installation hash.")
             }
-            Some("unreadable") if portable => println!(
+            Some("unreadable") if portable => output::line!(
                 "  Check .regpick/bases for redirects or corruption. Restore the verified original."
             ),
             Some("unreadable") => {
-                println!("  Check access permissions on the private Regpick cache.")
+                output::line!("  Check access permissions on the private Regpick cache.")
             }
-            Some("missing") if portable => println!(
+            Some("missing") if portable => output::line!(
                 "  Restore the matching original in .regpick/bases from a trusted checkout."
             ),
-            Some("missing") => println!(
+            Some("missing") => output::line!(
                 "  Recover the original cache. If the registry still matches, review regpick update --save-base --diff and then run regpick update --save-base. A newer release cannot restore a previous original."
             ),
             _ => {}
@@ -55,7 +56,7 @@ pub fn bases(report: &Value) {
 }
 
 fn readiness(report: &Value, components: &[Value]) {
-    println!(
+    output::line!(
         "Merge bases verified locally {}/{} · portable {} · matching HEAD {} · skipped {}.",
         report["verified"],
         report["total"],
@@ -64,30 +65,30 @@ fn readiness(report: &Value, components: &[Value]) {
         report["skipped"]
     );
     if report["ready"] == true {
-        println!(
+        output::line!(
             "Portable bases and lockfile match Git HEAD {}.",
             text(report, "commit")
         );
         return;
     }
-    println!("Portable merge bases are not confirmed for another checkout.");
+    output::line!("Portable merge bases are not confirmed for another checkout.");
     if !report["commit"].is_string() {
-        println!("Check Git availability and run again in a repository with a commit.");
+        output::line!("Check Git availability and run again in a repository with a commit.");
     }
     if report["skipped"] != 0 {
-        println!("Review skipped paths with regpick update --diff.");
+        output::line!("Review skipped paths with regpick update --diff.");
     }
     if components
         .iter()
         .any(|c| c["mergeBases"]["storage"] == "private" && c["mergeBases"]["total"] != 0)
     {
-        println!("Review regpick update --portable --diff before sharing private originals.");
+        output::line!("Review regpick update --portable --diff before sharing private originals.");
     }
     if report["commit"].is_string()
         && (report["lockfile"] != "matches"
             || report["committed"].as_u64() < report["portable"].as_u64())
     {
-        println!(
+        output::line!(
             "Lockfile at HEAD: {}. Review regpick.lock.json and .regpick/bases together before committing.",
             text(report, "lockfile")
         );
@@ -100,49 +101,51 @@ fn finding(issue: &Value) {
         Some("path_conflict") => {
             let parent = text(issue, "blockingPath");
             match issue["reason"].as_str() {
-                Some("directory") => println!("Expected a file at {path}, but found a directory."),
-                Some("parent_file") => {
-                    println!("Cannot reach {path} because {parent} is not a directory.")
+                Some("directory") => {
+                    output::line!("Expected a file at {path}, but found a directory.")
                 }
-                _ => println!(
+                Some("parent_file") => {
+                    output::line!("Cannot reach {path} because {parent} is not a directory.")
+                }
+                _ => output::line!(
                     "The lockfile tracks {parent} as a file, but {path} requires it as a directory."
                 ),
             }
         }
-        Some("pending_operation") => println!(
+        Some("pending_operation") => output::line!(
             "{path} present. A write may be active or interrupted. Check again after it completes."
         ),
-        Some("missing_registry_dependency") => println!(
+        Some("missing_registry_dependency") => output::line!(
             "{}",
             missing_dependency(
                 issue["dependency"].as_str().unwrap_or_default(),
                 issue["component"]["name"].as_str().unwrap_or_default()
             )
         ),
-        Some("dependency_cycle") => println!(
+        Some("dependency_cycle") => output::line!(
             "Cyclic registry dependency in {}: {}",
             text(issue, "source"),
             labels(&issue["cycle"], " -> ")
         ),
-        Some("missing_portable_base" | "invalid_portable_base") => println!(
+        Some("missing_portable_base" | "invalid_portable_base") => output::line!(
             "Missing or invalid portable base for {path}. Check .regpick/bases in source control."
         ),
-        Some("json_property_drift") => println!(
+        Some("json_property_drift") => output::line!(
             "Changed JSON property {path} {} ({}).",
             text(issue, "pointer"),
             labels(&issue["owners"], ", ")
         ),
-        Some("css_variable_drift") => println!(
+        Some("css_variable_drift") => output::line!(
             "Changed CSS variable {path} {} {} ({}).",
             text(issue, "selector"),
             text(issue, "name"),
             labels(&issue["owners"], ", ")
         ),
-        Some("missing_package") => println!(
+        Some("missing_package") => output::line!(
             "Undeclared package in package.json: {}",
             text(issue, "spec")
         ),
-        Some("dependency_conflict") => println!("{}", label(&Issue::description(issue))),
+        Some("dependency_conflict") => output::line!("{}", label(&Issue::description(issue))),
         // Missing files, missing sources and unknown hashes are in the file list.
         _ => {}
     }
@@ -152,10 +155,10 @@ pub fn render(result: &Value) {
     let components = result["components"].as_array().expect("inspection");
     let doctor = result["command"] == "doctor";
     if components.is_empty() {
-        println!("No components tracked. Existing files are outside this check.");
+        output::line!("No components tracked. Existing files are outside this check.");
     }
     for record in components {
-        println!(
+        output::line!(
             "{} @ {} ({})",
             text(record, "name"),
             field(record["version"].as_str().unwrap_or("unknown")),
@@ -167,7 +170,7 @@ pub fn render(result: &Value) {
         );
         for file in record["files"].as_array().expect("files") {
             if !doctor || file["status"] != "clean" {
-                println!("  {:10} {}", text(file, "status"), text(file, "path"));
+                output::line!("  {:10} {}", text(file, "status"), text(file, "path"));
             }
         }
         bases(&record["mergeBases"]);
@@ -181,23 +184,23 @@ pub fn render(result: &Value) {
         finding(issue);
     }
     if issues.iter().any(|i| i["code"] == "path_conflict") {
-        println!(
+        output::line!(
             "Check the conflicting paths and back up local edits. To stop tracking a stale component, review regpick remove <name> --dry-run before confirming."
         );
     }
     if issues.iter().any(|i| i["code"] == "css_variable_drift") {
-        println!(
+        output::line!(
             "Compare the listed CSS declarations with regpick.lock.json. --overwrite leaves local CSS intact."
         );
     }
     for warning in result["warnings"].as_array().expect("warnings") {
-        println!("{}", label(&Issue::description(warning)));
+        output::line!("{}", label(&Issue::description(warning)));
     }
     if doctor
         && !components.is_empty()
         && issues.is_empty()
         && (!report.is_object() || report["ready"] == true)
     {
-        println!("Project checks passed.");
+        output::line!("Project checks passed.");
     }
 }

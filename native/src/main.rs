@@ -21,6 +21,7 @@ mod layout;
 mod lock;
 mod merge;
 mod myers;
+mod output;
 mod pack;
 mod packages;
 mod paths;
@@ -136,7 +137,7 @@ fn run(raw: &[String]) -> Result<Outcome> {
 
 fn render(value: &Value) {
     if let Some(message) = value["message"].as_str() {
-        println!("{}", field(message));
+        output::line!("{}", field(message));
         registry::validate::render_build(&value["build"], true);
         return;
     }
@@ -145,7 +146,7 @@ fn render(value: &Value) {
         Some("validate") => registry::validate::render(value),
         Some("list") => registry::render(value),
         Some(command @ ("track" | "remove")) => {
-            println!("Preview only. No project files will be changed.");
+            output::line!("Preview only. No project files will be changed.");
             if command == "track" {
                 plan::track::render(value);
             } else {
@@ -155,35 +156,46 @@ fn render(value: &Value) {
         Some("cache") => cli::render_cache(value),
         Some("doctor" | "status") => inspect::render(value),
         _ if value["status"] == "help" => {
-            println!("{}", value["usage"].as_str().expect("usage text"))
+            output::line!("{}", value["usage"].as_str().expect("usage text"))
         }
-        _ if value["status"] == "version" => println!("{}", version()),
+        _ if value["status"] == "version" => output::line!("{}", version()),
         _ => {}
     }
 }
 
 fn main() -> ExitCode {
-    let raw: Vec<_> = std::env::args().skip(1).collect();
+    let raw: Vec<_> = std::env::args_os().skip(1).collect();
     let json = raw.iter().take_while(|a| *a != "--").any(|a| a == "--json");
-    let result = runtime::install().and_then(|_| run(&raw));
-    match runtime::check().and(result) {
+    let result = raw
+        .into_iter()
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|_| error::Error::validation("Expected UTF-8 command arguments."))
+        })
+        .collect::<Result<Vec<_>>>()
+        .and_then(|args| {
+            runtime::install()?;
+            run(&args)
+        });
+    let status = match runtime::check().and(result) {
         Ok(Outcome { output, verdict }) => {
             match output {
-                Output::Command(value) if json => println!("{value}"),
+                Output::Command(value) if json => output::json(&value),
                 Output::Command(value) => render(&value),
-                Output::Text(text) => print!("{text}"),
+                Output::Text(text) => output::text(format_args!("{text}")),
             }
             verdict.finish(json)
         }
         Err(error) => {
             if json {
-                println!("{}", error.report());
+                output::json(&error.report());
             } else if error.code == "UserCancelled" {
-                eprintln!("{}", prompt::text(&error.message));
+                output::error!("{}", prompt::text(&error.message));
             } else {
-                eprintln!("[{}] {}", error.code, prompt::text(&error.message));
+                output::error!("[{}] {}", error.code, prompt::text(&error.message));
             }
             ExitCode::FAILURE
         }
-    }
+    };
+    output::finish(status)
 }

@@ -2,6 +2,7 @@
 //! removal in one temporary project. Nothing is read from the user's app.
 use crate::cli::{Args, Command};
 use crate::error::{Error, Result};
+use crate::output;
 use crate::paths::LOCKFILE;
 use crate::{cli, inspect, plan};
 use serde_json::{Value, json};
@@ -37,7 +38,7 @@ fn publish(root: &Path, padding: u8, height: u8) -> Result<()> {
 
 fn step(root: &Path, words: &[&str]) -> Result<Value> {
     let label = words.join(" ");
-    println!("\nregpick {label}");
+    output::line!("\nregpick {label}");
     let raw: Vec<_> = words.iter().map(|s| (*s).to_owned()).collect();
     let mut args = Args::parse(&raw)?;
     args.root = root.to_owned();
@@ -80,13 +81,13 @@ fn walkthrough(root: &Path) -> Result<()> {
     )?;
     publish(root, 3, 40)?;
     fs::write(&file, button(3, 40))?;
-    println!("Verify the existing button and save its original before editing.");
+    output::line!("Verify the existing button and save its original before editing.");
     step(
         root,
         &["track", "@demo/button", "--portable", "--offline", "--yes"],
     )?;
 
-    println!(
+    output::line!(
         "\nYou changed the padding from px-3 to px-5. The registry raised minHeight from 40 to 44."
     );
     fs::write(&file, button(5, 40))?;
@@ -121,7 +122,7 @@ fn walkthrough(root: &Path) -> Result<()> {
         return Err(Error::validation("Demo merge failed."));
     }
 
-    println!(
+    output::line!(
         "\nThe button keeps px-5 and now has minHeight 44. Check local edits and registry updates separately."
     );
     let applied = fs::read(&lock)?;
@@ -137,9 +138,9 @@ fn walkthrough(root: &Path) -> Result<()> {
             "Expected a customized button at the current registry revision.",
         ));
     }
-    println!("The file is modified locally. The registry check reports up_to_date in JSON.");
+    output::line!("The file is modified locally. The registry check reports up_to_date in JSON.");
 
-    println!("\nThe registry now changes px-3 to px-4 on the same line you edited.");
+    output::line!("\nThe registry now changes px-3 to px-4 on the same line you edited.");
     publish(root, 4, 44)?;
     let conflict = step(
         root,
@@ -153,20 +154,20 @@ fn walkthrough(root: &Path) -> Result<()> {
             "Expected a conflict with the local button unchanged.",
         ));
     }
-    println!(
+    output::line!(
         "\nLeave this update pending. In a separate removal, check that your edited file survives."
     );
     step(root, &["remove", "button", "--yes"])?;
     if read()? != button(5, 44) {
         return Err(Error::validation("Demo lost local edits."));
     }
-    println!("Removal stopped tracking and kept your edited file.");
+    output::line!("Removal stopped tracking and kept your edited file.");
     Ok(())
 }
 
 pub fn run() -> Result<String> {
     let demo = tempfile::Builder::new().prefix("regpick-demo-").tempdir()?;
-    println!("Offline demo in a temporary project. Only the demo approves its own writes.");
+    output::line!("Offline demo in a temporary project. Only the demo approves its own writes.");
     let result = walkthrough(&crate::paths::canonical(demo.path())?.join("app"));
     demo.close()?;
     result?;

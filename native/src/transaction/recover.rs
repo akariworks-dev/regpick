@@ -5,6 +5,7 @@ use crate::error::{Error, Result};
 use crate::hash::{self, digest};
 use crate::json::unique;
 use crate::lock::ProjectLock;
+use crate::output;
 use crate::paths::{JOURNAL, LOCKFILE, file_hash, read_regular};
 use regpick_policy::{Digest, Recovery, Restore, recover, restore};
 use std::path::Path;
@@ -57,11 +58,11 @@ fn recover_pending(lock: &ProjectLock) -> Result<()> {
         Recovery::WarnPackages => "warn_deps_incomplete",
         Recovery::Cleanup => "cleanup_journal",
     };
-    println!("Previous incomplete operation detected. Recovering ({name})...");
+    output::line!("Previous incomplete operation detected. Recovering ({name})...");
     let expected = match action {
         Recovery::RollbackFiles | Recovery::RollbackFull => {
             if entry.has_external_files {
-                eprintln!(
+                output::error!(
                     "Review files outside the project manually. Recovery leaves them in place."
                 );
             }
@@ -69,7 +70,7 @@ fn recover_pending(lock: &ProjectLock) -> Result<()> {
             before
         }
         Recovery::WarnPackages => {
-            eprintln!(
+            output::error!(
                 "Component files and lockfile were saved. Dependency installation may be incomplete. Check your package manager before retrying."
             );
             Some(after)
@@ -78,7 +79,7 @@ fn recover_pending(lock: &ProjectLock) -> Result<()> {
         Recovery::Stop => unreachable!(),
     };
     entry.clear(lock, revision, expected)?;
-    eprintln!("Recovery completed.");
+    output::error!("Recovery completed.");
     Ok(())
 }
 
