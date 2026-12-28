@@ -9,6 +9,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  realpath,
   rename,
   rm,
   symlink,
@@ -46,7 +47,10 @@ const latest = values["verify-next"];
 if (latest !== undefined)
   assert.ok(values.archive, "--verify-next requires the reviewed --archive and checksum.");
 if (!managers.length) managers.push("npm");
-const temp = await mkdtemp(path.join(tmpdir(), "regpick package "));
+// macOS can expose its temp directory through /var -> /private/var. Resolve
+// the parent before any SDK client captures a not-yet-created project path.
+// CLI subprocesses see the physical working directory.
+const temp = await realpath(await mkdtemp(path.join(tmpdir(), "regpick package ")));
 const consumer = path.join(temp, "consumer");
 const bin = path.join(consumer, "node_modules", ".bin", "regpick");
 const readJson = async (file) => JSON.parse(await readFile(file, "utf8"));
@@ -760,6 +764,10 @@ async function testResourcePlugin() {
   const plan = JSON.parse(
     (await cli("update", "--offline", "--diff", "--explain", "--json")).stdout,
   );
+  // Keep the installed SDK and the CLI in agreement through an existing
+  // directory alias too, even on runners with a physical temp directory.
+  const alias = path.join(consumer, "plugin alias");
+  await symlink(cwd, alias, "junction");
   await execa(
     process.execPath,
     [
@@ -767,14 +775,18 @@ async function testResourcePlugin() {
       "-e",
       `
     import assert from "node:assert/strict";
+    import {createRegpick} from "regpick";
     import {reviewProvenance, summarizeProvenance, comparePluginVersions} from "regpick/review";
     const view=JSON.parse(process.argv[1]);
+    const client=createRegpick({cwd:process.argv[2],offline:true});
+    assert.deepEqual(await client.planUpdate({diff:true,explain:true}),view);
     assert.equal(reviewProvenance(view)[0].plugins[0].name,"acme:radius");
     const artifact=summarizeProvenance(view);
     assert.equal(artifact.plugins.length,1);
     assert.equal(comparePluginVersions([artifact,artifact]).ok,true);
   `,
       JSON.stringify(plan),
+      alias,
     ],
     { cwd },
   );
