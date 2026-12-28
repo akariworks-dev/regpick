@@ -80,6 +80,8 @@ pub fn sync_directory(path: &Path) -> Result<()> {
 }
 
 fn sync_parent(path: &Path) -> Result<()> {
+    #[cfg(test)]
+    failures::fail_if(path, failures::Fault::DirectoryFull)?;
     if let Some(parent) = path.parent() {
         sync_directory(parent)?;
     }
@@ -165,21 +167,21 @@ pub fn publish_from(
     }
     #[cfg(not(unix))]
     let _ = permissions;
-    temp.file().sync_all()?;
-    #[cfg(test)]
-    failures::staged(path);
-    check()?;
-    verify()?;
-    if crate::paths::canonical(parent)? != parent {
-        return Err(Error::file(changed));
-    }
-    require_hash(path, expected, &changed)?;
     let publication = if expected.is_some() {
         Publication::Replace
     } else {
         Publication::Create
     };
-    temp.publish(path, publication)?;
+    temp.publish(path, publication, || {
+        #[cfg(test)]
+        failures::staged(path);
+        check()?;
+        verify()?;
+        if crate::paths::canonical(parent)? != parent {
+            return Err(Error::file(changed));
+        }
+        require_hash(path, expected, &changed)
+    })?;
     sync_parent(path)
 }
 

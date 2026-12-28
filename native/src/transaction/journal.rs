@@ -85,9 +85,11 @@ impl Backup {
                 self.path
             )));
         }
-        backup.file().sync_all()?;
-        lock.verify()?;
-        backup.publish(&self.location(lock, id), atomic::Publication::Create)
+        backup.publish(
+            &self.location(lock, id),
+            atomic::Publication::Create,
+            || lock.verify(),
+        )
     }
 }
 

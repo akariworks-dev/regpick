@@ -165,7 +165,9 @@ REGPICK_TEST_NPM_RECOVERY=1 cargo test --locked --bin regpick recovery_cli
 The comparison suite runs both processes on the same fixtures, parses public
 results with the installed schema and compares JSON, exit codes, plan IDs and
 cross-applied changes. Rust tests stop actual child processes at durable
-write boundaries. The installed first-install and upgrade scenarios use the bundled TypeScript
+write boundaries. They also inject storage and permission errors at file
+sync, publication and directory sync and test both recovery paths. The
+installed first-install and upgrade scenarios use the bundled TypeScript
 entry point for the operation interrupted by a Node filesystem preload.
 Recovery, retry and partial package installations run through the native
 package.

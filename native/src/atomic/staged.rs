@@ -29,13 +29,26 @@ impl Staged {
         self.0.as_mut().expect("unpublished file").as_file_mut()
     }
 
-    pub fn publish(mut self, path: &Path, mode: Publication) -> Result<()> {
+    /// Flush before running the final evidence check. The caller cannot
+    /// accidentally publish unsynced contents or modify them after checking.
+    pub fn publish(
+        mut self,
+        path: &Path,
+        mode: Publication,
+        check: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        #[cfg(test)]
+        super::failures::fail_if(path, super::failures::Fault::StorageFull)?;
+        self.file().sync_all()?;
+        check()?;
         if !owns_name(self.0.as_ref().expect("unpublished file"))? {
             return Err(Error::file(format!(
                 "Temporary file changed while writing: {}. Review the pending operation before retrying.",
                 path.display()
             )));
         }
+        #[cfg(test)]
+        super::failures::fail_if(path, super::failures::Fault::DenyPublication)?;
         let temp = self.0.take().expect("unpublished file");
         let result = match mode {
             Publication::Create => temp.persist_noclobber(path),

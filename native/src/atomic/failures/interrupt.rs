@@ -30,6 +30,7 @@ struct Interrupt {
 #[serde(untagged)]
 enum Action {
     Effect(Effect),
+    Fault(Fault),
     CreateJournal { journal: PathBuf },
     EditBase { base: PathBuf, edit: BaseEdit },
 }
@@ -54,6 +55,41 @@ enum Effect {
 enum BaseEdit {
     Missing,
     Corrupt,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Fault {
+    StorageFull,
+    DenyPublication,
+    DirectoryFull,
+}
+
+/// Fail a single operation in a disposable writer, after real bytes have
+/// reached a temporary file. Backup names carry only a transaction digest.
+pub(crate) fn fail_if(path: &Path, at: Fault) -> std::io::Result<()> {
+    STOP.with_borrow_mut(|pending| {
+        let Some(Interrupt {
+            stop,
+            action: Action::Fault(fault),
+        }) = pending
+        else {
+            return Ok(());
+        };
+        let matches = if stop == "backup" {
+            path.extension().is_some_and(|ext| ext == "bak")
+        } else {
+            path.ends_with(stop.as_str())
+        };
+        if !matches || *fault != at {
+            return Ok(());
+        }
+        *pending = None;
+        Err(match at {
+            Fault::StorageFull | Fault::DirectoryFull => std::io::ErrorKind::StorageFull.into(),
+            Fault::DenyPublication => std::io::ErrorKind::PermissionDenied.into(),
+        })
+    })
 }
 
 pub(super) fn child(raw: &str) -> ! {
@@ -87,6 +123,7 @@ pub(crate) fn published(path: &Path) {
     }
     let root = path.parent().unwrap();
     match interrupt.action {
+        Action::Fault(_) => panic!("missed I/O fault before publication"),
         // Deliberately leave the writer marker behind (no Drop).
         Action::Effect(Effect::Exit) => std::process::exit(86),
         #[cfg(unix)]

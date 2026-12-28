@@ -24,7 +24,8 @@ pub(super) fn staged(path: &Path) {
 }
 
 mod interrupt;
-pub(super) use interrupt::published;
+mod storage;
+pub(super) use interrupt::{Fault, fail_if, published};
 
 const CASE: &str = "REGPICK_NATIVE_CRASH_TEST";
 const NAME: &str = "atomic::failures::recovery_cli";
@@ -75,6 +76,12 @@ fn execute(project: &Path, step: &str, operation: &str, npm: bool) {
             let expected = match action {
                 "SIGINT" | "SIGTERM" => "Operation cancelled",
                 "replaceLock" => "project lock",
+                "storageFull" | "directoryFull" => {
+                    &std::io::Error::from(std::io::ErrorKind::StorageFull).to_string()
+                }
+                "denyPublication" => {
+                    &std::io::Error::from(std::io::ErrorKind::PermissionDenied).to_string()
+                }
                 "editJournal" | "editLockfile" => "changed",
                 _ => panic!("unknown failure action"),
             };
@@ -124,6 +131,7 @@ fn recovery_cli() {
     // the npm package to exercise the other recovery implementation too.
     let npm = std::env::var_os("REGPICK_TEST_NPM_RECOVERY").is_some();
     late_lockfile_edit(npm);
+    storage::failed_publications(npm);
     if npm {
         for recover_with_npm in [false, true] {
             first_install(recover_with_npm);
