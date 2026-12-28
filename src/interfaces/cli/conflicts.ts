@@ -5,7 +5,7 @@ import type { FileQuestion, DocumentQuestion, ReviewChoices } from "@/planning/r
 import { PromptPort } from "@/interfaces/prompt/port.js";
 import { terminalLabel } from "@/interfaces/terminal.js";
 import { fileDiff } from "@/planning/diff.js";
-import { describeFile } from "@/planning/merge.js";
+import { reviewFileLabel } from "./mergeReview.js";
 import { showFileDiff } from "./preview.js";
 
 const chooseFile = (operation: "add" | "update") => {
@@ -15,13 +15,25 @@ const chooseFile = (operation: "add" | "update") => {
       if (all) return all;
       const owner = component.item.name + " from " + component.source;
       const prompt = yield* PromptPort;
+      const overlap = file.mergeIssue === "overlap";
+      const fileLabel = yield* reviewFileLabel;
       while (true) {
         const choice = yield* prompt.select({
-          message: `Conflict in ${describeFile(file)} (${owner})`,
+          message: `Conflict in ${fileLabel(component, file)} (${owner})`,
           options: [
             { value: "diff", label: "Show diff" },
-            { value: "local", label: "Keep local changes", hint: "Leave this path untouched" },
-            { value: "registry", label: "Accept registry version", hint: "Write this file" },
+            {
+              value: "local",
+              label: "Keep local changes",
+              hint: overlap
+                ? "Leave this path untouched and mark the update as handled"
+                : "Leave this path untouched",
+            },
+            {
+              value: "registry",
+              label: "Accept registry version",
+              hint: overlap ? "Replace the entire file, including local edits" : "Write this file",
+            },
             ...(remaining > 1 && operation === "add"
               ? [
                   { value: "none", label: "Keep all remaining local files" },
@@ -67,12 +79,13 @@ const chooseFile = (operation: "add" | "update") => {
 const chooseGroup = (questions: readonly FileQuestion[]) =>
   Effect.gen(function* () {
     const prompt = yield* PromptPort;
+    const fileLabel = yield* reviewFileLabel;
     const ids = yield* prompt.multiselect({
       message: "Select conflicts to review together (empty selection goes back)",
       required: false,
       options: questions.map(({ id, file, component }) => ({
         value: id,
-        label: describeFile(file),
+        label: fileLabel(component, file),
         hint: component.item.name + " from " + component.source,
       })),
     });
@@ -83,15 +96,25 @@ const chooseGroup = (questions: readonly FileQuestion[]) =>
       return yield* new ValidationError({ message: "Invalid conflict selection." });
     for (const { file, component } of files)
       yield* prompt.info(
-        terminalLabel(`${describeFile(file)} (${component.item.name} from ${component.source})`),
+        terminalLabel(
+          `${fileLabel(component, file)} (${component.item.name} from ${component.source})`,
+        ),
       );
     while (true) {
       const choice = yield* prompt.select({
         message: `Review selected conflicts (${files.length})`,
         options: [
           { value: "diff", label: "Show selected diffs" },
-          { value: "local", label: "Keep local changes for selected files" },
-          { value: "registry", label: "Accept registry versions for selected files" },
+          {
+            value: "local",
+            label: "Keep local changes for selected files",
+            hint: "Keep each whole file",
+          },
+          {
+            value: "registry",
+            label: "Accept registry versions for selected files",
+            hint: "Replace each whole file",
+          },
           { value: "back", label: "Back to individual review" },
           { value: "abort", label: "Abort update" },
         ],
@@ -99,7 +122,7 @@ const chooseGroup = (questions: readonly FileQuestion[]) =>
       if (choice === "back") return;
       if (choice === "diff") {
         for (const { file, component } of files) {
-          yield* prompt.info(terminalLabel(describeFile(file)));
+          yield* prompt.info(terminalLabel(fileLabel(component, file)));
           yield* showFileDiff(component, file, yield* fileDiff(file));
         }
         continue;

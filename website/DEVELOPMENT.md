@@ -79,9 +79,11 @@ Run `npm run --silent audit:api` after building to check names, export kinds and
 The package suite compiles the [consumer](../scripts/consumer.mts), [plugins](../scripts/plugins.mts) and [plugin tests](../scripts/plugin-tests.mts) against the installed candidate. See the [contract review instructions](src/content/docs/roadmap.md#check-the-current-alpha-contracts).
 
 Run `npm run test:package -- --compatibility` to compare the packed build with
-[0.96.12](https://github.com/akariworks-dev/regpick/releases/tag/v0.96.12) and
-[0.97.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.97.0).
+[0.96.12](https://github.com/akariworks-dev/regpick/releases/tag/v0.96.12),
+[0.97.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.97.0) and
+[0.98.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.98.0).
 The second release adds the `regpick/result` reader and both of its public types.
+The third provides the baseline for the terminal conflict review.
 The test uses npm and tar, checks each archive's SHA-256 before extraction
 and reads its declarations and three JSON schemas. It compares
 public types, including each operation accepted by `Project.plan`. TypeScript
@@ -95,7 +97,7 @@ each other and a separate `tsc` run. It verifies read-only previews, plan
 IDs, diagnostic locations and incomplete checks. Keep this compiler out
 of the repository's development installation, which builds with TypeScript 6.
 
-Keep the v1 output contract aligned with both releases. Its objects reject extra
+Keep the v1 output contract aligned with all three releases. Its objects reject extra
 keys, so even an optional field emitted by default or a new enum member can
 break existing readers. For an incompatible result, design a new schema
 version and document the transition before changing the reference. Review
@@ -407,6 +409,35 @@ update should change only the button, the lockfile and one portable original.
 The host app and both registry updates are controlled examples. Run the
 full application's own tests before rollout and keep these trials out of
 [team measurements](../examples/pilot/README.md).
+
+### Replay historical button changes
+
+Install the build with conflict locations from this checkout in the same
+tools directory. Add `--history` to start with each button's previous
+revision. The script checks the earlier SHA-256 and uses that file only
+as merge input. It never imports the earlier component.
+
+```bash
+CHROMIUM_PATH=/usr/bin/chromium node verification/browser-buttons.mjs "$tools" \
+  --fetch --history --output "$tools/history.json"
+```
+
+In each project the test changes the original default padding from `px-4`
+to `px-5` and offers the newer public component as the update.
+
+| Button | Local line | Incoming lines | Reason for review |
+| --- | ---: | ---: | --- |
+| shadcn-admin | 23 | 24–27 | Overlapping edits |
+| next-shadcn-dashboard-starter | 23 | 23–33 | Overlapping edits |
+| tweakcn | 24 | 26–27 | Adjacent edits without an unchanged line between them |
+
+The test rejects an attempt to apply each blocked plan, then makes an
+explicit decision in the fixture. It keeps the new implementation with
+20 px of default padding. A second comparison must show only that padding
+difference. The Project API accepts the reviewed local file, updates the
+lockfile and saves the incoming original. The next controlled height update
+must merge using that original. Chromium checks the reviewed file, the
+merged result and the file after the next rejected update.
 
 ### Verify an npm candidate separately
 

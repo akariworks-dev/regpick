@@ -1,4 +1,5 @@
 import { diffArrays } from "diff";
+import { editRelation, reviewConflicts, type Edit, type MergeReview } from "./mergeReview.js";
 
 export type MergeIssue =
   | "untracked"
@@ -8,13 +9,16 @@ export type MergeIssue =
   | "too_large"
   | "overlap";
 
-type Edit = { start: number; end: number; replacement: string[]; uncertain?: boolean };
 type MergeResult = { content: string } | { issue: MergeIssue };
 
 // Offsets in the verified original, with an exclusive end. An insertion
 // has no original lines. Never copy source text into a location report.
 type Range = { start: number; end: number; added: number };
-export type MergeLocations = { local: Range[] | null; registry: Range[] | null };
+export type MergeLocations = {
+  local: Range[] | null;
+  registry: Range[] | null;
+  review?: MergeReview | null;
+};
 const maxEdits = 2048;
 const timeBudget = 500;
 
@@ -187,9 +191,15 @@ export function mergeText(
   if (!left || !right) return { issue: "too_large" };
   if (local === incoming) return { content: local };
   const result = mergeAlignments(original, left, right);
-  return reportLocations
-    ? { ...result, locations: { local: locations(left), registry: locations(right) } }
-    : result;
+  if (!reportLocations) return result;
+  return {
+    ...result,
+    locations: {
+      local: locations(left),
+      registry: locations(right),
+      ...("issue" in result && { review: reviewConflicts(left, right) }),
+    },
+  };
 }
 
 function mergeAlignments(original: string[], left: Edit[][], right: Edit[][]): MergeResult {
@@ -210,25 +220,9 @@ function applyEdits(original: string[], left: Edit[], right: Edit[]) {
   const output: string[] = [];
   let previous: Edit | undefined;
   for (const edit of changes) {
-    if (previous && edit.start <= previous.end) {
-      // An ambiguous hunk needs a stable boundary, even when both sides
-      // produced the same bytes or its net line count stayed the same.
-      if (previous.uncertain || edit.uncertain) return;
-      if (
-        edit.start === previous.start &&
-        edit.end === previous.end &&
-        edit.replacement.join("") === previous.replacement.join("")
-      )
-        continue;
-      // Adjacent one-for-one replacements address distinct lines. When
-      // either edit changes the line count, require an unchanged anchor.
-      if (
-        edit.start < previous.end ||
-        edit.end - edit.start !== edit.replacement.length ||
-        previous.end - previous.start !== previous.replacement.length
-      )
-        return;
-    }
+    const pair = previous && editRelation(previous, edit);
+    if (pair === "shared") continue;
+    if (pair) return;
     output.push(...original.slice(previous?.end ?? 0, edit.start), ...edit.replacement);
     previous = edit;
   }

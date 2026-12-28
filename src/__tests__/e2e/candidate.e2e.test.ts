@@ -51,8 +51,9 @@ it("keeps candidate conflict guidance separate from live update approvals", asyn
   const lock = await read(LOCKFILE_NAME);
   const { stdout } = await cli(...args, "--diff");
   expect(stdout).toMatch(/Local +changed line 1\n +Registry +changed line 1/);
+  expect(stdout).toMatch(/Overlap +local line 1 \| registry line 1/);
   expect(stdout).toContain("This candidate is read-only.");
-  expect(stdout).not.toMatch(/Plan ID|Run regpick update in a terminal/);
+  expect(stdout).not.toMatch(/Plan ID|Run regpick update in a terminal|Keep local changes/);
   expect(await read(file)).toBe(local);
   expect(await read(LOCKFILE_NAME)).toBe(lock);
 });

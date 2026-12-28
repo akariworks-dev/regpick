@@ -44,9 +44,10 @@ npx regpick@latest demo
 
 The demo tracks an existing shadcn button in a temporary project. Watch
 your `px-5` padding survive a height update. When the registry changes
-the same padding, Regpick shows both edits and waits for a decision.
-The demo leaves that conflict unresolved, checks that removal preserves
-your file and deletes the temporary project. It runs offline after installation.
+the same padding, **Overlap** points to line 4 in each file. **Also review**
+flags a second height change on line 6 that you would skip by keeping the
+entire local file. The demo leaves the conflict pending, checks that removal
+preserves your file and deletes the temporary project. It runs offline after installation.
 
 ### Install a component
 
@@ -89,8 +90,9 @@ npx regpick@latest update button --merge --diff
 The preview shows your edit on line 6 and the registry edit on line 8 of
 the original. The patch changes `minHeight` from 40 to 44 and keeps `px-5`.
 Try the padding update to see both edits on line 6. The conflict diff
-only compares the files. Run `npx regpick update button` in a terminal to
-choose which version to keep, skip the button or cancel.
+only compares the files. Run `npx regpick update button --merge` in a terminal
+to review both files, choose one, skip the button or cancel. To combine
+changes by hand, cancel, edit and preview again before choosing **Keep local changes**.
 
 After applying a merge, check both `regpick status` and `regpick update --check`.
 A file can still be locally modified while its registry is up to date. Run

@@ -10,28 +10,8 @@ import type {
   UpdateScope,
 } from "@/domain/models/preview.js";
 import { describeDependency } from "@/planning/dependencies.js";
-import {
-  conflictGuidance,
-  describeFile,
-  mergeKey,
-  mergeLocations,
-  type MergeOwner,
-} from "@/planning/merge.js";
-import type { MergeLocations } from "@/domain/merge.js";
-
-function describeEdits(ranges: MergeLocations["local"]) {
-  if (!ranges) return "ambiguous line positions";
-  const visible = ranges.slice(0, 4).map(({ start, end, added }) => {
-    if (start === end)
-      return (
-        "inserted " + countLabel(added, "line") + (start ? " after line " + start : " at start")
-      );
-    const lines = end === start + 1 ? "line " + end : `lines ${start + 1}–${end}`;
-    return added === 0 ? "deleted " + lines : "changed " + lines;
-  });
-  if (ranges.length > visible.length) visible.push(`+${ranges.length - visible.length} more`);
-  return visible.join(", ");
-}
+import { conflictGuidance, mergeKey, mergeLocations, type MergeOwner } from "@/planning/merge.js";
+import { describeEdits, describeReview, reviewFileLabel } from "./mergeReview.js";
 
 export const showFileDiff = Effect.fnUntraced(function* (
   component: MergeOwner,
@@ -51,8 +31,10 @@ export const showFileDiff = Effect.fnUntraced(function* (
     lines.push("    Your file already includes the registry edits. No source write needed.");
   if (diff !== undefined) {
     if (file.action === "merge") lines.push("    Proposed merge (local → merged)");
-    if (file.action === "conflict")
+    if (file.action === "conflict") {
       lines.push("    Comparison only (local → registry). This file needs a decision.");
+      if (edits?.review !== undefined) lines.push(...describeReview(edits.review));
+    }
     lines.push(diff ?? `Diff too large for ${terminalField(file.path)}. Review separately.`);
   }
   if (lines.length) yield* prompt.log(lines.join("\n"));
@@ -66,7 +48,7 @@ export function conflictSummary(result: Extract<PreviewResult, { command: "updat
   const missing = blocked.filter((file) => file.mergeIssue === "missing_base").length;
   const bases = missing ? ` Missing verified merge bases for ${countLabel(missing, "file")}.` : "";
   const overlap = result.candidateId
-    ? "This candidate is read-only. Review overlapping edits with the registry author."
+    ? "This candidate is read-only. Review these edits with the registry author."
     : "Run regpick update in a terminal to keep the local file, accept the registry file, skip the component or cancel. You can also edit the file and preview again.";
   return `Update blocked by ${countLabel(blocked.length, "file conflict")}.${bases} ${conflictGuidance(blocked, overlap)}`;
 }
@@ -148,6 +130,7 @@ export const showPreview = Effect.fnUntraced(function* (result: PreviewResult, e
       result.command === "update" ? result.scope : undefined,
     );
   const blocked = result.components.some((component) => component.files.conflicts);
+  const fileLabel = yield* reviewFileLabel;
   if (result.command === "update" && result.planId && !blocked)
     yield* prompt.info("Plan ID " + result.planId);
   for (const warning of result.warnings)
@@ -176,7 +159,7 @@ export const showPreview = Effect.fnUntraced(function* (result: PreviewResult, e
     }
     for (const file of component.files.details) {
       yield* prompt.log(
-        `  ${file.action.padEnd(10)} ${terminalField(describeFile(file))}${file.action === "untrack" ? " (keep on disk)" : ""}`,
+        `  ${file.action.padEnd(10)} ${terminalField(fileLabel(component, file))}${file.action === "untrack" ? " (keep on disk)" : ""}`,
       );
       if (file.diff !== undefined || file.action === "sync")
         yield* showFileDiff(component, file, file.diff);

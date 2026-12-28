@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.99.0](https://github.com/akariworks-dev/regpick/compare/v0.98.0...v0.99.0) (2026-12-28)
+
+### Features
+
+* pinpoint conflicting edits in local and registry files ([a026cdb](https://github.com/akariworks-dev/regpick/commit/a026cdb4c1b30cbd8c3debaf39de9c3cf947c560))
+
+### Documentation
+
+* pin Regpick 0.98.0 and verify the published merge walkthrough ([0550671](https://github.com/akariworks-dev/regpick/commit/0550671039b926249a416f4f433dd697d8f51449))
+* walk through a manual conflict decision and verify the next merge ([4385c9e](https://github.com/akariworks-dev/regpick/commit/4385c9eb704ee0f06fbc9e57d15f9eb1f25b4661))
+
+### Tests
+
+* replay historical button conflicts and compare the CLI with 0.98.0 ([a14ed40](https://github.com/akariworks-dev/regpick/commit/a14ed40de042be8714746be2b168c10060162f63))
+* resolve the package workspace before comparing CLI and SDK plans ([f9a7158](https://github.com/akariworks-dev/regpick/commit/f9a7158d169d43c7a9634c17e4245e066d6378e7))
+* verify published button updates with three public components in Chromium ([dec92e9](https://github.com/akariworks-dev/regpick/commit/dec92e98630e49febc3ca4268ea58332992aa596))
+
 ## [0.98.0](https://github.com/akariworks-dev/regpick/compare/v0.97.0...v0.98.0) (2026-12-28)
 
 ### Features

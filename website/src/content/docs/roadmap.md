@@ -84,7 +84,7 @@ to correct it. Experimental exports have no fixed support period. Apply the
 
 After `npm run build`, run `npm run --silent audit:api`. It compares exported names, value and type classifications and three JSON schema hashes with `scripts/public-api.json`. To review an intentional change, run `node scripts/audit-api.mjs --snapshot` and inspect the differences before updating the file.
 
-Run `npm run test:package -- --compatibility` to compare the installed package with the published 0.96.12 and 0.97.0 archives. The first release covers the four earlier entry points. The second also covers `regpick/result`. The test checks archive digests, compiles comparisons of existing signatures and checks the three schema hashes. The consumer fixtures also exercise real calls and compare runtime exports with declarations. Keep separate tests for behavior, exit codes and unintended writes.
+Run `npm run test:package -- --compatibility` to compare the installed package with the published 0.96.12, 0.97.0 and 0.98.0 archives. The first release covers the four earlier entry points. The other two also cover `regpick/result`. The test checks archive digests, compiles comparisons of existing signatures and checks the three schema hashes. The consumer fixtures also exercise real calls and compare runtime exports with declarations. Keep separate tests for behavior, exit codes and unintended writes.
 
 ## Verify upgrades and recovery
 

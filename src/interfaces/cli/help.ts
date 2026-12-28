@@ -68,8 +68,10 @@ Start with a read-only preview
   regpick update --merge --typecheck --tsconfig tsconfig.app.json
   regpick doctor --bases           Check local files and merge bases
 
-In an interactive update with multiple conflicts, choose Review several files
-to compare selected diffs and keep local edits or accept registry versions together.
+In a conflict, compare the local and registry line numbers in the two files.
+Check "Also review" for other edits. Keeping or replacing a file covers the
+whole file. To combine changes, cancel, edit and preview again.
+Choose Review several files to compare selected diffs and decide together.
 
 Check for pending updates in CI
   regpick update --merge --check --json

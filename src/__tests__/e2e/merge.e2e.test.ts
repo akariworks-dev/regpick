@@ -86,6 +86,8 @@ it("does not print an old original or invent a position for an ambiguous edit", 
   expect(stdout).toMatch(/Local +ambiguous line positions/);
   expect(stdout).toMatch(/Registry +changed line 5/);
   expect(stdout).toContain("Comparison only");
+  expect(stdout).toMatch(/Overlap +local line 4 \| registry line 5/);
+  expect(stdout).toMatch(/Also review +local position unclear/);
   expect(stdout).not.toMatch(/Plan ID|old private value/);
   const quiet = await run(...args, "--dry-run");
   expect(quiet.stdout).not.toMatch(/verified original|changed line|old private value/);
@@ -101,6 +103,75 @@ it("does not print an old original or invent a position for an ambiguous edit", 
     /overlapping edits/,
   );
   expect(await read("card.ts")).toBe("a\na\nb\nlocal\n");
+  expect(await read(LOCKFILE_NAME)).toBe(before);
+}, 15000);
+
+it("locates a conflict beyond four registry edits in the actual files and keeps the full comparison", async () => {
+  const rows = Array.from({ length: 14 }, (_, i) => "old " + (i + 1) + "\n");
+  await registry(rows.join(""));
+  await add("--portable");
+  const ours = "prefix\n" + rows.with(3, "custom style\n").with(12, "our padding\n").join("");
+  const theirs = rows.map((row, i) => (i % 2 ? row : "new " + (i + 1) + "\n")).join("");
+  await write("card.ts", ours);
+  await registry(theirs);
+  const before = await read(LOCKFILE_NAME);
+  const args = ["update", "card", "--merge", "--diff"];
+  const { stdout } = await run(...args);
+  expect(stdout).toContain("card.ts (multiple conflicts)");
+  expect(stdout).toMatch(
+    /Registry +changed line 1, changed line 3, changed line 5, changed line 7, \+3 more/,
+  );
+  expect(stdout).toMatch(/Adjacent edits +local line 1 \| registry line 1/);
+  expect(stdout).toMatch(/Overlap +local line 14 \| registry line 13/);
+  expect(stdout).toMatch(/Also review +local line 5/);
+  expect(stdout).toMatch(/Also review +registry line 3, line 5, line 7, line 9, \+1 more/);
+  expect(stdout).toContain("Review the whole file");
+  const report = await json(...args);
+  const file = report.components[0].files.details[0];
+  expect(file).toEqual({
+    path: "card.ts",
+    action: "conflict",
+    mergeIssue: "overlap",
+    diff: expect.any(String),
+  });
+  expect(stdout).toContain(file.diff);
+  expect(file.diff).toContain("-our padding\n+new 13");
+  expect(await read("card.ts")).toBe(ours);
+  expect(await read(LOCKFILE_NAME)).toBe(before);
+}, 15000);
+
+it("distinguishes an adjacent insertion from an edit to the same line", async () => {
+  await add("--portable");
+  await write("card.ts", local);
+  await registry("start\nnew size\nunchanged\nend\n");
+  const { stdout } = await run("update", "card", "--merge", "--diff");
+  expect(stdout).toContain("card.ts (adjacent edits)");
+  expect(stdout).toMatch(/Adjacent edits +local line 1 \| registry line 2/);
+  expect(stdout).toContain("need an unchanged line between them");
+  expect(stdout).not.toMatch(/Plan ID|overlapping edits|Proposed merge/);
+  const file = (await preview()).details[0];
+  expect(file).toEqual({ path: "card.ts", action: "conflict", mergeIssue: "overlap" });
+  expect(await read("card.ts")).toBe(local);
+}, 15000);
+
+it("drops a shared edit from the review after a manual repair, keeping the conflict pending", async () => {
+  await registry("px-3\nbutton\nheight 44\n");
+  await add("--portable");
+  const before = await read(LOCKFILE_NAME);
+  await write("card.ts", "px-5\nbutton\nheight 44\n");
+  await registry("px-4\nbutton\nheight 48\n");
+  const args = ["update", "card", "--merge", "--diff"];
+  const pending = (await run(...args)).stdout;
+  expect(pending).toMatch(/Overlap +local line 1 \| registry line 1/);
+  expect(pending).toMatch(/Also review +registry line 3/);
+  expect(pending).toContain("+height 48");
+  const edited = "px-5\nbutton\nheight 48\n";
+  await write("card.ts", edited);
+  const reviewed = (await run(...args)).stdout;
+  expect(reviewed).toMatch(/Overlap +local line 1 \| registry line 1/);
+  expect(reviewed).toContain("-px-5\n+px-4");
+  expect(reviewed).not.toMatch(/Also review|Plan ID|Proposed merge|[+-]height/);
+  expect(await read("card.ts")).toBe(edited);
   expect(await read(LOCKFILE_NAME)).toBe(before);
 }, 15000);
 
