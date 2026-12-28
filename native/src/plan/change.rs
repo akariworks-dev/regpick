@@ -113,9 +113,12 @@ impl File {
         self.merged.as_ref().unwrap_or(&self.content)
     }
 
+    pub fn writes(&self) -> bool {
+        self.merged.is_some() || matches!(self.action, Action::Create | Action::Replace)
+    }
+
     pub fn target(&self, changed: bool) -> Target {
-        let write = changed
-            && (self.merged.is_some() || matches!(self.action, Action::Create | Action::Replace));
+        let write = changed && self.writes();
         Target {
             path: self.path.clone(),
             resolved: self.resolved.clone(),
@@ -226,7 +229,7 @@ impl Materialized {
             let base = old.map_or(Base::Untracked, |f| Base::Tracked(f.digest()));
             file.base = base;
             file.action = classify(base, file.before, file.incoming, add, overwrite);
-            if !add && request.args.has("merge") && file.conflict() {
+            if !add && request.merge() && file.conflict() {
                 file.merge(root, portable)?;
             }
             let key = hex::encode(file.incoming);

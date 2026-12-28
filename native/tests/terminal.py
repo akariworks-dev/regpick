@@ -101,6 +101,71 @@ class Terminal(unittest.TestCase):
         self.assertEqual(status, 0, log)
         self.assertFalse(target.exists())
 
+    def registry(self, content="first\nsecond\nthird\n"):
+        (self.root / "lib.json").write_text(json.dumps(dict(items=[
+            dict(name="main", files=[dict(target="main.ts", content=content)]),
+            dict(name="other", files=[dict(target="other.ts", content="other")]),
+        ])))
+
+    def test_interactive_selection_conflict_and_cancellation(self):
+        self.registry()
+        target = self.root / "main.ts"
+        target.write_text("customized")
+        lock = self.root / "regpick.lock.json"
+        for key in (b"\x03", b"y\r"):
+            status, log = self.run_cli(["add", "lib.json"], [
+                (b"Which components", b" \r"),
+                (b"Conflict in", b"\x1b[B\x1b[B\r"),
+                (b"Write 1 file", key),
+            ])
+            self.assertFalse((self.root / "other.ts").exists())
+            self.assertFalse((self.root / ".regpick-lock").exists())
+            if key == b"\x03":
+                self.assertNotEqual(status, 0, log)
+                self.assertEqual(target.read_text(), "customized")
+                self.assertFalse(lock.exists())
+            else:
+                self.assertEqual(status, 0, log)
+                self.assertEqual(target.read_text(), "first\nsecond\nthird\n")
+                self.assertTrue(lock.exists())
+
+    def test_guided_update_reviews_merged_bytes_before_writing(self):
+        self.registry()
+        status, log = self.run_cli(["add", "lib.json", "main"], [(b"Write 1 file", b"y\r")])
+        self.assertEqual(status, 0, log)
+        target = self.root / "main.ts"
+        target.write_text("FIRST\nsecond\nthird\n")
+        self.registry("first\nsecond\nTHIRD\n")
+        status, log = self.run_cli(["update"], [
+            (b"Select components to update", b" \r"),
+            (b"Show planned file diffs", b"\r"),
+            (b"+THIRD", b"\x1b[B\r"),
+        ])
+        self.assertNotEqual(status, 0, log)
+        self.assertIn(b"1 automatic merge", log)
+        self.assertEqual(target.read_text(), "FIRST\nsecond\nthird\n")
+        status, log = self.run_cli(["update"], [
+            (b"Select components to update", b" \r"),
+            (b"Show planned file diffs", b"\x1b[B\x1b[B\r"),
+        ])
+        self.assertEqual(status, 0, log)
+        self.assertEqual(target.read_text(), "FIRST\nsecond\nTHIRD\n")
+
+    def test_menu_uses_untrusted_flags_as_data(self):
+        self.registry()
+        (self.root / "--yes").mkdir()
+        (self.root / "lib.json").rename(self.root / "--yes" / "registry.json")
+        status, log = self.run_cli(["add"], [
+            (b"Choose a registry source", b"\r"),
+            (b"Registry path", b"--yes\r"),
+            (b"How should Regpick", b"\x1b[B\r"),
+            (b"Which components", b" \r"),
+            (b"Write 1 file", b"n\r"),
+        ])
+        self.assertNotEqual(status, 0, log)
+        self.assertFalse((self.root / "main.ts").exists())
+        self.assertFalse((self.root / "regpick.lock.json").exists())
+
     def test_json_is_prompt_free_even_on_a_terminal(self):
         status, log = self.run_cli(["status", "--json"], [])
         self.assertEqual(status, 0, log)

@@ -137,7 +137,7 @@ pub fn id(plan: &Prepared, request: &Request<'_>) -> String {
             "description":item.description,"title":item.title,"adapter":item.origin.adapter,"origin":item.origin.source,
             "files":sources},"changed":change.changed,"detached":change.detached,"files":files})
     }).collect::<Vec<_>>();
-    let mut options = json!({"merge":args.has("merge"),"overwrite":args.has("overwrite"),"portable":args.has("portable"),
+    let mut options = json!({"merge":request.merge(),"overwrite":args.has("overwrite"),"portable":args.has("portable"),
         "registry":request.registry(),"components":ordered(&request.names),"exclude":ordered(&request.exclude)});
     if args.has("no-install") {
         options["noInstall"] = true.into();

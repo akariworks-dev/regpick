@@ -50,6 +50,7 @@ pub const OPTIONS: &[(&str, &str)] = &[
 #[derive(Default, Debug)]
 pub struct Args {
     pub command: String,
+    pub bare: bool,
     pub words: Vec<String>,
     pub root: PathBuf,
     flags: IndexMap<String, Vec<String>>,
@@ -82,7 +83,10 @@ impl Args {
     }
 
     pub fn parse(raw: &[String]) -> Result<Self> {
-        let mut args = Self::default();
+        let mut args = Self {
+            bare: raw.len() == 1,
+            ..Self::default()
+        };
         let mut tokens = raw.iter();
         while let Some(token) = tokens.next() {
             if token == "--" {

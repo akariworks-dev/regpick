@@ -427,10 +427,40 @@ impl Session {
             .filter(|(_, c)| c.changed)
             .map(|(i, c)| (i, format!("{} ({})", c.item.name, c.source)))
             .collect::<Vec<_>>();
+        let guided = request.guided_update();
+        if guided {
+            let mut merges = 0;
+            let mut conflicts = 0;
+            let mut missing = 0;
+            for file in updates.iter().flat_map(|(i, _)| &self.changes[*i].files) {
+                merges += usize::from(file.merged.is_some());
+                conflicts += usize::from(file.conflict());
+                missing += usize::from(file.issue == Some(crate::merge::Issue::MissingBase));
+            }
+            println!(
+                "Available updates for {} component(s). {merges} automatic merge(s), {conflicts} file conflict(s).",
+                updates.len()
+            );
+            if missing > 0 {
+                println!(
+                    "Missing verified originals for {missing} file(s). Run regpick doctor --bases to investigate before replacing local edits."
+                );
+            }
+        }
         let picks = prompt::multiselect(
             "Select components to update, including their required dependencies",
             true,
-            updates.iter().map(|(_, name)| (name.as_str(), "")),
+            updates.iter().map(|(i, name)| {
+                let files = &self.changes[*i].files;
+                let hint = if guided && files.iter().any(|f| f.conflict()) {
+                    "Review file conflicts"
+                } else if guided && files.iter().any(|f| f.merged.is_some()) {
+                    "Includes automatic merges"
+                } else {
+                    ""
+                };
+                (name.as_str(), hint)
+            }),
         )?;
         for change in &mut self.changes {
             change.root = false;

@@ -22,6 +22,7 @@ mod plan;
 mod prompt;
 mod registry;
 mod selection;
+mod start;
 mod state;
 mod transaction;
 
@@ -43,7 +44,8 @@ fn run(raw: &[String]) -> Result<Value> {
             json!({"schemaVersion":1,"status":"version","version":env!("CARGO_PKG_VERSION")}),
         );
     }
-    let args = Args::parse(raw)?;
+    let selected = start::menu(raw)?;
+    let args = Args::parse(&selected)?;
     match args.command.as_str() {
         "help" => Ok(json!({"schemaVersion":1,"status":"help","usage":USAGE})),
         "validate" => registry::validate::validate(&args),

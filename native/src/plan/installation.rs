@@ -266,7 +266,30 @@ impl Prepared {
         Ok(())
     }
 
-    pub fn apply(self, request: &Request<'_>, lock: &ProjectLock, install: bool) -> Result<()> {
+    /// Best-effort originals are separate from bases explicitly required
+    /// for the transaction. Only save incoming bytes for completed writes.
+    pub fn cache_writes(&self, lock: &ProjectLock) -> Result<usize> {
+        lock.idle()?;
+        let mut saved = HashSet::new();
+        for change in &self.session.changes {
+            if !change.changed || change.record.portable_bases == Some(true) {
+                continue;
+            }
+            for file in &change.files {
+                if file.writes() && saved.insert(file.incoming) {
+                    bases::save(
+                        &lock.root,
+                        &hex::encode(file.incoming),
+                        &file.content,
+                        false,
+                    )?;
+                }
+            }
+        }
+        Ok(saved.len())
+    }
+
+    pub fn apply(&self, request: &Request<'_>, lock: &ProjectLock, install: bool) -> Result<()> {
         self.check(request)?;
         let root = &lock.root;
         lock.idle()?;

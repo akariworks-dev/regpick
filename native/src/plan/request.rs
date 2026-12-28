@@ -209,6 +209,23 @@ impl Request<'_> {
         })
     }
 
+    pub fn guided_update(&self) -> bool {
+        self.kind == Kind::Update && self.args.bare && crate::prompt::guided()
+    }
+
+    pub fn merge(&self) -> bool {
+        self.args.has("merge") || self.guided_update()
+    }
+
+    pub fn auto_base(&self) -> bool {
+        self.kind == Kind::Add
+            && self.mode == Mode::Apply
+            && !self.save_base
+            && !self.args.has("no-save-base")
+            && !self.args.has("yes")
+            && crate::prompt::guided()
+    }
+
     pub fn registry(&self) -> Option<&str> {
         self.args.value("registry")
     }

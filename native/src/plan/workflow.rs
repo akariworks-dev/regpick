@@ -20,7 +20,12 @@ pub fn run(args: &Args) -> Result<Value> {
         ));
     }
     let lock = (request.mode == Mode::Apply)
-        .then(|| transaction::begin(&args.root, request.expected.is_some()))
+        .then(|| {
+            transaction::begin(
+                &args.root,
+                request.expected.is_some() || request.guided_update(),
+            )
+        })
         .transpose()?;
     let mut session = Session::load(&request)?;
     session.select_updates(&request)?;
@@ -38,6 +43,11 @@ pub fn run(args: &Args) -> Result<Value> {
         Mode::Conflicts => Ok(preview::conflicts(&request, &plan)),
         Mode::Apply => {
             plan.check(&request)?;
+            let auto_base = if request.guided_update() && plan.session.reason(&request).is_none() {
+                review(&request, &plan)?
+            } else {
+                request.auto_base()
+            };
             let commands = approve(&request, &plan)?;
             let message = match plan.session.reason(&request) {
                 Some("no_components") => "No components tracked.",
@@ -45,7 +55,18 @@ pub fn run(args: &Args) -> Result<Value> {
                 Some(_) => "Everything is up to date.",
                 None => "Done.",
             };
-            plan.apply(&request, &lock.expect("apply lock"), commands)?;
+            let lock = lock.expect("apply lock");
+            plan.apply(&request, &lock, commands)?;
+            if auto_base && plan.session.reason(&request).is_none() {
+                match plan.cache_writes(&lock) {
+                    Ok(0) => {}
+                    Ok(count) => println!("Saved private originals for {count} file(s)."),
+                    Err(e) => eprintln!(
+                        "Could not cache private originals. {}",
+                        prompt::text(&e.message)
+                    ),
+                }
+            }
             Ok(json!({"message":message}))
         }
     }
@@ -256,6 +277,58 @@ fn show_diff(request: &Request<'_>, file: &super::change::File) -> Result<()> {
     Ok(())
 }
 
+fn review(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
+    let mut changes = 0;
+    let mut private = false;
+    let mut writes = vec![];
+    for change in plan.session.changes.iter().filter(|c| c.changed) {
+        changes += 1;
+        println!("{} ({})", field(&change.item.name), field(&change.source));
+        for file in change.files.iter().filter(|f| f.writes()) {
+            println!("  {} {}", file.action(), field(&file.path));
+            private |= change.record.portable_bases != Some(true);
+            writes.push(file);
+        }
+    }
+    let mut options = vec![];
+    if !writes.is_empty() {
+        options.push(("diff", "Show planned file diffs", ""));
+    }
+    options.push(("cancel", "Cancel update", ""));
+    if private {
+        options.push((
+            "save",
+            "Apply and save private originals for future merges",
+            "",
+        ));
+    }
+    options.push((
+        "apply",
+        if private {
+            "Apply without saving private originals"
+        } else {
+            "Apply update"
+        },
+        "",
+    ));
+    let question = format!(
+        "Update {changes} component(s), write {} source file(s) and update the lockfile?",
+        writes.len()
+    );
+    loop {
+        match prompt::select(&question, &options)? {
+            "diff" => {
+                for f in &writes {
+                    show_diff(request, f)?;
+                }
+            }
+            "save" => return Ok(true),
+            "apply" => return Ok(false),
+            _ => return Err(prompt::cancelled("Update cancelled.")),
+        }
+    }
+}
+
 fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
     let args = request.args;
     let yes = args.has("yes");
@@ -276,7 +349,7 @@ fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
             println!("No longer tracked, left on disk: {}", field(path));
         }
     }
-    if request.interactive && !yes && request.expected.is_none() {
+    if request.interactive && !yes && request.expected.is_none() && !request.guided_update() {
         let mut count = 0;
         for t in &plan.targets {
             if matches!(t.mutation, Mutation::Write(_)) {
