@@ -1,0 +1,172 @@
+//! Exercise actual tracking, reviewed application, conflict detection and
+//! removal in one temporary project. Nothing is read from the user's app.
+use crate::cli::Args;
+use crate::error::{Error, Result};
+use crate::paths::LOCKFILE;
+use crate::{cli, inspect, plan};
+use serde_json::{Value, json};
+use std::fs;
+use std::path::Path;
+use std::process::ExitCode;
+
+const FILE: &str = "src/components/ui/button.tsx";
+
+fn button(padding: u8, height: u8) -> String {
+    format!(
+        r#"export function Button() {{
+  return (
+    <button
+      className="px-{padding} py-2"
+      type="button"
+      style={{{{ minHeight: {height} }}}}
+    >
+      Save
+    </button>
+  );
+}}
+"#
+    )
+}
+
+fn publish(root: &Path, padding: u8, height: u8) -> Result<()> {
+    let item = json!({"name":"button","type":"registry:ui","files":[
+        {"path":"ui/button.tsx","type":"registry:ui","content":button(padding,height)}
+    ]});
+    fs::write(root.join("r/button.json"), item.to_string())?;
+    Ok(())
+}
+
+fn step(root: &Path, words: &[&str]) -> Result<Value> {
+    let label = words.join(" ");
+    println!("\nregpick {label}");
+    let raw: Vec<_> = words.iter().map(|s| (*s).to_owned()).collect();
+    let mut args = Args::parse(&raw)?;
+    args.root = root.to_owned();
+    args.isolated = true;
+    let report = match args.command.as_str() {
+        "track" => plan::track::run(&args)?,
+        "update" => plan::workflow::run(&args)?,
+        "status" => inspect::inspect(&args)?,
+        "remove" => cli::remove(&args)?,
+        _ => return Err(Error::validation("Invalid demo step.")),
+    };
+    crate::render(&report);
+    if crate::result_code(&args, &report) != ExitCode::SUCCESS {
+        return Err(Error::validation(format!("Demo command failed: {label}")));
+    }
+    Ok(report)
+}
+
+fn walkthrough(root: &Path) -> Result<()> {
+    let file = root.join(FILE);
+    let lock = root.join(LOCKFILE);
+    let read = || fs::read_to_string(&file);
+    fs::create_dir_all(root.join("src/components/ui"))?;
+    fs::create_dir(root.join("r"))?;
+    fs::write(root.join("package.json"), r#"{"private":true}"#)?;
+    fs::write(
+        root.join("components.json"),
+        json!({
+            "aliases":{"components":"@/components","utils":"@/lib/utils"},
+            "registries":{"@demo":"r/{name}.json"}
+        })
+        .to_string(),
+    )?;
+    fs::write(
+        root.join("tsconfig.json"),
+        r#"{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}"#,
+    )?;
+    publish(root, 3, 40)?;
+    fs::write(&file, button(3, 40))?;
+    println!("Verify the existing button and save its original before editing.");
+    step(
+        root,
+        &["track", "@demo/button", "--portable", "--offline", "--yes"],
+    )?;
+
+    println!(
+        "\nYou changed the padding from px-3 to px-5. The registry raised minHeight from 40 to 44."
+    );
+    fs::write(&file, button(5, 40))?;
+    publish(root, 3, 44)?;
+    let tracked = fs::read(&lock)?;
+    let preview = step(
+        root,
+        &["update", "button", "--merge", "--offline", "--diff"],
+    )?;
+    let id = preview["planId"]
+        .as_str()
+        .ok_or_else(|| Error::validation("Expected a reviewed update plan."))?;
+    if preview["components"][0]["files"]["details"][0]["action"] != "merge"
+        || fs::read(&lock)? != tracked
+        || read()? != button(5, 40)
+    {
+        return Err(Error::validation("Expected a read-only merge preview."));
+    }
+    step(
+        root,
+        &[
+            "update",
+            "button",
+            "--merge",
+            "--offline",
+            "--expect-plan",
+            id,
+            "--yes",
+        ],
+    )?;
+    if read()? != button(5, 44) {
+        return Err(Error::validation("Demo merge failed."));
+    }
+
+    println!(
+        "\nThe button keeps px-5 and now has minHeight 44. Check local edits and registry updates separately."
+    );
+    let applied = fs::read(&lock)?;
+    let local = step(root, &["status"])?;
+    let registry = step(
+        root,
+        &["update", "button", "--merge", "--offline", "--check"],
+    )?;
+    if local["components"][0]["files"][0]["status"] != "modified"
+        || registry["status"] != "up_to_date"
+    {
+        return Err(Error::validation(
+            "Expected a customized button at the current registry revision.",
+        ));
+    }
+    println!("The file is modified locally. The registry check reports up_to_date in JSON.");
+
+    println!("\nThe registry now changes px-3 to px-4 on the same line you edited.");
+    publish(root, 4, 44)?;
+    let conflict = step(
+        root,
+        &["update", "button", "--merge", "--offline", "--diff"],
+    )?;
+    if conflict["components"][0]["files"]["details"][0]["mergeIssue"] != "overlap"
+        || fs::read(&lock)? != applied
+        || read()? != button(5, 44)
+    {
+        return Err(Error::validation(
+            "Expected a conflict with the local button unchanged.",
+        ));
+    }
+    println!(
+        "\nLeave this update pending. In a separate removal, check that your edited file survives."
+    );
+    step(root, &["remove", "button", "--yes"])?;
+    if read()? != button(5, 44) {
+        return Err(Error::validation("Demo lost local edits."));
+    }
+    println!("Removal stopped tracking and kept your edited file.");
+    Ok(())
+}
+
+pub fn run() -> Result<String> {
+    let demo = tempfile::Builder::new().prefix("regpick-demo-").tempdir()?;
+    println!("Offline demo in a temporary project. Only the demo approves its own writes.");
+    let result = walkthrough(&demo.path().canonicalize()?.join("app"));
+    demo.close()?;
+    result?;
+    Ok("Demo cleaned up. Try regpick track in an interactive terminal.\n".into())
+}

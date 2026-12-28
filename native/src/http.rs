@@ -5,7 +5,6 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Read;
-use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 use ureq::http::HeaderMap;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
@@ -76,7 +75,9 @@ pub struct Http {
 }
 
 impl Http {
-    pub fn new(root: &Path, cache: bool, offline: bool) -> Result<Self> {
+    pub fn new(args: &crate::cli::Args) -> Result<Self> {
+        let offline = args.isolated || args.has("offline");
+        let cache = !args.isolated && (args.has("cache") || offline);
         let config = Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(Duration::from_secs(15)))
@@ -90,7 +91,7 @@ impl Http {
             .build();
         Ok(Self {
             agent: config.into(),
-            cache: (cache || offline).then(|| Cache::new(root)).transpose()?,
+            cache: cache.then(|| Cache::new(&args.root)).transpose()?,
             offline,
         })
     }

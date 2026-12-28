@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 pub struct ProjectLock {
     pub root: PathBuf,
+    pub backup_dir: PathBuf,
     directory: PathBuf,
     marker: String,
     identity: Handle,
@@ -115,6 +116,7 @@ impl ProjectLock {
         })?;
         let lock = Self {
             root: root.into(),
+            backup_dir: std::env::temp_dir(),
             directory,
             marker,
             identity,

@@ -442,7 +442,11 @@ impl Session {
         let root = &request.args.root;
         let mut inputs = Inputs::default();
         let historical = history.map(Config::historical).transpose()?.flatten();
-        let (mut config, plugins) = Config::load(root, &mut inputs)?;
+        let (mut config, plugins) = if request.args.isolated {
+            (Config::default(), crate::plugins::Plugins::default())
+        } else {
+            Config::load(root, &mut inputs)?
+        };
         if let Some(resolve) = historical {
             config.resolve = resolve;
         }

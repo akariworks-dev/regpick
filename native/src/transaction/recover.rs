@@ -9,6 +9,17 @@ use crate::paths::{JOURNAL, LOCKFILE, file_hash, read_regular};
 use regpick_policy::{Digest, Recovery, Restore, recover, restore};
 use std::path::Path;
 
+pub fn begin_command(args: &crate::cli::Args, reviewed: bool) -> Result<ProjectLock> {
+    if !args.isolated {
+        return begin(&args.root, reviewed);
+    }
+    // The demo has no prior operations to recover. Keep every temporary
+    // file inside its private directory, even if TMPDIR is a user project.
+    let mut lock = begin(&args.root, true)?;
+    lock.backup_dir = args.root.parent().ok_or_else(invalid)?.to_owned();
+    Ok(lock)
+}
+
 pub fn begin(root: &Path, reviewed: bool) -> Result<ProjectLock> {
     let lock = ProjectLock::acquire(root)?;
     if !reviewed {
@@ -83,7 +94,7 @@ fn rollback(
     if current != entry.before()
         && let Some(file) = entry.lock_backup()
     {
-        checked_lock_backup(root, entry, &file)?;
+        checked_lock_backup(lock, entry, &file)?;
     }
     let guard = Batch::start(lock, revision, current)?;
     for apply in [false, true] {
@@ -100,7 +111,7 @@ fn rollback(
                     continue;
                 }
                 Restore::RestoreBytes => {
-                    let bytes = file.bytes(root, &entry.id)?;
+                    let bytes = file.bytes(lock, &entry.id)?;
                     if apply {
                         atomic::publish(&path, &bytes, after, file.mode, || {
                             guard.verify()?;
@@ -137,7 +148,7 @@ fn rollback(
         let path = root.join(LOCKFILE);
         let verify = || journal::guard(lock, revision, current);
         if let Some(file) = entry.lock_backup() {
-            let bytes = checked_lock_backup(root, entry, &file)?;
+            let bytes = checked_lock_backup(lock, entry, &file)?;
             atomic::publish(&path, &bytes, current, None, verify)?;
         } else {
             verify()?;
@@ -148,8 +159,8 @@ fn rollback(
     Ok(())
 }
 
-fn checked_lock_backup(root: &Path, entry: &Journal, file: &Backup) -> Result<Vec<u8>> {
-    let bytes = file.bytes(root, &entry.id)?;
+fn checked_lock_backup(lock: &ProjectLock, entry: &Journal, file: &Backup) -> Result<Vec<u8>> {
+    let bytes = file.bytes(lock, &entry.id)?;
     let parsed = unique(&bytes).map_err(|_| invalid())?;
     if Some(&parsed) != entry.lockfile_backup.as_ref() {
         return Err(Error::file("Lockfile backup differs from the journal."));

@@ -40,13 +40,14 @@ pub struct Backup {
 }
 
 impl Backup {
-    fn location(&self, root: &Path, id: &str) -> PathBuf {
+    fn location(&self, lock: &ProjectLock, id: &str) -> PathBuf {
+        let root = &lock.root;
         let key = hash(json!([root, id, self.path, self.before, self.after]).to_string());
-        std::env::temp_dir().join(format!("regpick-{key}.bak"))
+        lock.backup_dir.join(format!("regpick-{key}.bak"))
     }
 
-    pub fn bytes(&self, root: &Path, id: &str) -> Result<Vec<u8>> {
-        let data = read_regular(&self.location(root, id))?
+    pub fn bytes(&self, lock: &ProjectLock, id: &str) -> Result<Vec<u8>> {
+        let data = read_regular(&self.location(lock, id))?
             .filter(|data| hash(data) == self.before)
             .ok_or_else(|| Error::file(format!("Missing or corrupt backup: {}", self.path)))?;
         Ok(data)
@@ -77,7 +78,7 @@ impl Backup {
             options.mode(0o600);
         }
         lock.verify()?;
-        let mut file = options.open(self.location(&lock.root, id))?;
+        let mut file = options.open(self.location(lock, id))?;
         file.write_all(&bytes)?;
         file.sync_all()?;
         Ok(())
@@ -286,7 +287,7 @@ impl Journal {
     ) -> Result<()> {
         guard(lock, revision, expected)?;
         for file in self.lock_backup().iter().chain(&self.backups) {
-            let path = file.location(&lock.root, &self.id);
+            let path = file.location(lock, &self.id);
             if let Err(e) = fs::remove_file(path)
                 && e.kind() != std::io::ErrorKind::NotFound
             {

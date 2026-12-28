@@ -4,7 +4,7 @@ mod guard;
 mod journal;
 mod recover;
 
-pub use recover::begin;
+pub use recover::{begin, begin_command};
 
 use crate::atomic;
 use crate::error::{Error, Result};

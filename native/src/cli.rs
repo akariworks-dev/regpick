@@ -51,6 +51,8 @@ pub const OPTIONS: &[(&str, &str)] = &[
 pub struct Args {
     pub command: String,
     pub bare: bool,
+    // Set only by the built-in offline walkthrough, never by a CLI option.
+    pub isolated: bool,
     pub words: Vec<String>,
     pub root: PathBuf,
     flags: IndexMap<String, Vec<String>>,
@@ -299,7 +301,7 @@ pub fn remove(args: &Args) -> Result<serde_json::Value> {
         exclude: &[],
     };
     let lock = (!args.has("dry-run"))
-        .then(|| crate::transaction::begin(&args.root, false))
+        .then(|| crate::transaction::begin_command(args, false))
         .transpose()?;
     let plan = crate::plan::remove::RemovalPlan::prepare(&args.root, &filter)?;
     let Some(lock) = lock else {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -125,4 +126,41 @@ test("help for commands and shell completion are independent of project configur
     assert.match(actual.stdout, /^# Regpick completion/);
   }
   assert.equal(run(native, "completion", "fish").status, 1);
+});
+
+test("demo uses the reviewed plan, shows both line ranges and cannot touch or load the caller even under TMPDIR", (t) => {
+  const { write, cwd, compare } = project(t);
+  write("regpick.config.mjs", "throw new Error('caller config loaded')");
+  write(".regpick-journal.json", "pending");
+  write("package.json", "not a manifest");
+  write("components.json", "not a registry");
+  const snapshot = () =>
+    readdirSync(cwd)
+      .sort()
+      .map((p) => [p, readFileSync(join(cwd, p))]);
+  const before = snapshot();
+  const { status, stdout, stderr } = spawnSync(native, ["demo"], {
+    cwd,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      TMPDIR: cwd,
+      TEMP: cwd,
+      TMP: cwd,
+      REGPICK_CACHE_DIR: "invalid-relative-path",
+    },
+  });
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /working_tree +src\/components\/ui\/button.tsx/);
+  const plans = [...stdout.matchAll(/Plan ID ([a-f0-9]{64})/g)];
+  assert.equal(plans.length, 1);
+  assert.ok(stdout.includes("--expect-plan " + plans[0][1] + " --yes"));
+  assert.match(stdout, /Local +changed line 4\n +Registry +changed line 6\n +Proposed merge/);
+  assert.match(stdout, /Merged src\/components\/ui\/button.tsx/);
+  assert.match(stdout, /modified +src\/components\/ui\/button.tsx[\s\S]+No updates found/);
+  assert.match(stdout, /Local +changed line 4\n +Registry +changed line 4\n +Comparison only/);
+  assert.match(stdout, /Update blocked by 1 file conflict/);
+  assert.match(stdout, /keep_modified[\s\S]+Demo cleaned up/);
+  compare("demo");
+  assert.deepEqual(snapshot(), before);
 });

@@ -176,7 +176,7 @@ impl<'a> Reader<'a> {
             plugins,
             inputs: Inputs::default(),
             history: None,
-            http: Http::new(&args.root, args.has("cache"), args.has("offline"))?,
+            http: Http::new(args)?,
         })
     }
 

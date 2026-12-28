@@ -45,7 +45,7 @@ pub struct Request<'a> {
 
 impl Request<'_> {
     pub fn parse(args: &Args) -> Result<Request<'_>> {
-        let interactive = crate::prompt::interactive() && !args.has("json");
+        let interactive = !args.isolated && crate::prompt::interactive() && !args.has("json");
         let preview = ["dry-run", "diff", "typecheck", "check", "explain", "bases"]
             .iter()
             .any(|key| args.has(key));

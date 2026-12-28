@@ -17,7 +17,7 @@ pub fn run(args: &Args) -> Result<Value> {
     let request = Request::parse(args)?;
     let root = &args.root;
     let lock = (request.mode == Mode::Apply)
-        .then(|| transaction::begin(root, true))
+        .then(|| transaction::begin_command(args, true))
         .transpose()?;
     let history = args
         .value("from")

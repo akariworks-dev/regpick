@@ -5,6 +5,7 @@ mod cache;
 mod cli;
 mod config;
 mod create;
+mod demo;
 mod documents;
 mod error;
 mod graph;
@@ -125,6 +126,7 @@ fn run(raw: &[String]) -> Result<Outcome> {
         "cache" => cli::cache(&args)?,
         "init" => config::init(&args)?,
         "create" => return create::run(&args).map(Outcome::text),
+        "demo" => return demo::run().map(Outcome::text),
         "config" | "registry" => return config::settings::run(&args).map(Outcome::text),
         "add" | "update" | "conflicts" => plan::workflow::run(&args)?,
         "track" => plan::track::run(&args)?,

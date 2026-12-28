@@ -16,10 +16,7 @@ pub fn run(args: &Args) -> Result<Value> {
     let request = Request::parse(args)?;
     let lock = (request.mode == Mode::Apply)
         .then(|| {
-            transaction::begin(
-                &args.root,
-                request.expected.is_some() || request.guided_update(),
-            )
+            transaction::begin_command(args, request.expected.is_some() || request.guided_update())
         })
         .transpose()?;
     let mut session = Session::load(&request)?;
