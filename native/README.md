@@ -67,7 +67,10 @@ Three workspace crates separate decisions, text algorithms and system I/O.
    planner indexes components by source and name and checks both logical
    paths and resolved destinations. `registry` normalizes native and shadcn
    input. `graph` orders dependencies before materialization. A lazy Tokio
-   runtime services HTTP and child pipes. File requests share eight permits.
+   current-thread runtime services HTTP, Git, plugin and package manager
+   pipes. File requests share eight permits. Synchronous visitors run
+   outside the event loop so a remote file can trigger a Git lookup.
+   Cancellation stops and reaps children before releasing the writer.
 3. `plan` resolves selection, import aliases, transformations, packages and
    file actions. `documents` groups CSS variables and JSON properties by
    shared document and preserves unrelated source bytes. The proposal owns

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createServer } from "node:http";
 import { promisify } from "node:util";
-import { bin, native, project } from "./project.mjs";
+import { bin, native, project, fixtureServer } from "./project.mjs";
 
 test("list resolves registry aliases, inline metadata and nested references", (t) => {
   const { cwd, write, compare, run } = project(t);
@@ -80,16 +80,6 @@ test("HTTP validators, offline cache and clean work across runtimes", async (t) 
   compare("list", url + "/rust", "--offline");
   assert.equal(hits.length, 5);
 });
-
-async function fixtureServer(t, handler) {
-  const server = createServer(handler);
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => {
-    server.close();
-    server.closeAllConnections();
-  });
-  return "http://127.0.0.1:" + server.address().port;
-}
 
 test("HTTP bodies and concurrent plugin callbacks share an eight-request bound and preserve order", async (t) => {
   const { write, cwd } = project(t);

@@ -29,6 +29,12 @@ compiler and arbitrary plugin or package commands have separate costs.
   recovery. Immutable text and identical originals share storage. Eight
   concurrent HTTP requests bound the work in flight. They do not bound the
   size of the registry or the responses retained in the plan.
+- **Git history.** One pass over H bytes of tree entries indexes regular
+  files by relative path in expected O(H) time and O(H) space. A single
+  batch process streams B requested blob bytes in O(B) time, plus per-path
+  lookups. Hashing needs a 32 KiB buffer. Parsing a historical document
+  also needs its contents. These bounds exclude Git's own object storage
+  and decompression work.
 - **Shared documents.** JSON pointer overlap checks use a trie over decoded
   path segments. Insertion takes expected linear time and at most linear
   space in their total length. Splicing K CSS or JSON edits into immutable

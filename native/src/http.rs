@@ -127,23 +127,24 @@ impl Http {
         json: bool,
         mut consume: impl FnMut(T, Result<String>) -> Result<()>,
     ) -> Result<()> {
-        crate::runtime::run(async {
-            let responses = stream::iter(tasks)
-                .map(|(context, location)| async move {
-                    let body = match location {
-                        Ok(url) => self.fetch(&url, json).await,
-                        Err(e) => Err(e),
-                    };
-                    (context, body)
-                })
-                .buffered(CONCURRENCY);
-            tokio::pin!(responses);
-            while let Some((context, body)) = responses.next().await {
-                crate::runtime::check()?;
-                consume(context, body)?;
-            }
-            Ok(())
-        })
+        let responses = stream::iter(tasks)
+            .map(|(context, location)| async move {
+                let body = match location {
+                    Ok(url) => self.fetch(&url, json).await,
+                    Err(e) => Err(e),
+                };
+                (context, body)
+            })
+            .buffered(CONCURRENCY);
+        tokio::pin!(responses);
+        // The synchronous planner may need to drive another I/O operation
+        // (e.g. Git evidence for a remote registry). Never nest block_on.
+        while let Some((context, body)) = crate::runtime::run(async { Ok(responses.next().await) })?
+        {
+            crate::runtime::check()?;
+            consume(context, body)?;
+        }
+        Ok(())
     }
 
     pub async fn fetch(&self, url: &str, json: bool) -> Result<String> {
