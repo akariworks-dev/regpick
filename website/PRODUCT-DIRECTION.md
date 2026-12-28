@@ -1,0 +1,108 @@
+# Regpick product direction before 1.0
+
+28 December 2026 · Engineering recommendation based on [Regpick 0.97.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.97.0)
+
+**Keep the CLI in TypeScript for the next release candidate.** Focus on what
+happens after a team customizes a component. On the next update, developers
+should see which changes came from the author, which edits are theirs and
+which conflicts need a decision.
+
+## What to demonstrate
+
+> You customized a shadcn component. Its author just shipped an update.
+> See what merges, what conflicts and what needs review before you apply it.
+
+Start with an existing button. Change its padding locally. A height update
+from the registry should preserve the padding. If the author later changes
+that same line to a different value, show the conflict and the available
+choices. The [merge test](../src/__tests__/e2e/merge.e2e.test.ts) shows how a
+file can be locally `modified` and still `up_to_date` with its registry.
+
+| Who needs an answer? | What Regpick can show today | What still needs judgment |
+| --- | --- | --- |
+| Developer editing an installed component | [Track a verified original](CLI.md#track-files-already-in-your-project) and preview a three-way merge. | If the original cannot be verified, identify the right source before merging. |
+| Coding agent preparing an update | Read the proposed changes as JSON and [apply the reviewed plan](CLI.md#apply-the-plan-you-reviewed) only while it still matches. | Inspect the actual scope, ask about conflicts and test the behavior of the application. |
+| Registry maintainer | [Compare one candidate across applications](CLI.md#compare-candidate-readiness-across-applications) before publication. | Supply the expected applications, investigate missing results and review each proposed change. |
+
+On a tracked button, `regpick update button --merge --diff` previews the
+change. For a live update, `--expect-plan` rejects a different plan at apply
+time. A [candidate preview](CLI.md#check-an-unpublished-registry-candidate)
+cannot authorize a write. An agent editing a file directly bypasses the
+plan check.
+
+## Where a clean merge can go wrong
+
+In a controlled button example, the application replaced the visible text
+**Zapisz** (Save) with an icon and kept the `aria-label`. The registry removed
+the redundant label and kept the text. Each version had an accessible name.
+The edits merged cleanly and passed TypeScript. The merged button had no
+accessible name in Chromium.
+
+Keep an application test that finds the button by role and accessible name.
+Run the project's own type check after direct edits too. With no pending
+registry change, the [TypeScript preview](../examples/ci/README.md#check-proposed-typescript-in-memory)
+can return `no_changes` without invoking the compiler. In the same example,
+setting `minHeight` to `false` locally produced exactly that result while
+`tsc --noEmit` caught the type error.
+
+## Experiment worth running during alpha
+
+**Can a developer undo one agent edit while keeping a later human edit and
+a registry update?** Regpick stores [registry originals](CLI.md#share-merge-bases-with-a-team).
+It does not record every local iteration. Recovery of an interrupted Regpick
+write cannot reconstruct that history.
+
+1. In a disposable checkout, record the affected files immediately before
+   and after one agent edit. Preserve any pre-existing uncommitted changes.
+2. Make a separate human edit and apply a registry update. Preview the
+   inverse of the recorded agent change against the new state using Git.
+3. Check that the independent changes survive. Repeat with an overlapping
+   edit and require an explicit decision before writing.
+4. Compare the effort and mistakes with an ordinary Git revert and the
+   agent's own checkpoints. Build a component history feature only if users
+   repeatedly benefit from knowing the component's origin and scope.
+
+## Rust, verification and iteration speed
+
+A prototype completed a subset of local status checks faster in Rust. The
+full cost of editing, compiling, testing and shipping a Rust CLI is still unknown.
+A proof of a transaction decision in Verus covers the modeled assumptions.
+Filesystem failures, competing writers, plugins and compiler behavior still
+need integration tests.
+
+First measure the time from an edit to a test result. Use the existing
+[in-process command helper](../src/__tests__/helpers/command.ts) for tests
+of command behavior. Keep process tests for startup, terminal output, exit
+codes and recovery across restarts. Run focused tests during editing and the
+full suite before release.
+
+If that loop is still too slow, compare one isolated Rust module against the
+same TypeScript behavior. Include warm rebuilds, a failing test followed by
+a fix, memory, package size and the cost of shipping supported platforms.
+Keep any experiment off the release path until it shows a repeatable gain.
+
+## Evidence still needed for 1.0
+
+Use the [release roadmap](src/content/docs/roadmap.md) for the release decision.
+The following work is independent of the Rust experiment.
+
+| Area | Evidence to collect |
+| --- | --- |
+| Public compatibility | Decide which CLI, JSON, configuration and SDK contracts are stable. The [API inventory](../scripts/public-api.json) includes `regpick/result` alongside the four earlier entry points. Exercise real consumers as well as the [published baseline](../scripts/test-compatibility.mjs). |
+| Upgrades and recovery | Rehearse supported upgrades, rejection of older lockfiles, interrupted writes and shared CSS and JSON ownership on Linux, macOS and Windows. Verify local edits and saved originals after recovery. |
+| Guides and packaging | Run the documented workflows against the packed candidate in clean projects. Compare the approved changes with the actual files and dependencies. |
+| Candidate distribution | Rehearse publishing and installing an exact candidate under npm `next` while keeping `latest` unchanged. The [regular release workflow](../.github/workflows/release.yml) verifies `latest`. Check the candidate separately. |
+| Real applications | Review preview discrepancies and remaining limitations with users. Resolve any data loss or unexpected writes before promoting the candidate. |
+
+### Product validation
+
+The [pilot](../examples/pilot/README.md) proposes ten historical changes in
+each of three teams. Compare shadcn plus Git with Regpick plus Git, giving
+both approaches the same agent, permissions and acceptance tests in separate
+sessions. Count manual repairs and blocked cases. Measure setup separately.
+
+Look for at least 30% less median time to a verified result, zero unintended
+writes, no missed required operations and reuse by at least two teams at
+their next release. For maintainers, also measure how often a review missed
+an affected application or raised a false alarm. These are proposed product
+targets. Passing the pilot alone cannot establish release safety.
