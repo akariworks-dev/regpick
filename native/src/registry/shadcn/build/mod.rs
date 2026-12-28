@@ -173,7 +173,7 @@ pub fn inspect(args: &Args, source: &str) -> Result<Publication> {
             regpick_registry: &scope,
             items: included.map(Published::from_node).collect(),
         };
-        if args.command == "pack" {
+        if args.command == crate::cli::Command::Pack {
             let mut content = Vec::new();
             candidate.write(&mut content);
             build["candidateId"] = hash::hash(&content).into();

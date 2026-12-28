@@ -1,6 +1,6 @@
 //! Validate all CLI combinations before evaluating configuration, reading a
 //! registry or acquiring a project lock. Only Apply can enter a transaction.
-use crate::cli::Args;
+use crate::cli::{Args, Command};
 use crate::error::{Error, Result};
 use crate::hash;
 use crate::selection::{SHADCN, qualified};
@@ -49,7 +49,7 @@ impl Request<'_> {
         let preview = ["dry-run", "diff", "typecheck", "check", "explain", "bases"]
             .iter()
             .any(|key| args.has(key));
-        let conflicts = args.command == "conflicts";
+        let conflicts = args.command == Command::Conflicts;
         let mode = if conflicts {
             Mode::Conflicts
         } else if preview {
@@ -57,20 +57,12 @@ impl Request<'_> {
         } else {
             Mode::Apply
         };
-        let (command, words) = if conflicts {
-            let Some((kind, words)) = args.words.split_first() else {
-                return Err(Error::validation(
-                    "Expected conflicts update or conflicts add.",
-                ));
-            };
-            (kind.as_str(), words)
-        } else {
-            (args.command.as_str(), args.words.as_slice())
-        };
-        let kind = match command {
-            "add" => Kind::Add,
-            "update" => Kind::Update,
-            "track" if !conflicts => Kind::Track,
+        let (kind, words) = match (args.command, args.words.as_slice()) {
+            (Command::Add, words) => (Kind::Add, words),
+            (Command::Update, words) => (Kind::Update, words),
+            (Command::Track, words) => (Kind::Track, words),
+            (Command::Conflicts, [name, words @ ..]) if name == "update" => (Kind::Update, words),
+            (Command::Conflicts, [name, words @ ..]) if name == "add" => (Kind::Add, words),
             _ => {
                 return Err(Error::validation(
                     "Expected conflicts update or conflicts add.",
@@ -79,7 +71,8 @@ impl Request<'_> {
         };
         if args.has("json") && mode == Mode::Apply {
             return Err(Error::validation(format!(
-                "Use {command} --dry-run with --json to preview changes."
+                "Use {} --dry-run with --json to preview changes.",
+                kind.name()
             )));
         }
         let mut source = None;

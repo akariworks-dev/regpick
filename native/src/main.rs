@@ -35,8 +35,8 @@ mod start;
 mod state;
 mod transaction;
 
-use cli::{field, verdict::Verdict};
-use error::{Error, Result};
+use cli::{Command, field, verdict::Verdict};
+use error::Result;
 use serde_json::{Value, json};
 use std::process::ExitCode;
 
@@ -96,22 +96,26 @@ fn run(raw: &[String]) -> Result<Outcome> {
     let Some(args) = start::command(raw)? else {
         return Ok(Outcome::text(String::new()));
     };
-    let value = match args.command.as_str() {
-        "help" => json!({"schemaVersion":1,"status":"help","usage":cli::help::usage(&args)?}),
-        "completion" => return cli::help::completion(&args).map(Outcome::text),
-        "validate" => registry::validate::validate(&args)?,
-        "list" => registry::list(&args)?,
-        "pack" => pack::pack(&args)?,
-        "cache" => cli::cache(&args)?,
-        "init" => config::init(&args)?,
-        "create" => return create::run(&args).map(Outcome::text),
-        "demo" => return demo::run().map(Outcome::text),
-        "config" | "registry" => return config::settings::run(&args).map(Outcome::text),
-        "add" | "update" | "conflicts" => plan::workflow::run(&args)?,
-        "track" => plan::track::run(&args)?,
-        "remove" => cli::remove(&args)?,
-        "status" | "doctor" => inspect::inspect(&args)?,
-        "review" => {
+    let value = match args.command {
+        Command::Help => {
+            json!({"schemaVersion":1,"status":"help","usage":cli::help::usage(&args)?})
+        }
+        Command::Completion => return cli::help::completion(&args).map(Outcome::text),
+        Command::Validate => registry::validate::validate(&args)?,
+        Command::List => registry::list(&args)?,
+        Command::Pack => pack::pack(&args)?,
+        Command::Cache => cli::cache(&args)?,
+        Command::Init => config::init(&args)?,
+        Command::Create => return create::run(&args).map(Outcome::text),
+        Command::Demo => return demo::run().map(Outcome::text),
+        Command::Config | Command::Registry => {
+            return config::settings::run(&args).map(Outcome::text);
+        }
+        Command::Add | Command::Update | Command::Conflicts => plan::workflow::run(&args)?,
+        Command::Track => plan::track::run(&args)?,
+        Command::Remove => cli::remove(&args)?,
+        Command::Status | Command::Doctor => inspect::inspect(&args)?,
+        Command::Review => {
             let (text, ok) = review::run(&args)?;
             return Ok(Outcome {
                 output: Output::Text(text),
@@ -121,11 +125,6 @@ fn run(raw: &[String]) -> Result<Outcome> {
                     Verdict::Success
                 },
             });
-        }
-        command => {
-            return Err(Error::validation(format!(
-                "Command unavailable in this native build: {command}."
-            )));
         }
     };
     Ok(Outcome {

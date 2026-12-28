@@ -20,6 +20,7 @@ oxc_span = "0.165"
 pathdiff = "0.2"
 similar = "3"
 same-file = "1"
+strum = { version = "0.28", features = ["derive"] }
 tempfile = "3"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls-no-alpn", "system-proxy", "gzip"] }
 tokio = { version = "1", features = ["rt", "macros", "process", "io-util", "sync", "time"] }

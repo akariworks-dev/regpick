@@ -290,7 +290,7 @@ impl<'a> Edit<'a> {
 }
 
 pub fn run(args: &Args) -> Result<String> {
-    let registry = args.command == "registry";
+    let registry = args.command == crate::cli::Command::Registry;
     let read = if registry { "list" } else { "show" };
     let readonly = !args.has("yes") && !args.has("dry-run");
     let (op, rest) = args

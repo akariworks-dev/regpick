@@ -1,4 +1,6 @@
+mod command;
 pub mod help;
+pub use command::Command;
 pub mod verdict;
 use crate::error::{Error, Result};
 use indexmap::IndexMap;
@@ -18,39 +20,9 @@ const VALUES: &[&str] = &[
     "exclude",
     "max-rows",
 ];
-pub const OPTIONS: &[(&str, &str)] = &[
-    ("status", "json"),
-    ("doctor", "json bases"),
-    ("list", "json cache offline"),
-    ("validate", "json cache offline format registry select"),
-    ("conflicts", "json offline check registry exclude merge"),
-    (
-        "add",
-        "yes all dry-run json diff typecheck tsconfig cache offline no-install save-base no-save-base portable overwrite select",
-    ),
-    (
-        "update",
-        "yes all dry-run json diff typecheck tsconfig cache offline no-install save-base portable overwrite merge expect-plan candidate check explain registry exclude",
-    ),
-    (
-        "track",
-        "yes dry-run json diff bases portable from offline cache",
-    ),
-    ("remove", "yes dry-run json registry"),
-    ("cache", "json yes http-only"),
-    ("review", "candidate offline check format max-rows"),
-    ("init", "yes force"),
-    ("config", "yes dry-run"),
-    ("registry", "yes dry-run"),
-    ("create", "type dry-run yes"),
-    ("completion", ""),
-    ("pack", "force format registry select"),
-    ("demo", ""),
-];
-
 #[derive(Default, Debug)]
 pub struct Args {
-    pub command: String,
+    pub command: Command,
     pub bare: bool,
     // Set only by the built-in offline walkthrough, never by a CLI option.
     pub isolated: bool,
@@ -63,7 +35,7 @@ impl Args {
     /// Only a new plan under the writer lock can turn a guided preview
     /// into a write. Pin the verified Git object, never a moving reference.
     pub fn track_selection(&mut self, from: Option<&str>, storage: Option<&str>) {
-        debug_assert_eq!(self.command, "track");
+        debug_assert_eq!(self.command, Command::Track);
         self.flags.shift_remove("from");
         if let Some(revision) = from {
             self.flags.insert("from".into(), vec![revision.into()]);
@@ -82,8 +54,8 @@ impl Args {
         candidate: &std::path::Path,
         offline: bool,
     ) -> (Self, Self) {
-        let readonly = |command: &str, options: &[&str]| Self {
-            command: command.into(),
+        let readonly = |command: Command, options: &[&str]| Self {
+            command,
             root: root.into(),
             flags: options
                 .iter()
@@ -91,7 +63,7 @@ impl Args {
                 .collect(),
             ..Self::default()
         };
-        let mut preview = readonly("update", &["json", "merge", "explain", "typecheck"]);
+        let mut preview = readonly(Command::Update, &["json", "merge", "explain", "typecheck"]);
         if offline {
             preview.flags.insert("offline".into(), vec![]);
         }
@@ -102,7 +74,7 @@ impl Args {
             "candidate".into(),
             vec![candidate.to_string_lossy().into_owned()],
         );
-        (preview, readonly("doctor", &["json", "bases"]))
+        (preview, readonly(Command::Doctor, &["json", "bases"]))
     }
 
     pub fn has(&self, key: &str) -> bool {
@@ -166,10 +138,7 @@ impl Args {
                     };
                     entries.push(value.into());
                 } else {
-                    if name != "help"
-                        && !OPTIONS
-                            .iter()
-                            .any(|(_, opts)| opts.split_ascii_whitespace().any(|o| o == name))
+                    if name != "help" && !Command::topics().any(|cmd| cmd.options().contains(&name))
                     {
                         return Err(Error::validation(format!("Unknown option '--{name}'")));
                     }
@@ -201,36 +170,35 @@ impl Args {
             || args.has("help")
             || (preview && args.words.len() == 1)
         {
-            args.command = "help".into();
+            args.command = Command::Help;
             return Ok(args);
         }
         if preview {
             args.words.remove(0);
             args.flags.entry("dry-run".into()).or_default();
         }
-        args.command = args.words.remove(0);
-        let command = args.command.as_str();
-        if preview && !matches!(command, "add" | "track" | "update" | "remove") {
+        let name = args.words.remove(0);
+        let parsed = name.parse::<Command>();
+        if preview && !parsed.is_ok_and(Command::previewable) {
             return Err(Error::validation(
                 "Use regpick preview with add, track, update or remove.",
             ));
         }
-        let (_, allowed) = OPTIONS
-            .iter()
-            .find(|(name, _)| *name == command)
-            .ok_or_else(|| help::unknown(command))?;
-        if command == "demo" && raw.len() != 1 {
+        let command = parsed.map_err(|_| help::unknown(&name))?;
+        args.command = command;
+        let allowed = command.options();
+        if command == Command::Demo && raw.len() != 1 {
             return Err(Error::validation(
                 "Run regpick demo without options or arguments.",
             ));
         }
-        if command == "review" && args.has("json") {
+        if command == Command::Review && args.has("json") {
             return Err(Error::validation(
                 "Use regpick review <projects.json> --candidate <release.json> --format json for the full readiness report. Omit --max-rows.",
             ));
         }
         for (flag, values) in &args.flags {
-            if flag != "cwd" && !allowed.split_whitespace().any(|key| key == flag) {
+            if flag != "cwd" && !allowed.contains(&flag.as_str()) {
                 return Err(Error::validation(format!(
                     "Unsupported option --{flag} for {command}. Run regpick help {command}."
                 )));
@@ -244,7 +212,7 @@ impl Args {
                 "Choose --cache for online use or --offline for cached reads.",
             ));
         }
-        if matches!(command, "pack" | "validate") {
+        if matches!(command, Command::Pack | Command::Validate) {
             let built = args.value("format") == Some("shadcn");
             if args
                 .value("registry")
@@ -265,16 +233,16 @@ impl Args {
                 "Use --tsconfig with --typecheck to preview changes.",
             ));
         }
-        if matches!(command, "status" | "doctor") && !args.words.is_empty() {
+        if matches!(command, Command::Status | Command::Doctor) && !args.words.is_empty() {
             return Err(Error::validation(format!(
                 "Run {command} without arguments."
             )));
         }
-        if command == "completion" {
+        if command == Command::Completion {
             return Ok(args);
         }
         let directory = PathBuf::from(args.value("cwd").unwrap_or("."));
-        if command == "create" && !directory.is_dir() {
+        if command == Command::Create && !directory.is_dir() {
             return Err(Error::validation(
                 "Use --cwd to select an existing parent directory.",
             ));

@@ -1,6 +1,6 @@
 //! Exercise actual tracking, reviewed application, conflict detection and
 //! removal in one temporary project. Nothing is read from the user's app.
-use crate::cli::Args;
+use crate::cli::{Args, Command};
 use crate::error::{Error, Result};
 use crate::paths::LOCKFILE;
 use crate::{cli, inspect, plan};
@@ -42,11 +42,11 @@ fn step(root: &Path, words: &[&str]) -> Result<Value> {
     let mut args = Args::parse(&raw)?;
     args.root = root.to_owned();
     args.isolated = true;
-    let report = match args.command.as_str() {
-        "track" => plan::track::run(&args)?,
-        "update" => plan::workflow::run(&args)?,
-        "status" => inspect::inspect(&args)?,
-        "remove" => cli::remove(&args)?,
+    let report = match args.command {
+        Command::Track => plan::track::run(&args)?,
+        Command::Update => plan::workflow::run(&args)?,
+        Command::Status => inspect::inspect(&args)?,
+        Command::Remove => cli::remove(&args)?,
         _ => return Err(Error::validation("Invalid demo step.")),
     };
     crate::render(&report);

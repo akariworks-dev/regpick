@@ -46,8 +46,8 @@ pub(crate) fn snapshot(args: &Args) -> Result<(Value, Option<regpick_policy::Dig
         }
         let mut files = vec![];
         let portable = record.portable_bases == Some(true);
-        let report =
-            (args.command == "doctor" && (bases || portable)).then(|| audit.inspect(root, record));
+        let report = (args.command == crate::cli::Command::Doctor && (bases || portable))
+            .then(|| audit.inspect(root, record));
         for (index, file) in record.files.iter().enumerate() {
             let path = file.path.as_str();
             let location = &locations[path];
@@ -109,7 +109,7 @@ pub(crate) fn snapshot(args: &Args) -> Result<(Value, Option<regpick_policy::Dig
         components.push(component);
     }
     let mut warnings = vec![];
-    if args.command == "doctor" {
+    if args.command == crate::cli::Command::Doctor {
         let graph = crate::graph::Installed::read(root, &snapshot.state, None)?;
         issues.extend(graph.issues());
         let declared =
@@ -128,7 +128,7 @@ pub(crate) fn snapshot(args: &Args) -> Result<(Value, Option<regpick_policy::Dig
                 .map(|spec| json!({"code":"missing_package","spec":spec})),
         );
     }
-    let mut result = json!({"schemaVersion":1,"command":args.command,
+    let mut result = json!({"schemaVersion":1,"command":args.command.name(),
         "status":if issues.is_empty() {"ok"} else {"issues_found"},
         "components":components, "issues":issues, "warnings":warnings});
     if bases {

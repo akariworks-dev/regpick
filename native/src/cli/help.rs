@@ -1,11 +1,11 @@
 //! Fixed CLI vocabulary only. Neither help nor shell completion reads
 //! project configuration, evaluates plugins or interpolates user input.
-use super::{Args, OPTIONS};
+use super::{Args, Command};
 use crate::error::{Error, Result};
 use std::collections::HashMap;
 
 fn known(command: &str) -> bool {
-    OPTIONS.iter().any(|(name, _)| *name == command)
+    Command::topics().any(|cmd| cmd.name() == command)
 }
 
 pub fn usage(args: &Args) -> Result<String> {
@@ -22,7 +22,7 @@ pub fn usage(args: &Args) -> Result<String> {
             second.unwrap_or("")
         }
         Some("preview") => second
-            .filter(|name| matches!(*name, "add" | "track" | "update" | "remove"))
+            .filter(|name| name.parse::<Command>().is_ok_and(Command::previewable))
             .unwrap_or("preview"),
         Some(topic) if known(topic) => topic,
         _ => "",
@@ -62,9 +62,8 @@ fn one_edit(a: &[u8], b: &[u8]) -> bool {
 }
 
 pub fn unknown(command: &str) -> Error {
-    let mut matches = OPTIONS
-        .iter()
-        .map(|(s, _)| *s)
+    let mut matches = Command::topics()
+        .map(Command::name)
         .chain(["preview", "help"])
         .filter(|s| one_edit(command.as_bytes(), s.as_bytes()));
     let suggestion = if (2..=16).contains(&command.len())
@@ -85,14 +84,16 @@ mod tests {
     use super::*;
     #[test]
     fn supported_options_stay_in_sync_with_help_and_completion() {
-        for &(name, options) in OPTIONS {
+        for command in Command::topics() {
+            let name = command.name();
+            assert_eq!(name.parse::<Command>(), Ok(command));
             let args = Args {
                 words: vec![name.into()],
                 ..Args::default()
             };
             let text = usage(&args).unwrap();
             let shell = include_str!("../../assets/regpick.bash");
-            for flag in options.split_whitespace() {
+            for flag in command.options() {
                 assert!(text.contains(&format!("--{flag}")), "{name} --{flag}");
                 assert!(shell.contains(&format!("--{flag}")));
             }

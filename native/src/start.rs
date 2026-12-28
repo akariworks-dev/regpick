@@ -19,7 +19,7 @@ pub fn command(args: &[String]) -> Result<Option<Args>> {
     };
     let choice = menu(direct)?;
     let selection = Args::parse(&choice)?;
-    if selection.command == "track" {
+    if selection.command == crate::cli::Command::Track {
         tracking::guide(selection)
     } else {
         Ok(Some(selection))
