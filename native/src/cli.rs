@@ -1,0 +1,195 @@
+use crate::error::{Error, Result};
+use indexmap::IndexMap;
+use std::path::PathBuf;
+
+// Keep parsing and completion on the same option table. Subcommands may
+// further restrict the options here before any project configuration runs.
+const VALUES: &[&str] = &[
+    "cwd",
+    "tsconfig",
+    "from",
+    "expect-plan",
+    "candidate",
+    "format",
+    "type",
+    "registry",
+    "select",
+    "exclude",
+    "max-rows",
+];
+pub const OPTIONS: &[(&str, &str)] = &[
+    ("status", "json"),
+    ("doctor", "json bases"),
+    ("list", "json cache offline"),
+    ("validate", "json cache offline format registry select"),
+    ("conflicts", "json offline check registry exclude merge"),
+    (
+        "add",
+        "yes all dry-run json diff typecheck tsconfig cache offline no-install save-base no-save-base portable overwrite select",
+    ),
+    (
+        "update",
+        "yes all dry-run json diff typecheck tsconfig cache offline no-install save-base portable overwrite merge expect-plan candidate check explain registry exclude",
+    ),
+    (
+        "track",
+        "yes dry-run json diff bases portable from offline cache",
+    ),
+    ("remove", "yes dry-run json registry"),
+    ("cache", "json yes http-only"),
+    ("review", "candidate offline check format max-rows"),
+    ("init", "yes force"),
+    ("config", "yes dry-run"),
+    ("registry", "yes dry-run"),
+    ("create", "type dry-run yes"),
+    ("completion", ""),
+    ("pack", "force format registry select"),
+    ("demo", ""),
+];
+
+#[derive(Default, Debug)]
+pub struct Args {
+    pub command: String,
+    pub words: Vec<String>,
+    pub root: PathBuf,
+    flags: IndexMap<String, Vec<String>>,
+}
+
+impl Args {
+    pub fn has(&self, key: &str) -> bool {
+        self.flags.contains_key(key)
+    }
+
+    pub fn value(&self, key: &str) -> Option<&str> {
+        self.flags.get(key)?.first().map(String::as_str)
+    }
+
+    pub fn parse(raw: &[String]) -> Result<Self> {
+        let mut args = Self::default();
+        let mut tokens = raw.iter();
+        while let Some(token) = tokens.next() {
+            if token == "--" {
+                args.words.extend(tokens.cloned());
+                break;
+            }
+            if let Some(long) = token.strip_prefix("--") {
+                let (name, value) = long
+                    .split_once('=')
+                    .map_or((long, None), |(n, v)| (n, Some(v)));
+                if VALUES.contains(&name) {
+                    let entries = args.flags.entry(name.into()).or_default();
+                    if !entries.is_empty() && name != "exclude" {
+                        return Err(Error::validation(format!("Specify --{name} only once.")));
+                    }
+                    let value = value
+                        .or_else(|| {
+                            tokens
+                                .next()
+                                .filter(|v| !v.starts_with('-'))
+                                .map(String::as_str)
+                        })
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or_else(|| {
+                            Error::validation(format!("Expected a value for --{name}."))
+                        })?;
+                    entries.push(value.into());
+                } else {
+                    if value.is_some() {
+                        return Err(Error::validation(format!(
+                            "Option '--{name}' does not take an argument"
+                        )));
+                    }
+                    args.flags.entry(name.into()).or_default();
+                }
+            } else if let Some(short) = token.strip_prefix('-').filter(|s| !s.is_empty()) {
+                for letter in short.chars() {
+                    let key = match letter {
+                        'y' => "yes",
+                        'a' => "all",
+                        'h' => "help",
+                        'f' => "force",
+                        _ => return Err(Error::validation(format!("Unknown option '-{letter}'"))),
+                    };
+                    args.flags.entry(key.into()).or_default();
+                }
+            } else {
+                args.words.push(token.clone());
+            }
+        }
+        let preview = args.words.first().is_some_and(|s| s == "preview");
+        if preview && args.words.len() > 1 {
+            args.words.remove(0);
+            args.flags.entry("dry-run".into()).or_default();
+        }
+        if args.words.is_empty()
+            || args.words[0] == "help"
+            || args.has("help")
+            || (preview && args.words[0] == "preview")
+        {
+            args.command = "help".into();
+            return Ok(args);
+        }
+        args.command = args.words.remove(0);
+        let command = args.command.as_str();
+        if preview && !matches!(command, "add" | "track" | "update" | "remove") {
+            return Err(Error::validation(
+                "Use regpick preview with add, track, update or remove.",
+            ));
+        }
+        let (_, allowed) = OPTIONS
+            .iter()
+            .find(|(name, _)| *name == command)
+            .ok_or_else(|| {
+                Error::validation(format!(
+                    "Unknown command: {command}. Run regpick --help for usage."
+                ))
+            })?;
+        for flag in args.flags.keys() {
+            if flag != "cwd" && !allowed.split_whitespace().any(|key| key == flag) {
+                return Err(Error::validation(format!(
+                    "Unsupported option --{flag} for {command}. Run regpick help {command}."
+                )));
+            }
+        }
+        if args.has("cache") && args.has("offline") {
+            return Err(Error::validation(
+                "Choose --cache for online use or --offline for cached reads.",
+            ));
+        }
+        if args.has("tsconfig") && !args.has("typecheck") {
+            return Err(Error::validation(
+                "Use --tsconfig with --typecheck to preview changes.",
+            ));
+        }
+        if matches!(command, "status" | "doctor") && !args.words.is_empty() {
+            return Err(Error::validation(format!(
+                "Run {command} without arguments."
+            )));
+        }
+        args.root = PathBuf::from(args.value("cwd").unwrap_or(".")).canonicalize()?;
+        if !args.root.is_dir() {
+            return Err(Error::validation("Expected a project directory."));
+        }
+        Ok(args)
+    }
+}
+
+/// Human fields must not inject terminal control codes or forge a second row.
+pub fn field(s: &str) -> String {
+    if !s
+        .chars()
+        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+    {
+        return s.into();
+    }
+    let quoted = serde_json::Value::String(s.into()).to_string();
+    let mut result = String::new();
+    for c in quoted.chars() {
+        if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') {
+            result.push_str(&format!("\\u{:04x}", c as u32));
+        } else {
+            result.push(c);
+        }
+    }
+    result
+}

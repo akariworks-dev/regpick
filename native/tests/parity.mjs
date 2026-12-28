@@ -1,0 +1,138 @@
+// Compare public process behaviour against the checked-out npm CLI. Both
+// commands see the same project and cache. No registry network is required.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { parseRegpickResult } from "../../dist/result.mjs";
+
+const bin = fileURLToPath(new URL("../../bin/regpick.js", import.meta.url));
+const native =
+  process.env.REGPICK_NATIVE_BIN ??
+  fileURLToPath(
+    new URL(
+      "../../target/debug/regpick" + (process.platform === "win32" ? ".exe" : ""),
+      import.meta.url,
+    ),
+  );
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+
+function project(t) {
+  const root = mkdtempSync(join(tmpdir(), "regpick-parity-"));
+  const cwd = join(root, "project");
+  mkdirSync(cwd);
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const write = (name, value) =>
+    writeFileSync(
+      join(cwd, name),
+      typeof value === "string" || Buffer.isBuffer(value) ? value : JSON.stringify(value),
+    );
+  const run = (binary, ...args) => {
+    const { status, signal, stdout, stderr, error } = spawnSync(binary, args, {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, REGPICK_CACHE_DIR: join(root, "cache") },
+    });
+    assert.ifError(error);
+    assert.equal(signal, null);
+    return { status, stdout, stderr };
+  };
+  const compare = (...args) => {
+    const expected = run(process.execPath, bin, ...args, "--json");
+    const actual = run(native, ...args, "--json");
+    const report = parseRegpickResult(actual.stdout);
+    assert.equal(report.status, "parsed", actual.stdout);
+    assert.deepEqual(JSON.parse(actual.stdout), JSON.parse(expected.stdout), args.join(" "));
+    assert.equal(actual.status, expected.status, actual.stderr);
+    assert.equal(actual.stderr, "");
+    return report;
+  };
+  return { write, compare, cwd, run };
+}
+
+test("status preserves v5 file states, path findings and pending markers", (t) => {
+  const { write, compare } = project(t);
+  compare("--version");
+  compare("status");
+  const bytes = Buffer.from([255, 0, 13, 10]);
+  write("regpick.config.mjs", "throw new Error('must not evaluate configuration')");
+  write("ui", bytes);
+  write("edited", "local");
+  write("legacy", "");
+  write(".regpick-journal.json", "interrupted");
+  write("regpick.lock.json", {
+    lockfileVersion: 5,
+    extra: { arbitrary: "metadata" },
+    components: {
+      "button#2": {
+        name: "button",
+        installedAt: "before",
+        source: "registry.json",
+        version: "2",
+        files: [
+          { path: "ui", hash: hash(bytes) },
+          { path: "edited", hash: hash("original") },
+          { path: "gone", hash: hash("") },
+          { path: "legacy" },
+        ],
+        skippedPaths: ["skipped"],
+      },
+      card: {
+        name: "card",
+        installedAt: "before",
+        files: [{ path: "ui/card.ts", hash: hash("card") }],
+      },
+    },
+  });
+  compare("status");
+});
+
+test("status rejects ambiguous or invalid state before reading files", (t) => {
+  const { write, compare } = project(t);
+  const record = { name: "item", installedAt: "", source: "./dir", files: [] };
+  for (const contents of [
+    { lockfileVersion: 4, components: {} },
+    '{"lockfileVersion":5,"components":{},"meta":[{"a":1,"\\u0061":2}]}',
+    {
+      lockfileVersion: 5,
+      components: { first: record, other: { ...record, source: "dir/registry.json" } },
+    },
+    {
+      lockfileVersion: 5,
+      components: { key: { ...record, files: [{ path: "file", hash: null }] } },
+    },
+    { lockfileVersion: 5, components: { key: { ...record, files: [{ path: ".git/HEAD" }] } } },
+  ]) {
+    write("regpick.lock.json", contents);
+    compare("status");
+  }
+});
+
+test(
+  "parent links cannot hide outside or protected targets",
+  { skip: process.platform === "win32" },
+  (t) => {
+    const { write, compare, cwd } = project(t);
+    mkdirSync(join(cwd, ".git"));
+    symlinkSync("..", join(cwd, "out"));
+    symlinkSync(".git", join(cwd, "alias"));
+    for (const path of ["out/missing/a.ts", "alias/config", "regpick.lock.json"]) {
+      write("regpick.lock.json", {
+        lockfileVersion: 5,
+        components: {
+          key: {
+            name: "item",
+            installedAt: "",
+            source: "./dir",
+            files: [{ path }],
+          },
+        },
+      });
+      compare("status");
+    }
+  },
+);

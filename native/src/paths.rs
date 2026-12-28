@@ -1,0 +1,209 @@
+//! Logical paths identify claims in the lockfile. Physical paths identify
+//! destinations on disk. Check both before reading any target bytes.
+use crate::error::{Error, Result};
+use crate::hash::digest;
+use path_clean::PathClean;
+use regpick_policy::Digest;
+use std::fs::{self, File, Metadata, OpenOptions};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+pub const LOCKFILE: &str = "regpick.lock.json";
+pub const JOURNAL: &str = ".regpick-journal.json";
+pub const WRITER: &str = ".regpick-lock";
+pub const BASES: &str = ".regpick/bases";
+
+pub fn slashes(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+pub fn metadata(path: &Path) -> Result<Option<Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(info) => Ok(Some(info)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(Error::file(format!(
+            "Cannot inspect {}. {e}",
+            path.display()
+        ))),
+    }
+}
+
+fn open_regular(path: &Path) -> Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use rustix::fs::OFlags;
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(Error::file(format!(
+            "Expected a regular file: {}",
+            path.display()
+        )));
+    }
+    Ok(file)
+}
+
+pub fn read_regular(path: &Path) -> Result<Option<Vec<u8>>> {
+    let Some(info) = metadata(path)? else {
+        return Ok(None);
+    };
+    if !info.is_file() {
+        return Err(Error::file(format!(
+            "Expected a regular file: {}",
+            path.display()
+        )));
+    }
+    let mut bytes = vec![];
+    open_regular(path)?.read_to_end(&mut bytes)?;
+    Ok(Some(bytes))
+}
+
+pub fn protected(relative: &Path) -> bool {
+    let normalized = slashes(relative).to_ascii_lowercase();
+    let mut parts = normalized.split('/');
+    match parts.next() {
+        Some(LOCKFILE | JOURNAL | WRITER) => true,
+        Some(".regpick") => matches!(parts.next(), None | Some("bases")),
+        _ => false,
+    }
+}
+
+fn check_project(root: &Path, path: &Path, logical: &Path) -> Result<()> {
+    let relative = path
+        .strip_prefix(root)
+        .ok()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| {
+            Error::validation(format!(
+                "Refusing to access a path outside project: {}",
+                logical.display()
+            ))
+        })?;
+    if slashes(relative)
+        .split('/')
+        .any(|part| part.eq_ignore_ascii_case(".git"))
+    {
+        return Err(Error::validation(format!(
+            "Protected Git metadata path: {}",
+            logical.display()
+        )));
+    }
+    if protected(relative) {
+        return Err(Error::validation(
+            "Cannot install files over regpick state files.",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug)]
+pub struct Location {
+    pub resolved: PathBuf,
+    pub blocked_by: Option<String>,
+}
+
+impl Location {
+    pub fn read(&self) -> Result<Option<Vec<u8>>> {
+        if let Some(path) = &self.blocked_by {
+            return Err(Error::validation(format!(
+                "Expected a regular file: {path}"
+            )));
+        }
+        read_regular(&self.resolved)
+    }
+
+    pub fn hash(&self) -> Result<Option<Digest>> {
+        Ok(self.read()?.map(digest))
+    }
+}
+
+/// Resolve existing parent links even for a missing leaf. A directory or
+/// blocking parent is a finding during inspection, never a write target.
+pub fn locate(root: &Path, name: &str) -> Result<Location> {
+    let absolute = root.join(name).clean();
+    check_project(root, &absolute, &absolute)?;
+    let mut parent = absolute.as_path();
+    let info = loop {
+        match fs::symlink_metadata(parent) {
+            Ok(info) => break info,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                parent = parent
+                    .parent()
+                    .ok_or_else(|| Error::file(format!("Cannot resolve {name}")))?;
+            }
+            Err(_) => {
+                return Err(Error::file(format!(
+                    "Failed to resolve {}",
+                    absolute.display()
+                )));
+            }
+        }
+    };
+    let physical = parent
+        .canonicalize()
+        .map_err(|_| Error::file(format!("Failed to resolve {}", absolute.display())))?;
+    let suffix = absolute.strip_prefix(parent).expect("ancestor");
+    let resolved = if suffix.as_os_str().is_empty() {
+        physical
+    } else {
+        physical.join(suffix)
+    };
+    check_project(root, &resolved, &absolute)?;
+    let blocked = if parent == absolute {
+        if !info.is_file() && !info.is_dir() {
+            return Err(Error::validation(format!(
+                "Expected a regular file: {}",
+                absolute.display()
+            )));
+        }
+        info.is_dir()
+    } else {
+        !fs::metadata(parent)?.is_dir()
+    };
+    Ok(Location {
+        resolved,
+        blocked_by: blocked.then(|| slashes(parent.strip_prefix(root).expect("project path"))),
+    })
+}
+
+/// Match the TypeScript source identity rules without opening the manifest.
+pub fn source_id(root: &Path, source: &str) -> Result<String> {
+    if let Some(rest) = source.strip_prefix("shadcn://") {
+        return Ok(format!("https://ui.shadcn.com/r/{rest}"));
+    }
+    let mut path = if source.starts_with("file://") {
+        url::Url::parse(source)
+            .ok()
+            .and_then(|u| u.to_file_path().ok())
+            .ok_or_else(|| Error::validation(format!("Invalid registry: {source}.")))?
+    } else if source.contains("://") {
+        if source.contains("/r/")
+            && source.ends_with(".json")
+            && source.contains("/blob/")
+            && let Ok(mut url) = url::Url::parse(source)
+            && url.host_str() == Some("github.com")
+        {
+            let path = url.path().replacen("/blob/", "/", 1);
+            url.set_path(&path);
+            url.set_host(Some("raw.githubusercontent.com"))
+                .expect("valid host");
+            return Ok(url.into());
+        }
+        return Ok(source.to_owned());
+    } else {
+        root.join(source.replace('\\', "/"))
+    };
+    if !source.ends_with(".json") {
+        path.push("registry.json");
+    }
+    Ok(path.clean().to_string_lossy().into_owned())
+}

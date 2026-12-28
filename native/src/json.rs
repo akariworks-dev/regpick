@@ -1,0 +1,70 @@
+//! Parse decoded keys before constructing a map. Duplicate keys at any depth
+//! invalidate state even if the second spelling uses a Unicode escape.
+use serde::de::{self, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer};
+use serde_json::{Map, Value};
+use std::fmt;
+
+pub fn unique(bytes: &[u8]) -> serde_json::Result<Value> {
+    serde_json::from_slice::<Unique>(bytes).map(|v| v.0)
+}
+
+struct Unique(Value);
+struct JsonVisitor;
+
+impl<'de> Deserialize<'de> for Unique {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(JsonVisitor)
+    }
+}
+
+impl<'de> Visitor<'de> for JsonVisitor {
+    type Value = Unique;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("JSON")
+    }
+
+    fn visit_map<M: MapAccess<'de>>(self, mut values: M) -> Result<Unique, M::Error> {
+        let mut object = Map::new();
+        while let Some(key) = values.next_key::<String>()? {
+            if object.contains_key(&key) {
+                return Err(de::Error::custom("Duplicate JSON property."));
+            }
+            object.insert(key, values.next_value::<Unique>()?.0);
+        }
+        Ok(Unique(Value::Object(object)))
+    }
+
+    fn visit_seq<S: SeqAccess<'de>>(self, mut values: S) -> Result<Unique, S::Error> {
+        let mut array = Vec::new();
+        while let Some(item) = values.next_element::<Unique>()? {
+            array.push(item.0);
+        }
+        Ok(Unique(Value::Array(array)))
+    }
+
+    fn visit_bool<E>(self, value: bool) -> Result<Unique, E> {
+        Ok(Unique(value.into()))
+    }
+
+    fn visit_i64<E>(self, value: i64) -> Result<Unique, E> {
+        Ok(Unique(value.into()))
+    }
+
+    fn visit_u64<E>(self, value: u64) -> Result<Unique, E> {
+        Ok(Unique(value.into()))
+    }
+
+    fn visit_f64<E>(self, value: f64) -> Result<Unique, E> {
+        Ok(Unique(value.into()))
+    }
+
+    fn visit_str<E>(self, value: &str) -> Result<Unique, E> {
+        Ok(Unique(value.into()))
+    }
+
+    fn visit_unit<E>(self) -> Result<Unique, E> {
+        Ok(Unique(Value::Null))
+    }
+}

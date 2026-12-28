@@ -1,0 +1,63 @@
+#![forbid(unsafe_code)]
+mod cli;
+mod error;
+mod hash;
+mod inspect;
+mod json;
+mod paths;
+mod state;
+
+use cli::{Args, field};
+use error::{Error, Result};
+use serde_json::{Value, json};
+use std::process::ExitCode;
+
+const USAGE: &str = "Usage: regpick <command> [options]\n\n  status    Compare local files with recorded hashes\n\nUse --cwd=<path> to select a project and --json for machine-readable output.";
+
+fn run(raw: &[String]) -> Result<Value> {
+    let options: Vec<_> = raw
+        .iter()
+        .map(String::as_str)
+        .filter(|s| *s != "--json")
+        .collect();
+    if matches!(options.as_slice(), ["--version" | "-v"]) {
+        return Ok(
+            json!({"schemaVersion":1,"status":"version","version":env!("CARGO_PKG_VERSION")}),
+        );
+    }
+    let args = Args::parse(raw)?;
+    match args.command.as_str() {
+        "help" => Ok(json!({"schemaVersion":1,"status":"help","usage":USAGE})),
+        "status" => inspect::inspect(&args),
+        command => Err(Error::validation(format!(
+            "Command unavailable in this native build: {command}."
+        ))),
+    }
+}
+
+fn main() -> ExitCode {
+    let raw: Vec<_> = std::env::args().skip(1).collect();
+    let json = raw.iter().take_while(|a| *a != "--").any(|a| a == "--json");
+    match run(&raw) {
+        Ok(value) => {
+            if json {
+                println!("{value}");
+            } else {
+                match value["status"].as_str() {
+                    Some("help") => println!("{USAGE}"),
+                    Some("version") => println!("{}", env!("CARGO_PKG_VERSION")),
+                    _ => inspect::render(&value),
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            if json {
+                println!("{}", error.report());
+            } else {
+                eprintln!("[{}] {}", error.code, field(&error.message));
+            }
+            ExitCode::FAILURE
+        }
+    }
+}
