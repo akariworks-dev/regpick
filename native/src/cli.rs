@@ -1,9 +1,9 @@
+pub mod help;
 use crate::error::{Error, Result};
 use indexmap::IndexMap;
 use std::path::PathBuf;
 
-// Keep parsing and completion on the same option table. Subcommands may
-// further restrict the options here before any project configuration runs.
+// Subcommands can further restrict these options before configuration runs.
 const VALUES: &[&str] = &[
     "cwd",
     "tsconfig",
@@ -177,17 +177,17 @@ impl Args {
             }
         }
         let preview = args.words.first().is_some_and(|s| s == "preview");
-        if preview && args.words.len() > 1 {
-            args.words.remove(0);
-            args.flags.entry("dry-run".into()).or_default();
-        }
         if args.words.is_empty()
             || args.words[0] == "help"
             || args.has("help")
-            || (preview && args.words[0] == "preview")
+            || (preview && args.words.len() == 1)
         {
             args.command = "help".into();
             return Ok(args);
+        }
+        if preview {
+            args.words.remove(0);
+            args.flags.entry("dry-run".into()).or_default();
         }
         args.command = args.words.remove(0);
         let command = args.command.as_str();
@@ -199,11 +199,12 @@ impl Args {
         let (_, allowed) = OPTIONS
             .iter()
             .find(|(name, _)| *name == command)
-            .ok_or_else(|| {
-                Error::validation(format!(
-                    "Unknown command: {command}. Run regpick --help for usage."
-                ))
-            })?;
+            .ok_or_else(|| help::unknown(command))?;
+        if command == "demo" && raw.len() != 1 {
+            return Err(Error::validation(
+                "Run regpick demo without options or arguments.",
+            ));
+        }
         if command == "review" && args.has("json") {
             return Err(Error::validation(
                 "Use regpick review <projects.json> --candidate <release.json> --format json for the full readiness report. Omit --max-rows.",
@@ -249,6 +250,9 @@ impl Args {
             return Err(Error::validation(format!(
                 "Run {command} without arguments."
             )));
+        }
+        if command == "completion" {
+            return Ok(args);
         }
         args.root = PathBuf::from(args.value("cwd").unwrap_or(".")).canonicalize()?;
         if !args.root.is_dir() {

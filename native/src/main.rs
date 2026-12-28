@@ -4,6 +4,7 @@ mod bases;
 mod cache;
 mod cli;
 mod config;
+mod create;
 mod documents;
 mod error;
 mod graph;
@@ -37,18 +38,25 @@ use error::{Error, Result};
 use serde_json::{Value, json};
 use std::process::ExitCode;
 
-const USAGE: &str = "Usage: regpick <command> [options]\n\n  status    Compare local files with recorded hashes\n\nUse --cwd=<path> to select a project and --json for machine-readable output.";
-
 // The CLI and SDK follow the same release. A PR is tested on its merge
 // with main, which can include a newer npm release than the branch tip.
+#[derive(serde::Deserialize)]
+struct Package<'a> {
+    version: &'a str,
+    #[serde(borrow)]
+    engines: Engines<'a>,
+}
+#[derive(serde::Deserialize)]
+struct Engines<'a> {
+    node: &'a str,
+}
+
+fn package() -> Package<'static> {
+    serde_json::from_str(include_str!("../../package.json")).expect("project package metadata")
+}
+
 fn version() -> &'static str {
-    #[derive(serde::Deserialize)]
-    struct Package<'a> {
-        version: &'a str,
-    }
-    serde_json::from_str::<Package<'static>>(include_str!("../../package.json"))
-        .expect("project package metadata")
-        .version
+    package().version
 }
 
 enum Output {
@@ -109,12 +117,14 @@ fn run(raw: &[String]) -> Result<Outcome> {
     let selected = start::menu(raw)?;
     let args = Args::parse(&selected)?;
     let value = match args.command.as_str() {
-        "help" => json!({"schemaVersion":1,"status":"help","usage":USAGE}),
+        "help" => json!({"schemaVersion":1,"status":"help","usage":cli::help::usage(&args)?}),
+        "completion" => return cli::help::completion(&args).map(Outcome::text),
         "validate" => registry::validate::validate(&args)?,
         "list" => registry::list(&args)?,
         "pack" => pack::pack(&args)?,
         "cache" => cli::cache(&args)?,
         "init" => config::init(&args)?,
+        "create" => return create::run(&args).map(Outcome::text),
         "config" | "registry" => return config::settings::run(&args).map(Outcome::text),
         "add" | "update" | "conflicts" => plan::workflow::run(&args)?,
         "track" => plan::track::run(&args)?,
@@ -157,7 +167,9 @@ fn render(value: &Value) {
         Some("remove") => cli::render_remove(value),
         Some("cache") => cli::render_cache(value),
         Some("doctor" | "status") => inspect::render(value),
-        _ if value["status"] == "help" => println!("{USAGE}"),
+        _ if value["status"] == "help" => {
+            println!("{}", value["usage"].as_str().expect("usage text"))
+        }
         _ if value["status"] == "version" => println!("{}", version()),
         _ => {}
     }

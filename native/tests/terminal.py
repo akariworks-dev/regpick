@@ -79,6 +79,24 @@ class Terminal(unittest.TestCase):
                 except ProcessLookupError:
                     pass
 
+    def test_create_refuses_a_directory_added_during_confirmation(self):
+        target = self.root / "my-registry"
+
+        def create_destination():
+            target.mkdir()
+            (target / "package.json").write_text("mine")
+            return b"y\r"
+
+        status, log = self.run_cli(
+            ["create"],
+            [(b"What would you like to create?", b"\r"),
+             (b"New project directory", b"\r"),
+             (b"Create these files?", create_destination)],
+        )
+        self.assertNotEqual(status, 0, log)
+        self.assertIn(b"Choose a new directory", log)
+        self.assertEqual((target / "package.json").read_text(), "mine")
+
     def test_settings_decline_and_recheck_after_consent(self):
         target = self.root / "regpick.config.json"
         original = '{"install":{"packageManager":"npm"}}'

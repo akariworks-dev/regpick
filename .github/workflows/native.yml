@@ -57,4 +57,5 @@ jobs:
         run: |
           npm ci
           npm run build
+          node --import tsx native/sync-assets.mjs
           node --test native/tests/parity.mjs

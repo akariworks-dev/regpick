@@ -63,6 +63,15 @@ pub fn input(question: &str) -> Result<String> {
     answer(cliclack::input(label(question)).required(true).interact())
 }
 
+pub fn input_or(question: &str, default: &str) -> Result<String> {
+    answer(
+        cliclack::input(label(question))
+            .placeholder(default)
+            .default_input(default)
+            .interact(),
+    )
+}
+
 pub fn select<T: Clone + Eq>(question: &str, choices: &[(T, &str, &str)]) -> Result<T> {
     let mut prompt = cliclack::select(label(question)).max_rows(10);
     for (id, name, hint) in choices {

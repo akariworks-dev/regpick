@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { bin, native, project } from "./project.mjs";
@@ -46,4 +46,83 @@ test("pack generates the same bytes from Oxc imports and guards the destination"
     assert.notEqual(cmd.status, 0);
     assert.equal(readFileSync(file, "utf8"), expected);
   }
+});
+
+test("registry and extension scaffolds match the npm files byte-for-byte, preview without executing hooks", (t) => {
+  const rust = project(t),
+    node = project(t);
+  for (const kind of ["registry", "source", "transform", "resource"]) {
+    const name = "team-" + kind;
+    const args =
+      kind === "registry"
+        ? ["create", "registry", name]
+        : ["create", "plugin", name, "--type", kind];
+    const dry = rust.run(native, ...args, "--dry-run");
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stdout, /Preview only/);
+    assert.equal(existsSync(join(rust.cwd, name)), false);
+    assert.equal(rust.run(native, ...args).status, 1);
+    const result = rust.run(native, ...args, "--yes");
+    assert.equal(result.status, 0, result.stderr);
+    const ref = node.run(process.execPath, bin, ...args, "--yes");
+    assert.equal(ref.status, 0, ref.stderr);
+    const dir = join(rust.cwd, name),
+      expected = join(node.cwd, name);
+    assert.deepEqual(readdirSync(dir).sort(), readdirSync(expected).sort());
+    for (const key of readdirSync(dir)) {
+      assert.equal(
+        readFileSync(join(dir, key), "utf8"),
+        readFileSync(join(expected, key), "utf8"),
+        key,
+      );
+    }
+    const check = rust.run(native, "--cwd", dir, "validate", "demo", "--offline", "--json");
+    assert.equal(check.status, 0, check.stderr + check.stdout);
+    const preview = rust.run(
+      native,
+      "--cwd",
+      dir,
+      "preview",
+      "add",
+      "demo",
+      "label",
+      "--diff",
+      "--offline",
+      "--json",
+    );
+    assert.equal(preview.status, 0, preview.stderr + preview.stdout);
+    assert.equal(existsSync(join(dir, "src")), false);
+    assert.match(rust.run(native, ...args, "--yes").stderr, /Destination already exists/);
+  }
+  for (const name of ["CON", "com5", "regpick", "../project", "--help", "file", "a".repeat(65)]) {
+    const result = rust.run(native, "create", "registry", "--yes", "--", name);
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /non-reserved/);
+  }
+});
+
+test("help for commands and shell completion are independent of project configuration", (t) => {
+  const { write, run, compare } = project(t);
+  write("regpick.config.mjs", "throw new Error('must not evaluate')");
+  for (const args of [
+    [],
+    ["--help"],
+    ["help", "start"],
+    ["help", "nonexistent"],
+    ["add", "--help"],
+    ["preview", "update", "-h"],
+    ["preview"],
+    ["preview", "other", "--help"],
+    ["statuz"],
+    ["udpate"],
+    ["hep"],
+    ["-v"],
+  ])
+    compare(...args);
+  for (const shell of ["bash", "zsh"]) {
+    const actual = run(native, "completion", shell);
+    assert.deepEqual(actual, run(process.execPath, bin, "completion", shell));
+    assert.match(actual.stdout, /^# Regpick completion/);
+  }
+  assert.equal(run(native, "completion", "fish").status, 1);
 });
