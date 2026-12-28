@@ -1,0 +1,356 @@
+//! Compare a registry component against its prior claim and the working
+//! tree. Keep incoming bytes separate from customized bytes to be written.
+use super::request::{Kind, Request};
+use crate::bases;
+use crate::error::{Error, Result};
+use crate::hash::{digest, hash};
+use crate::merge::{self, Issue};
+use crate::packages::Packages;
+use crate::paths::locate;
+use crate::registry::Item;
+use crate::state::{Record, TrackedFile};
+use crate::transaction::{Mutation, Target};
+use indexmap::IndexSet;
+use regpick_policy::{Action, Base, Digest, classify};
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+#[derive(Debug)]
+pub struct File {
+    pub path: String,
+    pub resolved: PathBuf,
+    pub before: Option<Digest>,
+    pub base: Base,
+    pub incoming: Digest,
+    pub content: Arc<str>,
+    pub action: Action,
+    pub merged: Option<Arc<str>>,
+    pub issue: Option<Issue>,
+}
+
+impl File {
+    pub fn new(path: String, resolved: PathBuf, before: Option<Digest>, content: Arc<str>) -> Self {
+        Self {
+            path,
+            resolved,
+            before,
+            base: Base::Untracked,
+            incoming: digest(content.as_bytes()),
+            content,
+            action: Action::Conflict,
+            merged: None,
+            issue: None,
+        }
+    }
+
+    pub fn read(&self, root: &Path) -> Result<String> {
+        let location = locate(root, &self.path)?;
+        let changed = || {
+            Error::validation(format!(
+                "Target changed while planning: {}. Retry the command.",
+                self.path
+            ))
+        };
+        if location.resolved != self.resolved {
+            return Err(changed());
+        }
+        let bytes = location.read()?;
+        if bytes.as_deref().map(digest) != self.before {
+            return Err(changed());
+        }
+        let bytes = bytes.unwrap_or_default();
+        Ok(String::from_utf8(bytes)
+            .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+    }
+
+    fn merge(&mut self, root: &Path, portable: bool) -> Result<()> {
+        self.issue = match (self.base, self.before) {
+            (Base::Untracked, _) => Some(Issue::Untracked),
+            (_, None) => Some(Issue::Deleted),
+            (Base::Tracked(None), _) => Some(Issue::MissingBase),
+            (Base::Tracked(Some(original)), _) => {
+                if let Some(base) = bases::read(root, &hex::encode(original), portable)? {
+                    let local = self.read(root)?;
+                    match merge::merge(&base, &local, &self.content) {
+                        Ok(text) => {
+                            if text == local {
+                                self.action = Action::Sync;
+                            } else {
+                                self.merged = Some(text.into());
+                            }
+                            None
+                        }
+                        Err(issue) => Some(issue),
+                    }
+                } else {
+                    Some(Issue::MissingBase)
+                }
+            }
+        };
+        Ok(())
+    }
+
+    pub fn conflict(&self) -> bool {
+        self.action == Action::Conflict && self.merged.is_none()
+    }
+
+    pub fn action(&self) -> &'static str {
+        if self.merged.is_some() {
+            return "merge";
+        }
+        match self.action {
+            Action::Create => "create",
+            Action::Replace => "replace",
+            Action::Conflict => "conflict",
+            Action::Preserve => "preserve",
+            Action::Sync => "sync",
+        }
+    }
+
+    pub fn planned(&self) -> &Arc<str> {
+        self.merged.as_ref().unwrap_or(&self.content)
+    }
+
+    pub fn target(&self, changed: bool) -> Target {
+        let write = changed
+            && (self.merged.is_some() || matches!(self.action, Action::Create | Action::Replace));
+        Target {
+            path: self.path.clone(),
+            resolved: self.resolved.clone(),
+            before: self.before,
+            resource: "file",
+            mutation: if write {
+                Mutation::Write(self.planned().clone())
+            } else {
+                Mutation::Check
+            },
+        }
+    }
+
+    pub fn conflict_id(&self, kind: Kind, source: &str, component: &str) -> String {
+        let prefix = if kind == Kind::Add {
+            "regpick.add.conflict.v1"
+        } else {
+            "regpick.conflict.v1"
+        };
+        let previous = match self.base {
+            Base::Untracked => None,
+            Base::Tracked(digest) => digest.map(hex::encode),
+        };
+        hash(
+            json!([
+                prefix,
+                source,
+                component,
+                self.path,
+                self.resolved,
+                previous,
+                self.before.map(hex::encode),
+                hex::encode(self.incoming),
+                self.issue.map(Issue::name)
+            ])
+            .to_string(),
+        )
+    }
+
+    pub fn description(&self) -> String {
+        self.issue.map_or_else(
+            || self.path.clone(),
+            |issue| format!("{} ({})", self.path, issue.reason()),
+        )
+    }
+}
+
+pub struct Change {
+    pub source: String,
+    pub key: String,
+    pub item: Item,
+    pub files: Vec<File>,
+    pub detached: Vec<String>,
+    pub previous: bool,
+    pub record: Record,
+    pub packages: Packages,
+    pub registry_dependencies: Option<Value>,
+    pub changed: bool,
+    pub root: bool,
+}
+
+fn difference(values: &[String], previous: &[String]) -> Vec<String> {
+    let set: HashSet<_> = previous.iter().collect();
+    values
+        .iter()
+        .filter(|s| !set.contains(s))
+        .cloned()
+        .collect()
+}
+
+fn different(left: &[String], right: &[String]) -> bool {
+    if left == right {
+        return false;
+    }
+    let left: HashSet<_> = left.iter().collect();
+    let right: HashSet<_> = right.iter().collect();
+    left != right
+}
+
+pub struct Materialized {
+    pub item: Item,
+    pub key: String,
+    pub root: bool,
+    pub files: Vec<File>,
+    pub skipped: Vec<String>,
+}
+
+impl Materialized {
+    pub fn plan(
+        mut self,
+        source: &str,
+        stored: Option<&Record>,
+        request: &Request<'_>,
+        overwrite: bool,
+    ) -> Result<Change> {
+        let root = &request.args.root;
+        let add = request.kind != Kind::Update;
+        let previous: HashMap<_, _> = stored
+            .into_iter()
+            .flat_map(|r| &r.files)
+            .map(|f| (f.path.as_str(), f))
+            .collect();
+        let portable = stored.is_some_and(|r| r.portable_bases == Some(true));
+        let mut tracked = Vec::with_capacity(self.files.len() + self.skipped.len());
+        let mut original_missing = false;
+        for file in &mut self.files {
+            let old = previous.get(file.path.as_str()).copied();
+            let base = old.map_or(Base::Untracked, |f| Base::Tracked(f.digest()));
+            file.base = base;
+            file.action = classify(base, file.before, file.incoming, add, overwrite);
+            if !add && request.args.has("merge") && file.conflict() {
+                file.merge(root, portable)?;
+            }
+            let key = hex::encode(file.incoming);
+            if (request.kind != Kind::Track || stored.is_none())
+                && (portable || request.args.has("portable"))
+            {
+                if bases::sensitive(&file.path, &file.content) {
+                    return Err(Error::validation(format!(
+                        "Refusing to store a sensitive portable base for {}.",
+                        file.path
+                    )));
+                }
+                original_missing |= bases::read(root, &key, true)?.is_none();
+            }
+            tracked.push(TrackedFile {
+                path: file.path.clone(),
+                hash: Some(key),
+                extra: old.map(|f| f.extra.clone()).unwrap_or_default(),
+            });
+        }
+        let skipped: HashSet<_> = self.skipped.iter().collect();
+        if let Some(prior) = stored {
+            tracked.extend(
+                prior
+                    .files
+                    .iter()
+                    .filter(|f| skipped.contains(&f.path))
+                    .cloned(),
+            );
+        }
+        let paths: HashSet<_> = tracked.iter().map(|f| f.path.as_str()).collect();
+        let detached = stored
+            .into_iter()
+            .flat_map(|r| &r.files)
+            .filter(|f| !paths.contains(f.path.as_str()))
+            .map(|f| f.path.clone())
+            .collect();
+        let skipped: IndexSet<_> = stored
+            .into_iter()
+            .flat_map(Record::skipped)
+            .chain(&self.skipped)
+            .filter(|s| !paths.contains(s.as_str()))
+            .cloned()
+            .collect();
+        let item = self.item;
+        let old_dependencies = stored
+            .and_then(|r| r.dependencies.as_deref())
+            .unwrap_or_default();
+        let old_dev = stored
+            .and_then(|r| r.dev_dependencies.as_deref())
+            .unwrap_or_default();
+        let old_registry = stored.and_then(|r| r.registry_dependencies.as_deref());
+        let new_registry = if stored.is_some() {
+            old_registry.is_none_or(|old| different(old, &item.registry_dependencies))
+        } else {
+            !item.registry_dependencies.is_empty()
+        };
+        let registry_dependencies = new_registry
+            .then(|| json!({"current":old_registry,"planned":item.registry_dependencies}));
+        let packages = Packages {
+            dependencies: difference(&item.dependencies, if add { &[] } else { old_dependencies }),
+            dev_dependencies: difference(&item.dev_dependencies, if add { &[] } else { old_dev }),
+        };
+        let version = item
+            .version
+            .clone()
+            .or_else(|| stored.and_then(|r| r.version.clone()))
+            .unwrap_or_else(|| "0.0.0".into());
+        let skipped_paths: Vec<_> = skipped.into_iter().collect();
+        let mut changed = stored.is_none()
+            || (add
+                && (item.json_properties.is_empty()
+                    || self.files.iter().any(|f| f.action != Action::Preserve)
+                    || !item.dependencies.is_empty()
+                    || !item.dev_dependencies.is_empty()))
+            || previous.len() != tracked.len()
+            || tracked.iter().any(|f| {
+                f.hash.is_none()
+                    || previous
+                        .get(f.path.as_str())
+                        .is_none_or(|p| p.hash != f.hash)
+            })
+            || version != stored.and_then(|r| r.version.as_deref()).unwrap_or("0.0.0")
+            || different(&item.dependencies, old_dependencies)
+            || different(&item.dev_dependencies, old_dev)
+            || new_registry
+            || different(
+                &skipped_paths,
+                stored.map(Record::skipped).unwrap_or_default(),
+            );
+        let mut record = Record {
+            name: item.name.clone(),
+            version: Some(version),
+            source: Some(source.to_owned()),
+            installed_at: stored.map(|r| r.installed_at.clone()).unwrap_or_default(),
+            files: tracked,
+            skipped_paths: Some(skipped_paths),
+            dependencies: Some(item.dependencies.clone()),
+            dev_dependencies: Some(item.dev_dependencies.clone()),
+            registry_dependencies: Some(item.registry_dependencies.clone()),
+            portable_bases: stored.and_then(|r| r.portable_bases),
+            extra: stored.map(|r| r.extra.clone()).unwrap_or_default(),
+        };
+        if !item.json_properties.is_empty() || record.has_members() {
+            return Err(Error::validation(
+                "This project requires document member inspection.",
+            ));
+        }
+        if request.args.has("portable") && (request.kind != Kind::Track || stored.is_none()) {
+            changed |= !portable || original_missing;
+            record.portable_bases = Some(true);
+        }
+        Ok(Change {
+            source: source.into(),
+            key: self.key,
+            item,
+            files: self.files,
+            detached,
+            previous: stored.is_some(),
+            record,
+            packages,
+            registry_dependencies,
+            changed,
+            root: self.root,
+        })
+    }
+}

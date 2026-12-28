@@ -31,7 +31,7 @@ fn package_path(path: &str) -> bool {
     })
 }
 
-fn validate_targets(root: &Path, targets: &[Target]) -> Result<()> {
+pub fn validate_targets(root: &Path, targets: &[Target]) -> Result<()> {
     for t in targets {
         let path = t.resolved.strip_prefix(root).unwrap_or(&t.resolved);
         if matches!(t.mutation, Mutation::Write(_))

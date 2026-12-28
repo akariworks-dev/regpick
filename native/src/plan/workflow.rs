@@ -1,0 +1,339 @@
+//! Terminal choices adapt a session before it is turned into a reviewed
+//! proposal. A JSON command never asks questions or enters the writer.
+use super::installation::Prepared;
+use super::preview;
+use super::request::{Kind, Mode, Request};
+use super::session::Session;
+use crate::cli::{Args, field};
+use crate::error::{Error, Result};
+use crate::prompt;
+use crate::transaction::{self, Mutation};
+use regpick_policy::{Action, Base};
+use serde_json::{Value, json};
+use std::collections::{HashSet, VecDeque};
+
+pub fn run(args: &Args) -> Result<Value> {
+    let request = Request::parse(args)?;
+    if args.has("typecheck") {
+        return Err(Error::validation(
+            "The project TypeScript compiler is required for --typecheck.",
+        ));
+    }
+    let lock = (request.mode == Mode::Apply)
+        .then(|| transaction::begin(&args.root, request.expected.is_some()))
+        .transpose()?;
+    let mut session = Session::load(&request)?;
+    session.select_updates(&request)?;
+    if request.mode == Mode::Apply
+        && request.interactive
+        && !args.has("yes")
+        && request.expected.is_none()
+        && (request.kind == Kind::Add || !args.has("all"))
+    {
+        answers(&request, &mut session)?;
+    }
+    let plan = Prepared::build(session, &request)?;
+    match request.mode {
+        Mode::Preview => preview::preview(&request, &plan),
+        Mode::Conflicts => Ok(preview::conflicts(&request, &plan)),
+        Mode::Apply => {
+            plan.check(&request)?;
+            let commands = approve(&request, &plan)?;
+            let message = match plan.session.reason(&request) {
+                Some("no_components") => "No components tracked.",
+                Some("no_selection") => "No components selected.",
+                Some(_) => "Everything is up to date.",
+                None => "Done.",
+            };
+            plan.apply(&request, &lock.expect("apply lock"), commands)?;
+            Ok(json!({"message":message}))
+        }
+    }
+}
+
+fn questions(session: &Session) -> VecDeque<(usize, usize)> {
+    session
+        .changes
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, c)| c.changed)
+        .flat_map(|(i, c)| {
+            c.files
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f.conflict())
+                .map(move |(j, _)| (i, j))
+        })
+        .collect()
+}
+
+fn answers(request: &Request<'_>, session: &mut Session) -> Result<()> {
+    let mut pending = questions(session);
+    let mut all = None;
+    let mut untracked = HashSet::new();
+    let mut declined = vec![0usize; session.changes.len()];
+    while let Some(&(i, j)) = pending.front() {
+        let change = &session.changes[i];
+        let f = &change.files[j];
+        let choice = if let Some(action) = all {
+            action
+        } else {
+            let mut options = vec![
+                ("diff", "Show diff", ""),
+                ("local", "Keep local changes", "Leave this path untouched"),
+                ("registry", "Accept registry version", "Write this file"),
+            ];
+            if pending.len() > 1 {
+                if request.kind == Kind::Add {
+                    options.extend([
+                        ("none", "Keep all remaining local files", ""),
+                        ("all", "Accept all remaining registry files", ""),
+                    ]);
+                } else {
+                    options.push(("group", "Review several files", ""));
+                }
+            }
+            options.extend([
+                (
+                    "skip-component",
+                    "Skip component",
+                    "Also skip components that require it",
+                ),
+                ("abort", "Abort", "Cancel installation"),
+            ]);
+            let title = format!(
+                "Conflict in {} ({} from {})",
+                f.description(),
+                change.item.name,
+                change.source
+            );
+            prompt::select(&title, &options)?
+        };
+        let mut selected = vec![(i, j)];
+        let choice = match choice {
+            "diff" => {
+                show_diff(request, f)?;
+                continue;
+            }
+            "none" => {
+                all = Some("local");
+                "local"
+            }
+            "all" => {
+                all = Some("registry");
+                "registry"
+            }
+            "abort" => {
+                return Err(prompt::cancelled(if request.kind == Kind::Add {
+                    "Installation cancelled."
+                } else {
+                    "Update cancelled."
+                }));
+            }
+            "group" => {
+                let picks = prompt::multiselect(
+                    "Select conflicts to review together (empty selection goes back)",
+                    false,
+                    pending.iter().map(|&(i, j)| {
+                        let c = &session.changes[i];
+                        (c.files[j].path.as_str(), c.item.name.as_str())
+                    }),
+                )?;
+                if picks.is_empty() {
+                    continue;
+                }
+                selected = picks.into_iter().map(|k| pending[k]).collect();
+                match prompt::select(
+                    "Review selected conflicts",
+                    &[
+                        ("diff", "Show selected diffs", ""),
+                        ("local", "Keep local changes for selected files", ""),
+                        ("registry", "Accept registry versions", ""),
+                        ("back", "Back", ""),
+                    ],
+                )? {
+                    "diff" => {
+                        for &(i, j) in &selected {
+                            show_diff(request, &session.changes[i].files[j])?;
+                        }
+                        continue;
+                    }
+                    "back" => continue,
+                    "registry" => {
+                        prompt::approve("Replace the selected files?", false, "Update cancelled.")?;
+                        "registry"
+                    }
+                    value => value,
+                }
+            }
+            value => value,
+        };
+        let mut skipped = HashSet::new();
+        let rebuild = selected.len() != 1 || selected[0] != (i, j);
+        for (i, j) in selected {
+            let change = &mut session.changes[i];
+            let f = &mut change.files[j];
+            let id = f.conflict_id(request.kind, &change.source, &change.item.name);
+            session.decisions.push(json!({"id":id,"choice":choice}));
+            match choice {
+                "skip-component" => {
+                    skipped.insert(change.key.clone());
+                }
+                "local" => {
+                    f.action = Action::Preserve;
+                    if f.base == Base::Untracked {
+                        untracked.insert((change.key.clone(), f.path.clone()));
+                        change
+                            .record
+                            .skipped_paths
+                            .get_or_insert_default()
+                            .push(f.path.clone());
+                    }
+                    declined[i] += 1;
+                    if !change.previous && declined[i] == change.files.len() {
+                        skipped.insert(change.key.clone());
+                    }
+                }
+                "registry" => {
+                    f.action = if f.before.is_some() {
+                        Action::Replace
+                    } else {
+                        Action::Create
+                    }
+                }
+                _ => return Err(Error::validation("Invalid conflict selection.")),
+            }
+        }
+        if skipped.is_empty() {
+            if rebuild {
+                pending = questions(session);
+            } else {
+                pending.pop_front();
+            }
+        } else {
+            let prior: Vec<_> = session
+                .changes
+                .iter()
+                .zip(declined)
+                .map(|(c, count)| (c.key.clone(), count))
+                .collect();
+            session.prune(&skipped);
+            let mut indices = prior
+                .into_iter()
+                .collect::<std::collections::HashMap<_, _>>();
+            declined = session
+                .changes
+                .iter()
+                .map(|c| indices.remove(&c.key).unwrap_or_default())
+                .collect();
+            for key in indices.keys() {
+                println!("Skipped component: {}", field(key));
+            }
+            pending = questions(session);
+        }
+    }
+    if !untracked.is_empty() {
+        for c in &mut session.changes {
+            c.record
+                .files
+                .retain(|f| !untracked.contains(&(c.key.clone(), f.path.clone())));
+        }
+    }
+    Ok(())
+}
+
+fn show_diff(request: &Request<'_>, file: &super::change::File) -> Result<()> {
+    let patch = preview::file_diff(&request.args.root, file)?;
+    println!(
+        "{}",
+        prompt::text(
+            patch
+                .as_deref()
+                .unwrap_or("Diff too large. Review this file separately.")
+        )
+    );
+    Ok(())
+}
+
+fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
+    let args = request.args;
+    let yes = args.has("yes");
+    if let Some(id) = request.expected
+        && !yes
+    {
+        prompt::approve(
+            &format!("Apply reviewed plan {id}?"),
+            false,
+            "Update cancelled.",
+        )?;
+    }
+    for warning in &plan.resolution.warnings {
+        println!("{}", prompt::text(&warning.describe()));
+    }
+    for change in plan.session.changes.iter().filter(|c| c.changed) {
+        for path in &change.detached {
+            println!("No longer tracked, left on disk: {}", field(path));
+        }
+    }
+    if request.interactive && !yes && request.expected.is_none() {
+        let mut count = 0;
+        for t in &plan.targets {
+            if matches!(t.mutation, Mutation::Write(_)) {
+                println!("{}", field(&t.path));
+                count += 1;
+            }
+        }
+        if request.kind == Kind::Add && count > 0 {
+            prompt::approve(
+                &format!(
+                    "Write {count} file{} as listed?",
+                    if count == 1 { "" } else { "s" }
+                ),
+                true,
+                "User cancelled",
+            )?;
+        } else if request.kind == Kind::Update
+            && !request.filtered()
+            && !args.has("all")
+            && plan.session.reason(request).is_none()
+        {
+            prompt::approve(
+                "Apply the selected updates and update the lockfile?",
+                false,
+                "Update cancelled.",
+            )?;
+        }
+    }
+    let packages = plan
+        .resolution
+        .packages
+        .all()
+        .map(field)
+        .collect::<Vec<_>>()
+        .join(", ");
+    if args.has("no-install") && !packages.is_empty() {
+        println!(
+            "Skipped package installation (--no-install). Required packages: {packages}. Run regpick doctor to review undeclared dependencies."
+        );
+    }
+    if plan.execution.kind == "offline" {
+        println!(
+            "Offline mode skipped package installation. Run regpick doctor to review undeclared dependencies."
+        );
+    }
+    if plan.execution.commands.is_empty() {
+        return Ok(false);
+    }
+    if yes {
+        return Ok(true);
+    }
+    if !request.interactive {
+        return Err(Error::validation(
+            "New packages require approval. Review the plan with --dry-run, then pass --yes to install them or --yes --no-install to skip package installation.",
+        ));
+    }
+    println!("Required packages: {packages}");
+    let manager = plan.execution.manager.as_deref().unwrap_or_default();
+    prompt::confirm(&format!("Install dependencies using {manager}?"), true)
+}

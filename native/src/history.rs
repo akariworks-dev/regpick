@@ -197,23 +197,14 @@ impl Tree {
 
     pub fn hash(&self, path: &Path) -> Result<Option<Digest>> {
         let mut digest = Sha256::new();
-        let present = self.copy(path, &mut HashSink(&mut digest)).map_err(|_| {
-            Error::validation(format!(
-                "Cannot read the original Git blob for {}.",
-                slashes(path)
-            ))
-        })?;
+        let present = self
+            .copy(path, &mut crate::hash::HashSink(&mut digest))
+            .map_err(|_| {
+                Error::validation(format!(
+                    "Cannot read the original Git blob for {}.",
+                    slashes(path)
+                ))
+            })?;
         Ok(present.then(|| digest.finalize().into()))
-    }
-}
-
-struct HashSink<'a>(&'a mut Sha256);
-impl Write for HashSink<'_> {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.update(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
     }
 }

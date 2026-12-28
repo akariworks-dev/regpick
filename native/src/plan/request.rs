@@ -37,6 +37,7 @@ pub struct Request<'a> {
     pub source: Option<&'a str>,
     pub names: Vec<String>,
     pub exclude: Vec<String>,
+    excluded: std::collections::HashSet<String>,
     pub interactive: bool,
     pub save_base: bool,
     pub expected: Option<&'a str>,
@@ -137,9 +138,10 @@ impl Request<'_> {
         if args.has("merge") && args.has("overwrite") {
             return Err(Error::validation("Choose either --merge or --overwrite."));
         }
+        let excluded: std::collections::HashSet<_> = exclude.iter().cloned().collect();
         let overlap = names
             .iter()
-            .filter(|n| exclude.contains(n))
+            .filter(|n| excluded.contains(*n))
             .map(String::as_str)
             .collect::<Vec<_>>();
         if !overlap.is_empty() {
@@ -200,6 +202,7 @@ impl Request<'_> {
             source,
             names: names.into_iter().collect(),
             exclude,
+            excluded,
             expected,
             save_base,
             interactive,
@@ -210,13 +213,15 @@ impl Request<'_> {
         self.args.value("registry")
     }
 
+    pub fn filtered(&self) -> bool {
+        self.registry().is_some() || !self.names.is_empty() || !self.exclude.is_empty()
+    }
+
     pub fn excludes(&self, source: &str, name: &str) -> bool {
-        self.exclude.iter().any(|n| {
-            n == name
-                || (source == SHADCN
-                    && qualified(name).is_some_and(|(scope, short)| {
-                        self.registry().is_none_or(|r| scope == r) && n == short
-                    }))
-        })
+        self.excluded.contains(name)
+            || (source == SHADCN
+                && qualified(name).is_some_and(|(scope, short)| {
+                    self.registry().is_none_or(|r| scope == r) && self.excluded.contains(short)
+                }))
     }
 }

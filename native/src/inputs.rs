@@ -27,7 +27,7 @@ impl InputLocation {
         let resolved = if info.is_some() {
             path.canonicalize()?
         } else {
-            path.to_owned()
+            crate::paths::resolve(Path::new(""), &path.to_string_lossy())?.resolved
         };
         Ok(Self {
             resolved,
@@ -61,6 +61,41 @@ fn observe<T: PartialEq>(map: &mut IndexMap<PathBuf, T>, file: &Path, value: T) 
 }
 
 impl Inputs {
+    pub fn absorb(&mut self, other: Inputs) -> Result<()> {
+        for (file, value) in other.files {
+            observe(&mut self.files, &file, value)?;
+        }
+        for (file, value) in other.locations {
+            observe(&mut self.locations, &file, value)?;
+        }
+        for (file, value) in other.probes {
+            observe(&mut self.probes, &file, value)?;
+        }
+        Ok(())
+    }
+
+    pub fn skip(&mut self, path: &Path, resolved: &Path, hash: Option<Digest>) -> Result<()> {
+        if let Some(hash) = hash {
+            observe(
+                &mut self.files,
+                path,
+                InputFile {
+                    resolved: resolved.into(),
+                    hash,
+                },
+            )?;
+        }
+        observe(
+            &mut self.locations,
+            path,
+            InputLocation {
+                resolved: resolved.into(),
+                exists: hash.is_some(),
+                regular: hash.is_some(),
+            },
+        )
+    }
+
     pub fn probe(&mut self, path: &Path) -> Result<bool> {
         let exists = path.exists();
         observe(&mut self.probes, path, exists)?;

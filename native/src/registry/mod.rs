@@ -9,7 +9,7 @@ use crate::error::{Error, Result};
 use crate::graph::Graph;
 use crate::http::Http;
 use crate::inputs::Inputs;
-use crate::paths::{local_source, manifest_location, read_regular, relative_path};
+use crate::paths::{local_source, manifest_location, relative_path};
 use indexmap::IndexMap;
 pub use model::{File, Item, Origin};
 use path_clean::PathClean;
@@ -175,32 +175,32 @@ fn reference(item: &Value, source: &str) -> Result<Option<String>> {
 pub struct Reader<'a> {
     pub root: &'a Path,
     http: Http,
+    pub inputs: Inputs,
 }
 
 impl<'a> Reader<'a> {
     pub fn new(args: &'a Args) -> Result<Self> {
         Ok(Self {
             root: &args.root,
+            inputs: Inputs::default(),
             http: Http::new(&args.root, args.has("cache"), args.has("offline"))?,
         })
     }
 
-    fn local(&self, file: &Path) -> Result<String> {
+    fn local(&mut self, file: &Path) -> Result<String> {
         let path = self.root.join(file).clean();
-        let data = read_regular(
-            &path
-                .canonicalize()
-                .map_err(|_| error(format!("Failed to read file: {}", path.display())))?,
-        )?
-        .ok_or_else(|| error(format!("Failed to read file: {}", path.display())))?;
+        let data = self
+            .inputs
+            .read(&path)
+            .map_err(|_| error(format!("Failed to read file: {}", path.display())))?;
         String::from_utf8(data).map_err(|_| error("Expected valid UTF-8 text."))
     }
 
-    fn read(&self, source: &str) -> Result<(Vec<Value>, Origin)> {
+    fn read(&mut self, source: &str) -> Result<(Vec<Value>, Origin)> {
         let location = manifest_location(source)?;
         let (adapter, content) = if local_source(source) {
             let is_dir = !source.ends_with(".json");
-            if is_dir && !self.root.join(&location).exists() {
+            if is_dir && !self.inputs.probe(&self.root.join(&location).clean())? {
                 let parent = directory(&location)
                     .to_str()
                     .filter(|s| !s.is_empty())
@@ -238,12 +238,12 @@ impl<'a> Reader<'a> {
         ))
     }
 
-    fn load(&self, source: &str) -> Result<(Vec<Value>, Origin)> {
+    fn load(&mut self, source: &str) -> Result<(Vec<Value>, Origin)> {
         self.read(source)
             .map_err(|e| error(format!("Cannot load registry {source}: {}", e.message)))
     }
 
-    fn item(&self, mut value: Value, origin: &Origin) -> Result<Item> {
+    fn item(&mut self, mut value: Value, origin: &Origin) -> Result<Item> {
         let Some(target) = reference(&value, &origin.source)? else {
             return Item::parse(value, origin.clone());
         };
@@ -263,7 +263,7 @@ impl<'a> Reader<'a> {
         Item::parse(component, meta)
     }
 
-    pub fn manifest(&self, source: &str) -> Result<Manifest> {
+    pub fn manifest(&mut self, source: &str) -> Result<Manifest> {
         let (raw, origin) = self.load(source)?;
         let mut manifest = Manifest {
             source: origin.source.to_string(),
@@ -279,7 +279,7 @@ impl<'a> Reader<'a> {
         Ok(manifest)
     }
 
-    fn external(&self, file: &File, origin: &Origin) -> Result<String> {
+    fn external(&mut self, file: &File, origin: &Origin) -> Result<String> {
         let path = file.path.as_deref().filter(|s| !s.is_empty());
         match origin.adapter {
             "http" | "shadcn-v4" => {
@@ -300,7 +300,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    pub fn content(&self, item: &Item, file: &File) -> Result<Arc<str>> {
+    pub fn content(&mut self, item: &Item, file: &File) -> Result<Arc<str>> {
         if let Some(content) = &file.content {
             return Ok(content.clone());
         }

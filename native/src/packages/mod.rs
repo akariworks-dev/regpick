@@ -2,7 +2,7 @@
 //! produce a command only when the reviewed selection actually requested it.
 mod execution;
 mod ranges;
-pub use execution::{Execution, prepare};
+pub use execution::{Execution, prepare, validate_targets};
 
 use crate::error::{Error, Result};
 use crate::inputs::Inputs;
@@ -115,15 +115,15 @@ pub struct Requirement {
 
 #[derive(Debug, Serialize)]
 pub struct Issue {
-    package: String,
+    pub package: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     declared: Option<String>,
     requirements: Vec<Requirement>,
-    reason: Reason,
+    pub reason: Reason,
 }
 
 impl Issue {
-    fn describe(&self) -> String {
+    pub fn describe(&self) -> String {
         let (prefix, advice) = match self.reason {
             Reason::Incompatible => (
                 "No compatible version found",
@@ -378,7 +378,9 @@ pub fn project<'a>(
         Some(selection),
         effective.as_ref().map(|_| &previous),
     );
-    result.check()?;
+    if !result.missing.is_empty() {
+        result.check()?;
+    }
     Ok((previous, result))
 }
 

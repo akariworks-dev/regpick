@@ -1,0 +1,301 @@
+//! Build the complete proposed state first. Check ownership, package
+//! requirements and the dependency graph against that mixed state.
+use super::request::{Kind, Mode, Request};
+use super::session::Session;
+use crate::bases;
+use crate::error::{Error, Result};
+use crate::graph::Installed;
+use crate::imports;
+use crate::layout::{Access, Layout};
+use crate::lock::ProjectLock;
+use crate::packages::{self, Execution, Resolution};
+use crate::paths::{BASES, LOCKFILE, file_hash};
+use crate::state::State;
+use crate::transaction::{Operation, Target, Transition};
+use chrono::{SecondsFormat, Utc};
+use indexmap::IndexSet;
+use serde_json::json;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::Arc;
+
+#[derive(Default)]
+pub struct Originals {
+    portable: HashMap<String, Arc<str>>,
+    private: HashMap<String, Arc<str>>,
+}
+
+impl Originals {
+    pub fn collect(root: &Path, session: &mut Session) -> Result<Self> {
+        let mut originals = Self::default();
+        let mut retained = vec![];
+        for change in &session.changes {
+            let shared = change.record.portable_bases == Some(true);
+            let store = if shared {
+                &mut originals.portable
+            } else {
+                &mut originals.private
+            };
+            let mut tracked = change
+                .record
+                .files
+                .iter()
+                .map(|f| (f.path.as_str(), f))
+                .collect::<HashMap<_, _>>();
+            for file in &change.files {
+                if tracked.get(file.path.as_str()).and_then(|f| f.digest()) == Some(file.incoming) {
+                    store.insert(hex::encode(file.incoming), file.content.clone());
+                    tracked.remove(file.path.as_str());
+                }
+            }
+            if shared && !tracked.is_empty() {
+                retained.extend(
+                    change
+                        .record
+                        .files
+                        .iter()
+                        .filter(|f| tracked.contains_key(f.path.as_str())),
+                );
+            }
+        }
+        let mut seen = HashSet::new();
+        for file in retained {
+            let missing = || {
+                Error::validation(format!(
+                    "Missing verified portable base for skipped tracked file {}. Restore the original or review regpick update --portable --diff before retrying.",
+                    file.path
+                ))
+            };
+            let key = file.hash.as_ref().ok_or_else(missing)?;
+            if originals.portable.contains_key(key) || !seen.insert(key) {
+                continue;
+            }
+            if bases::read(root, key, true)?.is_none() {
+                return Err(missing());
+            }
+            let path = root.join(BASES).join(key);
+            session.inputs.skip(&path, &path, file.digest())?;
+        }
+        Ok(originals)
+    }
+
+    pub fn save(&self, root: &Path, private: bool) -> Result<()> {
+        for (key, content) in &self.portable {
+            bases::save(root, key, content, true)?;
+        }
+        if private {
+            self.save_private(root)?;
+        }
+        Ok(())
+    }
+
+    pub fn save_private(&self, root: &Path) -> Result<usize> {
+        for (key, content) in &self.private {
+            bases::save(root, key, content, false)?;
+        }
+        Ok(self.private.len())
+    }
+}
+
+pub struct Prepared {
+    pub session: Session,
+    pub next: State,
+    pub targets: Vec<Target>,
+    pub resolution: Resolution,
+    pub execution: Execution,
+    pub originals: Originals,
+    pub id: Option<String>,
+}
+
+impl Prepared {
+    pub fn build(session: Session, request: &Request<'_>) -> Result<Self> {
+        let args = request.args;
+        let root = &args.root;
+        let mut next = session.previous.state.clone();
+        let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+        let mut changed = IndexSet::new();
+        let mut targets = vec![];
+        for change in &session.changes {
+            if change.changed {
+                let mut record = change.record.clone();
+                record.installed_at = now.clone();
+                changed.insert(change.key.clone());
+                next.components.insert(change.key.clone(), record);
+            }
+            targets.extend(change.files.iter().map(|f| f.target(change.changed)));
+        }
+        let mut prepared = Self {
+            session,
+            next,
+            targets,
+            resolution: Resolution::default(),
+            originals: Originals::default(),
+            id: None,
+            execution: Execution {
+                kind: "none",
+                manager: None,
+                commands: vec![],
+            },
+        };
+        let session = &mut prepared.session;
+        if changed.is_empty() {
+            if request.mode == Mode::Apply && request.save_base {
+                prepared.originals = Originals::collect(root, session)?;
+            }
+            return Ok(prepared);
+        }
+
+        let previous = Layout::read(root, &session.previous.state, Access::Install)?;
+        let layout = Layout::read(root, &prepared.next, Access::Install)?;
+        layout.check_transfer(&previous)?;
+        layout.check_next(&prepared.next)?;
+        let mut known = HashSet::new();
+        for change in &session.changes {
+            for file in &change.files {
+                if !known.insert(file.path.as_str()) {
+                    return Err(Error::validation(format!(
+                        "Duplicate file target: {}.",
+                        file.path
+                    )));
+                }
+                if let Some(location) = layout.locations.get(&file.path)
+                    && (location.resolved != file.resolved
+                        || layout.owner(&location.resolved) != Some(&change.key))
+                {
+                    return Err(Error::validation(format!(
+                        "Invalid file ownership for {}.",
+                        file.path
+                    )));
+                }
+            }
+        }
+        for path in previous.locations.keys().chain(layout.locations.keys()) {
+            if known.insert(path.as_str()) {
+                session.inputs.exists(&root.join(path))?;
+            }
+        }
+        if request.mode != Mode::Conflicts {
+            prepared.originals = Originals::collect(root, session)?;
+            imports::verify(root, &mut session.inputs, &prepared.targets)?;
+        }
+        let graph = Installed::read(root, &prepared.next, Some(&changed))?;
+        graph.validate()?;
+        for record in &graph.required {
+            for spec in record
+                .dependencies
+                .iter()
+                .chain(&record.dev_dependencies)
+                .flatten()
+            {
+                if !packages::valid(spec) {
+                    return Err(Error::validation(format!(
+                        "Invalid dependency specification in registry for {}: {}",
+                        record.name,
+                        json!(spec)
+                    )));
+                }
+            }
+        }
+        let selection = packages::Selection::new(
+            graph.required,
+            session
+                .changes
+                .iter()
+                .filter(|c| c.changed)
+                .map(|c| &c.packages),
+        );
+        let (_, resolution) = packages::project(
+            root,
+            &mut session.inputs,
+            prepared.next.components.values(),
+            &selection,
+            &prepared.targets,
+        )?;
+        prepared.resolution = resolution;
+        if request.mode == Mode::Conflicts {
+            return Ok(prepared);
+        }
+        prepared.resolution.check()?;
+        if args.has("no-install") {
+            packages::validate_targets(root, &prepared.targets)?;
+        }
+        if session.candidate.is_none()
+            && (request.kind == Kind::Update || request.mode == Mode::Apply)
+        {
+            prepared.execution = packages::prepare(
+                args,
+                &mut session.inputs,
+                &prepared.resolution.packages,
+                &prepared.targets,
+                &session.config.install.package_manager,
+            )?;
+            if request.kind == Kind::Update {
+                prepared.id = Some(super::approval::id(&prepared, request));
+            }
+        }
+        Ok(prepared)
+    }
+
+    pub fn check(&self, request: &Request<'_>) -> Result<()> {
+        if self.session.candidate.is_some() || request.mode != Mode::Apply {
+            return Err(Error::validation("Candidates are read-only."));
+        }
+        if let Some(expected) = request.expected
+            && self.id.as_deref() != Some(expected)
+        {
+            return Err(Error::validation(
+                "The update no longer matches --expect-plan. Review a new update --diff before applying changes.",
+            ));
+        }
+        let mut conflicts = vec![];
+        let mut hints = IndexSet::new();
+        for change in self.session.changes.iter().filter(|c| c.changed) {
+            for file in change.files.iter().filter(|f| f.conflict()) {
+                conflicts.push(file.description());
+                hints.insert(file.issue.map(|i|i.guidance()).unwrap_or("Review both versions with --diff. For updates, try --merge --diff to check for independent edits."));
+            }
+        }
+        if !conflicts.is_empty() {
+            let advice = hints.into_iter().collect::<Vec<_>>().join(" ");
+            return Err(Error::validation(format!(
+                "Local changes or untracked files conflict with registry files: {}. {advice} Use --overwrite only to discard the conflicting local versions.",
+                conflicts.join(", ")
+            )));
+        }
+        Ok(())
+    }
+
+    pub fn apply(self, request: &Request<'_>, lock: &ProjectLock, install: bool) -> Result<()> {
+        self.check(request)?;
+        let root = &lock.root;
+        lock.idle()?;
+        self.session.inputs.verify(root)?;
+        if file_hash(&root.join(LOCKFILE))? != self.session.previous.hash {
+            return Err(Error::validation(
+                "Project lockfile changed while planning. Retry the command.",
+            ));
+        }
+        self.originals.save(root, request.save_base)?;
+        if self.session.reason(request).is_some() {
+            return Ok(());
+        }
+        self.session.inputs.verify(root)?;
+        let operation = match request.kind {
+            Kind::Update => Operation::Update,
+            Kind::Add => Operation::Add,
+            Kind::Track => return Err(Error::validation("Tracking cannot write source files.")),
+        };
+        Transition {
+            operation,
+            previous: self.session.previous.hash,
+            next: &self.next,
+            targets: &self.targets,
+            packages: if install {
+                &self.execution.commands
+            } else {
+                &[]
+            },
+        }
+        .commit(lock)
+    }
+}

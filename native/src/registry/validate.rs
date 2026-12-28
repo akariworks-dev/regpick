@@ -153,7 +153,7 @@ pub fn validate(args: &Args) -> Result<Value> {
         ));
     }
     let config = Config::load(&args.root, &mut Inputs::default())?;
-    let reader = Reader::new(args)?;
+    let mut reader = Reader::new(args)?;
     let registry = reader.manifest(config.source(source))?;
     let mut issues = vec![];
     let documents = documents(&registry, &mut issues);

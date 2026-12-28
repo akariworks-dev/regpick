@@ -50,6 +50,7 @@ fn run(raw: &[String]) -> Result<Value> {
         "list" => registry::list(&args),
         "cache" => cli::cache(&args),
         "init" => config::init(&args),
+        "add" | "update" | "conflicts" => plan::workflow::run(&args),
         "remove" => cli::remove(&args),
         "status" | "doctor" => inspect::inspect(&args),
         command => Err(Error::validation(format!(
@@ -72,6 +73,13 @@ fn main() -> ExitCode {
                     _ if value["message"].is_string() => {
                         println!("{}", field(value["message"].as_str().unwrap_or_default()))
                     }
+                    _ if matches!(
+                        value["command"].as_str(),
+                        Some("add" | "update" | "conflicts")
+                    ) =>
+                    {
+                        plan::preview::render(&value)
+                    }
                     _ if value["command"] == "validate" => registry::validate::render(&value),
                     _ if value["command"] == "list" => registry::render(&value),
                     _ if value["command"] == "remove" => cli::render_remove(&value),
@@ -79,12 +87,23 @@ fn main() -> ExitCode {
                     _ => inspect::render(&value),
                 }
             }
-            if matches!(value["command"].as_str(), Some("doctor" | "validate"))
-                && value["status"] == "issues_found"
-            {
-                ExitCode::FAILURE
-            } else {
-                ExitCode::SUCCESS
+            let flag = |name: &str| {
+                raw.iter()
+                    .take_while(|s| *s != "--")
+                    .any(|s| s == name || s.strip_prefix(name).is_some_and(|p| p.starts_with('=')))
+            };
+            match value["command"].as_str() {
+                Some("doctor" | "validate") if value["status"] == "issues_found" => {
+                    ExitCode::FAILURE
+                }
+                Some("conflicts") if flag("--check") && value["total"] != 0 => ExitCode::from(2),
+                Some("update")
+                    if flag("--check") && value["status"] == "updates_available"
+                        || flag("--candidate") && value["reason"] == "no_components" =>
+                {
+                    ExitCode::FAILURE
+                }
+                _ => ExitCode::SUCCESS,
             }
         }
         Err(error) => {
