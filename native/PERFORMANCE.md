@@ -40,6 +40,12 @@ compiler and arbitrary plugin or package commands have separate costs.
   polling and response bytes. The plan still retains the content it needs.
   Installation cancels the window on a failed read. Validation visits every
   result in input order.
+- **Originals.** Auditing a portable or private original streams B bytes in
+  O(B) time and O(1) auxiliary space. A 32 KiB buffer keeps at most three
+  bytes between reads to validate a split UTF-8 character. Private originals
+  also need a checksum over the cache name and payload. The audit memoizes
+  a result per distinct storage kind and digest. A merge still needs the
+  original text for alignment.
 - **Git history.** One pass over H bytes of tree entries indexes regular
   files by relative path in expected O(H) time and O(H) space. A single
   batch process streams B requested blob bytes in O(B) time, plus per-path
@@ -106,6 +112,7 @@ node scripts/benchmark-registry.mjs --native target/release/regpick \
   --latency 20 --size 80 --runs 3 --json
 node native/benchmark-merge.mjs
 node native/benchmark-backups.mjs
+node native/benchmark-bases.mjs
 python3 -B native/tests/benchmark_choices.py target/release/regpick --sizes 1000 2000 4000 8000
 ```
 
@@ -143,6 +150,25 @@ not representative of all registries.
 |      1,000 |                 18.75 |               349.87 |    12.05 |   81.55 |
 |      5,000 |                 77.00 |             2,985.16 |    22.77 |  153.75 |
 |     10,000 |                123.01 |            10,964.82 |    37.13 |  286.77 |
+
+### Checking originals
+
+`benchmark-bases.mjs` measures `doctor --bases --json` on a modified
+file with one stored original. The fixture puts a four-byte character
+across a buffer boundary. The harness compares each result to the complete
+npm report, outside the measured process. The baseline uses the 0.99.1
+binary from `ae2c274`. Both versions accept an optional path to the
+executable as the first argument to the script.
+
+| Storage  | File MiB | Before ms | Streaming ms | Before MiB | Streaming MiB |
+| -------- | -------: | --------: | -----------: | ---------: | ------------: |
+| Portable |        1 |     11.03 |        11.82 |      10.36 |          9.04 |
+| Private  |        1 |     13.80 |        16.73 |      11.16 |          8.85 |
+| Portable |       64 |    103.69 |        71.13 |      73.42 |          8.85 |
+| Private  |       64 |    320.06 |       117.13 |     137.28 |          8.98 |
+
+The 1 MiB cases were slightly slower on this run. The peak memory for
+both storage kinds now stays close to the process startup footprint.
 
 ### File backups
 

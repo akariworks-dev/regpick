@@ -2,7 +2,7 @@
 //! requirements and the dependency graph against that mixed state.
 use super::request::{Kind, Mode, Request};
 use super::session::Session;
-use crate::bases;
+use crate::bases::{self, Storage};
 use crate::documents::{Documents, Review, Scope};
 use crate::error::{Error, Result};
 use crate::graph::Installed;
@@ -32,7 +32,7 @@ impl Originals {
         let mut originals = Self::default();
         let mut retained = vec![];
         for change in &session.changes {
-            let shared = change.record.portable_bases == Some(true);
+            let shared = Storage::from(&change.record) == Storage::Portable;
             let store = if shared {
                 &mut originals.portable
             } else {
@@ -72,7 +72,7 @@ impl Originals {
             if originals.portable.contains_key(key) || !seen.insert(key) {
                 continue;
             }
-            if bases::read(root, key, true)?.is_none() {
+            if !Storage::Portable.available(root, key)? {
                 return Err(missing());
             }
             let path = root.join(BASES).join(key);
@@ -83,7 +83,7 @@ impl Originals {
 
     pub fn save(&self, root: &Path, private: bool) -> Result<()> {
         for (key, content) in &self.portable {
-            bases::save(root, key, content, true)?;
+            Storage::Portable.save(root, key, content)?;
         }
         if private {
             self.save_private(root)?;
@@ -97,7 +97,7 @@ impl Originals {
 
     pub fn save_private(&self, root: &Path) -> Result<usize> {
         for (key, content) in &self.private {
-            bases::save(root, key, content, false)?;
+            Storage::Private.save(root, key, content)?;
         }
         Ok(self.private.len())
     }
@@ -366,11 +366,10 @@ impl Prepared {
             }
             for file in &change.files {
                 if file.writes() && saved.insert(file.incoming) {
-                    bases::save(
+                    Storage::Private.save(
                         &lock.root,
                         &hex::encode(file.incoming),
                         &file.content,
-                        false,
                     )?;
                 }
             }

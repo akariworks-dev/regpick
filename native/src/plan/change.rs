@@ -1,7 +1,7 @@
 //! Compare a registry component against its prior claim and the working
 //! tree. Keep incoming bytes separate from customized bytes to be written.
 use super::request::{Kind, Request};
-use crate::bases;
+use crate::bases::{self, Storage};
 use crate::error::{Error, Result};
 use crate::hash::{digest, hash};
 use crate::merge::{self, Issue};
@@ -84,14 +84,14 @@ impl File {
             .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
     }
 
-    fn merge(&mut self, request: &Request<'_>, portable: bool) -> Result<()> {
+    fn merge(&mut self, request: &Request<'_>, storage: Storage) -> Result<()> {
         let root = &request.args.root;
         self.issue = match (self.base, self.before) {
             (Base::Untracked, _) => Some(Issue::Untracked),
             (_, None) => Some(Issue::Deleted),
             (Base::Tracked(None), _) => Some(Issue::MissingBase),
             (Base::Tracked(Some(original)), _) => {
-                if let Some(base) = bases::read(root, &hex::encode(original), portable)? {
+                if let Some(base) = storage.read(root, &hex::encode(original))? {
                     let local = self.read(root)?;
                     let (result, locations) =
                         merge::analyze(&base, &local, &self.content, request.report_positions());
@@ -266,7 +266,8 @@ impl Materialized {
             .flat_map(|r| &r.files)
             .map(|f| (f.path.as_str(), f))
             .collect();
-        let portable = stored.is_some_and(|r| r.portable_bases == Some(true));
+        let storage = stored.map(Storage::from).unwrap_or_default();
+        let portable = storage == Storage::Portable;
         let mut tracked = Vec::with_capacity(self.files.len() + self.skipped.len());
         let mut original_missing = false;
         for file in &mut self.files {
@@ -295,7 +296,7 @@ impl Materialized {
             file.base = base;
             file.action = classify(base, file.before, file.incoming, add, overwrite);
             if !add && request.merge() && file.conflict() {
-                file.merge(request, portable)?;
+                file.merge(request, storage)?;
             }
             let key = hex::encode(file.incoming);
             if (request.kind != Kind::Track || stored.is_none())
@@ -307,7 +308,7 @@ impl Materialized {
                         file.path
                     )));
                 }
-                original_missing |= bases::read(root, &key, true)?.is_none();
+                original_missing |= !Storage::Portable.available(root, &key)?;
             }
             tracked.push(TrackedFile {
                 path: file.path.clone(),

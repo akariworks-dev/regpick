@@ -149,3 +149,32 @@ test("terminal verdicts explain completed checks and keep JSON free of guidance"
   assert.match(list.stdout, /Registry loaded \(1 item\)\n- button \[registry:file\]/);
   compare("list", "lib.json");
 });
+test("doctor checks split UTF-8 characters and invalid or damaged originals", (t) => {
+  const { write, cwd, run, compare } = project(t);
+  const prefix = "A".repeat(32 * 1024 - 1);
+  mkdirSync(join(cwd, ".regpick", "bases"), { recursive: true });
+  const files = [];
+  for (const [label, original] of [
+    ["valid", prefix + "🍂"],
+    ["truncated", Buffer.concat([Buffer.from(prefix), Buffer.from([0xf0, 0x9f])])],
+    ["invalid", Buffer.concat([Buffer.from(prefix), Buffer.from([0xc3, 0x20])])],
+    ["edited", prefix + "ok"],
+  ]) {
+    const path = label + ".txt";
+    write(path, "local");
+    write(".regpick/bases/" + hash(original), label === "edited" ? prefix + "no" : original);
+    files.push({ path, hash: hash(original) });
+  }
+  write("regpick.lock.json", {
+    lockfileVersion: 5,
+    components: {
+      a: { name: "a", source: "lib.json", installedAt: "today", files, portableBases: true },
+    },
+  });
+  compare("doctor", "--bases");
+  const report = JSON.parse(run(native, "doctor", "--bases", "--json").stdout);
+  assert.deepEqual(
+    report.components[0].mergeBases.files.map((file) => file.status),
+    ["verified", "unreadable", "unreadable", "unreadable"],
+  );
+});

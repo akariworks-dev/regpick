@@ -1,9 +1,9 @@
 //! Project-scoped cache shared with the npm CLI. Names never contain URLs,
 //! credentials or source paths. An HTTP cache entry cannot act as a base.
-use crate::atomic;
+mod payload;
 use crate::error::{Error, Result};
 use crate::hash::{self, hash};
-use crate::paths::{metadata, read_regular};
+use crate::paths::metadata;
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Serialize;
 use std::env;
@@ -140,51 +140,6 @@ impl Cache {
             return Ok(None);
         }
         Ok(Some(crate::paths::canonical(&dir)?))
-    }
-
-    pub fn read(&self, kind: Kind, key: &str) -> Result<Option<String>> {
-        let Some(dir) = self.directory(false)? else {
-            return Ok(None);
-        };
-        let name = kind.name(key);
-        let path = dir.join(&name);
-        if !metadata(&path)?.is_some_and(|m| m.is_file()) {
-            return Ok(None);
-        }
-        let Some(mut data) = read_regular(&path)? else {
-            return Ok(None);
-        };
-        if data.get(64) != Some(&b'\n') {
-            return Ok(None);
-        }
-        let mut signed = Vec::with_capacity(name.len() + data.len() - 64);
-        signed.extend_from_slice(name.as_bytes());
-        signed.extend_from_slice(&data[64..]);
-        if hash(signed).as_bytes() != &data[..64] {
-            return Ok(None);
-        }
-        data.drain(..65);
-        Ok(String::from_utf8(data).ok())
-    }
-
-    pub fn write(&self, kind: Kind, key: &str, payload: &str) -> Result<()> {
-        let dir = self.directory(true)?.ok_or_else(invalid)?;
-        let name = kind.name(key);
-        let file = dir.join(&name);
-        let checksum = hash(format!("{name}\n{payload}"));
-        let bytes = format!("{checksum}\n{payload}");
-        atomic::publish(
-            &file,
-            bytes.as_bytes(),
-            crate::paths::file_hash(&file)?,
-            Some(0o600),
-            || {
-                if self.directory(false)?.as_ref() != Some(&dir) {
-                    return Err(invalid());
-                }
-                Ok(())
-            },
-        )
     }
 
     pub fn list(&self) -> Result<Vec<Entry>> {

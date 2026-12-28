@@ -1,3 +1,4 @@
+pub mod text;
 use regpick_policy::Digest;
 use sha2::{Digest as _, Sha256};
 

@@ -1,19 +1,20 @@
 //! Verified originals are always selected by the owner and digest. Portable
 //! records never use the private cache or the current working tree as a base.
-use crate::atomic;
-use crate::cache::{Cache, Kind};
+mod storage;
 use crate::error::{Error, Result};
-use crate::hash::{hash, parse};
+use crate::hash::parse;
 use crate::history::Tree;
-use crate::paths::{BASES, LOCKFILE, metadata, read_regular};
+use crate::paths::{BASES, LOCKFILE};
 use crate::state::{Record, Snapshot};
 use regex::Regex;
 use regpick_policy::Digest;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::LazyLock;
+pub use storage::Storage;
+use storage::{directory, invalid};
 
 pub fn sensitive(path: &str, content: &str) -> bool {
     static FILE: LazyLock<Regex> = LazyLock::new(|| {
@@ -23,68 +24,6 @@ pub fn sensitive(path: &str, content: &str) -> bool {
     static KEY: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"-----BEGIN (?:[A-Za-z0-9_]+ )?PRIVATE KEY-----").unwrap());
     FILE.is_match(path) || KEY.is_match(content)
-}
-
-fn directory(root: &Path) -> Result<Option<PathBuf>> {
-    let mut folder = root.to_path_buf();
-    for part in BASES.split('/') {
-        folder.push(part);
-        let Some(info) = metadata(&folder)? else {
-            return Ok(None);
-        };
-        if !info.is_dir() || crate::paths::canonical(&folder)? != folder {
-            return Err(Error::file(format!(
-                "Expected an unlinked directory at {}.",
-                folder.display()
-            )));
-        }
-    }
-    Ok(Some(folder))
-}
-
-fn portable(root: &Path, key: &str) -> Result<Option<String>> {
-    if parse(key).is_none() {
-        return Err(Error::file("Invalid base hash."));
-    }
-    let Some(folder) = directory(root)? else {
-        return Ok(None);
-    };
-    let path = folder.join(key);
-    let Some(info) = metadata(&path)? else {
-        return Ok(None);
-    };
-    if !info.is_file() || crate::paths::canonical(&path)? != path {
-        return Err(Error::file("Expected a regular base file."));
-    }
-    let Some(data) = read_regular(&path)? else {
-        return Ok(None);
-    };
-    if hash(&data) != key {
-        return Err(Error::file(
-            "Checksum mismatch. Restore the original base from source control.",
-        ));
-    }
-    Ok(Some(
-        String::from_utf8(data).map_err(|_| Error::file("Expected valid UTF-8 text."))?,
-    ))
-}
-
-fn invalid(key: &str, error: Error) -> Error {
-    let label = if parse(key).is_some() { key } else { "hash" };
-    Error::file(format!(
-        "Cannot verify portable base {label}. {}",
-        error.message
-    ))
-}
-
-pub fn read(root: &Path, key: &str, shared: bool) -> Result<Option<String>> {
-    if shared {
-        portable(root, key).map_err(|e| invalid(key, e))
-    } else {
-        Ok(Cache::new(root)?
-            .read(Kind::Base, key)?
-            .filter(|s| hash(s) == key))
-    }
 }
 
 /// Commit-time obligations for portable records. Keep one path per
@@ -122,46 +61,10 @@ impl<'a> Required<'a> {
             let actual = crate::paths::file_hash(&dir.join(key))
                 .map_err(|e| invalid(key, e))?
                 .ok_or_else(|| missing(logical))?;
-            if !regpick_policy::same(&digest, &actual) {
-                return Err(invalid(
-                    key,
-                    Error::file(
-                        "Checksum mismatch. Restore the original base from source control.",
-                    ),
-                ));
-            }
+            storage::check(&digest, &actual).map_err(|e| invalid(key, e))?;
         }
         Ok(())
     }
-}
-
-pub fn save(root: &Path, key: &str, content: &str, shared: bool) -> Result<()> {
-    if hash(content) != key {
-        return Err(Error::file(
-            "Incoming registry content does not match the recorded hash.",
-        ));
-    }
-    if !shared {
-        return Cache::new(root)?.write(Kind::Base, key, content);
-    }
-    let folder = root.join(BASES);
-    atomic::ensure_dirs(root, &folder, true).map_err(|e| invalid(key, e))?;
-    if read(root, key, true)?.is_some() {
-        return Ok(());
-    }
-    atomic::publish(
-        &folder.join(key),
-        content.as_bytes(),
-        None,
-        Some(0o600),
-        || {
-            if directory(root)?.as_ref() != Some(&folder) {
-                return Err(Error::file("Cannot create the portable base directory."));
-            }
-            Ok(())
-        },
-    )
-    .map_err(|e| invalid(key, e))
 }
 
 pub fn inventory(
@@ -210,7 +113,7 @@ fn compare(tree: Option<&Tree>, path: &Path, expected: Option<Digest>) -> &'stat
 
 #[derive(Default, Serialize)]
 pub struct Report {
-    storage: &'static str,
+    storage: Storage,
     total: usize,
     verified: usize,
     unreadable: usize,
@@ -234,7 +137,7 @@ pub struct Audit {
     total: usize,
     skipped: usize,
     portable: usize,
-    checked: HashMap<(bool, String), (&'static str, Option<&'static str>)>,
+    checked: HashMap<(Storage, String), (&'static str, Option<&'static str>)>,
 }
 
 impl Audit {
@@ -247,9 +150,9 @@ impl Audit {
     }
 
     pub fn inspect(&mut self, root: &Path, record: &Record) -> Report {
-        let shared = record.portable_bases == Some(true);
+        let storage = Storage::from(record);
         let mut report = Report {
-            storage: if shared { "portable" } else { "private" },
+            storage,
             total: record.files.len(),
             ..Report::default()
         };
@@ -259,14 +162,14 @@ impl Audit {
             {
                 *self
                     .checked
-                    .entry((shared, key.clone()))
+                    .entry((storage, key.clone()))
                     .or_insert_with(|| {
-                        let status = match read(root, key, shared) {
-                            Ok(Some(_)) => "verified",
-                            Ok(None) => "missing",
+                        let status = match storage.available(root, key) {
+                            Ok(true) => "verified",
+                            Ok(false) => "missing",
                             Err(_) => "unreadable",
                         };
-                        let head = (shared && self.details).then(|| {
+                        let head = (storage == Storage::Portable && self.details).then(|| {
                             compare(
                                 self.tree.as_ref(),
                                 &Path::new(BASES).join(key),
@@ -289,7 +192,7 @@ impl Audit {
         }
         self.total += report.total;
         self.verified += report.verified;
-        if shared {
+        if storage == Storage::Portable {
             self.portable += report.verified;
         }
         self.skipped += record.skipped().len();
@@ -315,12 +218,12 @@ mod tests {
     fn portable_storage_never_replaces_corrupt_entries() {
         let project = tempfile::tempdir().unwrap();
         let root = &crate::paths::canonical(project.path()).unwrap();
-        let key = hash("original");
-        save(root, &key, "original", true).unwrap();
-        save(root, &key, "original", true).unwrap();
+        let key = crate::hash::hash("original");
+        Storage::Portable.save(root, &key, "original").unwrap();
+        Storage::Portable.save(root, &key, "original").unwrap();
         let path = root.join(BASES).join(&key);
         std::fs::write(&path, "corrupt").unwrap();
-        assert!(save(root, &key, "original", true).is_err());
+        assert!(Storage::Portable.save(root, &key, "original").is_err());
         assert_eq!(std::fs::read_to_string(path).unwrap(), "corrupt");
         assert!(sensitive("src/.env.local", "data"));
         assert!(sensitive("src/lib.ts", "-----BEGIN RSA PRIVATE KEY-----"));
