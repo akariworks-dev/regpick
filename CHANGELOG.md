@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.99.1](https://github.com/akariworks-dev/regpick/compare/v0.99.0...v0.99.1) (2026-12-28)
+
+### Bug Fixes
+
+* explain recovery after a package manager fails ([e9a99a2](https://github.com/akariworks-dev/regpick/commit/e9a99a20fa6444531869f1e9484d888a6d08672f))
+
+### Documentation
+
+* pin Regpick 0.99.0 and show how to keep both button changes ([7f3e784](https://github.com/akariworks-dev/regpick/commit/7f3e784d4b555b09da909cc9507e6c058e5c0ddf))
+
+### Tests
+
+* recover interrupted first installs and partial dependency installs ([0ce2f05](https://github.com/akariworks-dev/regpick/commit/0ce2f05ab984a158191ddfaacb57b0b7c36437f7))
+
 ## [0.99.0](https://github.com/akariworks-dev/regpick/compare/v0.98.0...v0.99.0) (2026-12-28)
 
 ### Features
