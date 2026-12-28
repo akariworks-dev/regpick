@@ -1,5 +1,6 @@
 use crate::atomic;
 use crate::config::Config;
+use crate::documents::{Documents, Scope};
 use crate::error::{Error, Result};
 use crate::inputs::Inputs;
 use crate::layout::{Access, Layout};
@@ -35,6 +36,7 @@ pub struct RemovalPlan {
     selected: IndexSet<String>,
     layout: Layout,
     targets: Vec<Target>,
+    documents: Documents,
     inputs: Inputs,
 }
 
@@ -184,11 +186,14 @@ impl RemovalPlan {
         let layout = Layout::read(root, state, Access::Remove)?;
         let mut targets = vec![];
         let mut components = vec![];
-        if state.components.values().any(|r| r.has_members()) {
-            return Err(Error::validation(
-                "This project requires document member inspection.",
-            ));
-        }
+        let documents = Documents::plan(
+            root,
+            state,
+            state,
+            Scope::Remove(&selected),
+            &layout,
+            &mut targets,
+        )?;
         for key in &selected {
             let record = &state.components[key];
             let skipped = record
@@ -220,8 +225,14 @@ impl RemovalPlan {
                 .components
                 .iter()
                 .filter(|(k, _)| !selected.contains(*k))
-                .flat_map(|(_, r)| &r.files)
-                .map(|file| layout.locations[&file.path].resolved.as_path()),
+                .flat_map(|(_, r)| {
+                    r.files
+                        .iter()
+                        .map(|f| &f.path)
+                        .chain(r.properties().iter().map(|v| &v.claim.path))
+                        .chain(r.variables().iter().map(|v| &v.claim.path))
+                })
+                .map(|name| layout.locations[name].resolved.as_path()),
         )?;
         let retained = state
             .components
@@ -257,20 +268,24 @@ impl RemovalPlan {
             selected,
             layout,
             targets,
+            documents,
             inputs,
         })
     }
 
     pub fn report(&self) -> Value {
-        json!({"schemaVersion":1,"command":"remove","status":"preview","components":self.components})
+        let mut report = json!({"schemaVersion":1,"command":"remove","status":"preview","components":self.components});
+        self.documents.attach(&mut report, false);
+        report
     }
 
-    pub fn commit(self, lock: &crate::lock::ProjectLock) -> Result<()> {
+    pub fn commit(mut self, lock: &crate::lock::ProjectLock) -> Result<()> {
         self.inputs.verify(&lock.root)?;
         let mut next = self.previous.state;
         if Layout::read(&lock.root, &next, Access::Remove)? != self.layout {
             return Err(stale());
         }
+        self.documents.reconcile(&mut next);
         next.components
             .retain(|key, _| !self.selected.contains(key));
         Transition {

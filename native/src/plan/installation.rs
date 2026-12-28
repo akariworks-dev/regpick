@@ -3,6 +3,7 @@
 use super::request::{Kind, Mode, Request};
 use super::session::Session;
 use crate::bases;
+use crate::documents::{Documents, Review, Scope};
 use crate::error::{Error, Result};
 use crate::graph::Installed;
 use crate::imports;
@@ -101,6 +102,7 @@ pub struct Prepared {
     pub session: Session,
     pub next: State,
     pub targets: Vec<Target>,
+    pub documents: Documents,
     pub resolution: Resolution,
     pub execution: Execution,
     pub originals: Originals,
@@ -108,7 +110,24 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    pub fn build(session: Session, request: &Request<'_>) -> Result<Self> {
+    pub fn build(mut session: Session, request: &Request<'_>) -> Result<Self> {
+        loop {
+            let plan = Self::propose(session, request)?;
+            let Some(owner) = plan.documents.skip else {
+                return Ok(plan);
+            };
+            // A skipped owner invalidates the entire previous set of
+            // document choices, including dependent and orphan claims.
+            session = plan.session;
+            let count = session.changes.len();
+            session.prune(&HashSet::from([owner]));
+            if session.changes.len() >= count {
+                return Err(Error::validation("Unavailable document conflict answer."));
+            }
+        }
+    }
+
+    fn propose(session: Session, request: &Request<'_>) -> Result<Self> {
         let args = request.args;
         let root = &args.root;
         let mut next = session.previous.state.clone();
@@ -128,6 +147,7 @@ impl Prepared {
             session,
             next,
             targets,
+            documents: Documents::default(),
             resolution: Resolution::default(),
             originals: Originals::default(),
             id: None,
@@ -149,6 +169,34 @@ impl Prepared {
         let layout = Layout::read(root, &prepared.next, Access::Install)?;
         layout.check_transfer(&previous)?;
         layout.check_next(&prepared.next)?;
+        let review = match request.mode {
+            Mode::Conflicts => Review::Conflicts,
+            Mode::Apply
+                if request.interactive
+                    && !args.has("yes")
+                    && (request.kind == Kind::Add || request.guided_update()) =>
+            {
+                Review::Interactive
+            }
+            _ => Review::Strict,
+        };
+        let scope = Scope::Install {
+            changed: &changed,
+            access: &session.config.install,
+            review,
+        };
+        prepared.documents = Documents::plan(
+            root,
+            &session.previous.state,
+            &prepared.next,
+            scope,
+            &layout,
+            &mut prepared.targets,
+        )?;
+        if prepared.documents.skip.is_some() {
+            return Ok(prepared);
+        }
+        prepared.documents.reconcile(&mut prepared.next);
         let mut known = HashSet::new();
         for change in &session.changes {
             for file in &change.files {

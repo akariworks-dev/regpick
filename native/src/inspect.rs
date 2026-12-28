@@ -1,5 +1,6 @@
 use crate::cli::{Args, field};
-use crate::error::{Error, Result};
+use crate::documents::{Documents, Scope};
+use crate::error::Result;
 use crate::layout::{Access, Layout};
 use crate::paths::{JOURNAL, WRITER, metadata};
 use crate::state::State;
@@ -23,13 +24,15 @@ pub fn inspect(args: &Args) -> Result<Value> {
     let mut audit = crate::bases::Audit::new(root, bases);
     let layout = Layout::read(root, &snapshot.state, Access::Inspect)?;
     let locations = &layout.locations;
-    for record in records.values() {
-        if record.has_members() {
-            return Err(Error::validation(
-                "This project requires document member inspection.",
-            ));
-        }
-    }
+    let documents = Documents::plan(
+        root,
+        &snapshot.state,
+        &snapshot.state,
+        Scope::Inspect,
+        &layout,
+        &mut vec![],
+    )?;
+    issues.extend(documents.drift());
     for record in records.values() {
         let identity = json!({"name":record.name, "source":record.source});
         if record.source.is_none() {

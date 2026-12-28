@@ -18,6 +18,7 @@ pub enum Access {
 pub struct Layout {
     pub locations: IndexMap<String, Location>,
     owners: HashMap<PathBuf, (String, String)>,
+    documents: HashMap<PathBuf, (String, &'static str)>,
 }
 
 impl Layout {
@@ -25,6 +26,7 @@ impl Layout {
         let mut layout = Self {
             locations: IndexMap::new(),
             owners: HashMap::new(),
+            documents: HashMap::new(),
         };
         for (owner, record) in &state.components {
             for file in &record.files {
@@ -54,7 +56,48 @@ impl Layout {
                 layout.locations.insert(name.clone(), location);
             }
         }
+        for record in state.components.values() {
+            let paths = record
+                .variables()
+                .iter()
+                .map(|v| (&v.claim.path, "cssVars"))
+                .chain(
+                    record
+                        .properties()
+                        .iter()
+                        .map(|p| (&p.claim.path, "jsonProperties")),
+                );
+            for (name, label) in paths {
+                if layout.locations.contains_key(name)
+                    && !layout.owners.contains_key(&layout.locations[name].resolved)
+                {
+                    continue;
+                }
+                let loc = locate(root, name)?;
+                layout.check_document(&loc.resolved, name, label)?;
+                layout
+                    .documents
+                    .insert(loc.resolved.clone(), (name.clone(), label));
+                layout.locations.insert(name.clone(), loc);
+            }
+        }
         Ok(layout)
+    }
+
+    fn check_document(&self, path: &Path, name: &str, label: &str) -> Result<()> {
+        if let Some(owner) = self.owner(path) {
+            return Err(Error::validation(format!(
+                "Cannot manage {label} in {name}. The entire file is owned by {owner}."
+            )));
+        }
+        if let Some((other, _)) = self.documents.get(path)
+            && other != name
+        {
+            return Err(Error::validation(format!(
+                "Multiple resource paths target the same file: {other} and {name}."
+            )));
+        }
+        Ok(())
     }
 
     pub fn owner(&self, path: &Path) -> Option<&str> {
@@ -62,9 +105,12 @@ impl Layout {
     }
 
     pub fn parent(&self, path: &Path) -> Option<&str> {
-        path.ancestors()
-            .skip(1)
-            .find_map(|dir| self.owners.get(dir).map(|p| p.1.as_str()))
+        path.ancestors().skip(1).find_map(|dir| {
+            self.owners
+                .get(dir)
+                .map(|p| p.1.as_str())
+                .or_else(|| self.documents.get(dir).map(|d| d.0.as_str()))
+        })
     }
 
     // Only the resulting layout has to be free of file/directory collisions.
@@ -75,10 +121,16 @@ impl Layout {
             .values()
             .flat_map(|r| &r.files)
             .map(|file| self.locations[&file.path].resolved.as_path());
-        check_directories(files)
+        check_directories(files.chain(self.documents.keys().map(PathBuf::as_path)))
     }
 
     pub fn check_transfer(&self, previous: &Self) -> Result<()> {
+        for (path, (name, label)) in &self.documents {
+            previous.check_document(path, name, label)?;
+        }
+        for (path, (name, label)) in &previous.documents {
+            self.check_document(path, name, label)?;
+        }
         for (path, (owner, name)) in &self.owners {
             if let Some((prior, old)) = previous.owners.get(path) {
                 if prior != owner {

@@ -299,9 +299,19 @@ impl Materialized {
             .or_else(|| stored.and_then(|r| r.version.clone()))
             .unwrap_or_else(|| "0.0.0".into());
         let skipped_paths: Vec<_> = skipped.into_iter().collect();
-        let mut changed = stored.is_none()
+        let (properties_changed, json_properties) = crate::documents::model::propose(
+            stored.map(Record::properties).unwrap_or_default(),
+            &item.json_properties,
+        );
+        let (variables_changed, css_variables) = crate::documents::model::propose(
+            stored.map(Record::variables).unwrap_or_default(),
+            &item.css_variables,
+        );
+        let mut changed = properties_changed
+            || variables_changed
+            || stored.is_none()
             || (add
-                && (item.json_properties.is_empty()
+                && ((item.json_properties.is_empty() && item.css_variables.is_empty())
                     || self.files.iter().any(|f| f.action != Action::Preserve)
                     || !item.dependencies.is_empty()
                     || !item.dev_dependencies.is_empty()))
@@ -326,6 +336,8 @@ impl Materialized {
             source: Some(source.to_owned()),
             installed_at: stored.map(|r| r.installed_at.clone()).unwrap_or_default(),
             files: tracked,
+            json_properties,
+            css_variables,
             skipped_paths: Some(skipped_paths),
             dependencies: Some(item.dependencies.clone()),
             dev_dependencies: Some(item.dev_dependencies.clone()),
@@ -333,11 +345,6 @@ impl Materialized {
             portable_bases: stored.and_then(|r| r.portable_bases),
             extra: stored.map(|r| r.extra.clone()).unwrap_or_default(),
         };
-        if !item.json_properties.is_empty() || record.has_members() {
-            return Err(Error::validation(
-                "This project requires document member inspection.",
-            ));
-        }
         if request.args.has("portable") && (request.kind != Kind::Track || stored.is_none()) {
             changed |= !portable || original_missing;
             record.portable_bases = Some(true);

@@ -307,6 +307,7 @@ pub fn render_remove(report: &serde_json::Value) {
             );
         }
     }
+    crate::documents::render_report(report);
     println!("Packages and unselected components will stay installed.");
 }
 

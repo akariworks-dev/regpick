@@ -43,6 +43,7 @@ pub fn run(args: &Args) -> Result<Value> {
         Mode::Conflicts => Ok(preview::conflicts(&request, &plan)),
         Mode::Apply => {
             plan.check(&request)?;
+            approve_documents(&request, &plan)?;
             let auto_base = if request.guided_update() && plan.session.reason(&request).is_none() {
                 review(&request, &plan)?
             } else {
@@ -277,6 +278,29 @@ fn show_diff(request: &Request<'_>, file: &super::change::File) -> Result<()> {
     Ok(())
 }
 
+fn approve_documents(request: &Request<'_>, plan: &Prepared) -> Result<()> {
+    let confirmed = request.args.has("yes") || request.expected.is_some();
+    plan.documents.show(request.interactive && !confirmed);
+    if !confirmed
+        && plan
+            .targets
+            .iter()
+            .any(|t| t.resource != "file" && matches!(t.mutation, Mutation::Write(_)))
+    {
+        if !request.interactive {
+            return Err(Error::validation(
+                "Review changes to shared CSS or JSON with --diff and use --yes to approve them.",
+            ));
+        }
+        prompt::approve(
+            "Apply these changes to shared CSS or JSON?",
+            false,
+            "Shared document changes cancelled.",
+        )?;
+    }
+    Ok(())
+}
+
 fn review(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
     let mut changes = 0;
     let mut private = false;
@@ -352,7 +376,7 @@ fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
     if request.interactive && !yes && request.expected.is_none() && !request.guided_update() {
         let mut count = 0;
         for t in &plan.targets {
-            if matches!(t.mutation, Mutation::Write(_)) {
+            if t.resource == "file" && matches!(t.mutation, Mutation::Write(_)) {
                 println!("{}", field(&t.path));
                 count += 1;
             }

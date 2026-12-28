@@ -1,6 +1,7 @@
 //! Only the reader assigns the origin. A remote document cannot opt into
 //! local file reads by supplying its own metadata.
 use super::error;
+use crate::documents::model::{Property, Variable};
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -42,54 +43,6 @@ impl File {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Property {
-    pub path: String,
-    pub pointer: String,
-    pub value: Value,
-}
-
-pub fn document_path(path: &str, extension: &str) -> bool {
-    let Some(stem) = path.strip_suffix(extension) else {
-        return false;
-    };
-    let mut parts = stem.rsplit('/');
-    let file = parts.next().unwrap_or_default();
-    if extension == ".json"
-        && (matches!(
-            file,
-            "package" | "package-lock" | "npm-shrinkwrap" | "components"
-        ) || ["regpick", "tsconfig", "jsconfig"]
-            .iter()
-            .any(|prefix| file.starts_with(prefix)))
-    {
-        return false;
-    }
-    let valid = |s: &str| {
-        s.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
-            && s.bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"_-".contains(&c))
-    };
-    valid(file) && parts.all(|part| part != "node_modules" && valid(part))
-}
-
-impl Property {
-    pub fn valid(&self) -> bool {
-        document_path(&self.path, ".json")
-            && !self.value.is_object()
-            && !self.value.is_array()
-            && self.pointer.strip_prefix('/').is_some_and(|path| {
-                path.split('/').all(|segment| {
-                    !matches!(segment, "__proto__" | "constructor" | "prototype")
-                        && segment.starts_with(|c: char| c == '_' || c.is_ascii_alphabetic())
-                        && segment
-                            .bytes()
-                            .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
-                })
-            })
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     pub name: String,
@@ -110,6 +63,10 @@ pub struct Item {
     pub files: Vec<File>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub json_properties: Vec<Property>,
+    // Only the shadcn adapter and a registered resource definition can
+    // bind a project stylesheet. Never deserialize this field from a manifest.
+    #[serde(skip)]
+    pub css_variables: Vec<Variable>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<Resource>,
     #[serde(skip)]
@@ -234,6 +191,7 @@ impl Item {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::documents::model::document_path;
     use serde_json::json;
     #[test]
     fn restrict_document_paths_and_properties() {

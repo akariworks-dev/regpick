@@ -136,7 +136,7 @@ pub fn run(args: &Args) -> Result<Value> {
     } else {
         "ready"
     };
-    let report = json!({"schemaVersion":1,"command":"track","commit":history.as_ref().map(|t|&t.commit),
+    let mut report = json!({"schemaVersion":1,"command":"track","commit":history.as_ref().map(|t|&t.commit),
         "status":status,"components":components,"bases":if args.has("portable"){"portable"}else{"private"}});
     if blocked || count == 0 {
         if lock.is_none() {
@@ -150,6 +150,7 @@ pub fn run(args: &Args) -> Result<Value> {
         return Ok(json!({"message":"The selected files are already tracked."}));
     }
     let plan = Prepared::build(session, &request)?;
+    plan.documents.attach(&mut report, false);
     for target in &plan.targets {
         if !matches!(target.mutation, Mutation::Check) {
             let label = if target.resource == "json" {

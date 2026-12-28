@@ -1,3 +1,4 @@
+use crate::documents::model::{Owned, Property, Variable};
 use crate::error::{Error, Result};
 use crate::hash::{self, digest};
 use crate::json::unique;
@@ -87,18 +88,33 @@ pub struct Record {
         skip_serializing_if = "Option::is_none"
     )]
     pub portable_bases: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub json_properties: Option<Vec<Owned<Property>>>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub css_variables: Option<Vec<Owned<Variable>>>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
 
 impl Record {
     pub fn has_members(&self) -> bool {
-        ["cssVariables", "jsonProperties"].iter().any(|key| {
-            self.extra
-                .get(*key)
-                .and_then(Value::as_array)
-                .is_some_and(|v| !v.is_empty())
-        })
+        !self.properties().is_empty() || !self.variables().is_empty()
+    }
+
+    pub fn properties(&self) -> &[Owned<Property>] {
+        self.json_properties.as_deref().unwrap_or_default()
+    }
+
+    pub fn variables(&self) -> &[Owned<Variable>] {
+        self.css_variables.as_deref().unwrap_or_default()
     }
 
     pub fn skipped(&self) -> &[String] {
@@ -127,9 +143,8 @@ impl Record {
                         .all(|alias| alias == "components" || alias == "ui")
                 })
             })
-            && ["cssVariables", "jsonProperties"]
-                .iter()
-                .all(|&key| self.extra.get(key).is_none_or(Value::is_array))
+            && self.properties().iter().all(|p| p.claim.valid())
+            && self.variables().iter().all(|v| v.claim.valid())
     }
 }
 

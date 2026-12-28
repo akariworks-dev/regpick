@@ -129,6 +129,7 @@ pub fn preview(request: &Request<'_>, plan: &Prepared) -> Result<Value> {
     };
     let mut result = json!({"schemaVersion":1,"command":request.kind.name(),"status":status,"components":components,
         "skipped":session.skipped,"packages":plan.resolution.packages,"warnings":plan.resolution.warnings});
+    plan.documents.attach(&mut result, request.args.has("diff"));
     if let Some(reason) = session.reason(request) {
         result["reason"] = reason.into();
     }
@@ -173,6 +174,14 @@ pub fn conflicts(request: &Request<'_>, plan: &Prepared) -> Value {
         }
     }
     let file_count = conflicts.len();
+    let css = plan
+        .documents
+        .conflicts
+        .iter()
+        .filter(|row| row["kind"] == "css-variable")
+        .count();
+    let json_count = plan.documents.conflicts.len() - css;
+    conflicts.extend(plan.documents.conflicts.iter().cloned());
     let mut owners: HashMap<&str, HashSet<&str>> = HashMap::new();
     if !plan.resolution.conflicts.is_empty() {
         for (key, record) in &plan.next.components {
@@ -203,7 +212,7 @@ pub fn conflicts(request: &Request<'_>, plan: &Prepared) -> Value {
         .map(|w| &w.package)
         .collect();
     json!({"schemaVersion":1,"command":"conflicts","operation":request.kind.name(),"status":"reviewed","total":conflicts.len(),
-        "counts":{"file":file_count,"css-variable":0,"json-property":0,"package":plan.resolution.conflicts.len()},
+        "counts":{"file":file_count,"css-variable":css,"json-property":json_count,"package":plan.resolution.conflicts.len()},
         "conflicts":conflicts,"unverifiedPackages":unverified})
 }
 
@@ -245,6 +254,7 @@ pub fn render(result: &Value) {
             }
         }
     }
+    crate::documents::render_report(result);
     for name in ["dependencies", "devDependencies"] {
         if let Some(deps) = result["packages"][name]
             .as_array()

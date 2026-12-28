@@ -4,6 +4,7 @@ mod bases;
 mod cache;
 mod cli;
 mod config;
+mod documents;
 mod error;
 mod graph;
 mod hash;

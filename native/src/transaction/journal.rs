@@ -218,21 +218,20 @@ impl Journal {
                 };
                 owned.entry(path).and_modify(|v| *v = None).or_insert(hash);
             }
-            for key in ["jsonProperties", "cssVariables"] {
-                for member in record
-                    .extra
-                    .get(key)
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                {
-                    if member["managed"] == true
-                        && let Some(path) = member["path"].as_str()
-                    {
-                        documents.insert(path);
-                    }
-                }
-            }
+            documents.extend(
+                record
+                    .properties()
+                    .iter()
+                    .filter(|p| p.managed)
+                    .map(|p| p.claim.path.as_str()),
+            );
+            documents.extend(
+                record
+                    .variables()
+                    .iter()
+                    .filter(|p| p.managed)
+                    .map(|p| p.claim.path.as_str()),
+            );
         }
         for file in &self.backups {
             if file.after.is_none() {
