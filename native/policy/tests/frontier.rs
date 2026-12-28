@@ -1,4 +1,4 @@
-use regpick_policy::{SearchBudget, deletion_costs};
+use regpick_policy::{SearchBudget, alignment_cut, deletion_costs};
 use std::cell::Cell;
 
 struct Unlimited;
@@ -27,11 +27,15 @@ fn lengths(a: &[u32], b: &[u32]) -> Vec<usize> {
     row
 }
 
+fn words() -> Vec<Vec<u32>> {
+    (1_u32..64)
+        .map(|id| (0..id.ilog2()).map(|i| (id >> i) & 1).collect())
+        .collect()
+}
+
 #[test]
 fn every_column_matches_full_prefix_and_suffix_lcs() {
-    let words: Vec<Vec<_>> = (1_u32..64)
-        .map(|id| (0..id.ilog2()).map(|i| (id >> i) & 1).collect())
-        .collect();
+    let words = words();
     for a in &words {
         for b in &words {
             for back in [false, true] {
@@ -84,4 +88,39 @@ fn expiration_never_exposes_a_partial_row() {
         deletion_costs(&[], &[], usize::MAX, 0, true, &Unlimited),
         None
     );
+}
+
+#[test]
+fn cuts_select_both_extremes_and_reject_wrong_match_counts() {
+    let words = words();
+    for a in &words {
+        for b in &words {
+            let (left, right) = a.split_at(a.len() / 2);
+            let mut backwards = right.to_owned();
+            backwards.reverse();
+            let mut other = b.clone();
+            other.reverse();
+            let prefix = lengths(left, b);
+            let suffix = lengths(&backwards, &other);
+            let longest = lengths(a, b)[b.len()];
+            let columns: Vec<_> = (0..=b.len())
+                .filter(|&j| prefix[j] + suffix[b.len() - j] == longest)
+                .collect();
+            for early in [false, true] {
+                let col = if early {
+                    *columns.last().unwrap()
+                } else {
+                    columns[0]
+                };
+                for n in 0..=a.len().min(b.len()) + 1 {
+                    let expected = (n == longest).then_some((col, prefix[col]));
+                    assert_eq!(
+                        alignment_cut(a, b, n, early, &Unlimited),
+                        expected,
+                        "a={a:?}, b={b:?}, count={n}, early={early}"
+                    );
+                }
+            }
+        }
+    }
 }

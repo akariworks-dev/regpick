@@ -86,3 +86,6 @@ pub use subsequence::*;
 
 mod frontier;
 pub use frontier::*;
+
+mod cut;
+pub use cut::*;

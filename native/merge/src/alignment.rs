@@ -14,7 +14,7 @@
 //! children partition the edit budget D and halve the base length.
 //! Total time is O((N+M)(D+1)), space O(N+M), including output.
 use super::Lines;
-use regpick_policy::{Edit, anchored_edits, deletion_costs};
+use regpick_policy::{Edit, alignment_cut, anchored_edits};
 use std::time::Instant;
 
 pub(super) fn stable<'a>(
@@ -75,9 +75,14 @@ impl Extreme {
         // column includes the most matches on the left and can postpone
         // the next one furthest. The smallest gives the opposite extreme.
         let (left, right) = a.split_at(a.len() / 2);
-        let (j, drops) = self.cut(left, right, b, removed, added)?;
-        self.visit(left, &b[..j], drops, (x, y))?;
-        self.visit(right, &b[j..], removed - drops, (x + left.len(), y + j))
+        let (j, matches) = alignment_cut(a, b, count, self.early, self)?;
+        self.visit(left, &b[..j], left.len() - matches, (x, y))?;
+        self.visit(
+            right,
+            &b[j..],
+            right.len() - (count - matches),
+            (x + left.len(), y + j),
+        )
     }
 
     /// The shorter text must be entirely matched. Scan from the
@@ -95,29 +100,6 @@ impl Extreme {
                 }
             }));
         Some(())
-    }
-
-    fn cut(
-        &self,
-        left: Lines<'_>,
-        right: Lines<'_>,
-        other: Lines<'_>,
-        removed: usize,
-        added: usize,
-    ) -> Option<(usize, usize)> {
-        let prefix = deletion_costs(left, other, removed, added, false, self)?;
-        let suffix = deletion_costs(right, other, removed, added, true, self)?;
-        let d = removed + added;
-        for offset in 0..=d {
-            let k = if self.early { d - offset } else { offset };
-            // The column fixes the insertion count once we know the
-            // deletions. The two halves must consume the entire budget.
-            if prefix[k] + suffix[d - k] == removed {
-                let j = (left.len() + k).checked_sub(removed)?;
-                return Some((j, prefix[k]));
-            }
-        }
-        None
     }
 }
 
