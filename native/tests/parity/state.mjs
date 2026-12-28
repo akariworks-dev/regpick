@@ -219,3 +219,60 @@ test("remove resolves duplicate names by source and leaves retained owners intac
     second: b,
   });
 });
+
+test("external files require explicit project settings and are never removed", (t) => {
+  const { cwd, run, write, compare } = project(t);
+  const allow = { install: { allowOutsideProject: true } };
+  const external = join(cwd, "../other");
+  mkdirSync(external);
+  symlinkSync(external, join(cwd, "linked"), "junction");
+  const add = ["add", "catalog.json", "card"];
+  const registry = (content) =>
+    write("catalog.json", {
+      name: "card",
+      files: [
+        { path: "one.ts", target: "../other/new/one.ts", content },
+        { path: "two.ts", target: "linked/two.ts", content },
+      ],
+    });
+  registry("original");
+  compare(...add, "--dry-run");
+  assert.notEqual(run(native, ...add, "--yes").status, 0);
+  assert.deepEqual(readdirSync(external), []);
+  write("regpick.config.json", allow);
+  compare(...add, "--diff");
+  const added = run(native, ...add, "--yes");
+  assert.equal(added.status, 0, added.stderr);
+  assert.equal(readFileSync(join(external, "new/one.ts"), "utf8"), "original");
+  registry("updated");
+  compare("update", "--diff");
+  const updated = run(native, "update", "--yes");
+  assert.equal(updated.status, 0, updated.stderr);
+  assert.equal(readFileSync(join(external, "two.ts"), "utf8"), "updated");
+  write("regpick.config.json", { ...allow, plugins: ["./missing.mjs"] });
+  compare("status");
+  compare("doctor");
+  assert.equal(run(native, "status").status, 0);
+  write("regpick.config.json", {});
+  compare("status");
+  compare("doctor");
+  compare("remove", "card", "--dry-run");
+  const preview = run(native, "remove", "card", "--dry-run", "--json");
+  assert.equal(preview.stdout.match(/keep_external/g)?.length, 2);
+  assert.equal(run(native, "remove", "card", "--yes").status, 0);
+  assert.equal(readFileSync(join(external, "new/one.ts"), "utf8"), "updated");
+  assert.equal(readFileSync(join(external, "two.ts"), "utf8"), "updated");
+});
+
+test("external permission never allows Git metadata or project state through a link", (t) => {
+  const { cwd, write, compare, run } = project(t);
+  write("regpick.config.json", { install: { allowOutsideProject: true } });
+  mkdirSync(join(cwd, "../.git"));
+  symlinkSync(join(cwd, "../.git"), join(cwd, "git-link"), "junction");
+  for (const target of ["../.git/config", "git-link/HEAD", "regpick.lock.json"]) {
+    write("catalog.json", { name: "button", files: [{ path: "file", target, content: "wrong" }] });
+    compare("add", "catalog.json", "button", "--dry-run");
+    assert.notEqual(run(native, "add", "catalog.json", "button", "--yes").status, 0);
+    assert.ok(!existsSync(join(cwd, target)));
+  }
+});

@@ -165,8 +165,11 @@ impl Prepared {
             return Ok(prepared);
         }
 
-        let previous = Layout::read(root, &session.previous.state, Access::Install)?;
-        let layout = Layout::read(root, &prepared.next, Access::Install)?;
+        let access = Access::Install {
+            allow_outside: session.config.install.allow_outside_project,
+        };
+        let previous = Layout::read(root, &session.previous.state, access)?;
+        let layout = Layout::read(root, &prepared.next, access)?;
         layout.check_transfer(&previous)?;
         layout.check_next(&prepared.next)?;
         let review = match request.mode {

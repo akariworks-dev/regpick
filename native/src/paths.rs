@@ -72,42 +72,41 @@ pub fn protected(relative: &Path) -> bool {
     }
 }
 
-fn check_project(root: &Path, path: &Path, logical: &Path) -> Result<()> {
-    let relative = path
-        .strip_prefix(root)
-        .ok()
-        .filter(|p| !p.as_os_str().is_empty())
-        .ok_or_else(|| {
-            Error::validation(format!(
-                "Refusing to access a path outside project: {}",
-                logical.display()
-            ))
-        })?;
-    if slashes(relative)
+fn inside(root: &Path, path: &Path) -> bool {
+    path != root && path.starts_with(root)
+}
+
+fn protection(root: &Path, path: &Path) -> (bool, bool) {
+    // Relative paths also expose Git directories above the checkout when
+    // an explicitly permitted destination is in a sibling project.
+    let outside;
+    let relative = match path.strip_prefix(root) {
+        Ok(relative) => relative,
+        Err(_) => {
+            outside = pathdiff::diff_paths(path, root).unwrap_or_else(|| path.to_owned());
+            &outside
+        }
+    };
+    let git = slashes(relative)
         .split('/')
-        .any(|part| part.eq_ignore_ascii_case(".git"))
-    {
-        return Err(Error::validation(format!(
-            "Protected Git metadata path: {}",
-            logical.display()
-        )));
-    }
-    if protected(relative) {
-        return Err(Error::validation(
-            "Cannot install files over regpick state files.",
-        ));
-    }
-    Ok(())
+        .any(|part| part.eq_ignore_ascii_case(".git"));
+    (git, protected(relative))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Location {
+    logical_inside: bool,
+    physical_inside: bool,
     pub special: bool,
     pub resolved: PathBuf,
     pub blocked_by: Option<String>,
 }
 
 impl Location {
+    pub fn external(&self) -> bool {
+        !self.logical_inside || !self.physical_inside
+    }
+
     pub fn read(&self) -> Result<Option<Vec<u8>>> {
         if let Some(path) = &self.blocked_by {
             return Err(Error::validation(format!(
@@ -130,10 +129,48 @@ impl Location {
 /// Resolve existing parent links even for a missing leaf. A directory or
 /// blocking parent is a finding during inspection, never a write target.
 pub fn locate(root: &Path, name: &str) -> Result<Location> {
+    locate_with(root, name, || Ok(false))
+}
+
+/// Inspection loads project settings only when a logical or physical name
+/// escapes the project. Changing the policy never permits Git or state files.
+pub fn locate_with(
+    root: &Path,
+    name: &str,
+    permit_external: impl FnOnce() -> Result<bool>,
+) -> Result<Location> {
+    use regpick_policy::{PathAccess, path_access};
     let absolute = root.join(name).clean();
-    check_project(root, &absolute, &absolute)?;
-    let dest = resolve(root, name)?;
-    check_project(root, &dest.resolved, &absolute)?;
+    let dest = resolve_at(root, &absolute)?;
+    let (git, state) = protection(root, &absolute);
+    let (resolved_git, resolved_state) = protection(root, &dest.resolved);
+    let allowed = dest.external() && permit_external()?;
+    match path_access(
+        dest.logical_inside,
+        dest.physical_inside,
+        git || resolved_git,
+        state || resolved_state,
+        allowed,
+    ) {
+        PathAccess::Outside => {
+            return Err(Error::validation(format!(
+                "Refusing to access a path outside project: {}",
+                absolute.display()
+            )));
+        }
+        PathAccess::Git => {
+            return Err(Error::validation(format!(
+                "Protected Git metadata path: {}",
+                absolute.display()
+            )));
+        }
+        PathAccess::State => {
+            return Err(Error::validation(
+                "Cannot install files over regpick state files.",
+            ));
+        }
+        PathAccess::Project | PathAccess::External => {}
+    }
     if dest.special {
         return Err(Error::validation(format!(
             "Expected a regular file: {}",
@@ -143,11 +180,14 @@ pub fn locate(root: &Path, name: &str) -> Result<Location> {
     Ok(dest)
 }
 
-/// Ownership checks must also see unsafe legacy destinations. Only locate()
-/// may authorize a read or a write through a logical path.
+/// Ownership checks must also see unsafe legacy destinations. Only locate
+/// and locate_with authorize access through a logical path.
 pub fn resolve(root: &Path, name: &str) -> Result<Location> {
-    let absolute = root.join(name).clean();
-    let mut parent = absolute.as_path();
+    resolve_at(root, &root.join(name).clean())
+}
+
+fn resolve_at(root: &Path, absolute: &Path) -> Result<Location> {
+    let mut parent = absolute;
     let info = loop {
         match fs::symlink_metadata(parent) {
             Ok(info) => break info,
@@ -159,7 +199,7 @@ pub fn resolve(root: &Path, name: &str) -> Result<Location> {
             {
                 parent = parent
                     .parent()
-                    .ok_or_else(|| Error::file(format!("Cannot resolve {name}")))?;
+                    .ok_or_else(|| Error::file(format!("Cannot resolve {}", absolute.display())))?;
             }
             Err(_) => {
                 return Err(Error::file(format!(
@@ -185,6 +225,8 @@ pub fn resolve(root: &Path, name: &str) -> Result<Location> {
         !fs::metadata(parent)?.is_dir()
     };
     Ok(Location {
+        logical_inside: inside(root, absolute),
+        physical_inside: inside(root, &resolved),
         special,
         resolved,
         blocked_by: blocked.then(|| slashes(parent.strip_prefix(root).unwrap_or(parent))),

@@ -98,3 +98,17 @@ test("incomplete typechecks decline missing compilers, unsafe configs and non-Ty
   write("catalog.json", { name: "button", files: [{ target: "src/button.css", content: "x" }] });
   compare(...add, "--typecheck");
 });
+
+test("typecheck stays inside the project even after opting into external files", (t) => {
+  const { write, cwd, compare, run, add, compiler } = compilerProject(t);
+  compiler();
+  const outside = join(cwd, "../sibling");
+  mkdirSync(outside);
+  symlinkSync(outside, join(cwd, "src"), "junction");
+  write("regpick.config.json", { install: { allowOutsideProject: true } });
+  compare(...add, "--typecheck");
+  const { typecheck } = JSON.parse(run(native, ...add, "--json", "--typecheck").stdout);
+  assert.equal(typecheck.status, "incomplete");
+  assert.match(typecheck.reason, /inside the project/);
+  assert.deepEqual(readdirSync(outside), []);
+});

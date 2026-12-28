@@ -6,6 +6,7 @@ fn write(root: &Path, path: &str, old: Option<&str>, new: &str) -> Target {
     Target {
         path: path.into(),
         resolved: root.join(path),
+        external: false,
         before: old.map(digest),
         mutation: Mutation::Write(new.into()),
         resource: "file",
@@ -147,4 +148,64 @@ fn commit_rejects_stale_bytes_before_opening_a_journal() {
     assert_eq!(fs::read_to_string(root.join("two")).unwrap(), "beta");
     assert!(root.join(LOCKFILE).exists());
     assert!(!root.join(JOURNAL).exists());
+}
+
+#[test]
+fn external_writes_are_manual_and_never_rollback_destinations() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().canonicalize().unwrap();
+    let root = workspace.join("project");
+    fs::create_dir(&root).unwrap();
+    fs::write(workspace.join("replace"), "original").unwrap();
+    let lock = begin(&root, false).unwrap();
+    let mut targets = [
+        write(&root, "../replace", Some("original"), "edited"),
+        write(&root, "../new", None, "created"),
+        write(&root, "internal", None, "temporary"),
+    ];
+    for target in &mut targets[..2] {
+        target.external = true;
+        target.resolved = workspace.join(target.resolved.file_name().unwrap());
+    }
+    let next = State::default();
+    let op = Transition {
+        operation: Operation::Add,
+        previous: None,
+        next: &next,
+        targets: &targets,
+        packages: &[],
+    };
+    let entry = op.prepare(&lock, NEW.as_bytes()).unwrap();
+    assert!(entry.has_external_files && entry.backups.is_empty());
+    assert_eq!(
+        entry.planned_files,
+        [root.join("internal").to_str().unwrap()]
+    );
+    let revision = entry.publish(&lock, None).unwrap();
+    entry.save(&lock, revision).unwrap();
+    let guard = Batch::start(&lock, revision, None).unwrap();
+    for target in &targets {
+        target.apply(&lock, &guard).unwrap();
+    }
+    drop(guard);
+    drop(lock);
+    let lock = begin(&root, false).unwrap();
+    assert_eq!(
+        fs::read_to_string(workspace.join("replace")).unwrap(),
+        "edited"
+    );
+    assert_eq!(
+        fs::read_to_string(workspace.join("new")).unwrap(),
+        "created"
+    );
+    assert!(!root.join("internal").exists());
+    let mut outside = targets[0].clone();
+    outside.before = Some(digest("edited"));
+    outside.mutation = Mutation::Delete { mode: 0o644 };
+    let removal = Transition {
+        operation: Operation::Remove,
+        targets: &[outside],
+        ..op
+    };
+    assert!(removal.prepare(&lock, NEW.as_bytes()).is_err());
 }

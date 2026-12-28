@@ -10,6 +10,7 @@ use crate::error::{Error, Result};
 use crate::history::Tree;
 use crate::prompt;
 use crate::transaction::{self, Mutation};
+use path_clean::PathClean;
 use regpick_policy::{Action, Base, Evidence, Tracking, evidence, track_record};
 use serde_json::{Value, json};
 
@@ -33,7 +34,7 @@ pub fn run(args: &Args) -> Result<Value> {
         let mut files = vec![];
         let mut verified = 0;
         for (index, f) in change.files.iter_mut().enumerate() {
-            if f.resolved != root.join(&f.path) {
+            if f.resolved != root.join(&f.path).clean() {
                 return Err(Error::validation(format!(
                     "Cannot track a symlinked target at {}.",
                     f.path

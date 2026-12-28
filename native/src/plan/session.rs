@@ -16,6 +16,7 @@ use crate::registry::{Manifest, Reader};
 use crate::selection::{Filter, SHADCN, namespace};
 use crate::state::{Snapshot, State};
 use indexmap::{IndexMap, IndexSet};
+use path_clean::PathClean;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -282,8 +283,11 @@ impl Planner<'_, '_> {
                 && ((before.is_some() && policy == OverwritePolicy::Skip)
                     || (before.is_none() && ignored))
             {
-                self.inputs
-                    .skip(&root.join(&dest.path), &dest.location.resolved, before)?;
+                self.inputs.skip(
+                    &root.join(&dest.path).clean(),
+                    &dest.location.resolved,
+                    before,
+                )?;
                 self.skipped.push(dest.path.clone());
                 skipped.entry(name.clone()).or_default().push(dest.path);
                 continue;
@@ -338,7 +342,7 @@ impl Planner<'_, '_> {
             } else {
                 None
             };
-            let mut file = File::new(dest.path, dest.location.resolved, before, content);
+            let mut file = File::new(dest.path, dest.location, before, content);
             file.original = original;
             if !transforms {
                 file.directive = dest.file.directive.clone();

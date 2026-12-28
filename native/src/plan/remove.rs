@@ -144,6 +144,7 @@ fn inspect(
         Removal::Delete => {
             let info = metadata(&absolute)?.ok_or_else(stale)?;
             targets.push(Target {
+                external: false,
                 path: slashes(relative),
                 resolved: absolute,
                 before: current,
@@ -175,7 +176,7 @@ impl RemovalPlan {
         }
         let mut inputs = Inputs::default();
         let config = if filter.registry.is_some() {
-            Config::load(root, &mut inputs)?.0
+            Config::settings_only(root, &mut inputs)?
         } else {
             Config::default()
         };

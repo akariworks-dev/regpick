@@ -1,7 +1,9 @@
 //! Resolve one physical destination for each logical path. Claims are keyed
 //! by destination so two aliases can never produce independent write plans.
+use crate::config::Config;
 use crate::error::{Error, Result};
-use crate::paths::{Location, locate, resolve};
+use crate::inputs::Inputs;
+use crate::paths::{Location, locate, locate_with, resolve};
 use crate::state::State;
 use indexmap::IndexMap;
 use std::collections::{HashMap, HashSet};
@@ -11,7 +13,7 @@ use std::path::{Path, PathBuf};
 pub enum Access {
     Inspect,
     Remove,
-    Install,
+    Install { allow_outside: bool },
 }
 
 #[derive(PartialEq, Eq, Debug)]
@@ -23,6 +25,20 @@ pub struct Layout {
 
 impl Layout {
     pub fn read(root: &Path, state: &State, access: Access) -> Result<Self> {
+        let mut permission = match access {
+            Access::Inspect | Access::Remove => None,
+            Access::Install { allow_outside } => Some(allow_outside),
+        };
+        let mut permit = || {
+            if let Some(allow) = permission {
+                return Ok(allow);
+            }
+            let allow = Config::settings_only(root, &mut Inputs::default())?
+                .install
+                .allow_outside_project;
+            permission = Some(allow);
+            Ok(allow)
+        };
         let mut layout = Self {
             locations: IndexMap::new(),
             owners: HashMap::new(),
@@ -33,7 +49,9 @@ impl Layout {
                 let name = &file.path;
                 let location = match access {
                     Access::Remove => resolve(root, name)?,
-                    Access::Inspect | Access::Install => locate(root, name)?,
+                    Access::Inspect | Access::Install { .. } => {
+                        locate_with(root, name, &mut permit)?
+                    }
                 };
                 if let Some((prior, alias)) = layout.owners.get(&location.resolved) {
                     if prior != owner {

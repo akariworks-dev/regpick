@@ -287,6 +287,10 @@ impl Config {
         Ok((config, plugins))
     }
 
+    pub fn settings_only(root: &Path, inputs: &mut Inputs) -> Result<Self> {
+        Self::read(root, inputs, None).map(|(config, _, _)| config)
+    }
+
     fn read(
         root: &Path,
         inputs: &mut Inputs,

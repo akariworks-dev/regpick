@@ -3,7 +3,7 @@
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::layout::check_directories;
-use crate::paths::{Location, locate, slashes};
+use crate::paths::{Location, locate_with, slashes};
 use crate::registry::{File, Item};
 use indexmap::IndexSet;
 use path_clean::PathClean;
@@ -67,8 +67,13 @@ pub fn path(root: &Path, config: &Config, item: &Item, file: &File) -> Result<St
     Ok(slashes(&relative))
 }
 
-fn resolve(root: &Path, destinations: &mut IndexSet<PathBuf>, name: &str) -> Result<Location> {
-    let location = locate(root, name)?;
+fn resolve(
+    root: &Path,
+    destinations: &mut IndexSet<PathBuf>,
+    name: &str,
+    allow_outside: bool,
+) -> Result<Location> {
+    let location = locate_with(root, name, || Ok(allow_outside))?;
     if location.blocked_by.is_some() {
         return Err(Error::validation(format!(
             "Expected a regular file: {}",
@@ -100,7 +105,12 @@ pub fn plan<'a>(
     let mut destinations = IndexSet::new();
     let mut writes = Vec::with_capacity(files.len());
     for (item, file, path) in files {
-        let location = resolve(root, &mut destinations, &path)?;
+        let location = resolve(
+            root,
+            &mut destinations,
+            &path,
+            config.install.allow_outside_project,
+        )?;
         writes.push(Destination {
             item,
             file,
@@ -109,7 +119,7 @@ pub fn plan<'a>(
         });
     }
     for path in documents {
-        resolve(root, &mut destinations, path)?;
+        resolve(root, &mut destinations, path, false)?;
     }
     check_directories(destinations.iter().map(PathBuf::as_path))?;
     Ok(writes)

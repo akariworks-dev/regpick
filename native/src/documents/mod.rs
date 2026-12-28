@@ -193,6 +193,7 @@ impl Documents {
             targets.push(Target {
                 path: path.to_owned(),
                 resolved: dest.resolved.clone(),
+                external: false,
                 before: Some(digest(&bytes)),
                 resource,
                 mutation,

@@ -6,7 +6,7 @@ use crate::error::{Error, Result};
 use crate::hash::{digest, hash};
 use crate::merge::{self, Issue};
 use crate::packages::Packages;
-use crate::paths::locate;
+use crate::paths::{Location, locate_with};
 use crate::registry::Item;
 use crate::state::{Record, TrackedFile};
 use crate::transaction::{Mutation, Target};
@@ -21,6 +21,7 @@ use std::sync::Arc;
 pub struct File {
     pub path: String,
     pub resolved: PathBuf,
+    external: bool,
     pub before: Option<Digest>,
     pub base: Base,
     pub incoming: Digest,
@@ -37,10 +38,16 @@ pub struct File {
 }
 
 impl File {
-    pub fn new(path: String, resolved: PathBuf, before: Option<Digest>, content: Arc<str>) -> Self {
+    pub fn new(
+        path: String,
+        location: Location,
+        before: Option<Digest>,
+        content: Arc<str>,
+    ) -> Self {
         Self {
             path,
-            resolved,
+            external: location.external(),
+            resolved: location.resolved,
             before,
             base: Base::Untracked,
             incoming: digest(content.as_bytes()),
@@ -58,14 +65,14 @@ impl File {
     }
 
     pub fn read(&self, root: &Path) -> Result<String> {
-        let location = locate(root, &self.path)?;
+        let location = locate_with(root, &self.path, || Ok(self.external))?;
         let changed = || {
             Error::validation(format!(
                 "Target changed while planning: {}. Retry the command.",
                 self.path
             ))
         };
-        if location.resolved != self.resolved {
+        if location.resolved != self.resolved || location.external() != self.external {
             return Err(changed());
         }
         let bytes = location.read()?;
@@ -150,6 +157,7 @@ impl File {
         Target {
             path: self.path.clone(),
             resolved: self.resolved.clone(),
+            external: self.external,
             before: self.before,
             resource: "file",
             mutation: if write {

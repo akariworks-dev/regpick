@@ -5,6 +5,7 @@ use super::request::Request;
 use crate::cli::field;
 use crate::host::Host;
 use crate::transaction::Mutation;
+use path_clean::PathClean;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -141,7 +142,7 @@ pub fn check(request: &Request<'_>, plan: &Prepared) -> Value {
             _ => return incomplete("Only TypeScript plans with optional CSS files are supported."),
         }
         sources.push(Source {
-            id: root.join(&target.path),
+            id: root.join(&target.path).clean(),
             before: Before {
                 hash: target.before.map(hex::encode),
                 resolved: &target.resolved,

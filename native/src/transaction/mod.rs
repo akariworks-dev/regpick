@@ -11,12 +11,12 @@ use crate::error::{Error, Result};
 use crate::hash::{digest, hash};
 use crate::json::unique;
 use crate::lock::ProjectLock;
-use crate::paths::{LOCKFILE, locate, read_regular, slashes};
+use crate::paths::{LOCKFILE, locate_with, read_regular, slashes};
 use crate::state::State;
 use guard::Batch;
 use indexmap::IndexMap;
 use journal::{Backup, Journal, invalid};
-use regpick_policy::{Digest, Step, next};
+use regpick_policy::{Digest, JournalTarget, Step, journal_target, next};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -51,6 +51,7 @@ pub enum Mutation {
 pub struct Target {
     pub path: String,
     pub resolved: PathBuf,
+    pub external: bool,
     pub before: Option<Digest>,
     pub mutation: Mutation,
     pub resource: &'static str,
@@ -66,8 +67,11 @@ impl Target {
     }
 
     fn location(&self, root: &Path) -> Result<()> {
-        let current = locate(root, &self.path)?;
-        if current.resolved != self.resolved || current.blocked_by.is_some() {
+        let current = locate_with(root, &self.path, || Ok(self.external))?;
+        if current.external() != self.external
+            || current.resolved != self.resolved
+            || current.blocked_by.is_some()
+        {
             return Err(Error::validation(format!(
                 "Target changed while planning: {}. Retry the command.",
                 self.path
@@ -98,11 +102,13 @@ impl Target {
             Mutation::Check => Ok(()),
             Mutation::Write(bytes) => {
                 verify()?;
-                atomic::ensure_dirs(
-                    &lock.root,
-                    self.resolved.parent().ok_or_else(invalid)?,
-                    false,
-                )?;
+                let dir = self.resolved.parent().ok_or_else(invalid)?;
+                let anchor = if self.external {
+                    dir.ancestors().last().ok_or_else(invalid)?
+                } else {
+                    &lock.root
+                };
+                atomic::ensure_dirs(anchor, dir, false)?;
                 atomic::publish(&self.resolved, bytes.as_bytes(), self.before, None, verify)
             }
             Mutation::Delete { mode } => atomic::remove(
@@ -169,6 +175,7 @@ impl Transition<'_> {
         let backup = raw.map(|b| unique(&b)).transpose().map_err(|_| invalid())?;
         let mut planned = IndexMap::new();
         let mut backups = vec![];
+        let mut has_external_files = false;
         for target in self.targets {
             target.verify(root, false)?;
             let mode = match target.mutation {
@@ -176,19 +183,30 @@ impl Transition<'_> {
                 Mutation::Write(_) => None,
                 Mutation::Delete { mode } => Some(mode),
             };
-            let after = target.after().map(hex::encode);
-            if let Some(before) = target.before {
-                let relative = target.resolved.strip_prefix(root).map_err(|_| invalid())?;
-                backups.push(Backup {
-                    path: slashes(relative),
-                    before: hex::encode(before),
-                    after,
-                    mode,
-                });
-            } else {
-                let file = target.resolved.to_str().ok_or_else(invalid)?.to_owned();
-                if planned.insert(file, after.ok_or_else(invalid)?).is_some() {
-                    return Err(invalid());
+            let entry = journal_target(target.external, mode.is_some(), target.before.is_some());
+            match entry {
+                JournalTarget::Invalid => return Err(invalid()),
+                JournalTarget::Manual => {
+                    has_external_files = true;
+                    continue;
+                }
+                JournalTarget::Backup => {
+                    let after = target.after().map(hex::encode);
+                    let before = target.before.ok_or_else(invalid)?;
+                    let relative = target.resolved.strip_prefix(root).map_err(|_| invalid())?;
+                    backups.push(Backup {
+                        path: slashes(relative),
+                        before: hex::encode(before),
+                        after,
+                        mode,
+                    });
+                }
+                JournalTarget::Created => {
+                    let after = target.after().map(hex::encode);
+                    let file = target.resolved.to_str().ok_or_else(invalid)?.to_owned();
+                    if planned.insert(file, after.ok_or_else(invalid)?).is_some() {
+                        return Err(invalid());
+                    }
                 }
             }
         }
@@ -201,7 +219,7 @@ impl Transition<'_> {
             planned_files: planned.keys().cloned().collect(),
             planned_hashes: planned,
             backups,
-            has_external_files: false,
+            has_external_files,
             install_dependencies: !self.packages.is_empty(),
             lockfile_was_absent: self.previous.is_none(),
             lockfile_backup: backup,
