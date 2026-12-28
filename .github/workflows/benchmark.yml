@@ -1,16 +1,7 @@
 name: Registry performance
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/benchmark.yml'
-      - 'scripts/benchmark-*.mjs'
-      - 'scripts/benchmark-rss.cjs'
-      - 'scripts/benchmark-lockfile.ts'
-      - 'src/adapters/lockfile/**'
-      - 'src/domain/pathPolicy.ts'
-      - 'src/adapters/fs/targets.ts'
-      - 'src/adapters/fs/files.ts'
+  # Performance measurements are an explicit final step after migration.
 
 permissions:
   contents: read

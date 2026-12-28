@@ -1,0 +1,93 @@
+# One engine before 1.0
+
+This is the working migration checklist for `codex/rust-verus`. The final evidence
+and remaining release blockers belong in [MIGRATION_REPORT.md](MIGRATION_REPORT.md).
+An unchecked item can already work in part. Close it only after the indicated
+checks pass. No merge, registry publication or 1.0 release is part of this PR.
+
+## Baseline audit
+
+The audit compares `47df0fa` with main `eac575e` (0.99.1). Main is an ancestor.
+The branch added 225 changed paths, including the native workspace, machine
+adapters and comparison suites. All four GitHub workflows passed on that head.
+The local interoperability run passed 774 cases in 45 files. It exercised
+711 native CLI invocations, 587 Rust command results, 61 interrupted Rust
+writers and 36 Node-specific preload invocations. These are counts of calls,
+not independent proofs or a claim that the old engine can already be deleted.
+
+| Area | Finding at the audit | Consequence |
+| --- | --- | --- |
+| Cargo | `regpick` is one binary. `regpick-merge` and `regpick-policy` are libraries. Registry, shadcn, inspection, planning, review and transaction modules live under the binary. Some import parser options, prompts or output. | Extract a reusable library. Keep terminal and process adapters at its edges. |
+| CLI and state | The native command enum covers 18 commands including help. The JSON result contract is v1. The implementation reads lockfile v5, private and portable originals, and transaction journals. | Preserve preview and exit semantics. Compare cross-version data and recovery with a pinned reference. |
+| SDK | Private adapters already call native `createRegpick` and `openProject` operations. Drafts reconstitute file and shared member decisions. `openWriter` and the ordinary npm entry points still use TypeScript. | Complete a reviewed update first, then all four operations. No retry through another engine. |
+| Remaining TypeScript | `src/application`, `planning`, `domain`, `engine`, `transactions`, CLI and filesystem adapters form a second engine. `regpick/review` evaluates policy in JS. Plugin test helpers also import domain code. | Move decisions to Rust. Retain JS callbacks, type declarations, wire validation, compiler integration and configuration loading. |
+| Configuration | `nativeHost` runs executable config, source, resource, transform and package manager callbacks, and the project's TS compiler. Rust owns project effects. | Keep module identity, input evidence, cancellation, typed failures and explicit trust boundaries. |
+| Merge | The alignment search has a 500 ms deadline per side. Byte, line, edit and time limits collapse into `too_large`. Display patches have a separate deadline. | Replace scheduling-dependent decisions with a deterministic work budget. Treat emergency cancellation as an incomplete analysis. |
+| Verification | Verus checks executable policy, graph selection, text alignment and transaction decisions. The 24 tla-ts models explore bounded state spaces. Some model probes call TS internals. | Run probes against production Rust or equivalent Rust tests before deleting those internals. Document trusted assumptions. |
+| Tests | Vitest mixes domain, SDK, mock-adapter, process and filesystem tests. Native tests include parity, pseudo-terminals, real interruptions and old/new state interchange. | Retain behavioral coverage and use a pinned external reference for migration tests. |
+| Distribution | The production launcher currently loads JS. `native/pack.mjs` builds a private, single-host archive with the native executable and both JS engines. Release automation assumes a single package. | Stage exact-version platform packages and test the public package as installed. Prevent accidental single-package publishing. |
+
+## SDK boundary decision
+
+Use a versioned subprocess protocol. One request sends typed JSON on a
+dedicated pipe. The caller retains the pipe to cancel by closing it and waits
+for the child to exit. Read and write entry points are distinct. A write accepts
+only a versioned project reference and explicit consent. The worker rebuilds the
+plan inside the project lock. Terminal text is never a protocol. The package
+selects a matching executable, and missing or inconsistent artifacts fail closed.
+
+N-API would reduce process creation and allow in-process values. It would also
+tie cancellation and callback lifetimes to a loaded addon, share native failures
+with the JS process and require shipping another native entry point per target.
+The process design reuses the CLI binary, isolates failures, allows the same
+fixtures on every OS and works with the existing JS host. Its costs include
+startup, JSON copies and explicit stream management. No timing comparison is
+needed for this choice. Keep synchronous public functions synchronous.
+
+## Stages and acceptance criteria
+
+1. [x] Audit the active branch and identify ownership, compatibility and test boundaries.
+2. [ ] Complete the SDK update vertical slice. Exchange the full v1 reference,
+   separate project and package consent, reject drift and incomplete plans,
+   exercise merge, both manual answers, cancellation, interruption and recovery.
+   Run the same writer for add, track and remove. Depends on 1.
+3. [ ] Make merge decisions reproducible. Exercise exact work boundaries, size,
+   complexity and emergency cases, replay a large fixture and reject incomplete
+   approvals without weakening `--expect-plan`. Depends on 1.
+4. [ ] Split out Rust Core. Compile and drive it without the terminal or machine
+   transport. Keep business decisions out of argument parsing, prompts and the
+   JS host. Enforce dependency direction. Depends on 2 and 3.
+5. [ ] Move remaining review, readiness, plugin and SDK decisions into the
+   library. Check JSON schemas, public subpaths, types, config callbacks and
+   the existing TypeScript compiler integration. Depends on 4.
+6. [ ] Check safety and compatibility. Cover concurrent writers, aliases,
+   changed links, ownership, edits during apply, interrupted writes, damaged
+   state, legacy recovery, partial packages and repeated recovery. Re-run
+   Verus and bounded models. Identify proof and I/O boundaries. Depends on 2–5.
+7. [ ] Port useful test responsibilities, verify equivalent coverage, remove
+   the old engine, obsolete dependencies and fallback paths. Pin npm 0.99.1
+   outside the production package. Provide fast local and full release checks.
+   Depends on 5 and 6.
+8. [ ] Build and install exact-version npm packages for Linux x64 and arm64,
+   macOS x64 and arm64, and Windows x64. Exercise npx, local and global CLI,
+   Node-free native CLI, SDK, integrity and license checks. Distinguish tested
+   platforms from CI configuration. Depends on 4, 5 and 7.
+9. [ ] Re-run the release checks against the final tree, update user and
+   developer docs, PR and migration report. Record blockers and prepare a
+   separate benchmark plan. Depends on all previous stages.
+
+## Test ownership and release evidence
+
+- Rust tests own algorithms, properties, protocol invariants, real file
+  operations, races, restart, recovery and command behavior.
+- Verus owns stated contracts of compiled policy functions. Bounded models
+  check finite interleavings. Neither proves OS behavior, plugin honesty,
+  external programs, cryptographic assumptions or the entire application.
+- TypeScript tests own public signatures, adapters, JS/TS configuration,
+  plugin interaction, typechecking and machine contract decoding.
+- Installed-package tests own binary selection, native startup, cross-version
+  projects, npm launchers, manager integration and host-specific behavior.
+
+Performance measurements are deferred until correctness, safety, distribution
+and the single-engine cutover are complete. No elapsed time threshold is an
+acceptance test for a merge result.
