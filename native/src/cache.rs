@@ -238,18 +238,10 @@ impl Cache {
         self.delete(&Kind::Http.name(url)).map(|_| ())
     }
 
-    pub fn clean(&self, http_only: bool, yes: bool) -> Result<usize> {
+    /// Delete only names shown in the approved inventory.
+    pub fn clean(&self, entries: &[Entry]) -> Result<usize> {
         let mut count = 0;
-        for entry in self.list()? {
-            if http_only && Kind::parse(&entry.name) != Some(Kind::Http) {
-                continue;
-            }
-            if !yes {
-                let flag = if http_only { " --http-only" } else { "" };
-                return Err(Error::validation(format!(
-                    "Review cache list, then run cache clean{flag} --yes in a non-interactive terminal."
-                )));
-            }
+        for entry in entries {
             if self.delete(&entry.name)? {
                 count += 1;
             }

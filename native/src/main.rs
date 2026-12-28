@@ -19,6 +19,7 @@ mod merge;
 mod packages;
 mod paths;
 mod plan;
+mod prompt;
 mod registry;
 mod selection;
 mod state;
@@ -89,8 +90,10 @@ fn main() -> ExitCode {
         Err(error) => {
             if json {
                 println!("{}", error.report());
+            } else if error.code == "UserCancelled" {
+                eprintln!("{}", prompt::text(&error.message));
             } else {
-                eprintln!("[{}] {}", error.code, field(&error.message));
+                eprintln!("[{}] {}", error.code, prompt::text(&error.message));
             }
             ExitCode::FAILURE
         }

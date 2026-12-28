@@ -283,7 +283,13 @@ pub fn init(args: &Args) -> Result<Value> {
     let before =
         read_regular(&file).map_err(|_| error("Use a regular local config without symlinks."))?;
     let name = file.file_name().unwrap_or_default().to_string_lossy();
-    if before.is_some() && !args.has("force") {
+    if before.is_some()
+        && !args.has("force")
+        && (args.has("yes")
+            || !crate::prompt::interactive()
+            || !crate::prompt::confirm(&format!("File {name} already exists. Overwrite?"), false)
+                .unwrap_or(false))
+    {
         return Ok(json!({"message":format!("Skipped overwriting {name}")}));
     }
     let (prefix, suffix) = wrapper(&file);

@@ -5,7 +5,6 @@ use crate::error::{Error, Result};
 use crate::hash;
 use crate::selection::{SHADCN, qualified};
 use indexmap::IndexSet;
-use std::io::{self, IsTerminal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -45,8 +44,7 @@ pub struct Request<'a> {
 
 impl Request<'_> {
     pub fn parse(args: &Args) -> Result<Request<'_>> {
-        let interactive =
-            io::stdin().is_terminal() && io::stdout().is_terminal() && !args.has("json");
+        let interactive = crate::prompt::interactive() && !args.has("json");
         let preview = ["dry-run", "diff", "typecheck", "check", "explain", "bases"]
             .iter()
             .any(|key| args.has(key));

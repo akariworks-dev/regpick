@@ -235,10 +235,17 @@ pub fn remove(args: &Args) -> Result<serde_json::Value> {
         return Ok(plan.report());
     };
     render_remove(&plan.report());
-    if !args.has("yes") {
+    if !args.has("yes") && !crate::prompt::interactive() {
         return Err(Error::validation(
             "Review remove --dry-run, then use --yes to remove components in a non-interactive terminal.",
         ));
+    }
+    if !args.has("yes") {
+        crate::prompt::approve(
+            "Remove the selected components and delete only the files marked for deletion?",
+            false,
+            "Removal cancelled.",
+        )?;
     }
     let count = plan.components.len();
     plan.commit(&lock)?;
@@ -272,7 +279,38 @@ pub fn cache(args: &Args) -> Result<serde_json::Value> {
             serde_json::json!({"schemaVersion":1,"command":"cache","operation":"list","status":"ok","entries":store.list()?}),
         ),
         [op] if op == "clean" && !args.has("json") => {
-            let count = store.clean(args.has("http-only"), args.has("yes"))?;
+            let entries: Vec<_> = store
+                .list()?
+                .into_iter()
+                .filter(|e| !args.has("http-only") || e.name.starts_with("http-"))
+                .collect();
+            if !args.has("yes") && !entries.is_empty() {
+                if !crate::prompt::interactive() {
+                    let flag = if args.has("http-only") {
+                        " --http-only"
+                    } else {
+                        ""
+                    };
+                    return Err(Error::validation(format!(
+                        "Review cache list, then run cache clean{flag} --yes in a non-interactive terminal."
+                    )));
+                }
+                let bases = entries
+                    .iter()
+                    .filter(|e| e.name.starts_with("base-"))
+                    .count();
+                if bases > 0 {
+                    println!(
+                        "This removes {bases} private merge originals. Use cache clean --http-only to keep them."
+                    );
+                }
+                crate::prompt::approve(
+                    &format!("Delete {} cached entries for this project?", entries.len()),
+                    false,
+                    "Cache cleanup cancelled.",
+                )?;
+            }
+            let count = store.clean(&entries)?;
             Ok(serde_json::json!({"message": format!("Removed cached entries: {count}")}))
         }
         [op] if op == "list" || op == "clean" => Err(Error::validation(
