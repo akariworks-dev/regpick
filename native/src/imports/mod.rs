@@ -10,7 +10,7 @@ use path_clean::PathClean;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::Path;
-pub use syntax::{Aliases, specifiers};
+pub use syntax::{Aliases, rewrite, specifiers};
 
 pub fn is_module(file: &str) -> bool {
     file.rsplit_once('.').is_some_and(|(_, ext)| {
@@ -105,7 +105,12 @@ fn allowed(path: &Path) -> bool {
         && !path.iter().any(|p| p.eq_ignore_ascii_case(".git"))
 }
 
-pub fn verify(root: &Path, inputs: &mut Inputs, targets: &[Target]) -> Result<()> {
+pub fn verify(
+    root: &Path,
+    inputs: &mut Inputs,
+    targets: &[Target],
+    resolve_alias: impl Fn(&str, &str) -> Result<Option<String>>,
+) -> Result<()> {
     let writes = targets
         .iter()
         .filter_map(|t| match &t.mutation {
@@ -135,8 +140,14 @@ pub fn verify(root: &Path, inputs: &mut Inputs, targets: &[Target]) -> Result<()
             inspected = true;
         }
         for spec in specifiers(text, &file.path)? {
-            let Some(path) = relative(&file.path, &spec.value) else {
-                continue;
+            let path = match relative(&file.path, &spec.value) {
+                Some(path) => path,
+                None => match resolve_alias(&file.path, &spec.value).map_err(|_| {
+                    Error::validation(format!("Cannot resolve imports in {}.", file.path))
+                })? {
+                    Some(path) => path,
+                    None => continue,
+                },
             };
             if !code(&path) || !allowed(Path::new(&path)) {
                 continue;

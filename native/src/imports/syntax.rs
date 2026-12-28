@@ -10,7 +10,6 @@ use oxc_ast::{
 use oxc_ast_visit::Visit;
 use oxc_parser::{ParseOptions, Parser};
 use oxc_span::SourceType;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Debug)]
@@ -97,64 +96,44 @@ pub fn specifiers(text: &str, file: &str) -> Result<Vec<Specifier>> {
     Ok(collector.imports)
 }
 
-/// A sparse byte trie. One lookup touches at most the length of the
-/// specifier, regardless of how many aliases the workspace configures.
 #[derive(Default)]
-pub struct Aliases<'a> {
-    edges: HashMap<(usize, u8), usize>,
-    values: HashMap<usize, &'a str>,
-}
+pub struct Aliases<'a>(crate::prefix::Prefixes<&'a str>);
 
 impl<'a> Aliases<'a> {
     pub fn new(aliases: &'a IndexMap<String, String>) -> Self {
-        let mut trie = Self::default();
+        let mut result = Self::default();
         for (prefix, replacement) in aliases {
-            if prefix.is_empty() {
-                continue;
+            if !prefix.is_empty() {
+                result.0.insert(prefix, replacement);
             }
-            let mut node = 0;
-            for byte in prefix.bytes() {
-                let next = trie.edges.len() + 1;
-                node = *trie.edges.entry((node, byte)).or_insert(next);
-            }
-            trie.values.insert(node, replacement);
         }
-        trie
+        result
     }
 
     fn replacement(&self, value: &str) -> Option<String> {
-        let mut node = 0;
-        let mut found = None;
-        for (index, byte) in value.bytes().enumerate() {
-            let Some(&next) = self.edges.get(&(node, byte)) else {
-                break;
-            };
-            node = next;
-            if let Some(prefix) = self.values.get(&node) {
-                found = Some((prefix, index + 1));
-            }
-        }
-        found.map(|(prefix, end)| format!("{prefix}{}", &value[end..]))
+        self.0
+            .longest(value)
+            .map(|(prefix, suffix)| format!("{prefix}{suffix}"))
     }
 
     pub fn apply(&self, text: Arc<str>, file: &str) -> Result<Arc<str>> {
-        if self.values.is_empty() || !super::is_module(file) {
+        if self.0.is_empty() || !super::is_module(file) {
             return Ok(text);
         }
         let sources = specifiers(&text, file)?;
-        Ok(rewrite(text, &sources, |value| self.replacement(value)))
+        rewrite(text, &sources, |value| Ok(self.replacement(value)))
     }
 }
 
 pub fn rewrite(
     text: Arc<str>,
     imports: &[Specifier],
-    mut replacement: impl FnMut(&str) -> Option<String>,
-) -> Arc<str> {
+    mut replacement: impl FnMut(&str) -> Result<Option<String>>,
+) -> Result<Arc<str>> {
     let mut offset = 0;
     let mut output = String::new();
     for spec in imports {
-        let Some(next) = replacement(&spec.value).filter(|s| *s != spec.value) else {
+        let Some(next) = replacement(&spec.value)?.filter(|s| *s != spec.value) else {
             continue;
         };
         let quoted = serde_json::to_string(&next).expect("string");
@@ -172,10 +151,10 @@ pub fn rewrite(
         offset = spec.end;
     }
     if offset == 0 {
-        return text;
+        return Ok(text);
     }
     output.push_str(&text[offset..]);
-    output.into()
+    Ok(output.into())
 }
 
 #[cfg(test)]

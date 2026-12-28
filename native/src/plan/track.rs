@@ -12,7 +12,6 @@ use crate::prompt;
 use crate::transaction::{self, Mutation};
 use regpick_policy::{Action, Base, Evidence, Tracking, evidence, track_record};
 use serde_json::{Value, json};
-use std::path::Path;
 
 pub fn run(args: &Args) -> Result<Value> {
     let request = Request::parse(args)?;
@@ -33,7 +32,7 @@ pub fn run(args: &Args) -> Result<Value> {
         let existing = session.previous.state.components.get(&change.key);
         let mut files = vec![];
         let mut verified = 0;
-        for f in &mut change.files {
+        for (index, f) in change.files.iter_mut().enumerate() {
             if f.resolved != root.join(&f.path) {
                 return Err(Error::validation(format!(
                     "Cannot track a symlinked target at {}.",
@@ -45,13 +44,6 @@ pub fn run(args: &Args) -> Result<Value> {
                 Some(hash) if hash == f.incoming => "unchanged",
                 Some(_) => "modified",
             };
-            let original = if let Some(tree) = &history
-                && !change.previous
-            {
-                tree.hash(Path::new(&f.path))?
-            } else {
-                None
-            };
             let stored = match f.base {
                 Base::Untracked => None,
                 Base::Tracked(hash) => hash,
@@ -61,7 +53,7 @@ pub fn run(args: &Args) -> Result<Value> {
                 stored,
                 f.before,
                 history.is_some(),
-                original,
+                f.original,
                 f.incoming,
             );
             let name = match proof {
@@ -79,6 +71,12 @@ pub fn run(args: &Args) -> Result<Value> {
                 verified += 1;
             }
             let mut row = json!({"path":f.path,"local":local,"evidence":name});
+            if let Some(data) = change.record.files[index].extra.get("shadcnTransform") {
+                row["shadcnTransform"] = data.clone();
+            }
+            if f.needs_installation_commit && !change.previous {
+                row["needsInstallationCommit"] = true.into();
+            }
             if args.has("diff") && local != "unchanged" {
                 row["diff"] = json!(file_diff(root, f)?);
             }

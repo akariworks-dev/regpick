@@ -224,7 +224,25 @@ impl Prepared {
         }
         if request.mode != Mode::Conflicts {
             prepared.originals = Originals::collect(root, session)?;
-            imports::verify(root, &mut session.inputs, &prepared.targets)?;
+            let namespaced = session
+                .changes
+                .iter()
+                .filter(|c| c.item.origin.adapter == "shadcn")
+                .flat_map(|c| c.files.iter().map(|f| f.path.as_str()))
+                .collect::<HashSet<_>>();
+            imports::verify(
+                root,
+                &mut session.inputs,
+                &prepared.targets,
+                |path, value| {
+                    if let Some(layout) = &session.layout
+                        && namespaced.contains(path)
+                    {
+                        return layout.resolve(value);
+                    }
+                    Ok(None)
+                },
+            )?;
         }
         let graph = Installed::read(root, &prepared.next, Some(&changed))?;
         graph.validate()?;

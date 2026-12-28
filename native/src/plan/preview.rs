@@ -156,7 +156,7 @@ pub fn preview(request: &Request<'_>, plan: &Prepared) -> Result<Value> {
         }
         if let Some(id) = &session.candidate {
             result["candidateId"] = json!(id);
-            result["externalDependencies"] = json!([]);
+            result["externalDependencies"] = json!(session.external);
         }
         if let Some(id) = &plan.id {
             result["planId"] = json!(id);

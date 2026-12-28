@@ -29,6 +29,8 @@ pub struct File {
     pub content: Option<Arc<str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    #[serde(skip)]
+    pub directive: Option<Arc<str>>,
 }
 
 impl File {
@@ -67,6 +69,8 @@ pub struct Item {
     // bind a project stylesheet. Never deserialize this field from a manifest.
     #[serde(skip)]
     pub css_variables: Vec<Variable>,
+    #[serde(skip)]
+    pub shadcn_imports: Option<Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<Resource>,
     #[serde(skip)]

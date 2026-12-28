@@ -680,6 +680,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "jsonc-parser"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d6acd8814253b75f9e4bf41ce7d0900a1c44fd34407fe13db33949cfb8366480"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1194,6 +1203,7 @@ dependencies = [
  "hex",
  "httpdate",
  "indexmap",
+ "jsonc-parser",
  "nodejs-semver",
  "oxc_allocator",
  "oxc_ast",

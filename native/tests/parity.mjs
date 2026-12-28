@@ -1032,3 +1032,186 @@ test("pack generates the same bytes from Oxc imports and guards the destination"
     assert.equal(readFileSync(file, "utf8"), expected);
   }
 });
+
+function shadcn(t) {
+  const projectTools = project(t);
+  const { cwd, write } = projectTools;
+  mkdirSync(join(cwd, "r"));
+  mkdirSync(join(cwd, "new-york-v4"));
+  const config = {
+    rsc: false,
+    tsx: true,
+    tailwind: { config: "", css: "./ui.css", cssVariables: true },
+    aliases: { components: "~/blocks", utils: "~/shared/cn", lib: "~/lib", hooks: "~/hooks" },
+    registries: { "@team": { url: "./r/{name}.json" }, "@shadcn": "{style}/{name}.json" },
+  };
+  write("components.json", config);
+  write("tsconfig.json", '// comments\n{"compilerOptions":{"paths":{"~/*":["./src/*"],},},}');
+  const sheet =
+    "\ufeff@layer base {\r\n  :root {\r\n    /* private */\r\n    --other: 2rem\r\n  }\r\n  .dark {}\r\n}\r\n@theme static inline { @keyframes k { from { --b: red; } } }\r\n";
+  write("ui.css", sheet);
+  const ui = (name, content) => ({
+    name,
+    type: "registry:ui",
+    files: [{ type: "registry:ui", path: "ui/" + name + ".tsx", content }],
+  });
+  const button = ui("button", 'import { cn } from "cn"\nexport const Button=cn("b")\n');
+  write("new-york-v4/button.json", button);
+  const card = (size) => ({
+    ...ui(
+      "card",
+      '"use client";\n\nimport {Button} from "@/registry/new-york/button"\nimport {cn} from "@/lib/utils"\nexport const card=cn("card")\n',
+    ),
+    registryDependencies: ["button"],
+    cssVars: { dark: { fg: "#fff" }, theme: { b: "blue" }, light: { radius: size } },
+  });
+  write("r/card.json", card("8px"));
+  write("r/registry.json", {
+    items: [
+      { name: "card", type: "registry:ui", files: [{ path: "missing.tsx", type: "registry:ui" }] },
+    ],
+  });
+  return { ...projectTools, ui, config, sheet, card, button };
+}
+
+test("shadcn namespaces, compiler paths, candidate edges, RSC and CSS preserve ownership", (t) => {
+  const { write, cwd, run, compare, card, sheet } = shadcn(t);
+  const apply = (...args) => {
+    const cmd = run(native, ...args, "--yes", ...(args[0] === "remove" ? [] : ["--offline"]));
+    assert.equal(cmd.status, 0, cmd.stderr);
+  };
+  compare("list", "@team");
+  compare("list", "@team/card");
+  compare("validate", "@team", "--offline");
+  compare("add", "@team", "--all", "--diff", "--offline");
+  compare("add", "@team", "card", "--diff");
+  compare("add", "@team/card", "--diff");
+  apply("add", "@team/card", "--save-base");
+  const content = readFileSync(join(cwd, "src/blocks/ui/card.tsx"), "utf8");
+  assert.match(content, /~\/blocks\/ui\/button/);
+  assert.doesNotMatch(content, /use client/);
+  assert.match(readFileSync(join(cwd, "src/blocks/ui/button.tsx"), "utf8"), /~\/shared\/cn/);
+  compare("status");
+  compare("doctor", "--bases");
+  compare("update", "--diff");
+  write("r/card.json", card("12px"));
+  compare("update", "--registry", "@team", "--explain", "--diff");
+  compare("update", "--registry", "@team", "--exclude", "@shadcn/button", "--diff");
+  write("candidate.json", { items: [card("14px")], regpickRegistry: "@team" });
+  compare("update", "--registry", "@team", "--candidate", "candidate.json", "--check", "--diff");
+  compare(
+    "update",
+    "--registry",
+    "@team",
+    "--candidate",
+    "candidate.json",
+    "--exclude",
+    "@shadcn/button",
+    "--diff",
+  );
+  const candidate = JSON.parse(
+    run(
+      native,
+      "update",
+      "--registry",
+      "@team",
+      "--candidate",
+      "candidate.json",
+      "--json",
+      "--diff",
+    ).stdout,
+  );
+  assert.equal(candidate.externalDependencies[0].status, "resolved");
+  rmSync(join(cwd, "new-york-v4/button.json"));
+  const retained = JSON.parse(
+    run(
+      native,
+      "update",
+      "--registry",
+      "@team",
+      "--candidate",
+      "candidate.json",
+      "--exclude",
+      "@shadcn/button",
+      "--json",
+      "--diff",
+    ).stdout,
+  );
+  assert.equal(retained.externalDependencies[0].status, "retained");
+  apply("update", "--registry", "@team", "--exclude", "@shadcn/button");
+  assert.match(readFileSync(join(cwd, "ui.css"), "utf8"), /--radius: 12px;/);
+  compare("remove", "card", "--registry", "@team", "--dry-run");
+  apply("remove", "card", "--registry", "@team");
+  assert.equal(readFileSync(join(cwd, "ui.css"), "utf8"), sheet);
+});
+
+test("shadcn fails closed on unsafe endpoints, imports, declarations and inheritance", (t) => {
+  const { write, cwd, run, compare, config, card, ui } = shadcn(t);
+  for (const template of [
+    "../r/{name}.json",
+    "https://user:pw@example.invalid/{name}.json",
+    "https://{name}.example.invalid/a.json",
+    { url: "r/{name}.json", headers: {} },
+  ]) {
+    write("components.json", { ...config, registries: { "@team": template } });
+    compare("add", "@team/card", "--diff", "--offline");
+    assert.notEqual(run(native, "add", "@team/card", "--offline", "--yes").status, 0);
+  }
+  write("components.json", config);
+  for (const raw of [
+    card("url(x)"),
+    ui("bad", ""),
+    { ...card("8px"), registryDependencies: ["https://example.invalid/x"] },
+    ui("card", 'import "@/components/ui/missing"'),
+  ]) {
+    write("r/card.json", raw);
+    compare("add", "@team/card", "--diff", "--offline");
+    assert.notEqual(run(native, "add", "@team/card", "--offline", "--yes").status, 0);
+  }
+  write("r/card.json", card("8px"));
+  for (const cfg of [
+    { extends: "./tsconfig" },
+    { extends: "../tsconfig" },
+    { compilerOptions: { paths: { "~/*": ["../shared/*"] } } },
+  ]) {
+    write("tsconfig.json", cfg);
+    compare("add", "@team/card", "--diff", "--offline");
+  }
+  assert.equal(existsSync(join(cwd, "regpick.lock.json")), false);
+});
+
+test("shadcn tracks a kept client directive only with Git evidence", (t) => {
+  const { write, cwd, run, compare, ui } = shadcn(t);
+  const original = '"use client";\n\nexport const item = 1;\n';
+  const file = "src/blocks/ui/row.tsx";
+  write("r/row.json", ui("row", original));
+  mkdirSync(join(cwd, "src/blocks/ui"), { recursive: true });
+  write(file, original);
+  compare("track", "@team/row", "--diff", "--offline");
+  let report = JSON.parse(run(native, "track", "@team/row", "--diff", "--json").stdout);
+  assert.equal(report.components[0].files[0].needsInstallationCommit, true);
+  const git = (...args) => {
+    const cmd = run(
+      "git",
+      "-c",
+      "user.name=parity",
+      "-c",
+      "user.email=parity@example.test",
+      ...args,
+    );
+    assert.equal(cmd.status, 0, cmd.stderr);
+  };
+  git("init", "-q");
+  git("add", ".");
+  git("commit", "-qm", "installation");
+  write(file, original + "// local\n");
+  compare("track", "@team/row", "--from", "HEAD", "--diff", "--offline");
+  const result = run(native, "track", "@team/row", "--from", "HEAD", "--yes", "--offline");
+  assert.equal(result.status, 0, result.stderr);
+  compare("status");
+  compare("track", "@team/row", "--diff");
+  write("r/row.json", ui("row", original.replace("1", "2")));
+  compare("update", "--merge", "--diff");
+  const state = JSON.parse(readFileSync(join(cwd, "regpick.lock.json"), "utf8"));
+  assert.deepEqual(state.components["@team/row"].files[0].shadcnTransform, { useClient: "keep" });
+});

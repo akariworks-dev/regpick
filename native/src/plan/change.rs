@@ -24,6 +24,9 @@ pub struct File {
     pub before: Option<Digest>,
     pub base: Base,
     pub incoming: Digest,
+    pub original: Option<Digest>,
+    pub directive: Option<Arc<str>>,
+    pub needs_installation_commit: bool,
     pub content: Arc<str>,
     pub action: Action,
     pub merged: Option<Arc<str>>,
@@ -38,6 +41,9 @@ impl File {
             before,
             base: Base::Untracked,
             incoming: digest(content.as_bytes()),
+            original: None,
+            directive: None,
+            needs_installation_commit: false,
             content,
             action: Action::Conflict,
             merged: None,
@@ -226,6 +232,26 @@ impl Materialized {
         let mut original_missing = false;
         for file in &mut self.files {
             let old = previous.get(file.path.as_str()).copied();
+            let mut extra = old.map(|f| f.extra.clone()).unwrap_or_default();
+            if let Some(prefix) = file.directive.take() {
+                let recorded = extra
+                    .get("shadcnTransform")
+                    .is_some_and(|t| t["useClient"] == "keep");
+                let variant = old.is_none() && request.kind == Kind::Track && file.before.is_some();
+                if recorded || variant {
+                    let retained = format!("{prefix}{}", file.content);
+                    let hash = digest(&retained);
+                    if recorded || file.original == Some(hash) {
+                        file.incoming = hash;
+                        file.content = retained.into();
+                        if !recorded {
+                            extra.insert("shadcnTransform".into(), json!({"useClient":"keep"}));
+                        }
+                    } else if !request.args.has("from") && file.before == Some(hash) {
+                        file.needs_installation_commit = true;
+                    }
+                }
+            }
             let base = old.map_or(Base::Untracked, |f| Base::Tracked(f.digest()));
             file.base = base;
             file.action = classify(base, file.before, file.incoming, add, overwrite);
@@ -247,7 +273,7 @@ impl Materialized {
             tracked.push(TrackedFile {
                 path: file.path.clone(),
                 hash: Some(key),
-                extra: old.map(|f| f.extra.clone()).unwrap_or_default(),
+                extra,
             });
         }
         let skipped: HashSet<_> = self.skipped.iter().collect();
@@ -345,6 +371,12 @@ impl Materialized {
             portable_bases: stored.and_then(|r| r.portable_bases),
             extra: stored.map(|r| r.extra.clone()).unwrap_or_default(),
         };
+        if source == crate::selection::SHADCN {
+            record.extra.swap_remove("shadcnImports");
+            if let Some(choices) = &item.shadcn_imports {
+                record.extra.insert("shadcnImports".into(), choices.clone());
+            }
+        }
         if request.args.has("portable") && (request.kind != Kind::Track || stored.is_none()) {
             changed |= !portable || original_missing;
             record.portable_bases = Some(true);

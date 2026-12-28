@@ -11,6 +11,7 @@ use crate::inputs::Inputs;
 use crate::paths::source_id;
 use crate::prompt;
 use crate::registry::candidate::Candidate;
+use crate::registry::shadcn;
 use crate::registry::{Manifest, Reader};
 use crate::selection::{Filter, SHADCN, namespace};
 use crate::state::{Snapshot, State};
@@ -25,6 +26,8 @@ pub struct Session {
     pub changes: Vec<Change>,
     pub skipped: Vec<String>,
     pub candidate: Option<String>,
+    pub external: Vec<serde_json::Value>,
+    pub layout: Option<shadcn::Layout>,
     pub decisions: Vec<serde_json::Value>,
 }
 
@@ -168,9 +171,57 @@ struct Planner<'a, 'b> {
     owners: Owners<'b>,
     skipped: &'b mut Vec<String>,
     changes: &'b mut Vec<Change>,
+    external: Vec<serde_json::Value>,
+    layout: Option<shadcn::Layout>,
 }
 
 impl Planner<'_, '_> {
+    fn namespaced(
+        &mut self,
+        source: &str,
+        names: &[String],
+        candidate: Option<Candidate>,
+    ) -> Result<()> {
+        let installed = self.owners.registries.get(SHADCN);
+        let retained = installed
+            .into_iter()
+            .flat_map(|m| m.keys().copied())
+            .filter(|n| self.request.kind == Kind::Update && self.request.excludes(SHADCN, n))
+            .collect();
+        let selection;
+        let names = if namespace(source) && names.is_empty() && !self.request.args.has("all") {
+            let index = shadcn::load(
+                &mut self.reader,
+                source,
+                shadcn::Query {
+                    index_only: true,
+                    ..Default::default()
+                },
+                |_| None,
+            )?;
+            selection = choose(&index.manifest, self.request)?;
+            if selection.is_empty() {
+                return Ok(());
+            }
+            selection.as_slice()
+        } else {
+            names
+        };
+        let query = shadcn::Query {
+            names,
+            retained,
+            candidate,
+            index_only: false,
+        };
+        let response = shadcn::load(&mut self.reader, source, query, |name| {
+            let key = *installed?.get(name)?;
+            self.previous.components.get(key)
+        })?;
+        self.layout = response.layout;
+        self.external = response.external;
+        self.group(response.manifest, response.roots)
+    }
+
     fn group(&mut self, mut manifest: Manifest, roots: Vec<String>) -> Result<()> {
         let request = self.request;
         let args = request.args;
@@ -253,12 +304,21 @@ impl Planner<'_, '_> {
             };
             let raw = self.reader.content(dest.item, dest.file)?;
             let content = self.aliases.apply(raw, &dest.path)?;
-            group.push(File::new(
-                dest.path,
-                dest.location.resolved,
-                before,
-                content,
-            ));
+            let original = if request.kind == Kind::Track
+                && !installed.contains_key(dest.item.name.as_str())
+            {
+                self.reader
+                    .history
+                    .map(|tree| tree.hash(Path::new(&dest.path)))
+                    .transpose()?
+                    .flatten()
+            } else {
+                None
+            };
+            let mut file = File::new(dest.path, dest.location.resolved, before, content);
+            file.original = original;
+            file.directive = dest.file.directive.clone();
+            group.push(file);
         }
         let selected: HashSet<_> = roots.into_iter().collect();
         for (name, files) in files {
@@ -321,12 +381,17 @@ impl Planner<'_, '_> {
                     "A candidate requires a preview scoped to one installed registry. Specify --registry.",
                 ));
             }
-            let data = Candidate::read(root, path)?;
+            let mut data = Candidate::read(root, path)?;
             data.check(scope)?;
+            data.scope = Some(scope.to_owned());
             id = Some(data.id.clone());
             candidate = Some(data);
         }
         for (source, roots) in groups.into_values() {
+            if source == SHADCN {
+                self.namespaced(source, &roots, candidate.take())?;
+                continue;
+            }
             let mut manifest = match candidate.take() {
                 Some(c) => c.manifest(source)?,
                 None => self.reader.manifest(source)?,
@@ -368,16 +433,25 @@ impl Session {
             aliases: Aliases::new(&config.resolve.aliases),
             changes: &mut changes,
             skipped: &mut skipped,
+            external: vec![],
+            layout: None,
         };
         planner.reader.history = history;
         let candidate = if let Some(source) = request.source {
-            let manifest = planner.reader.manifest(config.source(source))?;
-            let roots = choose(&manifest, request)?;
-            planner.group(manifest, roots)?;
+            let source = config.source(source);
+            if shadcn::matches(source) {
+                planner.namespaced(source, &request.names, None)?;
+            } else {
+                let manifest = planner.reader.manifest(source)?;
+                let roots = choose(&manifest, request)?;
+                planner.group(manifest, roots)?;
+            }
             None
         } else {
             planner.updates()?
         };
+        let layout = planner.layout;
+        let external = planner.external;
         planner.inputs.absorb(planner.reader.inputs)?;
         Ok(Self {
             previous,
@@ -386,6 +460,8 @@ impl Session {
             changes,
             skipped,
             candidate,
+            layout,
+            external,
             decisions: vec![],
         })
     }

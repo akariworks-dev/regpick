@@ -2,6 +2,7 @@
 //! decisions operate on immutable items without fetching extra manifests.
 pub mod candidate;
 mod model;
+pub mod shadcn;
 pub mod validate;
 use crate::cli::{Args, field};
 use crate::config::Config;
@@ -279,6 +280,9 @@ impl<'a> Reader<'a> {
     }
 
     pub fn manifest(&mut self, source: &str) -> Result<Manifest> {
+        if shadcn::matches(source) {
+            return Ok(shadcn::load(self, source, shadcn::Query::default(), |_| None)?.manifest);
+        }
         let (raw, origin) = self.load(source)?;
         let mut manifest = Manifest {
             source: origin.source.to_string(),
@@ -342,7 +346,22 @@ pub fn list(args: &Args) -> Result<Value> {
         .ok_or_else(|| {
             Error::validation("Specify a registry for list or configure a registry source.")
         })?;
-    let manifest = Reader::new(args)?.manifest(config.source(name))?;
+    let mut reader = Reader::new(args)?;
+    let source = config.source(name);
+    let manifest = if shadcn::matches(source) {
+        shadcn::load(
+            &mut reader,
+            source,
+            shadcn::Query {
+                index_only: true,
+                ..Default::default()
+            },
+            |_| None,
+        )?
+        .manifest
+    } else {
+        reader.manifest(source)?
+    };
     let components: Vec<_> = manifest
         .items
         .values()
