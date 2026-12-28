@@ -1,11 +1,12 @@
 //! The JavaScript boundary is a private Node entry point from the same
 //! installation. Never search the consumer project for this executable code.
 use crate::error::{Error, Result};
+use crate::extensions::ExtensionHost;
 use crate::http::Http;
 use crate::runtime;
 use futures_util::{StreamExt, stream::FuturesUnordered};
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -14,7 +15,11 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 const SHUTDOWN: Duration = Duration::from_millis(350);
 
-pub struct Host {
+pub fn start(root: &Path) -> Result<Box<dyn ExtensionHost>> {
+    Ok(Box::new(Host::start(root)?))
+}
+
+struct Host {
     child: Child,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
@@ -152,26 +157,10 @@ impl Host {
             .map_err(|_| unavailable())
     }
 
-    pub fn call<T: DeserializeOwned>(&mut self, request: &impl Serialize) -> Result<T> {
-        self.call_with_http(request, None)
-    }
-
-    pub fn call_with_http<T: DeserializeOwned>(
-        &mut self,
-        request: &impl Serialize,
-        http: Option<&Http>,
-    ) -> Result<T> {
-        runtime::run(self.exchange(request, http))
-    }
-
     /// Keep reading the pipe while callbacks compete for HTTP permits. A
     /// plugin can complete before its speculative requests. Returning drops
     /// those futures before the next invocation can receive any replies.
-    async fn exchange<T: DeserializeOwned>(
-        &mut self,
-        request: &impl Serialize,
-        http: Option<&Http>,
-    ) -> Result<T> {
+    async fn exchange(&mut self, request: &impl Serialize, http: Option<&Http>) -> Result<Value> {
         self.send(request).await?;
         let mut requests = FuturesUnordered::new();
         let mut line = Vec::new();
@@ -181,7 +170,7 @@ impl Host {
                     if n.map_err(|_|unavailable())? == 0 {
                         return Err(self.closed().await);
                     }
-                    match serde_json::from_slice::<Response<T>>(&line).map_err(|_| unavailable())? {
+                    match serde_json::from_slice::<Response<Value>>(&line).map_err(|_| unavailable())? {
                         Response::Ok { value } => return Ok(value),
                         Response::Err { error } => return Err(error.into()),
                         Response::Fetch { request, url } =>
@@ -192,6 +181,12 @@ impl Host {
                 Some(reply) = requests.next(), if !requests.is_empty() => self.send(&reply).await?,
             }
         }
+    }
+}
+
+impl ExtensionHost for Host {
+    fn invoke(&mut self, request: &Value, http: Option<&Http>) -> Result<Value> {
+        runtime::run(self.exchange(request, http))
     }
 }
 

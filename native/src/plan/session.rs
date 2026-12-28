@@ -447,7 +447,7 @@ impl Session {
         history: Option<&crate::history::Tree>,
     ) -> Result<Self> {
         let root = &request.args.root;
-        let mut inputs = Inputs::default();
+        let mut inputs = Inputs::new(request.args.extensions);
         let historical = history.map(Config::historical).transpose()?.flatten();
         let (mut config, plugins) = if request.args.isolated {
             (Config::default(), crate::plugins::Plugins::default())

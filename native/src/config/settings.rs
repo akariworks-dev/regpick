@@ -45,8 +45,9 @@ fn label(value: Option<&Value>, missing: &str) -> String {
     }
 }
 
-fn show(root: &Path, registry: bool, key: Option<&str>) -> Result<String> {
-    let (mut config, _, path) = Config::read(root, &mut Inputs::default(), None)?;
+fn show(args: &Invocation, registry: bool, key: Option<&str>) -> Result<String> {
+    let root = &args.root;
+    let (mut config, _, path) = Config::read(root, &mut Inputs::new(args.extensions), None)?;
     let origin = path.map_or_else(
         || "built-in defaults".to_owned(),
         |p| field(&p.to_string_lossy()),
@@ -236,7 +237,7 @@ impl<'a> Edit<'a> {
                 self.key
             )));
         }
-        let mut inputs = Inputs::default();
+        let mut inputs = Inputs::new(args.extensions);
         let (config, _, _) = Config::read(root, &mut inputs, Some((&file, bytes)))?;
         if self.add && (old.is_some() || config.registry.sources.contains_key(self.key)) {
             return Err(Error::validation(
@@ -301,9 +302,9 @@ pub fn run(args: &Invocation) -> Result<String> {
         .split_first()
         .map_or((read, &[][..]), |(op, rest)| (op.as_str(), rest));
     match rest {
-        [] if readonly && op == read => show(&args.root, registry, None),
+        [] if readonly && op == read => show(args, registry, None),
         [key] if !key.trim().is_empty() && readonly && op == "get" => {
-            show(&args.root, registry, Some(key))
+            show(args, registry, Some(key))
         }
         [key] if !key.trim().is_empty() && op == if registry { "remove" } else { "unset" } => {
             Edit::new(registry, key, None, false)?.apply(args)

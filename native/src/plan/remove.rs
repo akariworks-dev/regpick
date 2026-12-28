@@ -15,6 +15,23 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+pub fn preview(args: &crate::invocation::Invocation) -> Result<Value> {
+    Ok(RemovalPlan::prepare(args, &selection(args)?)?.report())
+}
+
+pub fn selection(args: &crate::invocation::Invocation) -> Result<Filter<'_>> {
+    if args.words.is_empty() || args.words.iter().any(|s| s.trim().is_empty()) {
+        return Err(Error::validation(
+            "Expected remove <component> [components...].",
+        ));
+    }
+    Ok(Filter {
+        registry: args.registry.as_deref(),
+        names: &args.words,
+        exclude: &[],
+    })
+}
+
 #[derive(Debug, Serialize)]
 pub struct RemovedFile {
     pub path: String,
@@ -170,11 +187,12 @@ fn stale() -> Error {
 }
 
 impl RemovalPlan {
-    pub fn prepare(root: &Path, filter: &Filter<'_>) -> Result<Self> {
+    pub fn prepare(args: &crate::invocation::Invocation, filter: &Filter<'_>) -> Result<Self> {
+        let root = &args.root;
         if filter.names.is_empty() {
             return Err(Error::validation("Specify components to remove."));
         }
-        let mut inputs = Inputs::default();
+        let mut inputs = Inputs::new(args.extensions);
         let config = if filter.registry.is_some() {
             Config::settings_only(root, &mut inputs)?
         } else {

@@ -9,9 +9,9 @@ use indexmap::IndexMap;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub enum Access {
-    Inspect,
+    Inspect(crate::extensions::Extensions),
     Remove,
     Install { allow_outside: bool },
 }
@@ -26,14 +26,17 @@ pub struct Layout {
 impl Layout {
     pub fn read(root: &Path, state: &State, access: Access) -> Result<Self> {
         let mut permission = match access {
-            Access::Inspect | Access::Remove => None,
+            Access::Inspect(_) | Access::Remove => None,
             Access::Install { allow_outside } => Some(allow_outside),
         };
         let mut permit = || {
             if let Some(allow) = permission {
                 return Ok(allow);
             }
-            let allow = Config::settings_only(root, &mut Inputs::default())?
+            let Access::Inspect(extensions) = access else {
+                return Err(Error::validation("Expected explicit target access."));
+            };
+            let allow = Config::settings_only(root, &mut Inputs::new(extensions))?
                 .install
                 .allow_outside_project;
             permission = Some(allow);
@@ -49,7 +52,7 @@ impl Layout {
                 let name = &file.path;
                 let location = match access {
                     Access::Remove => resolve(root, name)?,
-                    Access::Inspect | Access::Install { .. } => {
+                    Access::Inspect(_) | Access::Install { .. } => {
                         locate_with(root, name, &mut permit)?
                     }
                 };

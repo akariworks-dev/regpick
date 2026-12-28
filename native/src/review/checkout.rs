@@ -189,9 +189,11 @@ pub fn collect(
     root: &Path,
     registry: &str,
     candidate: &Path,
-    offline: bool,
+    options: &Invocation,
 ) -> (Option<String>, Summary) {
-    let (update, doctor) = Invocation::checkout(root, registry, candidate, offline);
+    let (mut update, mut doctor) = Invocation::checkout(root, registry, candidate, options.offline);
+    update.extensions = options.extensions;
+    doctor.extensions = options.extensions;
     let mut observed=observe(&update).unwrap_or_else(|e|{
         output::error!("Review row {index}: Preview failed. Check the installed registry and run regpick help update in the checkout.");
         let outcome=if e.details.as_ref().and_then(|d|d["conflicts"].as_array()).is_some_and(|v|!v.is_empty()){

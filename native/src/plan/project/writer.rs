@@ -4,6 +4,7 @@
 use super::contract::{Decision, Operation, Plan};
 use crate::error::{Error, Result};
 use crate::hash;
+use crate::invocation::project::Project;
 use crate::lock::ProjectLock;
 use crate::packages::Execution;
 use crate::paths::{JOURNAL, metadata};
@@ -11,7 +12,6 @@ use crate::transaction::PackageIo;
 use regpick_policy::{Digest, WriteAction, reviewed_write};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::PathBuf;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,7 +43,7 @@ enum Packages {
     Deny,
 }
 
-pub(super) struct Approval<'a> {
+pub(crate) struct Approval<'a> {
     lock: &'a ProjectLock,
     expected: Digest,
     consent: Consent,
@@ -84,7 +84,7 @@ impl Approval<'_> {
     }
 }
 
-pub(crate) fn write(root: PathBuf, offline: bool, submission: Write) -> Result<Value> {
+pub(crate) fn write(project: &Project, submission: Write) -> Result<Value> {
     let Write { reference, consent } = submission;
     let invalid = || Error::validation("Invalid project request, answers or consent.");
     let expected = hash::parse(&reference.plan_id).ok_or_else(invalid)?;
@@ -97,7 +97,8 @@ pub(crate) fn write(root: PathBuf, offline: bool, submission: Write) -> Result<V
         resume: None,
         display: Default::default(),
     };
-    let lock = ProjectLock::acquire(&root)?;
+    let root = &project.root;
+    let lock = ProjectLock::acquire(root)?;
     let result = (|| {
         lock.verify()?;
         // Never recover as a side effect of a reviewed SDK write, even if
@@ -110,7 +111,7 @@ pub(crate) fn write(root: PathBuf, offline: bool, submission: Write) -> Result<V
             expected,
             consent,
         };
-        super::evaluate(root, offline, plan, Some(&approval))
+        super::evaluate(project, plan, Some(&approval))
     })();
     match lock.finish(result) {
         Err(error) if error.is_package_failure() => Ok(json!({

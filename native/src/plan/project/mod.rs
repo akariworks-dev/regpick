@@ -6,8 +6,8 @@ mod files;
 mod members;
 mod writer;
 use members::Members;
-use writer::Approval;
-pub(crate) use writer::write;
+pub(crate) use writer::Approval;
+pub(crate) use writer::{Write, write};
 
 fn inactive() -> Error {
     Error::validation("Unknown, duplicate or inactive conflict answer.")
@@ -24,11 +24,11 @@ use super::session::Session;
 use super::{approval, remove::RemovalPlan, track};
 use crate::error::{Error, Result};
 use crate::invocation::Invocation;
+use crate::invocation::project::Project;
 pub(crate) use contract::{Operation, Plan};
 use draft::Draft;
 use files::Files;
 use serde_json::{Value, json};
-use std::path::PathBuf;
 
 fn installation<'a>(args: &'a Invocation, op: &Operation) -> Result<Request<'a>> {
     let mut request = Request::parse(args)?;
@@ -38,11 +38,11 @@ fn installation<'a>(args: &'a Invocation, op: &Operation) -> Result<Request<'a>>
     Ok(request)
 }
 
-pub(crate) fn conflicts(root: PathBuf, offline: bool, op: Operation) -> Result<Value> {
+pub(crate) fn conflicts(project: &Project, op: Operation) -> Result<Value> {
     if matches!(op, Operation::Track { .. } | Operation::Remove { .. }) {
         return Err(Error::validation("Expected add or update."));
     }
-    let args = op.query(&Default::default()).arguments(root, offline);
+    let args = op.query(&Default::default()).arguments(project);
     let mut request = installation(&args, &op)?;
     request.mode = Mode::Conflicts;
     let session = Session::load(&request)?;
@@ -100,12 +100,7 @@ fn metadata_plan(
         }
         (id, report)
     } else {
-        let filter = crate::selection::Filter {
-            registry: args.registry.as_deref(),
-            names: &args.words,
-            exclude: &[],
-        };
-        let plan = RemovalPlan::prepare(&args.root, &filter)?;
+        let plan = RemovalPlan::prepare(args, &super::remove::selection(args)?)?;
         let id = approval::removal(&args.root, op, &plan);
         if let Some(writer) = writer {
             return writer.commit(Some(id), &crate::packages::Execution::None, |lock, _| {
@@ -120,18 +115,13 @@ fn metadata_plan(
     Ok(result)
 }
 
-pub(crate) fn read(root: PathBuf, offline: bool, input: Plan) -> Result<Value> {
-    evaluate(root, offline, input, None)
-}
-
-fn evaluate(
-    root: PathBuf,
-    offline: bool,
+pub(crate) fn evaluate(
+    project: &Project,
     input: Plan,
     writer: Option<&Approval<'_>>,
 ) -> Result<Value> {
     let op = &input.request;
-    let args = op.query(&input.display).arguments(root, offline);
+    let args = op.query(&input.display).arguments(project);
     if matches!(op, Operation::Track { .. } | Operation::Remove { .. }) {
         if !input.answers.is_empty() || input.resume.is_some() {
             return Err(Error::validation(

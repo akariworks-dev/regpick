@@ -2,7 +2,7 @@
 //! filesystem probes separately, so a later change invalidates approval.
 use super::{Definition, Kind, Plugins, error};
 use crate::error::{Error, Result};
-use crate::host::Host;
+use crate::extensions::Host;
 use crate::inputs::Inputs;
 use crate::packages::{Execution, Packages};
 use crate::transaction::PackageCommand;

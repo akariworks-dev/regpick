@@ -4,7 +4,7 @@ mod manager;
 mod registry;
 mod transform;
 use crate::error::{Error, Result};
-use crate::host::Host;
+use crate::extensions::{Extensions, Host};
 use crate::inputs::{Inputs, Module};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -49,6 +49,7 @@ pub enum Reference {
 
 #[derive(Default)]
 pub struct Plugins {
+    extensions: Extensions,
     host: Option<Host>,
     definitions: Vec<Definition>,
     transforms: Vec<usize>,
@@ -61,9 +62,15 @@ fn error(message: impl Into<String>) -> Error {
 }
 
 impl Plugins {
+    pub fn new(extensions: Extensions) -> Self {
+        Self {
+            extensions,
+            ..Self::default()
+        }
+    }
     fn host(&mut self, root: &Path) -> Result<&mut Host> {
         if self.host.is_none() {
-            self.host = Some(Host::start(root)?);
+            self.host = Some(self.extensions.start(root)?);
         }
         Ok(self.host.as_mut().expect("started adapter"))
     }
@@ -159,6 +166,8 @@ impl Plugins {
     }
 }
 
-pub fn modules_match(root: &Path, modules: &[Module]) -> Result<bool> {
-    Host::start(root)?.call(&json!({"method":"modules","cwd":root,"modules":modules}))
+pub fn modules_match(root: &Path, extensions: Extensions, modules: &[Module]) -> Result<bool> {
+    extensions
+        .start(root)?
+        .call(&json!({"method":"modules","cwd":root,"modules":modules}))
 }

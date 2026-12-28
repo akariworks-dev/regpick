@@ -189,7 +189,7 @@ fn recovery_cli() {
 /// Drive the same private pipe as the JS SDK and exit between durable
 /// publications. A retry may detect the journal but cannot recover it.
 fn interrupted_sdk_update(npm: bool) {
-    use crate::plan::project;
+    use crate::invocation::project::Project;
     use std::io::Write;
     use std::process::Stdio;
 
@@ -205,8 +205,10 @@ fn interrupted_sdk_update(npm: bool) {
         let tmp = crate::paths::canonical(dir.path()).unwrap();
         let (root, previous) = fixture(&tmp, true);
         let input = json!({"request":{"kind":"update"},"display":{}});
-        let plan =
-            project::read(root.clone(), true, serde_json::from_value(input).unwrap()).unwrap();
+        let project = Project::open(&root, true).unwrap();
+        let plan = project
+            .plan(serde_json::from_value(input).unwrap())
+            .unwrap();
         assert_eq!(plan["status"], "ready", "{plan}");
         let submission =
             json!({"reference":plan["ref"],"consent":{"project":true,"packages":"deny"}});
@@ -233,12 +235,9 @@ fn interrupted_sdk_update(npm: bool) {
         drop(pipe);
         assert_eq!(exit.status.code(), Some(86), "{step}: {exit:?}");
         let journal = fs::read(root.join(JOURNAL)).unwrap();
-        let retry = project::write(
-            root.clone(),
-            true,
-            serde_json::from_value(submission).unwrap(),
-        )
-        .unwrap();
+        let retry = project
+            .apply(serde_json::from_value(submission).unwrap())
+            .unwrap();
         assert_eq!(retry, json!({"status":"recovery_required"}));
         assert_eq!(fs::read(root.join(JOURNAL)).unwrap(), journal);
         execute(&root, "finish", "recover", npm);

@@ -3,7 +3,6 @@
 use super::installation::Prepared;
 use super::request::Request;
 use crate::cli::field;
-use crate::host::Host;
 use crate::output;
 use crate::transaction::Mutation;
 use path_clean::PathClean;
@@ -160,7 +159,12 @@ pub fn check(request: &Request<'_>, plan: &Prepared) -> Value {
         config: request.args.tsconfig.as_deref().unwrap_or("tsconfig.json"),
         sources,
     };
-    match Host::start(root).and_then(|mut host| host.call::<Reply>(&input)) {
+    match request
+        .args
+        .extensions
+        .start(root)
+        .and_then(|mut host| host.call::<Reply>(&input))
+    {
         Ok(reply) if reply.valid(input.sources.len()) => json!(reply),
         _ => incomplete(
             "Cannot run the TypeScript adapter. Check Node.js and the Regpick installation.",

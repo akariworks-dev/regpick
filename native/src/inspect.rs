@@ -29,7 +29,7 @@ pub(crate) fn snapshot(args: &Invocation) -> Result<(Value, Option<regpick_polic
 
     let bases = args.bases;
     let mut audit = crate::bases::Audit::new(root, bases);
-    let layout = Layout::read(root, &snapshot.state, Access::Inspect)?;
+    let layout = Layout::read(root, &snapshot.state, Access::Inspect(args.extensions))?;
     let locations = &layout.locations;
     let documents = Documents::plan(
         root,

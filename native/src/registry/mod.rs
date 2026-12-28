@@ -237,7 +237,7 @@ impl<'a> Reader<'a> {
         Ok(Self {
             root: &args.root,
             plugins,
-            inputs: Inputs::default(),
+            inputs: Inputs::new(args.extensions),
             history: None,
             http: Http::new(args)?,
         })
@@ -442,7 +442,7 @@ pub fn list(args: &Invocation) -> Result<Value> {
     if args.words.len() > 1 || args.words.first().is_some_and(|s| s.trim().is_empty()) {
         return Err(Error::validation("Expected at most one registry for list."));
     }
-    let (config, plugins) = Config::load(&args.root, &mut Inputs::default())?;
+    let (config, plugins) = Config::load(&args.root, &mut Inputs::new(args.extensions))?;
     let name = args
         .words
         .first()

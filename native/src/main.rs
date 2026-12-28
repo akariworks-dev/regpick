@@ -8,6 +8,7 @@ mod create;
 mod demo;
 mod documents;
 mod error;
+mod extensions;
 mod graph;
 mod hash;
 mod history;

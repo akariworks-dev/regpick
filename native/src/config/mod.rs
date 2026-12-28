@@ -299,7 +299,7 @@ impl Config {
         inputs: &mut Inputs,
         checked: Option<(&Path, &[u8])>,
     ) -> Result<(Self, Plugins, Option<PathBuf>)> {
-        let mut plugins = Plugins::default();
+        let mut plugins = Plugins::new(inputs.extensions);
         let mut source = None;
         let files = discover(root)?;
         let mut settings = json!({});

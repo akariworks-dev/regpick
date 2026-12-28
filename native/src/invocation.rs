@@ -61,6 +61,7 @@ impl Command {
 #[derive(Default, Debug)]
 pub struct Invocation {
     pub command: Command,
+    pub extensions: crate::extensions::Extensions,
     pub root: PathBuf,
     pub words: Vec<String>,
     pub select: Vec<String>,

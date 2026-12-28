@@ -240,8 +240,7 @@ pub fn run(args: &Invocation) -> Result<(String, bool)> {
             output::error!("Review row {index}: {warning}");
         }
         if let Origin::Checkout { root, registry } = row.origin {
-            let (source, summary) =
-                checkout::collect(index, &root, &registry, &candidate, args.offline);
+            let (source, summary) = checkout::collect(index, &root, &registry, &candidate, args);
             if let Some(source) = source {
                 let scope = (source == SHADCN).then_some(registry);
                 if !sources.insert((root, source, scope)) {

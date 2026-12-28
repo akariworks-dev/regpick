@@ -222,6 +222,7 @@ pub fn parse(raw: &[String]) -> Result<Invocation> {
     Ok(Invocation {
         select: names("select")?,
         exclude: names("exclude")?,
+        extensions: crate::extensions::Extensions::new(crate::host::start),
         interactive: crate::prompt::interactive(),
         guided: crate::prompt::guided(),
         approved: args.has("yes"),
@@ -289,25 +290,18 @@ pub fn remove(args: &Invocation) -> Result<serde_json::Value> {
             "Use remove --dry-run with --json to preview changes.",
         ));
     }
-    if args.words.is_empty() || args.words.iter().any(|s| s.trim().is_empty()) {
-        return Err(Error::validation(
-            "Expected remove <component> [components...].",
-        ));
-    }
-    crate::transaction::Pending::Recover
-        .preview_or_write(args, args.preview, |lock| remove_selected(args, lock))
+    let filter = crate::plan::remove::selection(args)?;
+    crate::transaction::Pending::Recover.preview_or_write(args, args.preview, |lock| {
+        remove_selected(args, &filter, lock)
+    })
 }
 
 fn remove_selected(
     args: &Invocation,
+    filter: &crate::selection::Filter<'_>,
     lock: Option<&crate::lock::ProjectLock>,
 ) -> Result<serde_json::Value> {
-    let filter = crate::selection::Filter {
-        registry: args.registry.as_deref(),
-        names: &args.words,
-        exclude: &[],
-    };
-    let plan = crate::plan::remove::RemovalPlan::prepare(&args.root, &filter)?;
+    let plan = crate::plan::remove::RemovalPlan::prepare(args, filter)?;
     let Some(lock) = lock else {
         return Ok(plan.report());
     };
