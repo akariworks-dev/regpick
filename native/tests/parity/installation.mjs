@@ -301,3 +301,50 @@ test("diff uses npm's line choices across repeats, adjacent context, CRLF and ab
     files.length,
   );
 });
+
+test("ambiguous three-way merges agree on conflicts, patches and approval IDs", (t) => {
+  const { write, compare, run, cwd } = project(t);
+  const alphabet = ["a\n", "a\n", "b\n", "c\n", "z\r\n", "✨\n"];
+  let state = 0x611;
+  const pick = (size) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return (state >>> 8) % size;
+  };
+  const sample = () => alphabet[pick(alphabet.length)];
+  const change = (base, offset) => {
+    const next = [...base];
+    for (let k = 0; k < 3; k++) {
+      const index = pick(next.length + 1);
+      next.splice(index, pick(3), ...Array.from({ length: pick(3) }, sample));
+    }
+    next.splice(offset === 0 ? 0 : next.length, 0, offset === 0 ? "local\n" : "incoming\n");
+    return next.join("");
+  };
+  const cases = Array.from({ length: 128 }, (_, i) => {
+    const lines = Array.from({ length: 4 + pick(25) }, sample);
+    return {
+      target: "item" + i + ".txt",
+      base: lines.join(""),
+      local: change(lines, 0),
+      incoming: change(lines, 1),
+    };
+  });
+  const catalog = (key) =>
+    write("catalog.json", {
+      name: "items",
+      files: cases.map((entry) => ({ target: entry.target, content: entry[key] })),
+    });
+  catalog("base");
+  const add = run(native, "add", "catalog.json", "--all", "--portable", "--no-install", "--yes");
+  assert.equal(add.status, 0, add.stderr);
+  for (const { target, local } of cases) write(target, local);
+  catalog("incoming");
+  const args = ["update", "--diff", "--merge", "--no-install"];
+  compare(...args);
+  const report = JSON.parse(run(native, ...args, "--json").stdout);
+  const actions = new Set(report.components[0].files.details.map((file) => file.action));
+  assert.deepEqual(actions, new Set(["merge", "conflict"]));
+  assert.equal(typeof report.planId, "string");
+  for (const { target, local } of cases)
+    assert.equal(readFileSync(join(cwd, target), "utf8"), local);
+});

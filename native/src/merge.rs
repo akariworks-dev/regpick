@@ -2,6 +2,8 @@
 //! so every cell compares integer IDs, even on files with very long lines.
 //! Use linear scans for pure insertions/deletions and a bounded edit band
 //! for mixed changes. No quadratic full-file matrix or script enumeration.
+mod alignment;
+use alignment::stable;
 use regpick_policy::{Edit, Hunk, apply_edits};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -96,117 +98,20 @@ fn anchors(other: Lines<'_>, matches: Vec<Placement>) -> Vec<Edit<'_>> {
     edits
 }
 
-/// Earliest and latest embeddings agree exactly at unambiguous anchors.
-fn subsequence(base: Lines<'_>, other: Lines<'_>) -> Option<Vec<Placement>> {
-    let adding = base.len() < other.len();
-    let (short, long) = if adding { (base, other) } else { (other, base) };
-    let mut earliest = Vec::with_capacity(short.len());
-    let mut cursor = 0;
-    for line in short {
-        cursor += long[cursor..].iter().position(|v| v == line)?;
-        earliest.push(cursor);
-        cursor += 1;
-    }
-    let mut matches = vec![Placement::Deleted; base.len()];
-    let mut end = long.len();
-    for (i, line) in short.iter().enumerate().rev() {
-        let j = long[..end].iter().rposition(|v| v == line)?;
-        let (row, col) = if adding { (i, j) } else { (j, i) };
-        matches[row] = if j == earliest[i] {
-            Placement::At(col)
-        } else {
-            Placement::Uncertain
-        };
-        end = j;
-    }
-    Some(matches)
-}
-
-fn stable(a: Lines<'_>, b: Lines<'_>, removed: usize, deadline: Instant) -> Option<Vec<Placement>> {
-    const DROP: u8 = 1;
-    const INSERT: u8 = 2;
-    const MATCH: u8 = 4;
-    const VISITED: u8 = 8;
-    const INF: u16 = u16::MAX - 1;
-    let added = b.len() + removed - a.len();
-    let width = removed + added + 1;
-    let mut paths = vec![0u8; (a.len() + 1) * width];
-    let mut costs = vec![0u16; width];
-    for i in 0..=a.len() {
-        if Instant::now() > deadline {
-            return None;
-        }
-        for j in i.saturating_sub(removed)..=b.len().min(i + added) {
-            if i == 0 && j == 0 {
-                continue;
-            }
-            let col = j + removed - i;
-            let delete = if i > 0 && col + 1 < width {
-                costs[col + 1] + 1
-            } else {
-                INF
-            };
-            let insert = if j > 0 && col > 0 {
-                costs[col - 1] + 1
-            } else {
-                INF
-            };
-            let same = if i > 0 && j > 0 && a[i - 1] == b[j - 1] {
-                costs[col]
-            } else {
-                INF
-            };
-            let cost = delete.min(insert).min(same);
-            costs[col] = cost;
-            paths[i * width + col] = (u8::from(cost == delete) * DROP)
-                | (u8::from(cost == insert) * INSERT)
-                | (u8::from(cost == same) * MATCH);
-        }
-    }
-    paths[a.len() * width + added] |= VISITED;
-    let mut matches = vec![Placement::Deleted; a.len()];
-    for i in (1..=a.len()).rev() {
-        if Instant::now() > deadline {
-            return None;
-        }
-        let (mut column, mut ambiguous) = (None, false);
-        for j in (i.saturating_sub(removed)..=b.len().min(i + added)).rev() {
-            let index = i * width + j + removed - i;
-            let flags = paths[index];
-            if flags & VISITED == 0 {
-                continue;
-            }
-            if flags & INSERT != 0 {
-                paths[index - 1] |= VISITED;
-            }
-            if flags & DROP != 0 {
-                paths[index - width + 1] |= VISITED;
-                ambiguous = true;
-            }
-            if flags & MATCH != 0 {
-                paths[index - width] |= VISITED;
-                ambiguous |= column.is_some();
-                column = Some(j - 1);
-            }
-        }
-        if let Some(col) = column {
-            matches[i - 1] = if ambiguous {
-                Placement::Uncertain
-            } else {
-                Placement::At(col)
-            };
-        }
-    }
-    Some(matches)
-}
-
 fn align<'a>(base: Lines<'_>, other: Lines<'a>) -> Option<Vec<Vec<Edit<'a>>>> {
     let deadline = Instant::now() + LIMIT;
     if base.len().abs_diff(other.len()) > MAX_EDITS {
         return None;
     }
+    // Try the minimum possible edit budget first. A pure insertion or
+    // deletion needs only two greedy scans, even with repeated lines.
     if base.len() != other.len()
-        && let Some(matches) = subsequence(base, other)
+        && let Some(matches) = stable(
+            base,
+            other,
+            base.len().saturating_sub(other.len()),
+            deadline,
+        )
     {
         return Some(vec![anchors(other, matches)]);
     }
