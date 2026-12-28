@@ -61,7 +61,7 @@ class Terminal(unittest.TestCase):
                     if answers and answers[0][0] in transcript[offset:]:
                         _, keys = answers.pop(0)
                         offset = len(transcript)
-                        os.write(master, keys)
+                        os.write(master, keys() if callable(keys) else keys)
                 elif os.waitpid(pid, os.WNOHANG)[0]:
                     self.fail(f"Terminal closed unexpectedly {transcript!r}")
             else:
@@ -78,6 +78,25 @@ class Terminal(unittest.TestCase):
                     os.waitpid(pid, 0)
                 except ProcessLookupError:
                     pass
+
+    def test_settings_decline_and_recheck_after_consent(self):
+        target = self.root / "regpick.config.json"
+        original = '{"install":{"packageManager":"npm"}}'
+        target.write_text(original)
+        question = b"Apply this configuration change?"
+        args = ["config", "set", "install.packageManager", "pnpm"]
+        status, log = self.run_cli(args, [(question, b"\r")])
+        self.assertNotEqual(status, 0, log)
+        self.assertEqual(target.read_text(), original)
+
+        def concurrent_edit():
+            target.write_text('{"install":{"packageManager":"bun"}}')
+            return b"y\r"
+
+        status, log = self.run_cli(args, [(question, concurrent_edit)])
+        self.assertNotEqual(status, 0, log)
+        self.assertIn(b"changed", log)
+        self.assertEqual(json.loads(target.read_text())["install"]["packageManager"], "bun")
 
     def test_removal_defaults_to_no_and_releases_writer(self):
         target = self.root / "file"

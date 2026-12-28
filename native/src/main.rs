@@ -61,6 +61,15 @@ struct Outcome {
     exit: ExitCode,
 }
 
+impl Outcome {
+    fn text(text: String) -> Self {
+        Self {
+            output: Output::Text(text),
+            exit: ExitCode::SUCCESS,
+        }
+    }
+}
+
 fn result_code(args: &Args, value: &Value) -> ExitCode {
     match args.command.as_str() {
         "add" | "update"
@@ -106,6 +115,7 @@ fn run(raw: &[String]) -> Result<Outcome> {
         "pack" => pack::pack(&args)?,
         "cache" => cli::cache(&args)?,
         "init" => config::init(&args)?,
+        "config" | "registry" => return config::settings::run(&args).map(Outcome::text),
         "add" | "update" | "conflicts" => plan::workflow::run(&args)?,
         "track" => plan::track::run(&args)?,
         "remove" => cli::remove(&args)?,

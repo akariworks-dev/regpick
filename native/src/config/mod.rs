@@ -1,3 +1,7 @@
+//! Read configuration layers before resolving any plugin modules. Settings
+//! display and edits work even if a configured plugin is not installed.
+pub mod settings;
+
 use crate::atomic;
 use crate::cli::Args;
 use crate::error::{Error, Result};
@@ -229,13 +233,16 @@ fn parse(file: &Path, bytes: &[u8]) -> Result<Option<Value>> {
                 file.display()
             ))
         })?;
-    let mut value = unique(body.as_bytes()).map_err(|_| invalid())?;
-    if file.ends_with("package.json") {
-        let Some(settings) = value.as_object_mut().and_then(|o| o.remove("regpick")) else {
+    let value = if file.ends_with("package.json") {
+        let Some(settings) =
+            crate::json::package_settings(body.as_bytes()).map_err(|_| invalid())?
+        else {
             return Ok(None);
         };
-        value = settings;
-    }
+        settings
+    } else {
+        unique(body.as_bytes()).map_err(|_| invalid())?
+    };
     if !value.is_object()
         || !safe_keys(&value)
         || value["plugins"].as_array().is_some_and(|items| {
@@ -275,11 +282,33 @@ impl Config {
     }
 
     pub fn load(root: &Path, inputs: &mut Inputs) -> Result<(Self, Plugins)> {
+        let (mut config, mut plugins, _) = Self::read(root, inputs, None)?;
+        plugins.load(root, inputs, std::mem::take(&mut config.plugins))?;
+        Ok((config, plugins))
+    }
+
+    fn read(
+        root: &Path,
+        inputs: &mut Inputs,
+        checked: Option<(&Path, &[u8])>,
+    ) -> Result<(Self, Plugins, Option<PathBuf>)> {
         let mut plugins = Plugins::default();
+        let mut source = None;
         let files = discover(root)?;
         let mut settings = json!({});
         for file in &files {
             let bytes = inputs.read(file)?;
+            // A settings edit validated a literal before reading inherited
+            // values. Never execute a replacement module swapped in later.
+            if let Some((path, original)) = checked
+                && file.parent() == Some(root)
+                && !file.ends_with("package.json")
+                && (file != path || bytes != original)
+            {
+                return Err(error(
+                    "Config files changed during review. Retry the command.",
+                ));
+            }
             let layer = match parse(file, &bytes) {
                 Ok(layer) => layer,
                 Err(_) if !file.extension().is_some_and(|ext| ext == "json") => {
@@ -288,6 +317,7 @@ impl Config {
                 Err(e) => return Err(e),
             };
             if let Some(layer) = layer {
+                source.get_or_insert_with(|| file.clone());
                 let mut check = layer.clone();
                 defaults(&mut check, json!(Self::default()));
                 serde_json::from_value::<Self>(check)
@@ -297,7 +327,7 @@ impl Config {
         }
         inputs.config_sources = Some(files);
         defaults(&mut settings, json!(Self::default()));
-        let mut config: Self = serde_json::from_value(settings)
+        let config: Self = serde_json::from_value(settings)
             .map_err(|e| error(format!("Config validation failed: {e}")))?;
         if config.install.package_manager.is_empty() {
             return Err(error("Expected a package manager name."));
@@ -315,8 +345,7 @@ impl Config {
                 "Target paths outside project are disallowed when install.allowOutsideProject is false",
             ));
         }
-        plugins.load(root, inputs, std::mem::take(&mut config.plugins))?;
-        Ok((config, plugins))
+        Ok((config, plugins, source))
     }
 
     pub fn source<'a>(&'a self, name: &'a str) -> &'a str {

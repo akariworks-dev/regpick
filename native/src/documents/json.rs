@@ -229,6 +229,60 @@ impl<'a> Editor<'a> {
         Ok(())
     }
 
+    /// Insert one path of validated identifier keys, creating any missing
+    /// intermediate objects. Existing settings use ordinary span edits.
+    pub fn insert_path(&mut self, keys: &[&str], value: &Value) -> Result<()> {
+        let mut object = &self.objects[0];
+        let invalid = || Error::validation("Expected a missing JSON property.");
+        for (depth, &key) in keys.iter().enumerate() {
+            if let Some(field) = object.fields.get(key) {
+                object = &self.objects[field.child.ok_or_else(invalid)?];
+                continue;
+            }
+            let eol = if self.source.contains("\r\n") {
+                "\r\n"
+            } else {
+                "\n"
+            };
+            let indent = if self.source.contains("\n\t") {
+                "\t"
+            } else {
+                "  "
+            };
+            let pad = indent.repeat(depth);
+            let mut entry = String::new();
+            for (i, key) in keys[depth..].iter().enumerate() {
+                if i > 0 {
+                    entry.push('{');
+                }
+                entry.push_str(eol);
+                entry.push_str(&indent.repeat(depth + i + 1));
+                entry.push_str(&serde_json::to_string(key).expect("JSON key"));
+                entry.push_str(": ");
+            }
+            entry.push_str(&value.to_string());
+            for n in ((depth + 1)..keys.len()).rev() {
+                entry.push_str(eol);
+                entry.push_str(&indent.repeat(n));
+                entry.push('}');
+            }
+            entry.push_str(eol);
+            entry.push_str(&pad);
+            let offset = if let Some((_, last)) = object.fields.last() {
+                entry.insert(0, ',');
+                last.span.end
+            } else {
+                object.start
+            };
+            self.edits.push(Edit {
+                span: offset..object.end,
+                content: entry,
+            });
+            return Ok(());
+        }
+        Err(invalid())
+    }
+
     pub fn render(mut self) -> Result<String> {
         for parent in self.objects {
             if !parent.deleted && parent.additions.is_empty() {

@@ -7,6 +7,7 @@ mod edit;
 mod index;
 mod json;
 pub mod model;
+pub(crate) use json::Editor as JsonEditor;
 
 use crate::cli::field;
 use crate::error::{Error, Result};

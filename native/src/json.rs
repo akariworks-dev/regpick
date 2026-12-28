@@ -9,6 +9,23 @@ pub fn unique(bytes: &[u8]) -> serde_json::Result<Value> {
     serde_json::from_slice::<Unique>(bytes).map(|v| v.0)
 }
 
+/// Only Regpick's own subtree is subject to unique-key validation. Avoid
+/// materializing unrelated package metadata or imposing our schema on it.
+pub fn package_settings(bytes: &[u8]) -> serde_json::Result<Option<Value>> {
+    #[derive(Deserialize)]
+    struct Package {
+        #[serde(default, deserialize_with = "field")]
+        regpick: Option<Value>,
+    }
+    fn field<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+        Unique::deserialize(d).map(|v| Some(v.0))
+    }
+    if bytes.iter().find(|c| !c.is_ascii_whitespace()) != Some(&b'{') {
+        return serde_json::from_slice::<de::IgnoredAny>(bytes).map(|_| None);
+    }
+    serde_json::from_slice::<Package>(bytes).map(|p| p.regpick)
+}
+
 struct Unique(Value);
 struct JsonVisitor;
 
