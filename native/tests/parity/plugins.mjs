@@ -486,3 +486,62 @@ test("an unlock failure preserves the command error and never removes a replaced
     assert.ok(!existsSync(join(cwd, "demo.ts")));
   }
 });
+
+test("abrupt manager death after the first command preserves partial installs across runtimes", (t) => {
+  for (const [install, recover] of [
+    [[native], [native]],
+    [[native], [process.execPath, bin]],
+    [[process.execPath, bin], [native]],
+  ]) {
+    const { cwd, write, run, compare } = project(t);
+    const read = (file) => readFileSync(join(cwd, file), "utf8");
+    const journal = ".regpick-journal.json";
+    const lock = "regpick.lock.json";
+    const args = ["add", "deps.json", "--all", "--portable"];
+    write("deps.json", {
+      name: "demo",
+      files: [{ target: "demo.ts", content: "export const a=1;\n" }],
+      dependencies: ["one@1"],
+      devDependencies: ["two@2"],
+    });
+    write("package.json", { name: "fixture", private: true });
+    const program = [
+      "const fs=require('node:fs');",
+      "const stage=process.argv[1];",
+      "if (!fs.existsSync('.regpick-lock')) process.exit(14);",
+      "fs.appendFileSync('steps.log',stage+' ');",
+      "if (stage==='runtime') {",
+      "const pkg=JSON.parse(fs.readFileSync('package.json'));",
+      "pkg.dependencies={one:'1.0.0'};",
+      "fs.writeFileSync('package.json',JSON.stringify(pkg));",
+      "} else if (stage==='dev') process.kill(process.pid,'SIGKILL');",
+    ].join("\n");
+    const commands =
+      "()=>['runtime','dev','post'].map(stage=>({command:process.execPath,args:['-e'," +
+      JSON.stringify(program) +
+      ",stage]}))";
+    write(
+      "regpick.config.mjs",
+      "export default {plugins:[" + managerPlugin("fixture", "()=>true", commands) + "]};",
+    );
+    const result = run(...install, ...args, "--yes");
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(read("steps.log"), "runtime dev ");
+    assert.equal(existsSync(join(cwd, ".regpick-lock")), false);
+    assert.equal(JSON.parse(read(journal)).lastCompletedStep, "commit_lockfile");
+    assert.equal(read("demo.ts"), "export const a=1;\n");
+    write("demo.ts", "// local edit\n");
+    const snapshot = () => [lock, "demo.ts", "package.json", "steps.log"].map(read);
+    const saved = snapshot();
+    const recovered = run(...recover, "init", "--yes");
+    assert.equal(recovered.status, 0, recovered.stderr);
+    assert.match(recovered.stdout, /Dependency installation may be incomplete/);
+    assert.equal(existsSync(join(cwd, journal)), false);
+    assert.deepEqual(snapshot(), saved);
+    compare(...args, "--dry-run");
+    const retry = JSON.parse(run(native, ...args, "--dry-run", "--json").stdout);
+    assert.deepEqual(retry.packages, { dependencies: [], devDependencies: ["two@2"] });
+    assert.deepEqual(retry.components[0].files.details, [{ action: "preserve", path: "demo.ts" }]);
+    assert.deepEqual(snapshot(), saved);
+  }
+});
