@@ -39,7 +39,10 @@ const npmEntry = path.resolve("bin/regpick.js");
 const native = values.native && path.resolve(values.native);
 assert.ok(!native || !values.compare, "Use --native or --compare, not both");
 const baseline = native ? npmEntry : values.compare && path.resolve(values.compare);
-assert.ok(!baseline || values.local, "Use --compare with --local for identical project snapshots");
+assert.ok(
+  !values.compare || values.local,
+  "Use --compare with --local for identical project snapshots",
+);
 const limits = new Map();
 for (const [option, metric] of [
   ["max-regression", "ms"],
@@ -81,8 +84,14 @@ const separate = JSON.stringify({
   })),
 });
 let requests = 0;
+let active = 0;
+let peakActive = 0;
 const server = createServer((request, response) => {
   requests++;
+  peakActive = Math.max(peakActive, ++active);
+  response.once("close", () => {
+    active--;
+  });
   response.setHeader("cache-control", "max-age=3600");
   const name = request.url.slice(1);
   const data =
@@ -100,7 +109,7 @@ function median(times) {
 }
 
 async function measure(label, cwd, args, expected, { repetitions = runs, verify } = {}) {
-  const samples = () => ({ ms: [], peakMiB: [] });
+  const samples = () => ({ ms: [], peakMiB: [], requests: 0, peakRequests: 0 });
   const planIds = new Map();
   const current = samples();
   const previous = samples();
@@ -112,14 +121,19 @@ async function measure(label, cwd, args, expected, { repetitions = runs, verify 
     const prefix = native
       ? ["-q", "-f", "REGPICK_MAX_RSS=%M", ...(entry === native ? [] : [process.execPath])]
       : ["--require", preload];
+    const requestStart = requests;
+    peakActive = 0;
     const start = performance.now();
     const result = await execa(launcher, [...prefix, entry, ...args, "--json"], {
       cwd,
-      env: { REGPICK_CACHE_DIR: path.join(root, "cache") },
+      // Each implementation fills and reuses its own cache.
+      env: { REGPICK_CACHE_DIR: path.join(root, entry === native ? "cache-rust" : "cache") },
       reject: false,
       timeout: 180000,
     });
     timings.ms.push(performance.now() - start);
+    timings.requests += requests - requestStart;
+    timings.peakRequests = Math.max(timings.peakRequests, peakActive);
     assert.equal(
       result.exitCode,
       expected === "updates_available" ? 1 : 0,
@@ -156,9 +170,20 @@ async function measure(label, cwd, args, expected, { repetitions = runs, verify 
     ms: +median(data.ms).toFixed(2),
     peakMiB: +median(data.peakMiB).toFixed(2),
   });
-  const row = { label, runs: repetitions, ...summarize(current), requests: requests / repetitions };
+  const row = {
+    label,
+    runs: repetitions,
+    ...summarize(current),
+    requests: current.requests / repetitions,
+  };
+  if (!values.local) row.peakRequests = current.peakRequests;
   if (baseline) {
     row.baseline = summarize(previous);
+    if (!values.local) {
+      row.baseline.requests = previous.requests / repetitions;
+      row.baseline.peakRequests = previous.peakRequests;
+      assert.equal(row.requests, row.baseline.requests, label);
+    }
     for (const [metric, percent] of limits)
       if (row[metric] > row.baseline[metric] * (1 + percent / 100))
         regressions.push(

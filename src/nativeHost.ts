@@ -33,6 +33,11 @@ class Failure extends Error {
   }
 }
 
+const operation = new AbortController();
+const interrupt = () => operation.abort();
+process.once("SIGINT", interrupt);
+process.once("SIGTERM", interrupt);
+
 const plugins: RegpickPlugin[] = [];
 function register(plugin: RegpickPlugin) {
   const { type, name, apiVersion, version } = plugin;
@@ -50,7 +55,7 @@ function register(plugin: RegpickPlugin) {
 async function evaluate({ method, cwd, filename, source, specifier }: ModuleRequest) {
   const { readProjectModule } = await import("./configuration/module.js");
   // Rust supplies the exact module bytes recorded in its input snapshot.
-  const value = await readProjectModule(cwd, filename, new AbortController().signal, {
+  const value = await readProjectModule(cwd, filename, operation.signal, {
     readModule: async () => Buffer.from(source),
   }).catch(() => {
     if (method === "config") throw new Failure("ConfigError", "Failed to load config");
@@ -134,11 +139,11 @@ async function source(slot: number, locator: string, offline: boolean) {
   const plugin = plugins[slot];
   if (plugin.type !== "source") throw new Error();
   const controller = new AbortController();
+  const signal = AbortSignal.any([operation.signal, controller.signal]);
   const prefix = "Source plugin " + plugin.name;
   const getText = (url: string) => {
     const task = new Promise<string>((resolve, reject) => {
-      if (controller.signal.aborted || typeof url !== "string")
-        return reject(new Error("Invalid request."));
+      if (signal.aborted || typeof url !== "string") return reject(new Error("Invalid request."));
       const request = ++counter;
       pending.set(request, (value) =>
         value === null ? reject(new Error("Cannot read URL.")) : resolve(value),
@@ -150,7 +155,7 @@ async function source(slot: number, locator: string, offline: boolean) {
   };
   let result;
   try {
-    result = await plugin.load(locator, { getText, offline, signal: controller.signal });
+    result = await plugin.load(locator, { getText, offline, signal });
   } catch {
     throw new Failure("RegistryError", prefix + " failed to load the manifest.");
   } finally {
@@ -267,18 +272,25 @@ process.stdout.write = (() => true) as typeof process.stdout.write;
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 async function handle(line: string) {
   try {
-    const request: Request | FetchReply = JSON.parse(line);
+    const request: Request | FetchReply | { cancel: true } = JSON.parse(line);
+    if ("cancel" in request) {
+      interrupt();
+      return;
+    }
     if ("reply" in request) {
       const respondToFetch = pending.get(request.reply);
       pending.delete(request.reply);
       respondToFetch?.(request.text);
       return;
     }
+    operation.signal.throwIfAborted();
     const value = await execute(request);
+    operation.signal.throwIfAborted();
     respond(JSON.stringify({ value }) + "\n");
   } catch (error) {
-    const failure =
-      error instanceof Failure
+    const failure = operation.signal.aborted
+      ? { code: "UserCancelled", message: "Operation cancelled." }
+      : error instanceof Failure
         ? { code: error.code, message: error.message }
         : { code: "ConfigError", message: "Project adapter failed." };
     respond(JSON.stringify({ error: failure }) + "\n");

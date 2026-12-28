@@ -221,19 +221,24 @@ pub fn validate(args: &Args) -> Result<Value> {
     issues.extend(resolution.conflicts.iter().map(packages::Issue::finding));
     let mut count = 0;
     let mut references = vec![];
-    for item in registry.items.values() {
-        for (index, file) in item.files.iter().enumerate() {
+    let jobs = registry.items.values().flat_map(|item| {
+        item.files
+            .iter()
+            .enumerate()
+            .map(move |(index, file)| (item, file, index))
+    });
+    reader.files(jobs,|item,file,index,content| {
             let dest = plan.as_ref().map(|writes| &writes[count]);
             count += 1;
-            let content = match reader.content(item, file) {
+            let content = match content {
                 Ok(s) => s,
                 Err(e) => {
                     issues.push(json!({"code":"unreadable_file","component":item.name,"file":file.label(index),"message":e.message}));
-                    continue;
+                    return Ok(());
                 }
             };
             let Some(dest) = dest.filter(|w| imports::is_module(&w.path)) else {
-                continue;
+                return Ok(());
             };
             match imports::specifiers(&content,&dest.path) {
                 Err(_)=>issues.push(json!({"code":"invalid_module","component":item.name,"file":dest.path,"affected":[item.name],"message":"Cannot parse module imports."})),
@@ -247,8 +252,8 @@ pub fn validate(args: &Args) -> Result<Value> {
                     }
                 }
             }
-        }
-    }
+            Ok(())
+    })?;
     if let Some(writes) = &plan
         && walk.cycle.is_none()
         && walk.missing.is_empty()

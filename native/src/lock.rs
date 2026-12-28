@@ -134,6 +134,7 @@ impl ProjectLock {
     }
 
     pub fn verify(&self) -> Result<()> {
+        crate::runtime::check()?;
         if self.owns_directory()
             && fs::symlink_metadata(self.directory.join(&self.marker))
                 .is_ok_and(|info| info.is_file())

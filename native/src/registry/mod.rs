@@ -292,39 +292,75 @@ impl<'a> Reader<'a> {
         Ok(manifest)
     }
 
-    fn external(&mut self, file: &File, origin: &Origin) -> Result<String> {
-        let path = file.path.as_deref().filter(|s| !s.is_empty());
-        match origin.adapter.as_ref() {
-            "http" | "shadcn-v4" => {
-                let reference = file
-                    .url
-                    .as_deref()
-                    .filter(|s| !s.is_empty())
-                    .or(path)
-                    .ok_or_else(|| error("File path or URL is missing"))?;
-                let url = remote_url(&origin.source, reference, "file URLs")?;
-                self.http.get(&url, false)
+    /// Local and inline files stay on the synchronous path. A contiguous
+    /// remote run streams through the shared HTTP window in registry order.
+    /// Validation collects read failures. Planning stops at the first one.
+    pub fn files<'item, T>(
+        &mut self,
+        jobs: impl IntoIterator<Item = (&'item Item, &'item File, T)>,
+        mut visit: impl FnMut(&'item Item, &'item File, T, Result<Arc<str>>) -> Result<()>,
+    ) -> Result<()> {
+        let remote = |item: &Item, file: &File| {
+            file.content.is_none() && matches!(item.origin.adapter.as_ref(), "http" | "shadcn-v4")
+        };
+        let failure = |item: &Item, e: Error| {
+            error(format!(
+                "[{}] loadFileContent failed: {}",
+                item.origin.adapter, e.message
+            ))
+        };
+        let mut jobs = jobs.into_iter().peekable();
+        while let Some((item, file, ctx)) = jobs.next() {
+            crate::runtime::check()?;
+            if let Some(content) = &file.content {
+                visit(item, file, ctx, Ok(content.clone()))?;
+            } else if remote(item, file) {
+                let rest = std::iter::from_fn(|| jobs.next_if(|(i, f, _)| remote(i, f)));
+                let tasks =
+                    std::iter::once((item, file, ctx))
+                        .chain(rest)
+                        .map(|(item, file, ctx)| {
+                            let url = file
+                                .url
+                                .as_deref()
+                                .filter(|s| !s.is_empty())
+                                .or_else(|| file.path.as_deref().filter(|s| !s.is_empty()))
+                                .ok_or_else(|| error("File path or URL is missing"))
+                                .and_then(|path| {
+                                    remote_url(&item.origin.source, path, "file URLs")
+                                });
+                            ((item, file, ctx), url)
+                        });
+                self.http
+                    .ordered(tasks, false, |(item, file, ctx), content| {
+                        visit(
+                            item,
+                            file,
+                            ctx,
+                            content.map(Arc::from).map_err(|e| failure(item, e)),
+                        )
+                    })?;
+            } else {
+                let content = match item.origin.adapter.as_ref() {
+                    "directory" | "file" => file
+                        .path
+                        .as_deref()
+                        .filter(|s| !s.is_empty())
+                        .ok_or_else(|| error("File path is missing"))
+                        .and_then(|path| {
+                            self.local(&directory(&item.origin.source).join(relative_path(path)))
+                        }),
+                    _ => Err(error("Source plugins require inline file content.")),
+                };
+                visit(
+                    item,
+                    file,
+                    ctx,
+                    content.map(Arc::from).map_err(|e| failure(item, e)),
+                )?;
             }
-            "directory" | "file" => {
-                let path = path.ok_or_else(|| error("File path is missing"))?;
-                self.local(&directory(&origin.source).join(relative_path(path)))
-            }
-            _ => Err(error("Source plugins require inline file content.")),
         }
-    }
-
-    pub fn content(&mut self, item: &Item, file: &File) -> Result<Arc<str>> {
-        if let Some(content) = &file.content {
-            return Ok(content.clone());
-        }
-        self.external(file, &item.origin)
-            .map(Arc::from)
-            .map_err(|e| {
-                error(format!(
-                    "[{}] loadFileContent failed: {}",
-                    item.origin.adapter, e.message
-                ))
-            })
+        Ok(())
     }
 }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createServer } from "node:http";
@@ -80,3 +80,101 @@ test("HTTP validators, offline cache and clean work across runtimes", async (t) 
   compare("list", url + "/rust", "--offline");
   assert.equal(hits.length, 5);
 });
+
+async function fixtureServer(t, handler) {
+  const server = createServer(handler);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  return "http://127.0.0.1:" + server.address().port;
+}
+
+test("HTTP bodies and concurrent plugin callbacks share an eight-request bound and preserve order", async (t) => {
+  const { write, cwd } = project(t);
+  const names = Array.from({ length: 19 }, (_, i) => "entry" + i);
+  const items = names.map((name) => ({
+    name,
+    files: [{ path: name + ".ts", target: name + ".ts" }],
+  }));
+  const pending = [];
+  let peak = 0;
+  let started = 0;
+  const flush = () => {
+    while (pending.length) pending.pop()();
+  };
+  const url = await fixtureServer(t, (req, res) => {
+    if (req.url === "/registry.json") return res.end(JSON.stringify({ items }));
+    started++;
+    pending.push(() => res.end(req.url.slice(1).replace(/\.ts$/, "")));
+    peak = Math.max(peak, pending.length);
+    if (pending.length >= 8 || started === items.length) setImmediate(flush);
+  });
+  const nativeReport = async (...args) => {
+    peak = started = 0;
+    const { stdout } = await promisify(execFile)(native, [...args, "--json"], {
+      cwd,
+      timeout: 12000,
+    });
+    assert.equal(peak, 8);
+    assert.equal(started, items.length);
+    return JSON.parse(stdout);
+  };
+  const checked = await nativeReport("validate", url + "/registry.json");
+  assert.deepEqual(checked.issues, []);
+  const add = await nativeReport("add", url + "/registry.json", "--all", "--diff");
+  assert.deepEqual(
+    add.components.map((c) => c.name),
+    names,
+  );
+  for (const c of add.components) assert.ok(c.files.details[0].diff.includes("+" + c.name + "\n"));
+  write(
+    "regpick.config.mjs",
+    "export default {plugins:[{type:'source',name:'net',version:'1',scheme:'fixture',apiVersion:1,async load(_,ctx){const names=await Promise.all(" +
+      JSON.stringify(names) +
+      ".map(n=>ctx.getText('" +
+      url +
+      "/'+n)));return JSON.stringify(names.map(name=>({name,files:[]})))}}]}",
+  );
+  const list = await nativeReport("list", "fixture://catalog");
+  assert.deepEqual(
+    list.components.map((c) => c.name),
+    names,
+  );
+});
+
+test(
+  "SIGTERM interrupts a pending HTTP read, yields one JSON cancellation and releases the writer",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const { cwd, write } = project(t);
+    let proc;
+    const url = await fixtureServer(t, () => proc.kill("SIGTERM"));
+    const child = await new Promise((resolve) => {
+      proc = execFile(
+        native,
+        ["add", url + "/registry.json", "--all", "--yes"],
+        { cwd, timeout: 5000, killSignal: "SIGKILL" },
+        (error, stdout, stderr) => resolve({ error, stdout, stderr }),
+      );
+    });
+    assert.equal(child.error?.code, 1, child.stderr);
+    assert.match(child.stderr, /Operation cancelled/);
+    assert.deepEqual(readdirSync(cwd), []);
+    const config =
+      "export default {plugins:[{type:'source',name:'pause',version:'1',scheme:'fixture',apiVersion:1,load:(_,ctx)=>new Promise((_,reject)=>{ctx.signal.addEventListener('abort',()=>reject(ctx.signal.reason),{once:true});process.kill(process.pid,'SIGTERM')})}]}";
+    write("regpick.config.mjs", config);
+    const result = await promisify(execFile)(native, ["list", "fixture://foo", "--json"], {
+      cwd,
+      timeout: 5000,
+    }).catch((e) => e);
+    assert.equal(result.code, 1);
+    assert.equal(result.stderr, "");
+    assert.deepEqual(JSON.parse(result.stdout), {
+      schemaVersion: 1,
+      status: "error",
+      error: { code: "UserCancelled", message: "Operation cancelled." },
+    });
+  },
+);

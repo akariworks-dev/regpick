@@ -318,11 +318,14 @@ impl Planner<'_, '_> {
         } else {
             HashSet::new()
         };
-        for (dest, before) in remaining {
-            let Some(group) = files.get_mut(&dest.item.name) else {
-                continue;
-            };
-            let raw = self.reader.content(dest.item, dest.file)?;
+        remaining.retain(|(dest, _)| files.contains_key(&dest.item.name));
+        let jobs = remaining
+            .into_iter()
+            .map(|(dest, before)| (dest.item, dest.file, (dest, before)));
+        let history = self.reader.history;
+        self.reader.files(jobs, |item, _, (dest, before), raw| {
+            let group = files.get_mut(&item.name).expect("retained item");
+            let raw = raw?;
             let raw = if let Some(prefix) = &dest.file.directive
                 && kept.contains(dest.path.as_str())
             {
@@ -334,8 +337,7 @@ impl Planner<'_, '_> {
             let original = if request.kind == Kind::Track
                 && !installed.contains_key(dest.item.name.as_str())
             {
-                self.reader
-                    .history
+                history
                     .map(|tree| tree.hash(Path::new(&dest.path)))
                     .transpose()?
                     .flatten()
@@ -348,7 +350,8 @@ impl Planner<'_, '_> {
                 file.directive = dest.file.directive.clone();
             }
             group.push(file);
-        }
+            Ok(())
+        })?;
         self.reader.plugins.transform(&mut files)?;
         let selected: HashSet<_> = roots.into_iter().collect();
         for (name, files) in files {

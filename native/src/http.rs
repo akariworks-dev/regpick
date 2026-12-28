@@ -2,13 +2,15 @@
 use crate::cache::{Cache, Kind};
 use crate::error::{Error, Result};
 use chrono::Utc;
+use futures_util::{StreamExt, stream};
+use reqwest::{Client, header::HeaderMap};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::Read;
+use std::sync::OnceLock;
 use std::time::{Duration, UNIX_EPOCH};
-use ureq::http::HeaderMap;
-use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
-use ureq::{Agent, ResponseExt};
+use tokio::sync::Semaphore;
+
+pub const CONCURRENCY: usize = 8;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,7 +71,8 @@ fn expires(headers: &HeaderMap, max_age: Option<&&str>) -> i64 {
 }
 
 pub struct Http {
-    agent: Agent,
+    client: OnceLock<std::result::Result<Client, reqwest::Error>>,
+    slots: Semaphore,
     cache: Option<Cache>,
     offline: bool,
 }
@@ -78,19 +81,9 @@ impl Http {
     pub fn new(args: &crate::cli::Args) -> Result<Self> {
         let offline = args.isolated || args.has("offline");
         let cache = !args.isolated && (args.has("cache") || offline);
-        let config = Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(15)))
-            .save_redirect_history(true)
-            .tls_config(
-                TlsConfig::builder()
-                    .provider(TlsProvider::NativeTls)
-                    .root_certs(RootCerts::PlatformVerifier)
-                    .build(),
-            )
-            .build();
         Ok(Self {
-            agent: config.into(),
+            client: OnceLock::new(),
+            slots: Semaphore::new(CONCURRENCY),
             cache: cache.then(|| Cache::new(&args.root)).transpose()?,
             offline,
         })
@@ -101,6 +94,43 @@ impl Http {
     }
 
     pub fn get(&self, url: &str, json: bool) -> Result<String> {
+        crate::runtime::run(self.fetch(url, json))
+    }
+
+    /// Keep a bounded, ordered window of responses. Completed bodies cannot
+    /// accumulate behind a slow first request. A failing consumer drops the
+    /// rest of the window before returning to the synchronous planner.
+    pub fn ordered<T>(
+        &self,
+        tasks: impl Iterator<Item = (T, Result<String>)>,
+        json: bool,
+        mut consume: impl FnMut(T, Result<String>) -> Result<()>,
+    ) -> Result<()> {
+        crate::runtime::run(async {
+            let responses = stream::iter(tasks)
+                .map(|(context, location)| async move {
+                    let body = match location {
+                        Ok(url) => self.fetch(&url, json).await,
+                        Err(e) => Err(e),
+                    };
+                    (context, body)
+                })
+                .buffered(CONCURRENCY);
+            tokio::pin!(responses);
+            while let Some((context, body)) = responses.next().await {
+                crate::runtime::check()?;
+                consume(context, body)?;
+            }
+            Ok(())
+        })
+    }
+
+    pub async fn fetch(&self, url: &str, json: bool) -> Result<String> {
+        let _slot = self
+            .slots
+            .acquire()
+            .await
+            .expect("request limit is never closed");
         let kind = if json { "JSON" } else { "text" };
         let fail = |reason: &str| {
             Error::new(
@@ -136,7 +166,19 @@ impl Http {
                 "No usable offline copy. Fetch this registry with --cache while online.",
             ));
         }
-        let mut request = self.agent.get(url);
+        let client = self
+            .client
+            .get_or_init(|| {
+                Client::builder()
+                    .redirect(reqwest::redirect::Policy::limited(20))
+                    .timeout(Duration::from_secs(15))
+                    .user_agent(format!("regpick/{}", crate::version()))
+                    .build()
+            })
+            .as_ref()
+            .map_err(|_| fail("Cannot initialize HTTP client."))?;
+        let initial = url::Url::parse(url).map_err(|_| fail("Invalid URL."))?;
+        let mut request = client.get(initial.clone());
         let mut conditional = false;
         if let Some(entry) = &stored {
             if let Some(etag) = &entry.etag {
@@ -148,10 +190,11 @@ impl Http {
                 conditional = true;
             }
         }
-        let mut response = request.call().map_err(|e| fail(&e.to_string()))?;
-        let redirected = response
-            .get_redirect_history()
-            .is_some_and(|history| history.len() > 1);
+        let response = request
+            .send()
+            .await
+            .map_err(|e| fail(&e.without_url().to_string()))?;
+        let redirected = response.url() != &initial;
         let status = response.status().as_u16();
         let headers = response.headers();
         let etag = header(headers, "etag").map(str::to_owned);
@@ -205,18 +248,18 @@ impl Http {
             if status != 200 {
                 return Err(fail(&format!("HTTP {status}")));
             }
-            let mut bytes = Vec::new();
-            response
-                .body_mut()
-                .as_reader()
-                .read_to_end(&mut bytes)
-                .map_err(|e| fail(&e.to_string()))?;
-            let text = String::from_utf8(bytes).map_err(|_| fail("Expected valid UTF-8 text."))?;
+            let bytes = response
+                .bytes()
+                .await
+                .map_err(|e| fail(&e.without_url().to_string()))?;
+            let text =
+                String::from_utf8(bytes.into()).map_err(|_| fail("Expected valid UTF-8 text."))?;
             if !valid(&text) {
                 return Err(fail("Expected valid JSON."));
             }
             text
         };
+        crate::runtime::check()?;
         if let Some(cache) = &self.cache
             && reusable
         {

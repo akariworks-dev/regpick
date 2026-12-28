@@ -29,6 +29,7 @@ mod prefix;
 mod prompt;
 mod registry;
 mod review;
+mod runtime;
 mod selection;
 mod start;
 mod state;
@@ -164,7 +165,8 @@ fn render(value: &Value) {
 fn main() -> ExitCode {
     let raw: Vec<_> = std::env::args().skip(1).collect();
     let json = raw.iter().take_while(|a| *a != "--").any(|a| a == "--json");
-    match run(&raw) {
+    let result = runtime::install().and_then(|_| run(&raw));
+    match runtime::check().and(result) {
         Ok(Outcome { output, verdict }) => {
             match output {
                 Output::Command(value) if json => println!("{value}"),
