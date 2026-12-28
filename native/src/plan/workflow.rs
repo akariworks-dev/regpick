@@ -11,7 +11,7 @@ use crate::prompt;
 use crate::transaction::{self, Mutation};
 use regpick_policy::{Action, Base};
 use serde_json::{Value, json};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 pub fn run(args: &Args) -> Result<Value> {
     let request = Request::parse(args)?;
@@ -117,8 +117,14 @@ fn questions(session: &Session) -> VecDeque<(usize, usize)> {
 fn answers(request: &Request<'_>, session: &mut Session) -> Result<()> {
     let mut pending = questions(session);
     let mut all = None;
-    let mut untracked = HashSet::new();
-    let mut declined = vec![0usize; session.changes.len()];
+    #[derive(Default)]
+    struct Declined {
+        count: usize,
+        untracked: HashSet<String>,
+    }
+    // Storage keys survive pruning and disambiguate registries that share
+    // component names. Allocate only when a file is actually declined.
+    let mut declined = HashMap::<String, Declined>::new();
     while let Some(&(i, j)) = pending.front() {
         let change = &session.changes[i];
         let f = &change.files[j];
@@ -241,16 +247,17 @@ fn answers(request: &Request<'_>, session: &mut Session) -> Result<()> {
                 }
                 "local" => {
                     f.action = Action::Preserve;
+                    let local = declined.entry(change.key.clone()).or_default();
                     if f.base == Base::Untracked {
-                        untracked.insert((change.key.clone(), f.path.clone()));
+                        local.untracked.insert(f.path.clone());
                         change
                             .record
                             .skipped_paths
                             .get_or_insert_default()
                             .push(f.path.clone());
                     }
-                    declined[i] += 1;
-                    if !change.previous && declined[i] == change.files.len() {
+                    local.count += 1;
+                    if !change.previous && local.count == change.files.len() {
                         skipped.insert(change.key.clone());
                     }
                 }
@@ -271,32 +278,17 @@ fn answers(request: &Request<'_>, session: &mut Session) -> Result<()> {
                 pending.pop_front();
             }
         } else {
-            let prior: Vec<_> = session
-                .changes
-                .iter()
-                .zip(declined)
-                .map(|(c, count)| (c.key.clone(), count))
-                .collect();
-            session.prune(&skipped);
-            let mut indices = prior
-                .into_iter()
-                .collect::<std::collections::HashMap<_, _>>();
-            declined = session
-                .changes
-                .iter()
-                .map(|c| indices.remove(&c.key).unwrap_or_default())
-                .collect();
-            for key in indices.keys() {
-                output::line!("Skipped component: {}", field(key));
-            }
+            session.prune(request.kind, &skipped)?;
             pending = questions(session);
         }
     }
-    if !untracked.is_empty() {
+    if !declined.is_empty() {
         for c in &mut session.changes {
-            c.record
-                .files
-                .retain(|f| !untracked.contains(&(c.key.clone(), f.path.clone())));
+            if let Some(local) = declined.get(&c.key) {
+                c.record
+                    .files
+                    .retain(|f| !local.untracked.contains(&f.path));
+            }
         }
     }
     Ok(())

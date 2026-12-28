@@ -127,7 +127,7 @@ impl Prepared {
             // document choices, including dependent and orphan claims.
             session = plan.session;
             let count = session.changes.len();
-            session.prune(&HashSet::from([owner]));
+            session.prune(request.kind, &HashSet::from([owner]))?;
             if session.changes.len() >= count {
                 return Err(Error::validation("Unavailable document conflict answer."));
             }

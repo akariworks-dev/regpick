@@ -15,6 +15,12 @@ compiler and arbitrary plugin or package commands have separate costs.
   avoids clearing a registry-sized array for every independent shadcn root.
   Asking for many overlapping closures can still visit a shared dependency
   more than once.
+- **Interactive selection.** Within a proposal, resolve names to indices
+  once per selection. Pack E dependency indices in one array with V row
+  boundaries. A forward pass checks which components can still be selected.
+  A reverse pass keeps the dependencies of every feasible request. Each
+  recalculation takes O(V + E) time, O(V + E) for the graph and O(V) for
+  selection flags. Independent answers can require repeated recalculations.
 - **Import validation.** Build a path index and reverse dependency lists.
   Direct imports use membership queries. Group the remaining I imports by
   their ordered candidate providers and run at most one reverse walk per

@@ -101,3 +101,5 @@ pub use scripts::*;
 
 mod consensus;
 pub use consensus::*;
+
+pub mod scope;

@@ -213,6 +213,33 @@ class Terminal(unittest.TestCase):
                 self.assertEqual(target.read_text(), "first\nsecond\nthird\n")
                 self.assertTrue(lock.exists())
 
+    def test_declining_a_provider_prunes_consumers_and_orphans_but_keeps_shared_files(self):
+        def item(name, *deps):
+            return dict(name=name, registryDependencies=deps,
+                        files=[dict(target=name + ".ts", content=name)])
+
+        registry = [
+            item("panel", "orphan", "shared", "blocked"),
+            item("card", "shared"),
+            item("orphan"), item("shared"), item("blocked"),
+        ]
+        (self.root / "lib.json").write_text(json.dumps(registry))
+        blocked = self.root / "blocked.ts"
+        blocked.write_text("custom")
+        status, log = self.run_cli(["add", "lib.json", "panel", "card"], [
+            (b"Conflict in", b"\x1b[B\x1b[B\x1b[B\r"),
+            (b"Write 2 files", b"y\r"),
+        ])
+        self.assertEqual(status, 0, log)
+        self.assertIn(b"Skipped components: orphan, blocked, panel", log)
+        self.assertEqual(blocked.read_text(), "custom")
+        for name in ("panel", "orphan"):
+            self.assertFalse((self.root / (name + ".ts")).exists())
+        records = json.loads((self.root / "regpick.lock.json").read_text())["components"]
+        self.assertEqual(list(records), ["shared", "card"])
+        for name in records:
+            self.assertEqual((self.root / (name + ".ts")).read_text(), name)
+
     def test_guided_update_reviews_merged_bytes_before_writing(self):
         self.registry()
         status, log = self.run_cli(["add", "lib.json", "main"], [(b"Write 1 file", b"y\r")])

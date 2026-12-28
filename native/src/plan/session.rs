@@ -582,38 +582,59 @@ impl Session {
         for index in picks {
             self.changes[updates[index].0].root = true;
         }
-        self.prune(&HashSet::new());
-        Ok(())
+        self.prune(request.kind, &HashSet::new())
     }
 
-    /// The graph is in dependency order. A forward pass blocks consumers of
-    /// rejected dependencies. A reverse pass discards orphans.
-    pub fn prune(&mut self, skipped: &HashSet<String>) {
-        let mut indices = HashMap::new();
-        let mut blocked = Vec::with_capacity(self.changes.len());
-        let mut keep = Vec::with_capacity(self.changes.len());
-        let mut edges = Vec::with_capacity(self.changes.len());
-        for (index, c) in self.changes.iter().enumerate() {
-            let deps = c
-                .item
-                .registry_dependencies
-                .iter()
-                .filter_map(|dep| indices.get(&(c.source.as_str(), dep.as_str())).copied())
-                .collect::<Vec<usize>>();
-            let reject = skipped.contains(&c.key) || deps.iter().any(|i| blocked[*i]);
-            blocked.push(reject);
-            keep.push(c.root && !reject);
-            indices.insert((c.source.as_str(), c.item.name.as_str()), index);
-            edges.push(deps);
+    /// Keep the smallest dependency-closed set containing every remaining
+    /// feasible root. State validation checks providers outside this proposal.
+    pub fn prune(&mut self, kind: Kind, skipped: &HashSet<String>) -> Result<()> {
+        use regpick_policy::scope::{ScopeRow, select_scope};
+
+        let indices: HashMap<_, _> = self
+            .changes
+            .iter()
+            .enumerate()
+            .map(|(i, c)| ((c.source.as_str(), c.item.name.as_str()), i))
+            .collect();
+        let count = self
+            .changes
+            .iter()
+            .map(|c| c.item.registry_dependencies.len())
+            .sum();
+        let mut edges = Vec::with_capacity(count);
+        let mut rows = Vec::with_capacity(self.changes.len());
+        for change in &self.changes {
+            edges.extend(change.item.registry_dependencies.iter().filter_map(|dep| {
+                indices
+                    .get(&(change.source.as_str(), dep.as_str()))
+                    .copied()
+            }));
+            rows.push(ScopeRow {
+                end: edges.len(),
+                requested: change.root,
+                skipped: skipped.contains(&change.key),
+            });
         }
-        for (index, deps) in edges.iter().enumerate().rev() {
-            if keep[index] {
-                for &dep in deps {
-                    keep[dep] = true;
-                }
-            }
-        }
+        let keep = select_scope(&rows, &edges).ok_or_else(|| {
+            Error::validation("Invalid dependency order in the proposed changes.")
+        })?;
         let mut flags = keep.into_iter();
-        self.changes.retain(|_| flags.next().expect("scope flag"));
+        let mut removed = Vec::new();
+        self.changes.retain_mut(|change| {
+            let include = flags.next().expect("scope flag");
+            if !include && !skipped.is_empty() && change.changed {
+                removed.push(std::mem::take(&mut change.item.name));
+            }
+            include
+        });
+        if !removed.is_empty() {
+            let label = if kind == Kind::Update {
+                "updates"
+            } else {
+                "components"
+            };
+            output::line!("Skipped {label}: {}", prompt::label(&removed.join(", ")));
+        }
+        Ok(())
     }
 }
