@@ -17,10 +17,14 @@ use serde_json::{Value, json};
 
 pub fn run(args: &Args) -> Result<Value> {
     let request = Request::parse(args)?;
+    transaction::Pending::Reject.preview_or_write(args, request.mode != Mode::Apply, |lock| {
+        execute(request, lock)
+    })
+}
+
+fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Result<Value> {
+    let args = request.args;
     let root = &args.root;
-    let lock = (request.mode == Mode::Apply)
-        .then(|| transaction::begin_command(args, true))
-        .transpose()?;
     let history = args
         .value("from")
         .map(|revision| Tree::installation(root, revision))
@@ -185,7 +189,7 @@ pub fn run(args: &Args) -> Result<Value> {
     plan.originals.save(root, true)?;
     plan.session.inputs.verify(root)?;
     transaction::track(
-        &lock,
+        lock,
         plan.session.previous.hash,
         &plan.next,
         &checks,

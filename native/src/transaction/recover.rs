@@ -10,24 +10,69 @@ use crate::paths::{JOURNAL, LOCKFILE, file_hash, read_regular};
 use regpick_policy::{Digest, Recovery, Restore, recover, restore};
 use std::path::Path;
 
-pub fn begin_command(args: &crate::cli::Args, reviewed: bool) -> Result<ProjectLock> {
-    if !args.isolated {
-        return begin(&args.root, reviewed);
-    }
-    // The demo has no prior operations to recover. Keep every temporary
-    // file inside its private directory, even if TMPDIR is a user project.
-    let mut lock = begin(&args.root, true)?;
-    lock.backup_dir = args.root.parent().ok_or_else(invalid)?.to_owned();
-    Ok(lock)
+/// Commands bound to an existing approval must not change its inputs by
+/// implicitly recovering an older operation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Pending {
+    Recover,
+    Reject,
 }
 
-pub fn begin(root: &Path, reviewed: bool) -> Result<ProjectLock> {
-    let lock = ProjectLock::acquire(root)?;
-    if !reviewed {
-        recover_pending(&lock)?;
+impl Pending {
+    fn acquire(self, root: &Path) -> Result<ProjectLock> {
+        let lock = ProjectLock::acquire(root)?;
+        let ready = match self {
+            Self::Recover => recover_pending(&lock),
+            Self::Reject => Ok(()),
+        }
+        .and_then(|()| lock.idle());
+        match ready {
+            Ok(()) => Ok(lock),
+            Err(error) => lock.finish(Err(error)),
+        }
     }
-    lock.idle()?;
-    Ok(lock)
+
+    pub fn write<T>(
+        self,
+        args: &crate::cli::Args,
+        run: impl FnOnce(&ProjectLock) -> Result<T>,
+    ) -> Result<T> {
+        let lock = if args.isolated {
+            // Keep all demo state in the temporary directory even
+            // when TMPDIR points to a real project.
+            let parent = args.root.parent().ok_or_else(invalid)?;
+            let mut isolated = Self::Reject.acquire(&args.root)?;
+            isolated.backup_dir = parent.to_owned();
+            isolated
+        } else {
+            self.acquire(&args.root)?
+        };
+        let result = run(&lock);
+        lock.finish(result)
+    }
+
+    pub fn preview_or_write<T>(
+        self,
+        args: &crate::cli::Args,
+        preview: bool,
+        run: impl FnOnce(Option<&ProjectLock>) -> Result<T>,
+    ) -> Result<T> {
+        if preview {
+            run(None)
+        } else {
+            self.write(args, |lock| run(Some(lock)))
+        }
+    }
+}
+
+#[cfg(test)]
+pub fn begin(root: &Path, reviewed: bool) -> Result<ProjectLock> {
+    let policy = if reviewed {
+        Pending::Reject
+    } else {
+        Pending::Recover
+    };
+    policy.acquire(root)
 }
 
 fn recover_pending(lock: &ProjectLock) -> Result<()> {

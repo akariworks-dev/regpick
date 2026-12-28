@@ -6,7 +6,9 @@ mod manager;
 mod recover;
 
 pub use manager::PackageCommand;
-pub use recover::{begin, begin_command};
+pub use recover::Pending;
+#[cfg(test)]
+pub use recover::begin;
 
 use crate::atomic;
 use crate::error::{Error, Result};

@@ -291,14 +291,20 @@ pub fn remove(args: &Args) -> Result<serde_json::Value> {
             "Expected remove <component> [components...].",
         ));
     }
+    crate::transaction::Pending::Recover.preview_or_write(args, args.has("dry-run"), |lock| {
+        remove_selected(args, lock)
+    })
+}
+
+fn remove_selected(
+    args: &Args,
+    lock: Option<&crate::lock::ProjectLock>,
+) -> Result<serde_json::Value> {
     let filter = crate::selection::Filter {
         registry: args.value("registry"),
         names: &args.words,
         exclude: &[],
     };
-    let lock = (!args.has("dry-run"))
-        .then(|| crate::transaction::begin_command(args, false))
-        .transpose()?;
     let plan = crate::plan::remove::RemovalPlan::prepare(&args.root, &filter)?;
     let Some(lock) = lock else {
         return Ok(plan.report());
@@ -317,7 +323,7 @@ pub fn remove(args: &Args) -> Result<serde_json::Value> {
         )?;
     }
     let count = plan.components.len();
-    plan.commit(&lock)?;
+    plan.commit(lock)?;
     Ok(
         serde_json::json!({"message":format!("Removed {count} component{}.",if count==1{""}else{"s"})}),
     )

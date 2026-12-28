@@ -15,11 +15,18 @@ use std::collections::{HashSet, VecDeque};
 
 pub fn run(args: &Args) -> Result<Value> {
     let request = Request::parse(args)?;
-    let lock = (request.mode == Mode::Apply)
-        .then(|| {
-            transaction::begin_command(args, request.expected.is_some() || request.guided_update())
-        })
-        .transpose()?;
+    let pending = if request.expected.is_some() || request.guided_update() {
+        transaction::Pending::Reject
+    } else {
+        transaction::Pending::Recover
+    };
+    pending.preview_or_write(args, request.mode != Mode::Apply, |lock| {
+        execute(request, lock)
+    })
+}
+
+fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Result<Value> {
+    let args = request.args;
     let mut session = Session::load(&request)?;
     session.select_updates(&request)?;
     if request.mode == Mode::Apply
@@ -58,7 +65,7 @@ pub fn run(args: &Args) -> Result<Value> {
                 None => "Done.",
             };
             let lock = lock.expect("apply lock");
-            plan.apply(&request, &lock, commands)?;
+            plan.apply(&request, lock, commands)?;
             if args.has("save-base")
                 && plan.session.reason(&request).is_some()
                 && !plan.session.changes.is_empty()
@@ -76,7 +83,7 @@ pub fn run(args: &Args) -> Result<Value> {
                 output::line!("Merged {}", field(&file.path));
             }
             if auto_base && plan.session.reason(&request).is_none() {
-                match plan.cache_writes(&lock) {
+                match plan.cache_writes(lock) {
                     Ok(0) => {}
                     Ok(count) => output::line!("Saved private originals for {count} file(s)."),
                     Err(e) => output::error!(

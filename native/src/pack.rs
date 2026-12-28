@@ -285,19 +285,22 @@ fn reserved(root: &Path, output: &Path) -> bool {
 }
 
 pub fn pack(args: &Args) -> Result<Value> {
-    let root = &args.root;
     if !(1..=2).contains(&args.words.len()) || args.words.iter().any(|s| s.trim().is_empty()) {
         return Err(Error::validation(
             "Expected pack <directory> [manifest.json].",
         ));
     }
+    transaction::Pending::Reject.write(args, |lock| publish(args, lock))
+}
+
+fn publish(args: &Args, lock: &crate::lock::ProjectLock) -> Result<Value> {
+    let root = &args.root;
     let source = root.join(&args.words[0]).clean();
     let output = match args.words.get(1) {
         Some(name) => root.join(name).clean(),
         None if args.has("format") => root.join("release.json"),
         None => source.join("registry.json"),
     };
-    let lock = transaction::begin(root, true)?;
     let name = output.to_string_lossy();
     let dest = resolve(root, &name)?;
     if !name.ends_with(".json") || reserved(root, &output) || reserved(root, &dest.resolved) {

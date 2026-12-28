@@ -213,11 +213,12 @@ impl<'a> Edit<'a> {
     }
 
     fn apply(&self, args: &Args) -> Result<String> {
+        transaction::Pending::Reject
+            .preview_or_write(args, args.has("dry-run"), |lock| self.update(args, lock))
+    }
+
+    fn update(&self, args: &Args, lock: Option<&crate::lock::ProjectLock>) -> Result<String> {
         let root = &args.root;
-        let preview = args.has("dry-run");
-        let lock = (!preview)
-            .then(|| transaction::begin(root, true))
-            .transpose()?;
         let file = local(root)?.unwrap_or_else(|| root.join("regpick.config.json"));
         let previous = read_regular(&file)
             .map_err(|_| error("Edit a regular local configuration file without symlinks."))?;

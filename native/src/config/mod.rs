@@ -368,8 +368,11 @@ pub fn init(args: &Args) -> Result<Value> {
             "Use init --cwd to select a project directory.",
         ));
     }
+    transaction::Pending::Recover.write(args, |lock| initialize(args, lock))
+}
+
+fn initialize(args: &Args, lock: &crate::lock::ProjectLock) -> Result<Value> {
     let root = &args.root;
-    let lock = transaction::begin(root, false)?;
     let mut inputs = Inputs::default();
     let existing = local(root)?;
     let file = if let Some(file) = &existing {

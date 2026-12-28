@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { promisify } from "node:util";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { project, native, bin } from "./project.mjs";
 const plugin = (name, body, version = "1") =>
   "({name:" +
@@ -451,4 +451,31 @@ test("reap the project plugin process before running a planned package command",
   const added = run(native, "add", "deps.json", "--all", "--yes");
   assert.equal(added.status, 0, added.stderr);
   assert.ok(existsSync(join(cwd, "observed.txt")), "plugin host still alive at install");
+});
+
+test("an unlock failure preserves the command error and never removes a replaced marker", (t) => {
+  for (const [command, ...prefix] of [[process.execPath, bin], [native]]) {
+    const { cwd, write, run } = project(t);
+    write("catalog.json", { name: "demo", files: [{ target: "demo.ts", content: "x" }] });
+    write(
+      "regpick.config.mjs",
+      [
+        "import fs from 'node:fs';",
+        "const dir = '.regpick-lock/';",
+        "const marker = dir + fs.readdirSync(dir)[0];",
+        "fs.unlinkSync(marker); fs.mkdirSync(marker);",
+        "fs.writeFileSync(marker + '/owner', 'other');",
+        "export default {};",
+      ].join("\n"),
+    );
+    const failed = run(command, ...prefix, "add", "catalog.json", "unknown", "--yes");
+    assert.equal(failed.status, 1, failed.stderr);
+    assert.match(failed.stderr, /Unknown components: unknown/);
+    assert.match(failed.stderr, /Cannot unlock project/);
+    assert.doesNotMatch(failed.stderr, /Is a directory|EISDIR|EPERM/);
+    const dir = join(cwd, ".regpick-lock");
+    const [marker] = readdirSync(dir);
+    assert.equal(readFileSync(join(dir, marker, "owner"), "utf8"), "other");
+    assert.ok(!existsSync(join(cwd, "demo.ts")));
+  }
 });

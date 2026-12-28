@@ -5,8 +5,8 @@ use crate::error::{Error, Result};
 use crate::output;
 use crate::paths::{JOURNAL, WRITER, metadata};
 use same_file::Handle;
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 use uuid::Uuid;
 
 pub struct ProjectLock {
@@ -15,6 +15,7 @@ pub struct ProjectLock {
     directory: PathBuf,
     marker: String,
     identity: Handle,
+    owner: Option<Handle>,
     project: Handle,
 }
 
@@ -86,8 +87,8 @@ impl ProjectLock {
         let marker = format!("{host}-{}-{}", std::process::id(), Uuid::new_v4());
         let candidate = root.join(format!("{WRITER}-{marker}"));
         crate::atomic::create_dir(&candidate, true)?;
-        let publish = || -> Result<Handle> {
-            fs::File::create_new(candidate.join(&marker))?;
+        let publish = || -> Result<(Handle, Handle)> {
+            let owner = Handle::from_file(fs::File::create_new(candidate.join(&marker))?)?;
             let identity = Handle::from_path(&candidate)?;
             if let Err(error) = fs::rename(&candidate, &directory) {
                 if !fs::symlink_metadata(&directory)?.is_dir() {
@@ -111,9 +112,9 @@ impl ProjectLock {
                 }
                 fs::rename(&candidate, &directory)?;
             }
-            Ok(identity)
+            Ok((identity, owner))
         };
-        let identity = publish().inspect_err(|_| {
+        let (identity, owner) = publish().inspect_err(|_| {
             let _ = release(&candidate, &marker);
         })?;
         let lock = Self {
@@ -122,30 +123,81 @@ impl ProjectLock {
             directory,
             marker,
             identity,
+            owner: Some(owner),
             project,
         };
         lock.verify()?;
         Ok(lock)
     }
 
-    fn owns_directory(&self) -> bool {
-        fs::symlink_metadata(&self.directory).is_ok_and(|info| info.is_dir())
-            && Handle::from_path(&self.directory).is_ok_and(|id| id == self.identity)
-            && Handle::from_path(&self.root).is_ok_and(|id| id == self.project)
-            && crate::paths::canonical(&self.root).is_ok_and(|root| root == self.root)
+    fn owns_directory(&self) -> io::Result<bool> {
+        Ok(fs::symlink_metadata(&self.directory)?.is_dir()
+            && Handle::from_path(&self.directory)? == self.identity
+            && Handle::from_path(&self.root)? == self.project
+            && crate::paths::canonical(&self.root)? == self.root)
+    }
+
+    fn owns_marker(&self, owner: &Handle) -> io::Result<bool> {
+        let marker = self.directory.join(&self.marker);
+        Ok(fs::symlink_metadata(&marker)?.is_file() && Handle::from_path(marker)? == *owner)
     }
 
     pub fn verify(&self) -> Result<()> {
         crate::runtime::check()?;
-        if self.owns_directory()
-            && fs::symlink_metadata(self.directory.join(&self.marker))
-                .is_ok_and(|info| info.is_file())
+        if self.owns_directory().unwrap_or(false)
+            && self
+                .owner
+                .as_ref()
+                .is_some_and(|owner| self.owns_marker(owner).unwrap_or(false))
         {
             Ok(())
         } else {
             Err(Error::file(
                 "Cannot verify the project lock. Check for another writer before retrying.",
             ))
+        }
+    }
+
+    // Taking the handle disarms Drop. A failed release must not retry
+    // against a path that may already belong to the next writer.
+    fn unlock(&mut self) -> io::Result<()> {
+        let Some(owner) = self.owner.take() else {
+            return Ok(());
+        };
+        let attempt = || {
+            if !self.owns_directory()? {
+                return Ok(());
+            }
+            if !self.owns_marker(&owner)? {
+                return Err(io::Error::other("Lock marker replaced"));
+            }
+            drop(owner);
+            release(&self.directory, &self.marker)
+        };
+        match attempt() {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::DirectoryNotEmpty
+                ) =>
+            {
+                Ok(())
+            }
+            result => result,
+        }
+    }
+
+    pub fn finish<T>(mut self, result: Result<T>) -> Result<T> {
+        if self.unlock().is_ok() {
+            return result;
+        }
+        match result {
+            Ok(_) => Err(Error::file(UNLOCK_FAILED)),
+            Err(mut error) => {
+                error.message.push(' ');
+                error.message.push_str(UNLOCK_FAILED);
+                Err(error)
+            }
         }
     }
 
@@ -160,13 +212,12 @@ impl ProjectLock {
     }
 }
 
+const UNLOCK_FAILED: &str = "Cannot unlock project. Check for other writers and preserve any journal and backups before retrying.";
+
 impl Drop for ProjectLock {
     fn drop(&mut self) {
-        if self.owns_directory()
-            && let Err(error) = release(&self.directory, &self.marker)
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            output::error!("Cannot release Regpick project lock. {error}");
+        if self.unlock().is_err() {
+            output::error!("{UNLOCK_FAILED}");
         }
     }
 }
@@ -174,6 +225,21 @@ impl Drop for ProjectLock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replaced_marker_invalidates_the_lock_and_an_otherwise_successful_result() {
+        let project = tempfile::tempdir().unwrap();
+        let root = crate::paths::canonical(project.path()).unwrap();
+        let lock = ProjectLock::acquire(&root).unwrap();
+        let file = lock.directory.join(&lock.marker);
+        fs::rename(&file, root.join("original")).unwrap();
+        fs::write(&file, "other").unwrap();
+        assert!(lock.verify().is_err());
+        let error = lock.finish(Ok(())).unwrap_err();
+        assert_eq!(error.code, "FileSystemError");
+        assert_eq!(error.message, UNLOCK_FAILED);
+        assert_eq!(fs::read_to_string(file).unwrap(), "other");
+    }
 
     #[test]
     fn only_a_live_owner_can_release_its_marker() {
