@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { execa } from "execa";
 import { test } from "vitest";
 import { nextCandidate } from "./next.mjs";
 
@@ -7,6 +8,18 @@ const latest = "0.97.0";
 const next = "0.98.0-rc.1";
 const bytes = Buffer.from("the reviewed release candidate");
 const candidate = nextCandidate(next, latest, bytes);
+
+test("refuse a tag-only package test without an independently reviewed archive", async () => {
+  const result = await execa(
+    process.execPath,
+    ["scripts/test-package.mjs", "--verify-next", latest],
+    {
+      reject: false,
+    },
+  );
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /--verify-next requires the reviewed --archive/);
+});
 
 test("require exact and separate release and prerelease versions", () => {
   for (const version of ["latest", "next", "^0.97.0", "v0.97.0", latest])

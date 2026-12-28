@@ -77,7 +77,7 @@ let packedArchive;
 async function installPackage() {
   await mkdir(consumer);
   const expected = await readJson("package.json");
-  let source, candidate;
+  let source, npmCandidate;
   if (values.published) {
     // Exercise the same dist-tag a first-time user installs. A local tarball
     // or an exact version would miss a stale npm latest tag.
@@ -92,8 +92,8 @@ async function installPackage() {
     expected.version = name.slice("regpick-".length, -4);
     source = archive;
     if (latest !== undefined) {
-      candidate = nextCandidate(expected.version, latest, bytes);
-      await checkNextTags(candidate, "before");
+      npmCandidate = nextCandidate(expected.version, latest, bytes);
+      await checkNextTags(npmCandidate, "before");
       source = expected.name + "@next";
     }
   } else {
@@ -109,7 +109,7 @@ async function installPackage() {
     type: "module",
   });
   const fresh =
-    values.published || candidate
+    values.published || npmCandidate
       ? ["--prefer-online", "--cache", path.join(temp, "npm-cache")]
       : [];
   await execa(
@@ -122,7 +122,7 @@ async function installPackage() {
   const installed = path.join(consumer, "node_modules", "regpick");
   const pkg = await readJson(path.join(installed, "package.json"));
   const lock = await readJson(path.join(consumer, "package-lock.json"));
-  candidate?.checkInstall(lock.packages["node_modules/regpick"]);
+  npmCandidate?.checkInstall(lock.packages["node_modules/regpick"]);
   assert.equal(pkg.name, expected.name);
   // Never run an older CLI, even to request --version or a dry run.
   assert.equal(
@@ -550,7 +550,7 @@ async function installPackage() {
   await testExports(consumer, pkg);
   assert.match((await execa(bin, ["--help"], { cwd: consumer })).stdout, /regpick help start/);
   console.log(`Verified installed package ${pkg.name}@${pkg.version} and public TypeScript API.`);
-  return candidate;
+  return npmCandidate;
 }
 
 // Use the installed package in the parent directory. No dependency download
@@ -1051,7 +1051,7 @@ async function testExamples(label, sources) {
 }
 
 try {
-  const candidate = await installPackage();
+  const npmCandidate = await installPackage();
   if (values.compatibility) await testCompatibility(consumer);
   if (values["native-types"]) await testNativeTypes(consumer);
   await testConsumers(consumer, bin);
@@ -1074,7 +1074,7 @@ try {
     ]);
     await testExamples("website demo", ["website/src/data/demo.json"]);
   }
-  if (candidate) await checkNextTags(candidate, "after");
+  if (npmCandidate) await checkNextTags(npmCandidate, "after");
   if (packedArchive && process.env.REGPICK_RELEASE_DIR) {
     const dir = process.env.REGPICK_RELEASE_DIR;
     await mkdir(dir, { recursive: true });
