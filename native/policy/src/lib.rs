@@ -53,3 +53,6 @@ pub use files::*;
 
 mod transaction;
 pub use transaction::*;
+
+mod merge;
+pub use merge::*;

@@ -1,5 +1,6 @@
 //! Registry I/O ends here. Graph walks, target selection and conflict
 //! decisions operate on immutable items without fetching extra manifests.
+pub mod candidate;
 mod model;
 pub mod validate;
 use crate::cli::{Args, field};
@@ -28,6 +29,18 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    pub fn check_resources(&self) -> Result<()> {
+        for item in self.items.values() {
+            if let Some(resource) = item.resources.first() {
+                return Err(error(format!(
+                    "Missing resource definition for {} in {} resources[0].",
+                    resource.kind, item.name
+                )));
+            }
+        }
+        Ok(())
+    }
+
     pub fn graph(&self) -> Graph<'_> {
         Graph::new(
             self.items
@@ -262,14 +275,7 @@ impl<'a> Reader<'a> {
                 .map_err(|e| error(format!("Invalid item in {source}: {}", e.message)))?;
             manifest.insert(item)?;
         }
-        for item in manifest.items.values() {
-            if let Some(resource) = item.resources.first() {
-                return Err(error(format!(
-                    "Missing resource definition for {} in {} resources[0].",
-                    resource.kind, item.name
-                )));
-            }
-        }
+        manifest.check_resources()?;
         Ok(manifest)
     }
 

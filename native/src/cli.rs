@@ -64,6 +64,23 @@ impl Args {
         self.flags.get(key)?.first().map(String::as_str)
     }
 
+    pub fn component_names(&self, name: &str) -> Result<Vec<String>> {
+        let Some(values) = self.flags.get(name) else {
+            return Ok(vec![]);
+        };
+        let names: indexmap::IndexSet<_> = values
+            .iter()
+            .flat_map(|v| v.split(','))
+            .map(str::trim)
+            .collect();
+        if names.contains("") {
+            return Err(Error::validation(format!(
+                "Expected component names for --{name}."
+            )));
+        }
+        Ok(names.into_iter().map(String::from).collect())
+    }
+
     pub fn parse(raw: &[String]) -> Result<Self> {
         let mut args = Self::default();
         let mut tokens = raw.iter();

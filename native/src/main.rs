@@ -15,6 +15,7 @@ mod inspect;
 mod json;
 mod layout;
 mod lock;
+mod merge;
 mod packages;
 mod paths;
 mod plan;
