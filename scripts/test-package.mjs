@@ -1030,11 +1030,9 @@ try {
   await testPackedImports();
   for (const manager of managers) await testManager(manager);
   if (values.examples) {
-    await execa(
-      process.execPath,
-      ["scripts/test-dx.mjs", path.join(consumer, "node_modules", "regpick", "bin", "regpick.js")],
-      { stdout: "inherit" },
-    );
+    const installedCli = path.join(consumer, "node_modules", "regpick", "bin", "regpick.js");
+    for (const script of ["scripts/test-dx.mjs", "examples/pilot/undo.mjs"])
+      await execa(process.execPath, [script, installedCli], { stdout: "inherit" });
     await testExamples("examples", [
       "examples/simple-utils-registry",
       "examples/complex-ui-registry",

@@ -54,6 +54,17 @@ After installing the website dependencies, run `npm run test:guides` from the re
 
 After building, use `npm run test:dx` for an offline lifecycle check across two registries. See the [CLI audit and production pilot checklist](DX-AUDIT.md) for the scenarios, measurements and limits.
 
+To replay the [button experiments](PRODUCT-DIRECTION.md), run `node bin/regpick.js demo`
+and `node examples/pilot/undo.mjs` after building. The latter uses Git in
+temporary repositories. It compares an inverse edit with a revert, including
+an overlap and a change on the next line. Neither is a history command.
+
+The optional [browser exercise](../examples/pilot/README.md#dostępność-przycisku-po-scaleniu)
+requires Chromium and separate React, Playwright and TypeScript dependencies.
+It checks the accessible name before and after the approved merge, then tests
+a direct edit that only the application's compiler sees. Keep browser tooling
+outside the CLI install.
+
 The test setup runs type checking, linting and the build before the unit and end-to-end tests.
 Use `npm run test:integration` to run the end-to-end CLI tests on their own.
 After `npm run build`, use `npm run test:package` to pack the CLI, install it in
@@ -95,9 +106,9 @@ Use `npm run test:package -- npm pnpm yarn bun` with those tools on your PATH
 to exercise automatic detection and installation of local fixture packages.
 Add `--examples` to install both [example registries](../examples/README.md) and
 the [website demo](src/data/demo.json) in separate temporary npm
-projects and compile their source with strict TypeScript.
-This additional check downloads the examples' dependencies with lifecycle
-scripts disabled.
+projects and compile their source with strict TypeScript. This also runs the
+offline lifecycle and Git inverse-edit exercises against the installed CLI.
+The examples' dependencies are downloaded with lifecycle scripts disabled.
 CI tests the packed CLI on Linux, Windows and macOS, including a separate
 Linux check on the minimum supported runtime, Node.js 24.0.0.
 The release command also runs `npm run test:package` with npm after setting

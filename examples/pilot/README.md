@@ -16,6 +16,43 @@ Skrypt tworzy dwie tymczasowe kopie przykładowego projektu. W obu zmienia promi
 
 To ćwiczenie wykorzystuje dane testowe. Pomiń je przy obliczaniu wyników zespołów. W danej serii pomiarów używaj jednej wersji Regpick.
 
+## Cofnięcie jednej zmiany agenta
+
+Po `npm run build` uruchom z katalogu repozytorium polecenie `node examples/pilot/undo.mjs`. Potrzebujesz Gita. Opcjonalnym argumentem jest ścieżka do zaufanego pliku `bin/regpick.js` z zainstalowanej paczki.
+
+Skrypt tworzy tymczasowe repozytoria z przyciskiem. Przed zmianą agenta jedna poprawka jest już w indeksie Git, druga tylko w pliku, a osobny plik pozostaje nieśledzony. Skrypt zapisuje plik tuż przed zmianą koloru przez agenta i tuż po niej. Następnie człowiek zmienia przycisk, a Regpick stosuje sprawdzony plan zmiany wysokości. Skrypt weryfikuje zawartość plików, oryginały w `.regpick/bases` i indeks Git.
+
+`git merge-file -p --diff3` oblicza propozycję cofnięcia na aktualnym pliku. Wspólną podstawą jest stan **po** zmianie agenta. W osobnej kopii skrypt sprawdza wynik `git revert --no-commit` dla commitu obejmującego tylko zmianę agenta.
+
+| Zmiana po edycji agenta | Oczekiwany wynik |
+| --- | --- |
+| Człowiek zmienia napis, rejestr zmienia wysokość w oddzielnym fragmencie. | Obie metody zachowują napis, wysokość i wcześniejsze poprawki. Skrypt zapisuje wynik w kopii dopiero po porównaniu go z oczekiwanym plikiem. |
+| Człowiek ponownie zmienia kolor w tym samym wierszu. | Konflikt. Propozycja pozostaje w pamięci, pliki pozostają bez zmian. |
+| Rejestr zmienia wysokość w wierszu tuż obok koloru. | Git także zgłasza konflikt. Różne atrybuty mogą wymagać ręcznej decyzji. |
+
+Przywrócenie całego pliku sprzed edycji usunęłoby późniejsze zmiany. W prawdziwym pilotażu porównaj też czas i błędy przy użyciu punktów przywracania konkretnego agenta. Ten eksperyment nie mierzy ich skuteczności. Regpick nadal przechowuje oryginały z rejestru, bez historii lokalnych edycji.
+
+## Dostępność przycisku po scaleniu
+
+Druga próba używa Reacta, kompilatora projektu i Chromium. Po `npm run build` zainstaluj narzędzia w osobnym katalogu. W przykładzie dla Linuksa ustaw ścieżkę do zainstalowanej przeglądarki. Możesz przekazać ścieżkę do innego zaufanego `bin/regpick.js` jako drugi argument skryptu.
+
+```bash
+tools=$(mktemp -d)
+npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund --save-exact \
+  playwright-core@1.66.1 react@19.3.1 react-dom@19.3.1 @types/react@19.3.4 typescript@6.0.3
+CHROMIUM_PATH=/usr/bin/chromium node examples/pilot/button.mjs "$tools"
+```
+
+Skrypt tworzy jednorazową aplikację z lokalnym rejestrem. Wersja lokalna zastępuje napis ikoną i zachowuje `aria-label`. Wersja z rejestru usuwa `aria-label` i zachowuje napis. Każda ma nazwę „Zapisz”. Po zastosowaniu planu z `typecheck.status: "passed"` przycisk traci nazwę. Skrypt sprawdza to w drzewie dostępności Chromium, przywraca etykietę i ponawia test. W aplikacji zachowaj asercję dla oczekiwanego działania, na przykład w Playwright Test.
+
+```ts
+await expect(page.getByRole("button", { name: "Zapisz", exact: true })).toBeVisible();
+```
+
+Na koniec skrypt celowo wpisuje `minHeight: false`. Gdy w rejestrze nie ma aktualizacji, `--typecheck` zwraca `no_changes` i pomija kompilację. Dopiero `tsc --noEmit` wykrywa błąd TS2322. Po bezpośredniej zmianie plików zawsze uruchamiaj kontrole aplikacji.
+
+Obie próby są syntetyczne. Skrypty usuwają swoje projekty tymczasowe, a katalog narzędzi pozostaje do ponownego użycia. Pomiń te próby w wynikach zespołów.
+
 ## Przygotowanie
 
 1. Wybierz po dziesięć historycznych zmian przed rozpoczęciem pomiaru. Uwzględnij zwykłą aktualizację, lokalne zmiany w innym i tym samym wierszu, zmianę liczby plików, zależności oraz brak oryginału.
