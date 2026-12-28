@@ -1,5 +1,6 @@
 mod approval;
 pub mod change;
+mod conflicts;
 pub mod destination;
 pub mod installation;
 mod jsx;

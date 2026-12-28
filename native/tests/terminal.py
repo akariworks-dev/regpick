@@ -27,7 +27,7 @@ class Terminal(unittest.TestCase):
         self.root = Path(temporary.name) / "project"
         self.root.mkdir()
 
-    def run_cli(self, args, script):
+    def run_cli(self, args, script, *, binary=BINARY, timeout=10):
         """Wait for each question before sending keys. Never depend on colors."""
         pid, master = pty.fork()
         if pid == 0:
@@ -39,13 +39,13 @@ class Terminal(unittest.TestCase):
                     CI="false",
                     REGPICK_CACHE_DIR=str(self.root.parent / "cache"),
                 )
-                os.execv(BINARY, [str(BINARY), *args])
+                os.execv(binary, [str(binary), *args])
             finally:
                 os._exit(127)
         status = None
         transcript = b""
         offset = 0
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + timeout
         answers = list(script)
         try:
             while time.monotonic() < deadline:
@@ -239,6 +239,83 @@ class Terminal(unittest.TestCase):
         self.assertEqual(list(records), ["shared", "card"])
         for name in records:
             self.assertEqual((self.root / (name + ".ts")).read_text(), name)
+
+    def test_keep_remaining_preserves_local_files_and_ignores_dropped_packages(self):
+        def source(name):
+            return dict(target=name + ".ts", content="incoming")
+
+        registry = [
+            dict(name="blocked", files=[source("blocked")], dependencies=["removed@1"]),
+            dict(name="consumer", files=[source("consumer")], registryDependencies=["blocked"]),
+            dict(name="pair", files=[source("left"), source("right")]),
+            dict(name="mixed", files=[source("local"), source("fresh")]),
+        ]
+        (self.root / "lib.json").write_text(json.dumps(registry))
+        originals = ["local.ts", "left.ts", "right.ts", "blocked.ts"]
+        for name in originals:
+            (self.root / name).write_text("mine")
+        status, log = self.run_cli(["add", "lib.json", "--all"], [
+            (b"Conflict in", b"\x1b[B" * 3 + b"\r"),
+            (b"Write 1 file", b"y\r"),
+        ])
+        self.assertEqual(status, 0, log)
+        self.assertIn(b"Skipped components: blocked, consumer, pair", log)
+        self.assertNotIn(b"removed@1", log)
+        for name in originals:
+            self.assertEqual((self.root / name).read_text(), "mine")
+        self.assertFalse((self.root / "consumer.ts").exists())
+        self.assertEqual((self.root / "fresh.ts").read_text(), "incoming")
+        records = json.loads((self.root / "regpick.lock.json").read_text())["components"]
+        self.assertEqual(list(records), ["mixed"])
+        self.assertEqual(records["mixed"]["skippedPaths"], ["local.ts"])
+        self.assertEqual([f["path"] for f in records["mixed"]["files"]], ["fresh.ts"])
+
+    def test_accept_remaining_keeps_an_earlier_local_answer_and_still_asks_to_write(self):
+        names = ["a.ts", "b.ts", "c.ts"]
+        files = [dict(target=name, content="incoming") for name in names]
+        (self.root / "lib.json").write_text(json.dumps([dict(name="view", files=files)]))
+        for name in names:
+            (self.root / name).write_text("mine")
+        for approve in (False, True):
+            status, log = self.run_cli(["add", "lib.json", "--all"], [
+                (b"Conflict in a.ts", b"\x1b[B\r"),
+                (b"Conflict in b.ts", b"\x1b[B" * 4 + b"\r"),
+                (b"Write 2 files", b"y\r" if approve else b"n\r"),
+            ])
+            self.assertEqual(status == 0, approve, log)
+            self.assertEqual((self.root / "regpick.lock.json").exists(), approve)
+            self.assertEqual((self.root / "a.ts").read_text(), "mine")
+            for name in names[1:]:
+                self.assertEqual((self.root / name).read_text(), "incoming" if approve else "mine")
+
+    def test_group_review_requires_explicit_replacement_and_keeps_unselected_local_edits(self):
+        names = ["a.ts", "b.ts", "c.ts"]
+
+        def manifest(content):
+            files = [dict(target=name, content=content) for name in names]
+            (self.root / "lib.json").write_text(json.dumps([dict(name="view", files=files)]))
+
+        manifest("original\n")
+        status, log = self.run_cli(["add", "lib.json", "view", "--yes"], [])
+        self.assertEqual(status, 0, log)
+        for name in names:
+            (self.root / name).write_text("local\n")
+        manifest("upstream\n")
+
+        group = [
+            (b"Conflict in a.ts", b"\x1b[B" * 3 + b"\r"),
+            (b"Select conflicts to review", b" \x1b[B \r"),
+            (b"Review selected conflicts (2)", b"\x1b[B" * 2 + b"\r"),
+        ]
+        confirm = b"Replace local changes in the selected files"
+        status, log = self.run_cli(["update", "view"], [
+            *group, (confirm, b"\r"),  # The default leaves choices open.
+            *group, (confirm, b"y\r"),
+            (b"Conflict in c.ts", b"\x1b[B\r"),
+        ])
+        self.assertEqual(status, 0, log)
+        self.assertEqual([(self.root / n).read_text() for n in names],
+                         ["upstream\n", "upstream\n", "local\n"])
 
     def test_guided_update_reviews_merged_bytes_before_writing(self):
         self.registry()

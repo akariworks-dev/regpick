@@ -20,7 +20,8 @@ compiler and arbitrary plugin or package commands have separate costs.
   boundaries. A forward pass checks which components can still be selected.
   A reverse pass keeps the dependencies of every feasible request. Each
   recalculation takes O(V + E) time, O(V + E) for the graph and O(V) for
-  selection flags. Independent answers can require repeated recalculations.
+  selection flags. An answer covering all remaining files requires at most
+  one recalculation. Independent answers can require repeated recalculations.
 - **Import validation.** Build a path index and reverse dependency lists.
   Direct imports use membership queries. Group the remaining I imports by
   their ordered candidate providers and run at most one reverse walk per
@@ -105,10 +106,12 @@ node scripts/benchmark-registry.mjs --native target/release/regpick \
   --latency 20 --size 80 --runs 3 --json
 node native/benchmark-merge.mjs
 node native/benchmark-backups.mjs
+python3 -B native/tests/benchmark_choices.py target/release/regpick --sizes 1000 2000 4000 8000
 ```
 
 The tables below use medians of three fresh processes on a shared Linux
-x86-64 machine with Node 24.22.3 and Rust 1.100.1, Regpick 0.99.0. They
+x86-64 machine with Node 24.22.3 and Rust 1.100.1. Unless specified, the
+comparison uses Regpick 0.99.0. The timings
 include process startup. Peak RSS is GNU time's high-water mark, **not** the
 sum of all concurrent processes. Results depend on the machine, filesystem
 cache and scheduling. Use the same host to compare revisions.
@@ -159,6 +162,29 @@ The baseline is `4c05234`. Pass the path to a built binary as the first
 argument to repeat the comparison. Recovery times varied with disk load.
 The memory saving comes from streaming each file even when the last byte
 fails verification. Plans and lockfiles still scale with project size.
+
+### Bulk conflict decisions
+
+This 0.99.1 test creates one local file per conflicting component and one
+new component. In a POSIX pseudo-terminal it selects “Keep all remaining
+local files” for `add --all` and confirms the remaining write. It times
+the CLI and the terminal driver. Fixture creation and checks of every file
+and the final lockfile are outside the timed interval. Pass a second
+executable to the script to alternate the builds.
+
+| Conflicting files | Per-component recalculation (ms) | One recalculation (ms) |
+| ----------------: | -------------------------------: | ---------------------: |
+|             1,000 |                            96.25 |                  50.40 |
+|             2,000 |                           325.54 |                  74.85 |
+|             4,000 |                          1011.59 |                 129.45 |
+|             8,000 |                          3929.07 |                 256.16 |
+
+The previous build (`d8e10f2`) repeated scope selection for every dropped
+component. With V independent one-file components, this could require
+O(V²) work for one answer. A bulk choice now consumes the pending file
+questions together. For F file decisions on a graph with V changes and E
+edges, this step takes expected O(F + V + E) time and O(F + V + E) space,
+excluding the cost of processing variable-length names and output.
 
 ### Near the merge limit
 
