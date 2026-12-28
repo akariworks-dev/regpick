@@ -1,0 +1,303 @@
+use crate::atomic;
+use crate::cli::Args;
+use crate::error::{Error, Result};
+use crate::hash::digest;
+use crate::inputs::Inputs;
+use crate::json::unique;
+use crate::paths::read_regular;
+use crate::transaction;
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+type Strings = IndexMap<String, String>;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Config {
+    #[serde(rename = "$schema", skip_serializing_if = "Option::is_none")]
+    pub schema: Option<String>,
+    pub resolve: Resolve,
+    pub registry: Registry,
+    pub install: Install,
+    pub plugins: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Resolve {
+    pub targets: Strings,
+    pub aliases: Strings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Registry {
+    pub sources: Strings,
+    pub prefer_manifest_target: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Install {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub css_targets: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub json_targets: Option<Vec<String>>,
+    pub package_manager: String,
+    pub overwrite_policy: Overwrite,
+    pub allow_outside_project: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Overwrite {
+    Prompt,
+    Overwrite,
+    Skip,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            schema: None,
+            resolve: Resolve {
+                targets: [
+                    ("registry:icon", "src/components/ui/icons"),
+                    ("registry:component", "src/components/ui"),
+                    ("registry:file", "src/components/ui"),
+                ]
+                .into_iter()
+                .map(|(k, v)| (k.into(), v.into()))
+                .collect(),
+                aliases: Strings::new(),
+            },
+            registry: Registry {
+                sources: Strings::new(),
+                prefer_manifest_target: true,
+            },
+            install: Install {
+                css_targets: None,
+                json_targets: None,
+                package_manager: "auto".into(),
+                overwrite_policy: Overwrite::Prompt,
+                allow_outside_project: false,
+            },
+            plugins: vec![],
+        }
+    }
+}
+
+fn error(message: impl Into<String>) -> Error {
+    Error::new("ConfigError", message)
+}
+
+fn local(dir: &Path) -> Result<Option<PathBuf>> {
+    let mut found: Option<PathBuf> = None;
+    for stem in ["regpick.config", "regpick", ".regpickrc", "regpickrc"] {
+        for extension in [".json", ".js", ".ts", ".mjs", ".cjs", ""] {
+            let name = format!("{stem}{extension}");
+            let path = dir.join(&name);
+            if !path.is_file() {
+                continue;
+            }
+            if stem != "regpick.config" || extension.is_empty() {
+                let ext = if extension.is_empty() {
+                    ".json"
+                } else {
+                    extension
+                };
+                return Err(error(format!(
+                    "Unsupported config {}. Move settings to regpick.config{ext} in the same directory. Merge with any existing config first.",
+                    path.display()
+                )));
+            }
+            if let Some(other) = found {
+                let previous = other.file_name().unwrap_or_default().to_string_lossy();
+                return Err(error(format!(
+                    "Multiple local Regpick configs in {}. Combine {previous} and {name} into one file.",
+                    dir.display()
+                )));
+            }
+            found = Some(path);
+        }
+    }
+    Ok(found)
+}
+
+pub fn discover(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut configs = vec![];
+    let mut packages = vec![];
+    for dir in root.ancestors().take_while(|d| d.parent().is_some()) {
+        if let Some(file) = local(dir)? {
+            configs.push(file);
+        }
+        let package = dir.join("package.json");
+        if package.is_file() {
+            packages.push(package);
+        }
+    }
+    configs.extend(packages);
+    Ok(configs)
+}
+
+fn safe_keys(value: &Value) -> bool {
+    match value {
+        Value::Object(o) => !o.contains_key("__proto__") && o.values().all(safe_keys),
+        Value::Array(a) => a.iter().all(safe_keys),
+        _ => !value.is_null(),
+    }
+}
+
+fn defaults(value: &mut Value, fallback: Value) {
+    match (value, fallback) {
+        (Value::Object(to), Value::Object(from)) => {
+            for (key, v) in from {
+                if let Some(current) = to.get_mut(&key) {
+                    defaults(current, v);
+                } else {
+                    to.insert(key, v);
+                }
+            }
+        }
+        (Value::Array(to), Value::Array(from)) => to.extend(from),
+        _ => {}
+    }
+}
+
+fn wrapper(file: &Path) -> (&'static str, &'static str) {
+    match file.extension().and_then(|s| s.to_str()) {
+        Some("json") => ("", ""),
+        Some("cjs") => ("module.exports = ", ";"),
+        _ => ("export default ", ";"),
+    }
+}
+
+fn parse(file: &Path, bytes: &[u8]) -> Result<Option<Value>> {
+    let invalid = || {
+        error(format!(
+            "Invalid config in {}. Use strict UTF-8 JSON with unique keys in Regpick settings.",
+            file.display()
+        ))
+    };
+    let (prefix, suffix) = wrapper(file);
+    let text = std::str::from_utf8(bytes).map_err(|_| invalid())?;
+    let body = text
+        .trim_end()
+        .strip_prefix(prefix)
+        .and_then(|v| v.strip_suffix(suffix))
+        .ok_or_else(|| {
+            error(format!(
+                "Cannot load executable configuration {}.",
+                file.display()
+            ))
+        })?;
+    let mut value = unique(body.as_bytes()).map_err(|_| invalid())?;
+    if file.ends_with("package.json") {
+        let Some(settings) = value.as_object_mut().and_then(|o| o.remove("regpick")) else {
+            return Ok(None);
+        };
+        value = settings;
+    }
+    if !value.is_object() || !safe_keys(&value) {
+        return Err(invalid());
+    }
+    Ok(Some(value))
+}
+
+impl Config {
+    pub fn load(root: &Path, inputs: &mut Inputs) -> Result<Self> {
+        let files = discover(root)?;
+        let mut settings = json!({});
+        for file in &files {
+            if let Some(layer) = parse(file, &inputs.read(file)?)? {
+                let mut check = layer.clone();
+                defaults(&mut check, json!(Self::default()));
+                serde_json::from_value::<Self>(check)
+                    .map_err(|e| error(format!("Invalid config in {}: {e}", file.display())))?;
+                defaults(&mut settings, layer);
+            }
+        }
+        inputs.config_sources = Some(files);
+        defaults(&mut settings, json!(Self::default()));
+        let config: Self = serde_json::from_value(settings)
+            .map_err(|e| error(format!("Config validation failed: {e}")))?;
+        if config.install.package_manager.is_empty() {
+            return Err(error("Expected a package manager name."));
+        }
+        if !config.plugins.is_empty() {
+            return Err(error("This configuration requires JavaScript plugins."));
+        }
+        if !config.install.allow_outside_project
+            && config.resolve.targets.values().any(|target| {
+                target.starts_with(['/', '\\'])
+                    || target == ".."
+                    || target.starts_with("../")
+                    || target.starts_with("..\\")
+                    || target.as_bytes().get(1) == Some(&b':')
+            })
+        {
+            return Err(error(
+                "Target paths outside project are disallowed when install.allowOutsideProject is false",
+            ));
+        }
+        Ok(config)
+    }
+
+    pub fn source<'a>(&'a self, name: &'a str) -> &'a str {
+        self.registry
+            .sources
+            .get(name)
+            .filter(|s| !s.is_empty())
+            .map(String::as_str)
+            .unwrap_or(name)
+    }
+}
+
+pub fn init(args: &Args) -> Result<Value> {
+    if !args.words.is_empty() {
+        return Err(Error::validation(
+            "Use init --cwd to select a project directory.",
+        ));
+    }
+    let root = &args.root;
+    let lock = transaction::begin(root, false)?;
+    let mut inputs = Inputs::default();
+    let existing = local(root)?;
+    let file = if let Some(file) = &existing {
+        file.clone()
+    } else {
+        let package = root.join("package.json");
+        let extension = if inputs.exists(&root.join("tsconfig.json"))? {
+            "ts"
+        } else if inputs.exists(&package)?
+            && unique(&inputs.read(&package)?).is_ok_and(|p| p["type"] == "commonjs")
+        {
+            "cjs"
+        } else {
+            "mjs"
+        };
+        root.join(format!("regpick.config.{extension}"))
+    };
+    let before =
+        read_regular(&file).map_err(|_| error("Use a regular local config without symlinks."))?;
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    if before.is_some() && !args.has("force") {
+        return Ok(json!({"message":format!("Skipped overwriting {name}")}));
+    }
+    let (prefix, suffix) = wrapper(&file);
+    let content = format!(
+        "{prefix}{}{suffix}\n",
+        serde_json::to_string_pretty(&Config::default()).expect("config")
+    );
+    atomic::publish(&file, content.as_bytes(), before.map(digest), None, || {
+        lock.idle()?;
+        inputs.verify(root)?;
+        if local(root)? != existing {
+            return Err(error("Configuration changed while planning."));
+        }
+        Ok(())
+    })?;
+    Ok(json!({"message":format!("Successfully initialized {name}")}))
+}

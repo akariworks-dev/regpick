@@ -3,7 +3,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  readFileSync,
+  readdirSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -35,7 +44,13 @@ function project(t) {
     const { status, signal, stdout, stderr, error } = spawnSync(binary, args, {
       cwd,
       encoding: "utf8",
-      env: { ...process.env, REGPICK_CACHE_DIR: join(root, "cache") },
+      env: {
+        ...process.env,
+        TMPDIR: root,
+        TEMP: root,
+        TMP: root,
+        REGPICK_CACHE_DIR: join(root, "cache"),
+      },
     });
     assert.ifError(error);
     assert.equal(signal, null);
@@ -133,6 +148,62 @@ test(
         },
       });
       compare("status");
+    }
+  },
+);
+
+test(
+  "native recovery replays interrupted npm writes with byte-exact backups",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const { tsImport } = await import("tsx/esm/api");
+    const { interruptAfter } = await tsImport(
+      "../../src/__tests__/helpers/interrupt.ts",
+      import.meta.url,
+    );
+    for (const step of [
+      "write_journal",
+      "replace.ts",
+      "create.ts",
+      "commit_files",
+      "regpick.lock.json",
+      "commit_lockfile",
+    ]) {
+      const { write, cwd, run } = project(t);
+      const original = '{\r\n\t"components": {}, "lockfileVersion":5, "extra":"keep"\r\n}\r\n';
+      write("regpick.lock.json", original);
+      write("replace.ts", "human");
+      write("registry.json", {
+        name: "pair",
+        files: ["replace.ts", "create.ts"].map((target) => ({ target, content: "registry" })),
+      });
+      write("crash.mjs", interruptAfter(step));
+      const interrupted = run(
+        process.execPath,
+        "--import",
+        "./crash.mjs",
+        bin,
+        "add",
+        "registry.json",
+        "pair",
+        "--overwrite",
+        "--yes",
+      );
+      assert.equal(interrupted.status, 86, interrupted.stderr);
+      const resumed = run(native, "init", "--yes");
+      assert.equal(resumed.status, 0, resumed.stderr);
+      assert.match(resumed.stderr, /Recovery completed/);
+      const committed = step === "commit_lockfile";
+      assert.equal(readFileSync(join(cwd, "replace.ts"), "utf8"), committed ? "registry" : "human");
+      assert.equal(existsSync(join(cwd, "create.ts")), committed);
+      if (!committed) assert.equal(readFileSync(join(cwd, "regpick.lock.json"), "utf8"), original);
+      assert.deepEqual(
+        readdirSync(cwd).filter((name) => name.startsWith(".regpick")),
+        [],
+      );
+      const twice = run(native, "init", "--yes");
+      assert.equal(twice.status, 0, twice.stderr);
+      assert.equal(twice.stderr, "");
     }
   },
 );

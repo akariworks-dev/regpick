@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 mod atomic;
 mod cli;
+mod config;
 mod error;
 mod hash;
+mod inputs;
 mod inspect;
 mod json;
 mod lock;
@@ -31,6 +33,7 @@ fn run(raw: &[String]) -> Result<Value> {
     let args = Args::parse(raw)?;
     match args.command.as_str() {
         "help" => Ok(json!({"schemaVersion":1,"status":"help","usage":USAGE})),
+        "init" => config::init(&args),
         "status" => inspect::inspect(&args),
         command => Err(Error::validation(format!(
             "Command unavailable in this native build: {command}."
@@ -49,6 +52,9 @@ fn main() -> ExitCode {
                 match value["status"].as_str() {
                     Some("help") => println!("{USAGE}"),
                     Some("version") => println!("{}", env!("CARGO_PKG_VERSION")),
+                    _ if value["message"].is_string() => {
+                        println!("{}", field(value["message"].as_str().unwrap_or_default()))
+                    }
                     _ => inspect::render(&value),
                 }
             }

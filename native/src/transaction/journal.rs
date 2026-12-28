@@ -294,6 +294,7 @@ impl Journal {
                 return Err(e.into());
             }
         }
+        discard_link(&lock.root.join(JOURNAL), &self.id)?;
         atomic::remove(&lock.root.join(JOURNAL), revision, None, || {
             guard(lock, revision, expected)
         })
@@ -313,4 +314,22 @@ pub fn guard(lock: &ProjectLock, revision: Digest, expected: Option<Digest>) -> 
         "Project lockfile changed while writing. Review the change before retrying.",
     )?;
     lock.verify()
+}
+
+/// The npm writer can crash after link(2), before unlinking the staged
+/// name. Never infer ownership from a name alone, even for a known journal.
+pub fn discard_link(target: &Path, id: &str) -> Result<()> {
+    let name = target
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(invalid)?;
+    let key = hash(json!([id, name]).to_string());
+    let alias = target.with_file_name(format!(".regpick-{key}.tmp"));
+    if crate::paths::metadata(&alias)?.is_some_and(|m| m.is_file())
+        && crate::paths::metadata(target)?.is_some_and(|m| m.is_file())
+        && same_file::is_same_file(target, &alias)?
+    {
+        fs::remove_file(alias)?;
+    }
+    Ok(())
 }
