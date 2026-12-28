@@ -23,9 +23,13 @@ npx regpick --version
 npx regpick demo
 ```
 
-The demo runs offline in a temporary directory after installation. It edits a
-local greeting, merges a punctuation change, shows a conflict and checks that
-removal preserves your edit. It cleans up the temporary project on completion.
+The demo runs offline in a temporary directory after installation. In 0.97.0
+it uses a greeting. To try the button walkthrough from a development checkout,
+run `npm run build` and `node bin/regpick.js demo`. It verifies an existing
+shadcn button, saves a portable original and changes the padding locally.
+It applies the reviewed height update with `--expect-plan`, leaves a padding
+conflict pending and checks that removal keeps the edited file. The demo
+cleans up the temporary project on completion.
 
 Run `npx regpick` in a terminal to choose a task, or `npx regpick add` to
 choose a registry. Preview is the first choice. Choose private originals for
@@ -408,7 +412,7 @@ See the [command guide](src/content/docs/COMMANDS_STORIES.md).
 
 ### Read CLI JSON
 
-The 0.97 development build provides `parseRegpickResult` in `regpick/result`.
+Regpick 0.97.0 provides `parseRegpickResult` in `regpick/result`.
 Use the same Regpick build for the CLI and the reader. Feed it a string or
 UTF-8 bytes directly from stdout. Calling `JSON.parse` first would discard
 duplicate keys. The reader accepts a leading UTF-8 BOM.
@@ -616,8 +620,8 @@ packages or applies the plan, even with `--yes`. Use a single application
 config without project references. Check the [limitations and exit codes](../examples/ci/README.md#check-proposed-typescript-in-memory)
 before using this as a CI gate.
 
-Regpick 0.96.12 uses the JavaScript compiler API in TypeScript 5 and 6.
-The 0.97 preview also supports native TypeScript 7.0.x through
+Regpick 0.97.0 uses the JavaScript compiler API in TypeScript 5 and 6.
+It also supports native TypeScript 7.0.x through
 `typescript/unstable/async` (tested with 7.0.2). This starts a helper and
 the trusted project's native compiler service. The helper has a two-minute
 timeout. Choose a config that covers every proposed TypeScript file.
@@ -626,13 +630,17 @@ check times out, the preview returns `incomplete` and exits 1. Review the
 diff and run the project's own type check on a separate copy with the
 reviewed changes before rolling them out.
 
-In the 0.97 preview the compiler's root files and reachable imports or
+In 0.97.0 the compiler's root files and reachable imports or
 references determine coverage on every supported version. For example,
 an unreferenced `types/card.d.ts` outside `include` cannot supply a
 global type to `src/card.ts`. That update is `incomplete` and has no
 `planId`. A file excluded from a glob can still participate through an
 import. Check `tsc --noEmit --listFiles -p tsconfig.json` in a disposable
 copy with the proposed changes before adjusting your configuration.
+
+`no_changes` means the preview skipped compilation. Run your own compiler
+after direct edits. Even a `passed` merge can remove the accessible name of
+an icon button. Check the [button by role and name](src/content/docs/HOW_TO.md#check-the-merged-button).
 
 When a project uses directory links, a caller can import a proposed file
 under a different path. The preview uses the same proposed bytes for both
@@ -667,6 +675,37 @@ future updates. `--merge` applies independent line edits and refreshes the
 base. Unresolved conflicts still require review. Read the
 [merge guide](src/content/docs/COMMANDS_STORIES.md#merge-local-edits)
 for existing installs and cleanup.
+
+### Read a merge preview
+
+The development CLI shows where each side edited the verified original.
+For example, the offline button demo prints this before the height patch.
+
+```text
+  merge      src/components/ui/button.tsx
+    Compared with the verified original
+      Local      changed line 4
+      Registry   changed line 6
+    Proposed merge (local → merged)
+```
+
+Line numbers refer to the original after registry transforms. The patch
+compares the current working file with the proposed result. A local insertion
+can shift the line numbers in that patch. For long lists the display shows
+the first four ranges per side. Ambiguous positions stay unnumbered.
+
+If both sides change the padding, **Comparison only** shows your file
+against the incoming registry file. No merge is proposed for that path.
+In an interactive update, keep the local file, accept the entire incoming
+file, skip the component or cancel. To combine parts of both versions,
+edit the file yourself and preview again. A candidate remains read-only.
+
+Text previews hide the plan ID when file conflicts block the update.
+The v1 JSON result and SDK still return the same patches and can include
+a `planId` for a blocked plan. Check each file's `action` before approval.
+After a successful merge, `status` can report `modified` while
+`update --check --json` reports `up_to_date`. Check behavior in your app
+even when the proposed TypeScript compiles.
 
 ### Review a same-line JSX conflict
 

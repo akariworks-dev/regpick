@@ -1,13 +1,21 @@
 ---
 title: Changelog
-description: Check what changed in Regpick 0.96.12, review CLI and lockfile compatibility and browse previous releases.
+description: Check what changed in Regpick 0.97.0, review CLI and lockfile compatibility and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
+## Regpick 0.97.0
+
+[Install 0.97.0](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.97.0) · [Compare with 0.96.12](https://github.com/akariworks-dev/regpick/compare/v0.96.12...v0.97.0)
+
+- Read raw JSON output with [`parseRegpickResult`](/commands_stories/#read-json-in-scripts) from `regpick/result`. Check the command status separately, including on exit code 1. The three public JSON schemas and lockfile v5 are unchanged.
+- [`--typecheck`](/commands_stories/#check-proposed-typescript-changes) supports the native TypeScript 7.0.x service alongside TypeScript 5 and 6. If the selected compiler program omits a proposed TypeScript file, the check reports `incomplete` and withholds the update plan ID.
+- The [JSX conflict suggestion](/commands_stories/#merge-local-edits) handles both quote styles. Review any suggestion before editing the file. The conflict still blocks unattended updates.
+
 ## Regpick 0.96.12
 
-[Install 0.96.12](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.96.12) · [Compare with 0.96.11](https://github.com/akariworks-dev/regpick/compare/v0.96.11...v0.96.12)
+[npm](https://www.npmjs.com/package/regpick/v/0.96.12) · [Compare with 0.96.11](https://github.com/akariworks-dev/regpick/compare/v0.96.11...v0.96.12)
 
 - If a local file at `ui` blocks a tracked `ui/card.ts`, `doctor` and `status` now identify the conflict. [Preview removal](/commands_stories/#recover-a-path-blocked-by-a-file) before retiring the old component. The `keep_unsafe` action preserves the blocking file. Other files marked `delete` will be removed.
 - Regpick checks the destination of a directory link again before creating directories and after syncing the temporary file. If the link points to a different destination, the write stops. See the [verification models](/architecture/#checking-sequences-of-writes) for the scenarios covered.
@@ -654,7 +662,7 @@ With the default policy, `add --yes` now stops before writing any file if it fin
 Regpick 0.22.0 can ignore unknown flags. A command with `--dry-run` or `--diff` can still write files in that version.
 :::
 
-Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.96.12. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
+Follow the [v1 and v2 migration guide](/roadmap/#migrate-a-v1-or-v2-lockfile). Pin 0.78.0 in a separate copy, review the plan and verify each conversion. [Check for v5](/roadmap/#check-the-lockfile-before-upgrading) before switching to 0.97.0. Check your scripts for unsupported flags. For unattended installs, supply component names or explicitly select `--all`.
 
 ## Development build
 

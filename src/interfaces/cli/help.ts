@@ -64,7 +64,7 @@ accept the registry value or skip the component. Owners must agree.
 
 Start with a read-only preview
   regpick update --explain          Show origins, plugins and targets
-  regpick update --merge --diff     Review changes and conflict guidance
+  regpick update --merge --diff     Compare local and registry edits with the original
   regpick update --merge --typecheck --tsconfig tsconfig.app.json
   regpick doctor --bases           Check local files and merge bases
 
@@ -232,7 +232,7 @@ const groups: Record<string, Partial<Record<Command, string>>> = {
 export function cliUsage(args: string[]) {
   const command = helpTopic(parseOptions(args).positionals);
   if (command === "demo")
-    return "Usage: regpick demo\nTry an offline install, merge, conflict and removal in a temporary project. No options required.";
+    return "Usage: regpick demo\nTrack an existing shadcn button, merge a height update and review a padding conflict in a temporary project. Runs offline without options.";
   if (command === "start")
     return `Getting started with Regpick
 

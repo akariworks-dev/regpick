@@ -3,7 +3,7 @@ title: Road to 1.0
 description: How Regpick will evaluate API stability, migration safety and documentation before 1.0.
 ---
 
-[Regpick 0.96.12](/changelog/) includes a [production rollout guide](/production/) and checks for lockfile migrations and application readiness. Each stage has a concrete check to complete before the next release. Dates and version numbers for intermediate releases are open.
+[Regpick 0.97.0](/changelog/) includes a [production rollout guide](/production/) and checks for lockfile migrations and application readiness. Each stage has a concrete check to complete before the next release. Dates and version numbers for intermediate releases are open.
 
 ## Review foundations before freezing contracts
 
@@ -30,6 +30,7 @@ The following scope is proposed for 1.x. Regpick is still on 0.x. Experimental i
 | --- | --- |
 | [CLI](/commands_stories/) | Keep documented commands, long options and exit codes. Preserve preview behavior for `--dry-run`, `--diff` and `update --check`. Human-readable labels and help text can change. |
 | [JSON results](/commands_stories/#read-json-in-scripts) | Preserve the meaning and types of `schemaVersion`, `command`, `status`, existing command fields, `error.code` and documented error details. Scripts should branch on codes, never on message text. |
+| [Result reader](/commands_stories/#read-json-in-scripts) | Keep `parseRegpickResult` from `regpick/result`, its string and byte inputs and its result discriminants. A parsed report still requires a separate check of the command outcome. |
 | [Configuration](/configuration_reference/) | Preserve the documented meanings and defaults of `registry.sources`, `registry.preferManifestTarget`, `resolve.targets`, `resolve.aliases`, `install.packageManager`, `install.overwritePolicy`, `install.jsonTargets` and `install.allowOutsideProject`. |
 | [TypeScript client](/commands_stories/#plan-from-nodejs) | Keep `defineConfig`, `createRegpick`, their documented option types, read methods and result discriminants. Import through package exports. Internal filenames and bundle names can change. |
 | Review | Preserve `summarizeUpdate`, `summarizeProject`, `summarizeCandidate`, `evaluateRelease`, `renderMarkdown` and `reviewTable` from `regpick/review`. Version summary formats separately from CLI results. |
@@ -38,9 +39,9 @@ The following scope is proposed for 1.x. Regpick is still on 0.x. Experimental i
 
 **Proposed deprecation policy for 1.x** — Announce a replacement in the changelog and mark deprecated TypeScript declarations with `@deprecated`. Keep the old form working through the rest of the major version. Document the migration before removing it in a new major. A breaking change to default JSON results also requires a new schema version. Diagnostics must keep JSON stdout machine-readable.
 
-### Compatibility audit for 0.96.12
+### Compatibility audit for 0.97.0
 
-Regpick 0.96.12 exposes 24 JavaScript values and 69 type-only exports across four import paths. Review the [plugin migration](/configuration_reference/#migrate-unversioned-plugins) before upgrading.
+Regpick 0.97.0 exposes 25 JavaScript values and 71 type-only exports across five import paths. Review the [plugin migration](/configuration_reference/#migrate-unversioned-plugins) before upgrading.
 
 | Import | Values / types | Decision |
 | --- | --- | --- |
@@ -48,14 +49,15 @@ Regpick 0.96.12 exposes 24 JavaScript values and 69 type-only exports across fou
 | `regpick/plugin` | 7 / 9 | Keep the versioned source, transform and resource protocols. The helper version follows the kind of plugin. |
 | `regpick/write` | 1 / 4 | Keep writes separate from planning. Recompute plan references after an upgrade. |
 | `regpick/review` | 13 / 14 | Keep the exporters and renderers. [Require sufficient evidence](/commands_stories/#choose-a-review-summary) before accepting a release. |
+| `regpick/result` | 1 / 2 | Read one raw CLI document with `parseRegpickResult`. Review changes to `ParsedRegpickResult` and `RegpickResult` together with the wire format. |
 
-The result schema in 0.96.12 adds `blocked` and `path_conflict` for [inspection of older projects](/commands_stories/#recover-a-path-blocked-by-a-file). A strict validator from 0.96.11 rejects those results. Keep the validator and CLI on the same release. The v5 lockfile, registry schema and configuration schema are unchanged.
+The result, registry and configuration schemas in 0.97.0 match 0.96.12. The v5 lockfile remains in use. A strict validator from 0.96.11 rejects the `blocked` and `path_conflict` results added in 0.96.12 for [inspection of older projects](/commands_stories/#recover-a-path-blocked-by-a-file). Keep the reader and CLI on the same release.
 
 The packed consumer test compares three exports of the same current candidate. Only v3 includes external revisions. The v4 readiness collector remains separate because it can accept changes ready for review.
 
 ### Plugin compatibility before 1.0
 
-Regpick 0.96.12 requires versioned plugins and direct module exports.
+Regpick 0.97.0 requires versioned plugins and direct module exports.
 [Follow the migration guide](/configuration_reference/#migrate-unversioned-plugins)
 before loading a project with these hooks. Compatibility tests below exercise
 versioned sources, file transforms and resource definitions.
@@ -82,11 +84,11 @@ to correct it. Experimental exports have no fixed support period. Apply the
 
 After `npm run build`, run `npm run --silent audit:api`. It compares exported names, value and type classifications and three JSON schema hashes with `scripts/public-api.json`. To review an intentional change, run `node scripts/audit-api.mjs --snapshot` and inspect the differences before updating the file.
 
-The package suite also compares runtime exports with declarations. The consumer fixtures check selected calls. Changes to other signatures can pass this audit.
+Run `npm run test:package -- --compatibility` to compare the installed package with the published 0.96.12 and 0.97.0 archives. The first release covers the four earlier entry points. The second also covers `regpick/result`. The test checks archive digests, compiles comparisons of existing signatures and checks the three schema hashes. The consumer fixtures also exercise real calls and compare runtime exports with declarations. Keep separate tests for behavior, exit codes and unintended writes.
 
 ## Verify upgrades and recovery
 
-Regpick 0.96.12 reads and writes only v5. The CLI rejects v1–v4
+Regpick 0.97.0 reads and writes only v5. The CLI rejects v1–v4
 and unknown versions before applying changes. A journal that embeds a
 retired lockfile also stops recovery. Run `npm test -- src/__tests__/e2e/upgrade.e2e.test.ts`
 to check rejection, local edits, dependency identity and interrupted v5 updates.
@@ -119,11 +121,11 @@ and local edits before using this build. Never rely on preview flags in 0.22.0.
 
 ### Review the lockfile diff
 
-Regpick 0.96.12 requires v5 for every resource combination.
+Regpick 0.97.0 requires v5 for every resource combination.
 [Check the format](#check-the-lockfile-before-upgrading) before switching versions.
 Previews leave the lockfile untouched.
 
-Regpick 0.96.12 requires valid UTF-8 and unique JSON keys in lockfiles, journals and lockfile backups. A repeated key can hide an earlier file hash or ownership record. If you see `Duplicate JSON property`, preserve the original bytes before opening the file in a formatter. Compare the raw text with a verified checkpoint. For an interrupted operation, keep the journal and backups together and follow the [recovery guidance](/architecture/#recovery-limits).
+Regpick 0.97.0 requires valid UTF-8 and unique JSON keys in lockfiles, journals and lockfile backups. A repeated key can hide an earlier file hash or ownership record. If you see `Duplicate JSON property`, preserve the original bytes before opening the file in a formatter. Compare the raw text with a verified checkpoint. For an interrupted operation, keep the journal and backups together and follow the [recovery guidance](/architecture/#recovery-limits).
 
 `add`, `update`, `track` and `remove` always write v5. Check the records when removing an owner. The released claim should disappear and other owners should retain their records. Never edit the version number to force an older CLI to accept a newer file.
 
@@ -139,6 +141,6 @@ Run the [getting started guide](/getting-started/) and [local merge example](/ho
 
 ## Validate a release candidate
 
-Publish a candidate under the npm `next` tag. Invite users to test it on real projects and report differences between previews and actual changes. Document any remaining limitations.
+Record the stable `latest` version and the reviewed candidate archive before publishing under npm `next`. [Check both tags and install the exact candidate](https://github.com/akariworks-dev/regpick/blob/main/website/DEVELOPMENT.md#verify-an-npm-candidate-separately) separately from the stable release job. Invite users to test it on real projects and report differences between previews and actual changes. Document any remaining limitations.
 
 **Ready for 1.0** when the compatibility checks pass, the release process can publish and install a verified package, and there are no unresolved issues involving data loss or unexpected writes.

@@ -1,7 +1,7 @@
 // Build snapshots are identified by an immutable commit. Never edit the
 // checkout's version, npm tags, Git refs or release artifacts.
 import { createHash } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execa } from "execa";
@@ -45,6 +45,15 @@ try {
   delete snapshot.devDependencies;
   delete snapshot.overrides;
   await writeFile(join(stage, "package.json"), JSON.stringify(snapshot, null, 2) + "\n");
+  // npm records POSIX permissions in the tarball. The checkout and copied
+  // dependency notices may have been created under different umasks.
+  const bins = new Set(Object.values(snapshot.bin).map((file) => join(stage, file)));
+  for (const entry of await readdir(stage, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory()) continue;
+    if (!entry.isFile()) throw new Error("Expected a regular file in the preview: " + entry.name);
+    const file = join(entry.parentPath, entry.name);
+    if (process.platform !== "win32") await chmod(file, bins.has(file) ? 0o755 : 0o644);
+  }
   const { stdout } = await execa(
     "npm",
     ["pack", "--json", "--ignore-scripts", "--pack-destination", temp],

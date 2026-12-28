@@ -17,10 +17,12 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { execa } from "execa";
+import { nextCandidate } from "./next.mjs";
 import { testExports } from "./test-exports.mjs";
 import { testConsumers } from "./test-consumers.mjs";
 import { testCompatibility } from "./test-compatibility.mjs";
 import { testNativeTypes } from "./test-native-types.mjs";
+import { testUpgrade } from "./test-upgrade.mjs";
 
 const lockfiles = {
   npm: "package-lock.json",
@@ -34,11 +36,15 @@ const { values, positionals: managers } = parseArgs({
     examples: { type: "boolean" },
     archive: { type: "string" },
     published: { type: "boolean" },
+    "verify-next": { type: "string" },
     compatibility: { type: "boolean" },
     "native-types": { type: "boolean" },
   },
 });
 assert.ok(!values.published || !values.archive, "Choose --published or --archive.");
+const latest = values["verify-next"];
+if (latest !== undefined)
+  assert.ok(values.archive, "--verify-next requires the reviewed --archive and checksum.");
 if (!managers.length) managers.push("npm");
 const temp = await mkdtemp(path.join(tmpdir(), "regpick package "));
 const consumer = path.join(temp, "consumer");
@@ -46,11 +52,32 @@ const bin = path.join(consumer, "node_modules", ".bin", "regpick");
 const readJson = async (file) => JSON.parse(await readFile(file, "utf8"));
 const writeJson = (file, value) => writeFile(file, JSON.stringify(value));
 
+// Read the registry independently of the consumer installation and of the
+// regular latest job. Neither this check nor its caller publishes or retags.
+async function checkNextTags(candidate, stage) {
+  const { stdout } = await execa(
+    "npm",
+    [
+      "view",
+      "regpick",
+      "dist-tags",
+      "--json",
+      "--prefer-online",
+      "--cache",
+      path.join(temp, "tags-" + stage),
+    ],
+    { cwd: consumer, timeout: 60000 },
+  );
+  candidate.checkTags(JSON.parse(stdout), stage);
+  const { version, latest } = candidate;
+  console.log(`Verified regpick@next=${version} and latest=${latest} ${stage} the package checks.`);
+}
+
 let packedArchive;
 async function installPackage() {
   await mkdir(consumer);
   const expected = await readJson("package.json");
-  let source;
+  let source, npmCandidate;
   if (values.published) {
     // Exercise the same dist-tag a first-time user installs. A local tarball
     // or an exact version would miss a stale npm latest tag.
@@ -59,12 +86,16 @@ async function installPackage() {
     const archive = path.resolve(values.archive);
     const name = path.basename(archive);
     assert.ok(name.startsWith("regpick-") && name.endsWith(".tgz"));
-    const hash = createHash("sha256")
-      .update(await readFile(archive))
-      .digest("hex");
+    const bytes = await readFile(archive);
+    const hash = createHash("sha256").update(bytes).digest("hex");
     assert.equal((await readFile(archive + ".sha256", "utf8")).trim(), hash + "  " + name);
     expected.version = name.slice("regpick-".length, -4);
     source = archive;
+    if (latest !== undefined) {
+      npmCandidate = nextCandidate(expected.version, latest, bytes);
+      await checkNextTags(npmCandidate, "before");
+      source = expected.name + "@next";
+    }
   } else {
     await execa("npm", ["pack", "--ignore-scripts", "--pack-destination", temp]);
     const archives = (await readdir(temp)).filter((name) => name.endsWith(".tgz"));
@@ -77,9 +108,10 @@ async function installPackage() {
     private: true,
     type: "module",
   });
-  const fresh = values.published
-    ? ["--prefer-online", "--cache", path.join(temp, "npm-cache")]
-    : [];
+  const fresh =
+    values.published || npmCandidate
+      ? ["--prefer-online", "--cache", path.join(temp, "npm-cache")]
+      : [];
   await execa(
     "npm",
     ["install", "--package-lock", "--no-audit", "--no-fund", "--ignore-scripts", ...fresh, source],
@@ -89,6 +121,8 @@ async function installPackage() {
   );
   const installed = path.join(consumer, "node_modules", "regpick");
   const pkg = await readJson(path.join(installed, "package.json"));
+  const lock = await readJson(path.join(consumer, "package-lock.json"));
+  npmCandidate?.checkInstall(lock.packages["node_modules/regpick"]);
   assert.equal(pkg.name, expected.name);
   // Never run an older CLI, even to request --version or a dry run.
   assert.equal(
@@ -97,6 +131,12 @@ async function installPackage() {
     "Expected " + expected.version + ", installed " + pkg.version + " from " + source,
   );
   assert.equal((await execa(bin, ["--version"], { cwd: consumer })).stdout, expected.version);
+  // The offline demo imports its own bundle lazily and checks the actual
+  // merge, conflict and removal in a temporary project.
+  const demo = await execa(bin, ["demo"], { cwd: consumer });
+  assert.match(demo.stdout, /overlapping edits/);
+  assert.match(demo.stdout, /keep_modified/);
+  assert.match(demo.stdout, /Demo cleaned up/);
   for (const shell of ["bash", "zsh"]) {
     const { stdout } = await execa(bin, ["completion", shell], { cwd: consumer });
     assert.ok(stdout.startsWith("# Regpick completion for " + shell + "\n"));
@@ -113,7 +153,6 @@ async function installPackage() {
     version: expected.version,
   });
   // Count the whole install. A new transitive dependency also costs a download.
-  const lock = await readJson(path.join(consumer, "package-lock.json"));
   assert.deepEqual(Object.keys(lock.packages).sort(), [
     "",
     "node_modules/jiti",
@@ -511,6 +550,7 @@ async function installPackage() {
   await testExports(consumer, pkg);
   assert.match((await execa(bin, ["--help"], { cwd: consumer })).stdout, /regpick help start/);
   console.log(`Verified installed package ${pkg.name}@${pkg.version} and public TypeScript API.`);
+  return npmCandidate;
 }
 
 // Use the installed package in the parent directory. No dependency download
@@ -1011,30 +1051,30 @@ async function testExamples(label, sources) {
 }
 
 try {
-  await installPackage();
+  const npmCandidate = await installPackage();
   if (values.compatibility) await testCompatibility(consumer);
   if (values["native-types"]) await testNativeTypes(consumer);
   await testConsumers(consumer, bin);
   await testStarters();
   await testProjectApi();
   await testLegacyRecovery();
+  await testUpgrade(consumer);
   await testJsonProperties();
   await testResourcePlugin();
   await testPortableRegistry();
   await testPackedImports();
   for (const manager of managers) await testManager(manager);
   if (values.examples) {
-    await execa(
-      process.execPath,
-      ["scripts/test-dx.mjs", path.join(consumer, "node_modules", "regpick", "bin", "regpick.js")],
-      { stdout: "inherit" },
-    );
+    const installedCli = path.join(consumer, "node_modules", "regpick", "bin", "regpick.js");
+    for (const script of ["scripts/test-dx.mjs", "examples/pilot/undo.mjs"])
+      await execa(process.execPath, [script, installedCli], { stdout: "inherit" });
     await testExamples("examples", [
       "examples/simple-utils-registry",
       "examples/complex-ui-registry",
     ]);
     await testExamples("website demo", ["website/src/data/demo.json"]);
   }
+  if (npmCandidate) await checkNextTags(npmCandidate, "after");
   if (packedArchive && process.env.REGPICK_RELEASE_DIR) {
     const dir = process.env.REGPICK_RELEASE_DIR;
     await mkdir(dir, { recursive: true });

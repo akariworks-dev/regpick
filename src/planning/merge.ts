@@ -1,8 +1,25 @@
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 import type { BaseReader } from "./bases.js";
 import type { ComponentChange, FileChange } from "@/domain/changeSet.js";
-import type { MergeIssue } from "@/domain/merge.js";
+import type { MergeIssue, MergeLocations } from "@/domain/merge.js";
 import { readPlannedFile } from "./diff.js";
+
+// Only a terminal review supplies this per-command index. Locations are
+// presentation data, outside the write plan and the strict v1 result.
+export const mergeLocations = Context.Reference<Map<string, MergeLocations> | undefined>(
+  "regpick/merge/locations",
+  { defaultValue: () => undefined },
+);
+
+// Conflict prompts can run before competing owners have been resolved.
+export type MergeOwner = { source: string } & ({ name: string } | { item: { name: string } });
+export function mergeKey(component: MergeOwner, path: string) {
+  return JSON.stringify([
+    component.source,
+    "item" in component ? component.item.name : component.name,
+    path,
+  ]);
+}
 
 const reasons: Record<MergeIssue, string> = {
   untracked: "file was never tracked",
@@ -25,8 +42,15 @@ const guidance: Record<MergeIssue | "local", string> = {
 };
 
 // A single operation may need several remedies. Show each one once.
-export function conflictGuidance(files: readonly { mergeIssue?: MergeIssue }[]) {
-  const hints = new Set(files.map((file) => guidance[file.mergeIssue ?? "local"]));
+export function conflictGuidance(
+  files: readonly { mergeIssue?: MergeIssue }[],
+  overlap = guidance.overlap,
+) {
+  const hints = new Set(
+    files.map(({ mergeIssue }) =>
+      mergeIssue === "overlap" ? overlap : guidance[mergeIssue ?? "local"],
+    ),
+  );
   return [...hints].join(" ");
 }
 
@@ -41,6 +65,7 @@ export const mergeUpdates = (
 ) =>
   Effect.gen(function* () {
     const result: ComponentChange[] = [];
+    const locations = yield* mergeLocations;
     for (const change of changes) {
       const previous = new Map(change.previous?.files.map((file) => [file.path, file]));
       const files: FileChange[] = [];
@@ -61,7 +86,8 @@ export const mergeUpdates = (
         }
         const local = yield* readPlannedFile(file);
         const { mergeText } = yield* Effect.promise(() => import("@/domain/merge.js"));
-        const merged = mergeText(base, local, file.content);
+        const merged = mergeText(base, local, file.content, !!locations);
+        if (merged.locations) locations?.set(mergeKey(change, file.path), merged.locations);
         if ("issue" in merged) {
           const review = reviewJsx && merged.issue === "overlap" && /\.[jt]sx$/i.test(file.path);
           const suggestion = review

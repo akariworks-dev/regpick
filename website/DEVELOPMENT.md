@@ -54,6 +54,17 @@ After installing the website dependencies, run `npm run test:guides` from the re
 
 After building, use `npm run test:dx` for an offline lifecycle check across two registries. See the [CLI audit and production pilot checklist](DX-AUDIT.md) for the scenarios, measurements and limits.
 
+To replay the [button experiments](PRODUCT-DIRECTION.md), run `node bin/regpick.js demo`
+and `node examples/pilot/undo.mjs` after building. The latter uses Git in
+temporary repositories. It compares an inverse edit with a revert, including
+an overlap and a change on the next line. Neither is a history command.
+
+The optional [browser exercise](../examples/pilot/README.md#dostępność-przycisku-po-scaleniu)
+requires Chromium and separate React, Playwright and TypeScript dependencies.
+It checks the accessible name before and after the approved merge, then tests
+a direct edit that only the application's compiler sees. Keep browser tooling
+outside the CLI install.
+
 The test setup runs type checking, linting and the build before the unit and end-to-end tests.
 Use `npm run test:integration` to run the end-to-end CLI tests on their own.
 After `npm run build`, use `npm run test:package` to pack the CLI, install it in
@@ -68,9 +79,11 @@ Run `npm run --silent audit:api` after building to check names, export kinds and
 The package suite compiles the [consumer](../scripts/consumer.mts), [plugins](../scripts/plugins.mts) and [plugin tests](../scripts/plugin-tests.mts) against the installed candidate. See the [contract review instructions](src/content/docs/roadmap.md#check-the-current-alpha-contracts).
 
 Run `npm run test:package -- --compatibility` to compare the packed build with
-[0.96.12](https://github.com/akariworks-dev/regpick/releases/tag/v0.96.12).
-The test uses npm and tar, checks the reference archive's SHA-256 before
-extraction and reads its declarations and three JSON schemas. It compares
+[0.96.12](https://github.com/akariworks-dev/regpick/releases/tag/v0.96.12) and
+[0.97.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.97.0).
+The second release adds the `regpick/result` reader and both of its public types.
+The test uses npm and tar, checks each archive's SHA-256 before extraction
+and reads its declarations and three JSON schemas. It compares
 public types, including each operation accepted by `Project.plan`. TypeScript
 cannot directly compare that generic method across two separate installations
 of the same release. The test instantiates it for each operation and the full
@@ -82,7 +95,7 @@ each other and a separate `tsc` run. It verifies read-only previews, plan
 IDs, diagnostic locations and incomplete checks. Keep this compiler out
 of the repository's development installation, which builds with TypeScript 6.
 
-Keep the v1 output contract aligned with 0.96.12. Its objects reject extra
+Keep the v1 output contract aligned with both releases. Its objects reject extra
 keys, so even an optional field emitted by default or a new enum member can
 break existing readers. For an incompatible result, design a new schema
 version and document the transition before changing the reference. Review
@@ -95,11 +108,19 @@ Use `npm run test:package -- npm pnpm yarn bun` with those tools on your PATH
 to exercise automatic detection and installation of local fixture packages.
 Add `--examples` to install both [example registries](../examples/README.md) and
 the [website demo](src/data/demo.json) in separate temporary npm
-projects and compile their source with strict TypeScript.
-This additional check downloads the examples' dependencies with lifecycle
-scripts disabled.
+projects and compile their source with strict TypeScript. This also runs the
+offline lifecycle and Git inverse-edit exercises against the installed CLI.
+The examples' dependencies are downloaded with lifecycle scripts disabled.
 CI tests the packed CLI on Linux, Windows and macOS, including a separate
 Linux check on the minimum supported runtime, Node.js 24.0.0.
+The [upgrade test](../scripts/test-upgrade.mjs) starts with
+[saved 0.97.0 project data](../src/__tests__/fixtures/upgrade-0.97.0.json).
+It checks rejection of v1–v4 lockfile headers, then interrupts a v5 update
+after the lockfile replacement. Recovery must restore the local button, shared
+CSS and JSON files and previous lockfile byte for byte. Both verified originals
+stay available. A newly reviewed plan must preserve local edits and the shared
+values until the last owner leaves. Only the installed candidate executes.
+
 The release command also runs `npm run test:package` with npm after setting
 the new version and before publishing. A failed installation, type check
 or CLI test stops the release.
@@ -344,13 +365,43 @@ and lifecycle scripts disabled. It compares the installed package version
 with the checkout before executing any Regpick commands. A mismatch fails
 the job. It cannot undo a publication.
 
+### Verify an npm candidate separately
+
+Before a candidate publication, record the exact stable version from
+`npm view regpick dist-tags.latest`. Retain the reviewed pre-release tarball
+and its `.tgz.sha256` file from the build. The checksum file contains the
+SHA-256 digest, two spaces and the archive basename. Use the same registry
+for publication and verification.
+
+Once an authorized release has assigned `next`, supply the saved stable
+version and the **exact** candidate archive. Substitute your own values for
+these illustrative versions.
+
+```bash
+npm run test:package -- --archive /path/to/regpick-0.98.0-rc.1.tgz --verify-next 0.97.0
+```
+
+This mode checks `next` and `latest` before the install. It installs
+`regpick@next` into a fresh consumer with lifecycle scripts disabled and
+compares the installed version and npm integrity with the reviewed archive
+before executing the CLI. A successful run rechecks both tags at the end.
+It makes no registry writes. Investigate any mismatch before promotion.
+The checks cover the sampled tag values and cannot verify publisher
+permissions or detect a temporary tag change between reads.
+
+The normal release workflow continues to verify `latest`. Keep private
+`pack:preview` snapshots local. They are for installation tests only.
+
 ## Test a local archive
 
 To share a test build, run `npm run pack:preview` on a clean commit. The
 script rebuilds the CLI and writes a private, versioned tarball and a SHA-256
 checksum under `dist-preview/`. Supply a different output directory with
 `npm run pack:preview -- ./artifacts`. It leaves the checkout version and Git
-tags unchanged. Check the actual archive with
+tags unchanged. On POSIX, the script normalizes permissions in the temporary
+copy so the installation umask for bundled licenses does not change the digest.
+It refuses to replace a different archive for the same commit in the output
+directory. Check the actual archive with
 `npm run test:package -- --archive ./dist-preview/regpick-VERSION.tgz`,
 using the generated filename.
 

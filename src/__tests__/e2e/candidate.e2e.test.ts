@@ -43,6 +43,20 @@ beforeEach(async () => {
   await write("next.json", release(16));
 });
 
+it("keeps candidate conflict guidance separate from live update approvals", async () => {
+  await command("add", "catalog.json", "card", "--portable", "--yes");
+  const file = "src/card.tsx";
+  const local = "export const size = 20\n";
+  await workspace.write(file, local);
+  const lock = await read(LOCKFILE_NAME);
+  const { stdout } = await cli(...args, "--diff");
+  expect(stdout).toMatch(/Local +changed line 1\n +Registry +changed line 1/);
+  expect(stdout).toContain("This candidate is read-only.");
+  expect(stdout).not.toMatch(/Plan ID|Run regpick update in a terminal/);
+  expect(await read(file)).toBe(local);
+  expect(await read(LOCKFILE_NAME)).toBe(lock);
+});
+
 it("checks an unpublished artifact including dependencies without loading or replacing the installed source", async () => {
   await command("add", "catalog.json", "card", "--yes");
   await rm(workspace.file("catalog.json"));

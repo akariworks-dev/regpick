@@ -48,7 +48,7 @@ const run = Effect.fnUntraced(function* () {
   ) {
     const { guideTracking } = yield* Effect.promise(() => import("@/interfaces/cli/trackGuide.js"));
     const track = yield* guideTracking(selected);
-    if (track) process.exitCode = yield* runCommand(track);
+    if (track) process.exitCode = (yield* runCommand(track)).code;
     return;
   }
   const intent = parseCliArgs(selected, interactive);
@@ -60,7 +60,7 @@ const run = Effect.fnUntraced(function* () {
   }
   if (intent.command === "review") globalThis.console = new Console(process.stderr);
   else if (!json && intent.command !== "completion") console.log(styleText("cyan", "regpick"));
-  process.exitCode = yield* runCommand(intent);
+  process.exitCode = (yield* runCommand(intent)).code;
 });
 
 const controller = new AbortController();

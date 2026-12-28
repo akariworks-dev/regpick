@@ -8,7 +8,7 @@ import { cp, rm } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { createProjectCache } from "@/adapters/cache.js";
-import { commandProgram } from "@/bootstrap.js";
+import { commandProgram, runCommand } from "@/bootstrap.js";
 import { computeHash } from "@/core/hash.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
 import { ProjectLive } from "@/adapters/projectLayer.js";
@@ -341,10 +341,7 @@ const guidedUpdate = () => {
   const intent = parseCliArgs(["update"], true, "false")!;
   intent.flags.cwd = cwd;
   return Effect.runPromise(
-    commandProgram(intent).pipe(
-      Effect.provideService(PromptPort, prompt),
-      Effect.provide(ProjectLive),
-    ),
+    runCommand(intent).pipe(Effect.provideService(PromptPort, prompt), Effect.provide(ProjectLive)),
   );
 };
 
@@ -379,6 +376,9 @@ it.each(["save", "apply"])(
       .mockReturnValueOnce(Effect.succeed(choice));
     await guidedUpdate();
     expect(prompt.info).toHaveBeenCalledWith(expect.stringContaining("1 automatic merge"));
+    expect(prompt.log).toHaveBeenCalledWith(expect.stringMatching(/Local +changed line 1/));
+    expect(prompt.log).toHaveBeenCalledWith(expect.stringMatching(/Registry +changed line 3/));
+    expect(prompt.log).toHaveBeenCalledWith(expect.stringContaining("Proposed merge"));
     expect(prompt.log).toHaveBeenCalledWith(expect.stringMatching(/ local[\s\S]*\+new/));
     expect(await read("card.ts")).toBe("local\nmiddle\nnew\n");
     expect(await cache.read("base", computeHash(incoming))).toBe(
@@ -388,6 +388,26 @@ it.each(["save", "apply"])(
     expect(prompt.select).toHaveBeenCalledTimes(2);
   },
 );
+
+it("labels an overlap as a comparison during guided review and keeps cancellation read-only", async () => {
+  await run("update", "card", "--overwrite", "--yes", "--save-base");
+  await write("card.ts", "my card");
+  await manifest(
+    item("card", { "card.ts": "changed again", "label.ts": "remote" }),
+    item("other", { "other.ts": "base" }),
+  );
+  const before = await read(LOCKFILE_NAME);
+  prompt.select
+    .mockReturnValueOnce(Effect.succeed("diff"))
+    .mockReturnValueOnce(Effect.succeed("abort"));
+  await expect(guidedUpdate()).rejects.toThrow(/cancelled/);
+  expect(prompt.log).toHaveBeenCalledWith(expect.stringMatching(/Local +changed line 1/));
+  expect(prompt.log).toHaveBeenCalledWith(expect.stringMatching(/Registry +changed line 1/));
+  expect(prompt.log).toHaveBeenCalledWith(expect.stringContaining("Comparison only"));
+  expect(prompt.log).not.toHaveBeenCalledWith(expect.stringContaining("Proposed merge"));
+  expect(await read("card.ts")).toBe("my card");
+  expect(await read(LOCKFILE_NAME)).toBe(before);
+});
 
 it("does not recover an interrupted write while opening the guide", async () => {
   await write(JOURNAL_NAME, "pending");

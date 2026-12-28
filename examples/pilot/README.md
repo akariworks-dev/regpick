@@ -16,10 +16,47 @@ Skrypt tworzy dwie tymczasowe kopie przykładowego projektu. W obu zmienia promi
 
 To ćwiczenie wykorzystuje dane testowe. Pomiń je przy obliczaniu wyników zespołów. W danej serii pomiarów używaj jednej wersji Regpick.
 
+## Cofnięcie jednej zmiany agenta
+
+Po `npm run build` uruchom z katalogu repozytorium polecenie `node examples/pilot/undo.mjs`. Potrzebujesz Gita. Opcjonalnym argumentem jest ścieżka do zaufanego pliku `bin/regpick.js` z zainstalowanej paczki.
+
+Skrypt tworzy tymczasowe repozytoria z przyciskiem. Przed zmianą agenta jedna poprawka jest już w indeksie Git, druga tylko w pliku, a osobny plik pozostaje nieśledzony. Skrypt zapisuje plik tuż przed zmianą koloru przez agenta i tuż po niej. Następnie człowiek zmienia przycisk, a Regpick stosuje sprawdzony plan zmiany wysokości. Skrypt weryfikuje zawartość plików, oryginały w `.regpick/bases` i indeks Git.
+
+`git merge-file -p --diff3` oblicza propozycję cofnięcia na aktualnym pliku. Wspólną podstawą jest stan **po** zmianie agenta. W osobnej kopii skrypt sprawdza wynik `git revert --no-commit` dla commitu obejmującego tylko zmianę agenta.
+
+| Zmiana po edycji agenta | Oczekiwany wynik |
+| --- | --- |
+| Człowiek zmienia napis, rejestr zmienia wysokość w oddzielnym fragmencie. | Obie metody zachowują napis, wysokość i wcześniejsze poprawki. Skrypt zapisuje wynik w kopii dopiero po porównaniu go z oczekiwanym plikiem. |
+| Człowiek ponownie zmienia kolor w tym samym wierszu. | Konflikt. Propozycja pozostaje w pamięci, pliki pozostają bez zmian. |
+| Rejestr zmienia wysokość w wierszu tuż obok koloru. | Git także zgłasza konflikt. Różne atrybuty mogą wymagać ręcznej decyzji. |
+
+Przywrócenie całego pliku sprzed edycji usunęłoby późniejsze zmiany. W prawdziwym pilotażu porównaj też czas i błędy przy użyciu punktów przywracania konkretnego agenta. Ten eksperyment nie mierzy ich skuteczności. Regpick nadal przechowuje oryginały z rejestru, bez historii lokalnych edycji.
+
+## Dostępność przycisku po scaleniu
+
+Druga próba używa Reacta, kompilatora projektu i Chromium. Po `npm run build` zainstaluj narzędzia w osobnym katalogu. W przykładzie dla Linuksa ustaw ścieżkę do zainstalowanej przeglądarki. Możesz przekazać ścieżkę do innego zaufanego `bin/regpick.js` jako drugi argument skryptu.
+
+```bash
+tools=$(mktemp -d)
+npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund --save-exact \
+  playwright-core@1.66.1 react@19.3.1 react-dom@19.3.1 @types/react@19.3.4 typescript@6.0.3
+CHROMIUM_PATH=/usr/bin/chromium node examples/pilot/button.mjs "$tools"
+```
+
+Skrypt tworzy jednorazową aplikację z lokalnym rejestrem. Wersja lokalna zastępuje napis ikoną i zachowuje `aria-label`. Wersja z rejestru usuwa `aria-label` i zachowuje napis. Każda ma nazwę „Zapisz”. Po zastosowaniu planu z `typecheck.status: "passed"` przycisk traci nazwę. Skrypt sprawdza to w drzewie dostępności Chromium, przywraca etykietę i ponawia test. W aplikacji zachowaj asercję dla oczekiwanego działania, na przykład w Playwright Test.
+
+```ts
+await expect(page.getByRole("button", { name: "Zapisz", exact: true })).toBeVisible();
+```
+
+Na koniec skrypt celowo wpisuje `minHeight: false`. Gdy w rejestrze nie ma aktualizacji, `--typecheck` zwraca `no_changes` i pomija kompilację. Dopiero `tsc --noEmit` wykrywa błąd TS2322. Po bezpośredniej zmianie plików zawsze uruchamiaj kontrole aplikacji.
+
+Obie próby są syntetyczne. Skrypty usuwają swoje projekty tymczasowe, a katalog narzędzi pozostaje do ponownego użycia. Pomiń te próby w wynikach zespołów.
+
 ## Przygotowanie
 
 1. Wybierz po dziesięć historycznych zmian przed rozpoczęciem pomiaru. Uwzględnij zwykłą aktualizację, lokalne zmiany w innym i tym samym wierszu, zmianę liczby plików, zależności oraz brak oryginału.
-2. Dla każdej zmiany przygotuj dwie kopie identycznego projektu, tę samą wersję rejestru i te same kryteria akceptacji. Zapisz oczekiwane pliki, zależności, zmiany globalne i lokalne poprawki, które muszą przetrwać. Użyj danych testowych.
+2. Dla każdej zmiany przygotuj dwie kopie identycznego projektu, tę samą wersję rejestru i te same kryteria akceptacji. Jeśli pomaga agent, użyj tego samego modelu, zadania i uprawnień w osobnych sesjach bez wspólnej historii. Zapisz oczekiwane pliki, zależności, zmiany globalne i lokalne poprawki, które muszą przetrwać. Użyj danych testowych.
 3. Przypnij te same wersje Regpick i shadcn we wszystkich zespołach. Jeśli używasz [prywatnej paczki testowej](../../website/DEVELOPMENT.md#test-a-local-archive), porównaj jej sumę SHA-256 z otrzymaną przed instalacją. Zanotuj obie wersje i rewizje. Startuj z tak samo przygotowanymi zależnościami i pamięcią podręczną. Zmierz osobno czas pierwszego wdrożenia Regpick.
 4. Wygeneruj pusty formularz w wybranym prywatnym katalogu. Zastąp ścieżkę w obu poleceniach. Nie uruchamiaj ponownie pierwszego polecenia na wypełnionym pliku.
 
@@ -40,21 +77,41 @@ Pole `first` wskazuje kolejność prób, po pięć z każdym narzędziem jako pi
 
 ## Wypełnienie formularza
 
-Zostaw `null` w każdym niezmierzonym polu. Wartość `0` oznacza zmierzone zero. Nieznane wyniki nie potwierdzają sukcesu.
+Nowy formularz ma `version: 2`. Kalkulator nadal czyta wersję 1 z jednym polem `completed` dla pary, bez przypisywania blokad do narzędzi ani wyliczania brakujących poprawek. Zostaw `null` w każdym niezmierzonym polu. Wartość `0` oznacza zmierzone zero.
 
 | Pole | Co zapisać |
 | --- | --- |
 | `setupSeconds` | Czas pierwszej konfiguracji i weryfikacji oryginałów w sekundach dla zespołu. |
 | `returned` | Czy zespół użył Regpick ponownie przy kolejnym rzeczywistym wydaniu. Do tego czasu zostaw `null`. |
-| `completed` | `true`, jeśli obie metody doprowadziły do poprawnego wyniku. W przeciwnym razie `false`. |
+| `shadcnCompleted`, `regpickCompleted` | Osobno dla każdej metody wpisz `true` po spełnieniu kryteriów akceptacji albo `false` dla zablokowanej próby. |
 | `shadcnSeconds`, `regpickSeconds` | Czas do akceptacji w pełnych sekundach, minimum jedna sekunda. |
+| `shadcnRepairs`, `regpickRepairs` | Liczba ręcznych poprawek, także przed blokadą. Przed rozpoczęciem ustal jedną jednostkę, np. jedno ręczne usunięcie usterki niezależnie od liczby zmienionych wierszy. |
 | `unexpectedWrites` | Liczba niezamierzonych zapisów przez Regpick, w tym zapisów podczas podglądu i utraconych lokalnych zmian. |
 | `missedOperations` | Liczba wymaganych operacji, których Regpick nie zastosował ani nie zgłosił jako nieobsługiwane. |
 | `suggestion` | Wynik oceny sugestii JSX. Użyj `none`, `accepted`, `edited` albo `rejected`. |
 
+`blocked` liczy każdą zablokowaną parę raz, nawet jeśli nie udała się żadna z prób. `shadcnBlocked` i `regpickBlocked` rozdzielają blokady. `repairPairs` liczy pary z obiema liczbami poprawek. Sumy poprawek dla obu metod pojawiają się po zebraniu wszystkich 30 par.
+
+## Ocena wpływu wydania na aplikacje
+
+Opiekun rejestru może wypełnić tablicę `reviews`. Przed rozpoczęciem dodaj po jednym anonimowym wierszu dla każdej oczekiwanej pary aplikacji i wydania. Uwzględnij także aplikacje, których zmiana nie dotyczy. Dla dwóch aplikacji zacznij od takiego fragmentu formularza.
+
+```json
+{
+  "reviews": [
+    { "affected": null, "shadcn": null, "regpick": null },
+    { "affected": null, "shadcn": null, "regpick": null }
+  ]
+}
+```
+
+W `affected` wpisz ustalony niezależnie wynik kontroli wpływu zmiany. W `shadcn` i `regpick` zaznacz, czy przegląd wskazał tę aplikację. `true` oznacza tak, `false` oznacza nie. Brakujący raport pozostaw jako `null` i zachowaj jego wiersz.
+
+`missRatePercent` to odsetek pominiętych aplikacji wśród faktycznie dotkniętych zmianą. `falseAlarmRatePercent` to odsetek fałszywych wskazań wśród pozostałych. Kalkulator podaje odsetki osobno dla każdej metody, wyłącznie przy pełnych wynikach i niezerowym mianowniku. Wynik `reviews` ocenia jakość przeglądu oddzielnie od czasu aktualizacji. Wyjaśnij każde pominięcie przed wdrożeniem.
+
 ## Decyzja po pilotażu
 
-Proponowany próg to spadek mediany czasu o co najmniej 30%, brak niezamierzonych zapisów i powrót przynajmniej dwóch zespołów. Spadek liczymy jako `100 × (1 − mediana Regpick / mediana shadcn)` dla wszystkich 30 ukończonych par. Pierwsze wdrożenie raportujemy oddzielnie. Taki pilotaż sprawdza użyteczność w badanych projektach. Nie dowodzi takiej samej oszczędności w innych zespołach.
+Proponowany próg to spadek mediany czasu o co najmniej 30%, brak niezamierzonych zapisów i pominiętych wymaganych operacji oraz powrót przynajmniej dwóch zespołów. Spadek liczymy jako `100 × (1 − mediana Regpick / mediana shadcn)` dla wszystkich 30 ukończonych par. Pierwsze wdrożenie raportujemy oddzielnie. Taki pilotaż sprawdza użyteczność w badanych projektach. Nie dowodzi takiej samej oszczędności w innych zespołach.
 
 W podsumowaniu pola `writeChecks` i `operationChecks` pokazują, w ilu próbach sprawdzono zapisy i wymagane operacje. Kalkulator pokazuje pierwszy wykryty problem od razu. Dopóki brakuje pomiarów, pola bez wykrytych problemów zawierają `null`. Wartość `0` pojawia się po zakończeniu wszystkich kontroli.
 

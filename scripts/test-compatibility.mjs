@@ -1,4 +1,4 @@
-// Compare the installed candidate to an independent npm release. Updating
+// Compare the installed candidate to independent npm releases. Updating
 // scripts/public-api.json alone must not silently change existing contracts.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -7,12 +7,15 @@ import { join } from "node:path";
 import { execa } from "execa";
 import { inspectApi } from "./audit-api.mjs";
 
-const version = "0.96.12";
-const digest = "fc021c6a9b6cd9e12ea8a16d6fbaec9e4f4f0933253e410cdf47d03f43534d9e";
+// Keep the pre-reader contracts and cover regpick/result from its first release.
+const releases = {
+  "0.96.12": "fc021c6a9b6cd9e12ea8a16d6fbaec9e4f4f0933253e410cdf47d03f43534d9e",
+  "0.97.0": "af6fe0962530f705d70da25f0c2c0fbb30cc65e1e9c5cd4c0090f048d2f9208f",
+};
 const json = async (file) => JSON.parse(await readFile(file, "utf8"));
 
-async function unpackReference(consumer) {
-  const cwd = join(consumer, "baseline");
+async function unpackReference(consumer, version, digest) {
+  const cwd = join(consumer, "baseline-" + version);
   await mkdir(cwd);
   await execa("npm", ["pack", "--ignore-scripts", "regpick@" + version], { cwd });
   const name = "regpick-" + version + ".tgz";
@@ -20,7 +23,7 @@ async function unpackReference(consumer) {
   assert.equal(
     createHash("sha256").update(archive).digest("hex"),
     digest,
-    "Unexpected reference archive",
+    "Unexpected reference archive for regpick@" + version,
   );
   // Read only verified declarations and JSON. Never execute the older CLI.
   await execa("tar", ["-xzf", name], { cwd });
@@ -44,7 +47,7 @@ function comparison(entries, manifest, commands) {
   ];
   for (const [i, { specifier, values, types }] of entries.entries()) {
     const path = manifest.exports["." + specifier.slice(manifest.name.length)].types;
-    const previous = "./baseline/package/" + path.replace(/^\.\//, "");
+    const previous = "./baseline-" + manifest.version + "/package/" + path.replace(/^\.\//, "");
     lines.push("import type * as Old" + i + " from " + JSON.stringify(previous) + ";");
     lines.push("import type * as New" + i + " from " + JSON.stringify(specifier) + ";");
     const previousType = "Old" + i;
@@ -84,17 +87,20 @@ function comparison(entries, manifest, commands) {
   return lines.join("\n") + "\n";
 }
 
-export async function testCompatibility(consumer) {
-  const reference = await unpackReference(consumer);
+async function prepareReference(consumer, version, digest) {
+  const reference = await unpackReference(consumer, version, digest);
   const manifest = await json(join(reference, "package.json"));
   assert.equal(manifest.version, version);
   const baseline = await inspectApi(reference);
   const schema = await json(join(reference, "regpick.result.schema.json"));
   const commands = schema.anyOf.flatMap((s) => s.properties.command?.enum ?? []);
-  assert.equal(new Set(commands).size, 10, "Expected every 0.96.12 command");
-  const check = join(consumer, "compatibility.mts");
+  assert.equal(new Set(commands).size, 10, "Expected every " + version + " command");
+  const check = join(consumer, "compatibility-" + version + ".mts");
   await writeFile(check, comparison(baseline.entries, manifest, commands));
-  const next = await inspectApi(join(consumer, "node_modules", "regpick"), [check]);
+  return { version, baseline, check };
+}
+
+function compareExports({ version, baseline }, next) {
   for (const [path, hash] of Object.entries(baseline.schemas)) {
     assert.equal(next.schemas[path], hash, "Review compatibility with " + version + " for " + path);
   }
@@ -108,4 +114,15 @@ export async function testCompatibility(consumer) {
     }
   }
   console.log("Verified existing declarations and JSON schemas against regpick@" + version + ".");
+}
+
+export async function testCompatibility(consumer) {
+  const references = [];
+  for (const [version, digest] of Object.entries(releases))
+    references.push(await prepareReference(consumer, version, digest));
+  const next = await inspectApi(
+    join(consumer, "node_modules", "regpick"),
+    references.map(({ check }) => check),
+  );
+  for (const reference of references) compareExports(reference, next);
 }

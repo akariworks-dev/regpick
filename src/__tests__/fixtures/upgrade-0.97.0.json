@@ -1,0 +1,73 @@
+{
+  "button": "export function Button() {\n  return <button\n    className=\"px-3\"\n    type=\"button\"\n    style={{ minHeight: 40 }}\n  >Save</button>;\n}\n",
+  "css": ":root {\n  --radius: 8px;\n  --spacing: 4px;\n}\n",
+  "tokens": "{\n  \"theme\": {\n    \"spacing\": 4,\n    \"radius\": 8\n  }\n}\n",
+  "lock": {
+    "components": {
+      "button": {
+        "cssVariables": [
+          {
+            "path": "theme.css",
+            "selector": ":root",
+            "name": "--radius",
+            "value": "8px",
+            "managed": true
+          }
+        ],
+        "jsonProperties": [
+          {
+            "path": "tokens.json",
+            "pointer": "/theme/radius",
+            "value": 8,
+            "managed": true
+          }
+        ],
+        "name": "button",
+        "source": "registry.json",
+        "version": "0.0.0",
+        "installedAt": "2026-12-28T16:28:15.657Z",
+        "files": [
+          {
+            "path": "src/button.tsx",
+            "hash": "bdeada16a700372eed2876894c40ff5d84fff0dba587e0014f1df03e75de46d7"
+          }
+        ],
+        "skippedPaths": [],
+        "dependencies": [],
+        "devDependencies": [],
+        "registryDependencies": [],
+        "portableBases": true
+      },
+      "card": {
+        "cssVariables": [
+          {
+            "path": "theme.css",
+            "selector": ":root",
+            "name": "--radius",
+            "value": "8px",
+            "managed": true
+          }
+        ],
+        "jsonProperties": [
+          {
+            "path": "tokens.json",
+            "pointer": "/theme/radius",
+            "value": 8,
+            "managed": true
+          }
+        ],
+        "name": "card",
+        "source": "registry.json",
+        "version": "0.0.0",
+        "installedAt": "2026-12-28T16:28:15.657Z",
+        "files": [],
+        "skippedPaths": [],
+        "dependencies": [],
+        "devDependencies": [],
+        "registryDependencies": [],
+        "portableBases": true
+      }
+    },
+    "lockfileVersion": 5
+  }
+}
