@@ -1,10 +1,9 @@
-use crate::atomic;
 use crate::config::Config;
 use crate::documents::{Documents, Scope};
 use crate::error::{Error, Result};
 use crate::inputs::Inputs;
 use crate::layout::{Access, Layout};
-use crate::paths::{metadata, protected, slashes, source_id};
+use crate::paths::{protected, slashes, source_id};
 use crate::selection::Filter;
 use crate::state::{Snapshot, State, TrackedFile};
 use crate::transaction::{Mutation, Operation, Target, Transition};
@@ -20,6 +19,8 @@ use std::path::{Path, PathBuf};
 pub struct RemovedFile {
     pub path: String,
     pub action: &'static str,
+    #[serde(skip)]
+    hash: Option<regpick_policy::Digest>,
 }
 
 #[derive(Debug, Serialize)]
@@ -32,12 +33,12 @@ pub struct Component {
 
 pub struct RemovalPlan {
     pub components: Vec<Component>,
-    previous: Snapshot,
+    pub(super) previous: Snapshot,
     selected: IndexSet<String>,
     layout: Layout,
-    targets: Vec<Target>,
+    pub(super) targets: Vec<Target>,
     documents: Documents,
-    inputs: Inputs,
+    pub(super) inputs: Inputs,
 }
 
 /// Never cascade removal, including through a record with unknown edges.
@@ -104,14 +105,14 @@ fn inspect(
     selected: &IndexSet<String>,
     skipped: &HashSet<PathBuf>,
     targets: &mut Vec<Target>,
-) -> Result<&'static str> {
+) -> Result<(&'static str, Option<regpick_policy::Digest>)> {
     let location = &layout.locations[&file.path];
     let absolute = root.join(&file.path).clean();
     let Ok(relative) = absolute.strip_prefix(root) else {
-        return Ok("keep_external");
+        return Ok(("keep_external", None));
     };
     if relative.as_os_str().is_empty() {
-        return Ok("keep_external");
+        return Ok(("keep_external", None));
     }
     if protected(relative) || skipped.contains(&absolute) {
         return Err(Error::validation(format!(
@@ -120,7 +121,7 @@ fn inspect(
         )));
     }
     if !location.resolved.starts_with(root) {
-        return Ok("keep_external");
+        return Ok(("keep_external", None));
     }
     if location.special
         || location.blocked_by.is_some()
@@ -129,7 +130,7 @@ fn inspect(
             .split('/')
             .any(|p| p.eq_ignore_ascii_case(".git"))
     {
-        return Ok("keep_unsafe");
+        return Ok(("keep_unsafe", None));
     }
     let current = location.hash()?;
     let claim = layout.owner(&location.resolved);
@@ -142,7 +143,6 @@ fn inspect(
         current,
     ) {
         Removal::Delete => {
-            let info = metadata(&absolute)?.ok_or_else(stale)?;
             targets.push(Target {
                 external: false,
                 path: slashes(relative),
@@ -150,14 +150,14 @@ fn inspect(
                 before: current,
                 resource: "file",
                 mutation: Mutation::Delete {
-                    mode: atomic::mode(&info),
+                    mode: location.mode,
                 },
             });
-            Ok("delete")
+            Ok(("delete", current))
         }
-        Removal::KeepUnknown => Ok("keep_unknown"),
-        Removal::KeepModified => Ok("keep_modified"),
-        Removal::Missing => Ok("missing"),
+        Removal::KeepUnknown => Ok(("keep_unknown", None)),
+        Removal::KeepModified => Ok(("keep_modified", current)),
+        Removal::Missing => Ok(("missing", None)),
         Removal::Invalid => Err(Error::validation(format!(
             "Invalid file ownership for {}.",
             file.path
@@ -204,15 +204,18 @@ impl RemovalPlan {
                 .collect();
             let mut files = vec![];
             for file in &record.files {
-                let action = inspect(root, file, &layout, key, &selected, &skipped, &mut targets)?;
+                let (action, hash) =
+                    inspect(root, file, &layout, key, &selected, &skipped, &mut targets)?;
                 files.push(RemovedFile {
                     path: file.path.clone(),
                     action,
+                    hash,
                 });
             }
             files.extend(record.skipped().iter().map(|path| RemovedFile {
                 path: path.clone(),
                 action: "keep_skipped",
+                hash: None,
             }));
             components.push(Component {
                 name: record.name.clone(),
@@ -280,15 +283,61 @@ impl RemovalPlan {
         report
     }
 
+    pub(super) fn snapshots(&self, root: &Path) -> Vec<Value> {
+        self.components
+            .iter()
+            .flat_map(|c| &c.files)
+            .filter_map(|file| {
+                if file.action == "keep_skipped" {
+                    return None;
+                }
+                let absolute = root.join(&file.path).clean();
+                if absolute == root || !absolute.starts_with(root) {
+                    return None;
+                }
+                let location = &self.layout.locations[&file.path];
+                let mut item =
+                    json!({"path":file.path,"resolved":location.resolved,"mode":location.mode});
+                if let Some(hash) = file.hash {
+                    item["hash"] = hex::encode(hash).into();
+                }
+                if let Some(blocked) = &location.blocked_by {
+                    item["blockedBy"] = json!(root.join(blocked));
+                }
+                Some(item)
+            })
+            .collect()
+    }
+
+    pub(super) fn next(&self, mut state: State) -> State {
+        self.documents.reconcile(&mut state);
+        state
+            .components
+            .retain(|key, _| !self.selected.contains(key));
+        state
+    }
+
     pub fn commit(mut self, lock: &crate::lock::ProjectLock) -> Result<()> {
         self.inputs.verify(&lock.root)?;
-        let mut next = self.previous.state;
-        if Layout::read(&lock.root, &next, Access::Remove)? != self.layout {
+        if Layout::read(&lock.root, &self.previous.state, Access::Remove)? != self.layout {
             return Err(stale());
         }
-        self.documents.reconcile(&mut next);
-        next.components
-            .retain(|key, _| !self.selected.contains(key));
+        // Kept files do not appear in the write set. Recheck their evidence
+        // separately so a racing edit cannot silently change the inspection.
+        for file in self.components.iter().flat_map(|c| &c.files) {
+            if matches!(file.action, "keep_modified" | "missing" | "keep_unknown") {
+                let current = self.layout.locations[&file.path].hash()?;
+                let changed = match file.action {
+                    "keep_unknown" => current.is_none(),
+                    _ => current != file.hash,
+                };
+                if changed {
+                    return Err(stale());
+                }
+            }
+        }
+        let previous = std::mem::take(&mut self.previous.state);
+        let next = self.next(previous);
         Transition {
             operation: Operation::Remove,
             previous: self.previous.hash,

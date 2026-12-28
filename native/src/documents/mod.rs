@@ -203,8 +203,8 @@ impl Documents {
         Ok(result)
     }
 
-    pub fn reconcile(&mut self, next: &mut State) {
-        for update in self.ownership.drain(..) {
+    pub fn reconcile(&self, next: &mut State) {
+        for update in &self.ownership {
             let record = &mut next.components[update.record];
             if update.css {
                 record.css_variables.as_mut().expect("indexed variable")[update.slot].managed =

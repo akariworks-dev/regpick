@@ -214,3 +214,80 @@ test("bulk file answers discard newly inactive questions and retain shared depen
     assert.equal(response.error.code, "ValidationError");
   }
 });
+
+test("tracking binds originals and removal binds every inspected file, including kept edits", async (t) => {
+  const { cwd, write } = project(t);
+  const registry = "track.json";
+  const config = { cwd, offline: true };
+  const reference = npm.openProject(config);
+  const reader = sdk.openProject(config);
+  const writer = npmWriter(config);
+  const names = ["a", "b", "c"];
+  write(
+    registry,
+    names.map((name) => ({ name, files: [{ target: name + ".ts", content: name + "\n" }] })),
+  );
+  const compare = async (op, status, display = {}) => {
+    const a = await reader.plan(op, display);
+    const b = await reference.plan(op, display);
+    assert.deepEqual(a, b);
+    assert.equal(a.status, status);
+    return a;
+  };
+  const op = { kind: "track", registry, components: ["a"] };
+  await compare(op, "blocked", { diff: true });
+  for (const name of names) write(name + ".ts", name + "\n");
+  const ready = await compare(op, "ready");
+  assert.equal((await writer.apply(ready.ref, deny)).status, "applied");
+  await compare(op, "unchanged");
+  const mixed = await compare({ ...op, components: names, portable: true }, "ready");
+  assert.equal((await writer.apply(mixed.ref, deny)).status, "applied");
+  write("a.ts", "edit\n");
+  await rm(join(cwd, "c.ts"));
+  const remove = { kind: "remove", registry, components: names };
+  const first = await compare(remove, "ready");
+  assert.deepEqual(
+    first.view.components.flatMap((c) => c.files.map((f) => f.action)),
+    ["keep_modified", "delete", "missing"],
+  );
+  write("a.ts", "another edit\n");
+  const second = await compare(remove, "ready");
+  assert.notEqual(first.ref.planId, second.ref.planId);
+  assert.deepEqual(await writer.apply(first.ref, deny), { status: "stale" });
+  assert.equal((await writer.apply(second.ref, deny)).status, "applied");
+});
+
+test("tracking a verified Git original binds the commit and omits the display diff", async (t) => {
+  const { cwd, write, run } = project(t);
+  const registry = "git.json";
+  write(registry, [{ name: "git", files: [{ target: "git.ts", content: "base\n" }] }]);
+  write("git.ts", "base\n");
+  const git = (...args) => {
+    const call = run("git", ...args);
+    assert.equal(call.status, 0, call.stderr);
+    return call.stdout.trim();
+  };
+  git("init", "-q");
+  git("config", "core.autocrlf", "false");
+  git("add", registry, "git.ts");
+  git(
+    "-c",
+    "user.name=Regpick",
+    "-c",
+    "user.email=tests@example.com",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-qm",
+    "install files",
+  );
+  write("git.ts", "my changes\n");
+  const op = { kind: "track", registry, components: ["git"], from: "HEAD" };
+  const reader = sdk.openProject({ cwd });
+  const ready = await reader.plan(op, { diff: true });
+  assert.deepEqual(ready, await npm.openProject({ cwd }).plan(op, { diff: true }));
+  assert.equal(ready.status, "ready");
+  assert.equal(ready.view.commit, git("rev-parse", "HEAD"));
+  assert.deepEqual(ready.ref, (await reader.plan(op)).ref);
+  assert.equal((await npmWriter({ cwd }).apply(ready.ref, deny)).status, "applied");
+});

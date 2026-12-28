@@ -12,6 +12,19 @@ use serde::{Deserialize, Serialize};
     deny_unknown_fields
 )]
 pub(crate) enum Operation {
+    Track {
+        registry: String,
+        components: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        portable: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+    },
+    Remove {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        registry: Option<String>,
+        components: Vec<String>,
+    },
     Add {
         registry: String,
         components: Vec<String>,
@@ -59,6 +72,25 @@ impl Operation {
             ..Options::default()
         };
         let (command, source) = match self {
+            Self::Remove {
+                registry,
+                components,
+            } => {
+                options.registry.clone_from(registry);
+                options.components.clone_from(components);
+                (Read::Remove, None)
+            }
+            Self::Track {
+                registry,
+                components,
+                portable,
+                from,
+            } => {
+                options.from.clone_from(from);
+                options.components.clone_from(components);
+                options.portable = portable.unwrap_or_default();
+                (Read::Track, Some(registry.clone()))
+            }
             Self::Add {
                 registry,
                 components,
@@ -98,12 +130,14 @@ impl Operation {
 
     pub(super) fn save_base(&self) -> Option<bool> {
         match self {
+            Self::Track { .. } | Self::Remove { .. } => None,
             Self::Add { save_base, .. } | Self::Update { save_base, .. } => *save_base,
         }
     }
 
     pub(super) fn review_documents(&self) -> bool {
         match self {
+            Self::Track { .. } | Self::Remove { .. } => false,
             Self::Add {
                 review_documents, ..
             }

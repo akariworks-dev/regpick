@@ -3,6 +3,7 @@ import { useProject } from "../helpers/project.js";
 import { ready } from "../helpers/sdk.js";
 import { Effect } from "effect";
 import { createMockPrompt } from "@/__tests__/helpers/integration.js";
+import { openProject as openNodeProject } from "@/interfaces/project/client.js";
 import { planCliUpdate } from "@/interfaces/cli/update.js";
 import { PromptPort } from "@/interfaces/prompt/port.js";
 import { ProjectLive } from "@/adapters/projectLayer.js";
@@ -694,9 +695,12 @@ it("shares the private base reader across registries within one update", async (
   await write("third.ts", "local");
   const open = vi.spyOn(cacheStore, "createProjectCache");
   try {
-    const plan = draft(await openProject({ cwd }).plan({ kind: "update", merge: true }));
+    // Count calls in the adapter that imports createProjectCache. The
+    // public reader may run in a separate process with its own cache.
+    const plan = draft(await openNodeProject({ cwd }).plan({ kind: "update", merge: true }));
     expect(plan.questions.map(({ component }) => component).sort()).toEqual(["card", "third"]);
     expect(open).toHaveBeenCalledTimes(1);
+    expect(await openProject({ cwd }).plan({ kind: "update", merge: true })).toEqual(plan);
   } finally {
     open.mockRestore();
   }

@@ -65,10 +65,7 @@ try {
   );
   await writeFile(
     join(work, "src/config.ts"),
-    [
-      'export {createRegpick, defineConfig} from "../dist/sdk/config.mjs";',
-      'export {openProject} from "./interfaces/project/client.js";',
-    ].join("\n"),
+    'export {createRegpick, defineConfig, openProject} from "../dist/sdk/config.mjs";',
   );
   const cli = join(work, "dist/index.mjs");
   await rename(cli, join(work, "dist/npm-cli.mjs"));

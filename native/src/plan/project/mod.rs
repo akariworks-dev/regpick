@@ -8,6 +8,7 @@ use super::installation::Prepared;
 use super::preview;
 use super::request::{Mode, Request};
 use super::session::Session;
+use super::{approval, remove::RemovalPlan, track};
 use crate::cli::Args;
 use crate::error::{Error, Result};
 pub(crate) use contract::{Operation, Plan};
@@ -25,6 +26,9 @@ fn installation<'a>(args: &'a Args, op: &Operation) -> Result<Request<'a>> {
 }
 
 pub(crate) fn conflicts(root: PathBuf, offline: bool, op: Operation) -> Result<Value> {
+    if matches!(op, Operation::Track { .. } | Operation::Remove { .. }) {
+        return Err(Error::validation("Expected add or update."));
+    }
     let args = op.query(&Default::default()).arguments(root, offline);
     let mut request = installation(&args, &op)?;
     request.mode = Mode::Conflicts;
@@ -45,9 +49,48 @@ pub(crate) fn conflicts(root: PathBuf, offline: bool, op: Operation) -> Result<V
     Ok(report)
 }
 
+fn metadata_plan(args: &Args, op: &Operation) -> Result<Value> {
+    let (id, view) = if matches!(op, Operation::Track { .. }) {
+        let request = Request::parse(args)?;
+        let mut evidence = approval::Tracking::default();
+        let track::TrackingPlan { report, ready } = track::prepare(&request, |session| {
+            evidence.capture(session, args.has("from"))
+        })?;
+        let Some(verified) = ready else {
+            let status = if report["status"] == "unverified" {
+                "blocked"
+            } else {
+                "unchanged"
+            };
+            return Ok(json!({"status":status,"view":report}));
+        };
+        (evidence.id(&args.root, op, &report, &verified), report)
+    } else {
+        let filter = crate::selection::Filter {
+            registry: args.value("registry"),
+            names: &args.words,
+            exclude: &[],
+        };
+        let plan = RemovalPlan::prepare(&args.root, &filter)?;
+        (approval::removal(&args.root, op, &plan), plan.report())
+    };
+    let mut result = json!({"status":"ready","execution":{"kind":"none","commands":[]},
+        "ref":{"version":1,"request":op,"answers":[],"planId":hex::encode(id)}});
+    result["view"] = view;
+    Ok(result)
+}
+
 pub(crate) fn read(root: PathBuf, offline: bool, input: Plan) -> Result<Value> {
     let op = &input.request;
     let args = op.query(&input.display).arguments(root, offline);
+    if matches!(op, Operation::Track { .. } | Operation::Remove { .. }) {
+        if !input.answers.is_empty() || input.resume.is_some() {
+            return Err(Error::validation(
+                "Tracking and removal cannot accept file answers.",
+            ));
+        }
+        return metadata_plan(&args, op);
+    }
     let request = installation(&args, op)?;
     let mut session = Session::load(&request)?;
     let mut files = Files::new(&session, request.kind)?;

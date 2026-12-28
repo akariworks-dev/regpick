@@ -119,6 +119,9 @@ pub struct Location {
     logical_inside: bool,
     physical_inside: bool,
     pub special: bool,
+    // Mode of the recorded entry or closest existing ancestor. Removal
+    // approval must bind this even when the file is absent.
+    pub mode: u32,
     pub resolved: PathBuf,
     pub blocked_by: Option<String>,
 }
@@ -251,6 +254,7 @@ fn resolve_at(root: &Path, absolute: &Path) -> Result<Location> {
         logical_inside: inside(root, absolute),
         physical_inside: inside(root, &resolved),
         special,
+        mode: crate::atomic::mode(&info),
         resolved,
         blocked_by: blocked.then(|| slashes(parent.strip_prefix(root).unwrap_or(parent))),
     })

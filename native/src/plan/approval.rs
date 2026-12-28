@@ -1,6 +1,7 @@
-//! Canonical evidence shared with the npm v1 preview protocol. All paths
-//! are checkout-relative. The freshly generated timestamp is deliberately
-//! omitted, while the entire previous lockfile remains bound by its digest.
+//! Canonical evidence shared with the npm v1 preview protocol. Operation
+//! targets are relative. Drafts and inspections additionally bind the checkout.
+//! Timestamps are omitted. The previous lockfile is bound by its digest.
+mod record;
 use super::change::Change;
 use super::installation::Prepared;
 use super::request::{Kind, Request};
@@ -10,6 +11,7 @@ use crate::inputs::Inputs;
 use crate::paths::slashes;
 use crate::state::State;
 use crate::transaction::{Mutation, Target};
+pub(super) use record::{Tracking, removal};
 use serde::{Serialize, Serializer, ser::SerializeMap};
 use serde_json::{Map, Value, json};
 use std::cmp::Ordering;
