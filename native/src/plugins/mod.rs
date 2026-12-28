@@ -130,6 +130,12 @@ impl Plugins {
         Ok(())
     }
 
+    /// Keep the reviewed descriptors for approval and provenance, but do
+    /// not keep project code running while waiting for consent or writing.
+    pub fn finish(&mut self) {
+        self.host = None;
+    }
+
     pub fn used(
         &self,
         changes: &[crate::plan::change::Change],

@@ -426,3 +426,29 @@ test(
     }
   },
 );
+
+test("reap the project plugin process before running a planned package command", (t) => {
+  const { write, cwd, run } = project(t);
+  write("package.json", { name: "fixture" });
+  write("deps.json", {
+    name: "view",
+    dependencies: ["pkg"],
+    files: [{ target: "view.ts", content: "export {};\n" }],
+  });
+  const check = [
+    "try { process.kill(Number(process.argv[1]), 0); }",
+    "catch (e) { if (e.code !== 'ESRCH') throw e;",
+    "require('node:fs').writeFileSync('observed.txt','stopped'); }",
+  ].join("\n");
+  const commands =
+    "()=>[{command:process.execPath,args:['-e'," +
+    JSON.stringify(check) +
+    ",String(process.pid)]}]";
+  write(
+    "regpick.config.mjs",
+    "export default {plugins:[" + managerPlugin("fixture", "()=>true", commands) + "]};",
+  );
+  const added = run(native, "add", "deps.json", "--all", "--yes");
+  assert.equal(added.status, 0, added.stderr);
+  assert.ok(existsSync(join(cwd, "observed.txt")), "plugin host still alive at install");
+});

@@ -170,3 +170,47 @@ test("demo uses the reviewed plan, shows both line ranges and cannot touch or lo
   compare("demo");
   assert.deepEqual(snapshot(), before);
 });
+
+test(
+  "plain local operations work without Node or Git and unavailable adapters cannot approve a plan",
+  { skip: process.platform === "win32" },
+  (t) => {
+    const { write, cwd } = project(t);
+    const local = (expected, ...args) => {
+      const { status, stdout, stderr, error } = spawnSync(native, args, {
+        cwd,
+        env: {
+          ...process.env,
+          PATH: join(cwd, "no-executables"),
+          REGPICK_CACHE_DIR: join(cwd, "..", "cache"),
+        },
+        encoding: "utf8",
+      });
+      assert.ifError(error);
+      assert.equal(status, expected, args.join(" ") + "\n" + stderr + stdout);
+      return stdout;
+    };
+    const publish = (content) =>
+      write("lib.json", { items: [{ name: "a", files: [{ target: "a.ts", content }] }] });
+    local(0, "init", "--yes");
+    publish("one\ntwo\nthree\n");
+    local(0, "add", "lib.json", "a", "--yes", "--no-install", "--portable");
+    local(0, "status", "--json");
+    write("tsconfig.json", {});
+    write("a.ts", "ONE\ntwo\nthree\n");
+    publish("one\ntwo\nTHREE\n");
+    const args = ["update", "--merge", "--no-install"];
+    const checked = JSON.parse(local(1, ...args, "--diff", "--typecheck", "--json"));
+    assert.equal(checked.typecheck.status, "incomplete");
+    assert.ok(!("planId" in checked));
+    const preview = JSON.parse(local(0, ...args, "--diff", "--json"));
+    assert.equal(preview.components[0].files.details[0].action, "merge");
+    assert.match(preview.planId, /^[0-9a-f]{64}$/);
+    local(0, ...args, "--yes", "--expect-plan", preview.planId);
+    assert.equal(readFileSync(join(cwd, "a.ts"), "utf8"), "ONE\ntwo\nTHREE\n");
+    write("regpick.config.mjs", "export default (() => ({}))()");
+    const blocked = JSON.parse(local(1, "update", "--check", "--json"));
+    assert.equal(blocked.error.code, "ConfigError");
+    assert.match(local(0, "demo"), /Offline demo/);
+  },
+);

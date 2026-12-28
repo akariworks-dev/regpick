@@ -118,8 +118,9 @@ pub struct Prepared {
 impl Prepared {
     pub fn build(mut session: Session, request: &Request<'_>) -> Result<Self> {
         loop {
-            let plan = Self::propose(session, request)?;
+            let mut plan = Self::propose(session, request)?;
             let Some(owner) = plan.documents.skip else {
+                plan.session.plugins.finish();
                 return Ok(plan);
             };
             // A skipped owner invalidates the entire previous set of
