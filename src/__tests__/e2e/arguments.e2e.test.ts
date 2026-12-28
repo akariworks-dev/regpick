@@ -55,13 +55,14 @@ describe("argument validation before side effects", () => {
 
   it("reviews an existing button offline without loading or modifying the caller project", async () => {
     await write("regpick.config.mjs", 'throw new Error("config loaded")');
+    await write("package.json", "not a package manifest");
     await write("components.json", "not a registry");
     await write(".regpick-journal.json", "pending");
     const before = await files();
     const { cwd } = project;
     const { stdout } = await execa(process.execPath, [cli, "demo"], {
       cwd,
-      env: { TMPDIR: cwd, TMP: cwd, TEMP: cwd, REGPICK_CACHE_DIR: cwd },
+      env: { TMPDIR: cwd, TMP: cwd, TEMP: cwd, REGPICK_CACHE_DIR: "invalid-relative-path" },
     });
     expect(stdout).toContain("regpick track @demo/button --portable --offline --yes");
     expect(stdout).toMatch(/working_tree +src\/components\/ui\/button.tsx/);
@@ -87,6 +88,7 @@ describe("argument validation before side effects", () => {
     expect(stdout).toContain("Demo cleaned up");
     expect(await files()).toEqual(before);
     expect(await read(".regpick-journal.json")).toBe("pending");
+    expect(await read("package.json")).toBe("not a package manifest");
     expect(await read("components.json")).toBe("not a registry");
   });
 

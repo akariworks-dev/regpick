@@ -20,20 +20,22 @@ const button = (padding: number, height: number) => `export function Button() {
 }
 `;
 
-// The standalone demo owns the process. Keep journal backups next to its
-// project so even process.exit (e.g. a closed output pipe) can clean up both.
+// The standalone demo owns the process. Keep its cache and journal backups
+// next to the project so even process.exit can clean up the whole fixture.
 function demoProject() {
   const root = mkdtempSync(path.join(realpathSync(tmpdir()), "regpick-demo-"));
-  const key = process.platform === "win32" ? "TEMP" : "TMPDIR";
-  const previous = process.env[key];
-  process.env[key] = root;
+  const keys = [process.platform === "win32" ? "TEMP" : "TMPDIR", "REGPICK_CACHE_DIR"];
+  const previous = keys.map((key) => [key, process.env[key]] as const);
+  for (const key of keys) process.env[key] = root;
   const remove = () => rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   process.once("exit", remove);
   return {
     cwd: path.join(root, "app"),
     release() {
-      if (previous === undefined) delete process.env[key];
-      else process.env[key] = previous;
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
       process.off("exit", remove);
       remove();
     },
@@ -67,6 +69,7 @@ export const demo = () =>
       console.log("Offline demo in a temporary project. Only the demo approves its own writes.");
       mkdirSync(path.dirname(file), { recursive: true });
       mkdirSync(path.join(cwd, "r"));
+      json("package.json", { private: true });
       json("components.json", {
         aliases: { components: "@/components", utils: "@/lib/utils" },
         registries: { "@demo": "r/{name}.json" },
