@@ -32,10 +32,14 @@ struct Envelope<T> {
 )]
 enum Request {
     Query(Query),
+    Plan(plan::project::Plan),
+    Conflicts(plan::project::Operation),
 }
 
 fn execute(root: PathBuf, offline: bool, request: Request) -> Result<Value> {
     match request {
+        Request::Plan(plan) => plan::project::read(root, offline, plan),
+        Request::Conflicts(op) => plan::project::conflicts(root, offline, op),
         Request::Query(query) => {
             let command = query.command;
             let args = query.arguments(root, offline);

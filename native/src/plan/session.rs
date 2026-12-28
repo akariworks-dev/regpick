@@ -588,36 +588,7 @@ impl Session {
     /// Keep the smallest dependency-closed set containing every remaining
     /// feasible root. State validation checks providers outside this proposal.
     pub fn prune(&mut self, kind: Kind, skipped: &HashSet<String>) -> Result<()> {
-        use regpick_policy::scope::{ScopeRow, select_scope};
-
-        let indices: HashMap<_, _> = self
-            .changes
-            .iter()
-            .enumerate()
-            .map(|(i, c)| ((c.source.as_str(), c.item.name.as_str()), i))
-            .collect();
-        let count = self
-            .changes
-            .iter()
-            .map(|c| c.item.registry_dependencies.len())
-            .sum();
-        let mut edges = Vec::with_capacity(count);
-        let mut rows = Vec::with_capacity(self.changes.len());
-        for change in &self.changes {
-            edges.extend(change.item.registry_dependencies.iter().filter_map(|dep| {
-                indices
-                    .get(&(change.source.as_str(), dep.as_str()))
-                    .copied()
-            }));
-            rows.push(ScopeRow {
-                end: edges.len(),
-                requested: change.root,
-                skipped: skipped.contains(&change.key),
-            });
-        }
-        let keep = select_scope(&rows, &edges).ok_or_else(|| {
-            Error::validation("Invalid dependency order in the proposed changes.")
-        })?;
+        let keep = super::scope::select(&self.changes, |key| skipped.contains(key))?;
         let mut flags = keep.into_iter();
         let mut removed = Vec::new();
         self.changes.retain_mut(|change| {

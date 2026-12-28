@@ -25,12 +25,7 @@ function captureInput(input: unknown) {
 }
 
 /** Create an isolated project reader. Loading a config never starts the CLI. */
-export function client(
-  backend: Pick<Backend, "query"> & {
-    api(): Promise<Pick<typeof import("./api.js"), "readUpdatePreview">>;
-  },
-  options: RegpickOptions,
-): RegpickClient {
+export function client(backend: Backend, options: RegpickOptions): RegpickClient {
   const project = projectOptions(options);
   const read = async <C extends ReadCommand>(command: C, input?: unknown) => {
     const request = captureInput(input);

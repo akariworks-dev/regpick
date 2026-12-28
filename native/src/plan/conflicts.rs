@@ -8,15 +8,15 @@ use crate::cli::field;
 use crate::error::Result;
 use crate::{output, prompt};
 use regpick_policy::{Action, Base};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 type Question = (usize, usize);
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
-enum Answer {
+pub(super) enum Answer {
     Local,
     Registry,
     SkipComponent,
@@ -31,7 +31,7 @@ enum Choice {
     Abort,
 }
 
-fn questions(session: &Session) -> VecDeque<Question> {
+pub(super) fn questions(session: &Session) -> VecDeque<Question> {
     session
         .changes
         .iter()
@@ -121,9 +121,44 @@ struct Declined {
 // Storage keys survive pruning and disambiguate registries that share
 // component names. Allocate only when a file is actually declined.
 #[derive(Default)]
-struct Resolutions(HashMap<String, Declined>);
+pub(super) struct Resolutions(HashMap<String, Declined>);
 
 impl Resolutions {
+    /// Record one decision without changing the order of the candidate list.
+    /// The caller decides when to compact the graph after a rejection.
+    pub(super) fn decide(
+        &mut self,
+        kind: Kind,
+        session: &mut Session,
+        (i, j): Question,
+        choice: Answer,
+    ) -> bool {
+        let change = &mut session.changes[i];
+        let f = &mut change.files[j];
+        let id = f.conflict_id(kind, &change.source, &change.item.name);
+        session.decisions.push(json!({"id":id,"choice":choice}));
+        match choice {
+            Answer::SkipComponent => true,
+            Answer::Local => {
+                f.action = Action::Preserve;
+                let local = self.0.entry(change.key.clone()).or_default();
+                if f.base == Base::Untracked {
+                    local.untracked.insert(f.path.clone());
+                }
+                local.count += 1;
+                !change.previous && local.count == change.files.len()
+            }
+            Answer::Registry => {
+                f.action = if f.before.is_some() {
+                    Action::Replace
+                } else {
+                    Action::Create
+                };
+                false
+            }
+        }
+    }
+
     /// Returns true if the indices of other pending questions may have changed.
     fn apply(
         &mut self,
@@ -134,39 +169,8 @@ impl Resolutions {
     ) -> Result<bool> {
         let mut skipped = HashSet::new();
         for (i, j) in selected {
-            let change = &mut session.changes[i];
-            let f = &mut change.files[j];
-            if kind == Kind::Update {
-                let id = f.conflict_id(kind, &change.source, &change.item.name);
-                session.decisions.push(json!({"id":id,"choice":choice}));
-            }
-            match choice {
-                Answer::SkipComponent => {
-                    skipped.insert(change.key.clone());
-                }
-                Answer::Local => {
-                    f.action = Action::Preserve;
-                    let local = self.0.entry(change.key.clone()).or_default();
-                    if f.base == Base::Untracked {
-                        local.untracked.insert(f.path.clone());
-                        change
-                            .record
-                            .skipped_paths
-                            .get_or_insert_default()
-                            .push(f.path.clone());
-                    }
-                    local.count += 1;
-                    if !change.previous && local.count == change.files.len() {
-                        skipped.insert(change.key.clone());
-                    }
-                }
-                Answer::Registry => {
-                    f.action = if f.before.is_some() {
-                        Action::Replace
-                    } else {
-                        Action::Create
-                    }
-                }
+            if self.decide(kind, session, (i, j), choice) {
+                skipped.insert(session.changes[i].key.clone());
             }
         }
         if skipped.is_empty() {
@@ -176,12 +180,20 @@ impl Resolutions {
         Ok(true)
     }
 
-    fn finish(self, session: &mut Session) {
+    pub(super) fn finish(self, session: &mut Session) {
         if self.0.is_empty() {
             return;
         }
         for c in &mut session.changes {
             if let Some(local) = self.0.get(&c.key) {
+                // Skipped paths follow registry order even if a UI answers
+                // the questions out of order.
+                c.record.skipped_paths.get_or_insert_default().extend(
+                    c.files
+                        .iter()
+                        .filter(|f| local.untracked.contains(&f.path))
+                        .map(|f| f.path.clone()),
+                );
                 c.record
                     .files
                     .retain(|f| !local.untracked.contains(&f.path));

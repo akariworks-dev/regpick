@@ -3,7 +3,8 @@
 //! omitted, while the entire previous lockfile remains bound by its digest.
 use super::change::Change;
 use super::installation::Prepared;
-use super::request::Request;
+use super::request::{Kind, Request};
+use super::session::Session;
 use crate::hash::hash;
 use crate::inputs::Inputs;
 use crate::paths::slashes;
@@ -18,28 +19,36 @@ fn relative(root: &Path, file: &Path) -> String {
     slashes(&pathdiff::diff_paths(file, root).unwrap_or_else(|| file.into()))
 }
 
-fn inputs(snapshot: &Inputs, root: &Path) -> Value {
+fn observations(snapshot: &Inputs, path: impl Fn(&Path) -> String) -> Value {
     let mut files = Map::new();
     for (name, file) in &snapshot.files {
         files.insert(
-            relative(root, name),
-            json!({"resolved":relative(root,&file.resolved),"hash":hex::encode(file.hash)}),
+            path(name),
+            json!({"resolved":path(&file.resolved),"hash":hex::encode(file.hash)}),
         );
     }
     let mut locations = Map::new();
     for (name, loc) in &snapshot.locations {
-        locations.insert(relative(root,name),json!({"resolved":relative(root,&loc.resolved),"exists":loc.exists,"regular":loc.regular}));
+        locations.insert(
+            path(name),
+            json!({"resolved":path(&loc.resolved),"exists":loc.exists,"regular":loc.regular}),
+        );
     }
     let mut probes = Map::new();
     for (name, exists) in &snapshot.probes {
-        probes.insert(relative(root, name), json!(exists));
+        probes.insert(path(name), json!(exists));
     }
     let modules = snapshot
         .modules
         .iter()
-        .map(|m| json!({"specifier":m.specifier,"file":relative(root,&m.file)}))
+        .map(|m| json!({"specifier":m.specifier,"file":path(&m.file)}))
         .collect::<Vec<_>>();
-    let mut evidence = json!({"locations":locations,"probes":probes,"modules":modules});
+    json!({"files":files,"locations":locations,"probes":probes,"modules":modules})
+}
+
+fn inputs(snapshot: &Inputs, root: &Path) -> Value {
+    let mut evidence = observations(snapshot, |file| relative(root, file));
+    let files = evidence["files"].as_object_mut().expect("input files");
     if let Some(sources) = &snapshot.config_sources {
         let mut configs = vec![];
         for file in sources {
@@ -55,8 +64,38 @@ fn inputs(snapshot: &Inputs, root: &Path) -> Value {
         }
         evidence["configSources"] = Value::Array(configs);
     }
-    evidence["files"] = Value::Object(files);
     evidence
+}
+
+fn project(session: &Session) -> Value {
+    let mut value = json!(session.config);
+    value["plugins"] = json!(session.plugins.definitions());
+    value
+        .as_object_mut()
+        .expect("config")
+        .swap_remove("$schema");
+    value
+}
+
+/// Drafts bind the effective config and the registry inputs in this checkout.
+/// A repair to package.json may unblock planning after a file decision. The
+/// final plan additionally binds the actual file bytes and package execution.
+pub(super) fn draft_inputs(session: &Session) -> Value {
+    let mut inputs = observations(&session.inputs, |path| path.to_string_lossy().into_owned());
+    let mut sources = inputs
+        .as_object_mut()
+        .expect("input metadata")
+        .swap_remove("files")
+        .expect("input files");
+    for name in session.inputs.config_sources.iter().flatten() {
+        sources
+            .as_object_mut()
+            .expect("input files")
+            .swap_remove(name.to_string_lossy().as_ref());
+    }
+    inputs["sources"] = sources;
+    inputs["config"] = project(session);
+    inputs
 }
 
 fn js_index(name: &str) -> Option<u32> {
@@ -77,7 +116,7 @@ fn js_order(left: &str, right: &str) -> Ordering {
 
 /// Sort borrowed keys only. Feed the canonical stream directly into SHA-256.
 /// JS enumerates integer-index properties first, irrespective of insertion order.
-struct Canonical<'a>(&'a Value);
+pub(super) struct Canonical<'a>(pub(super) &'a Value);
 impl Serialize for Canonical<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
         match self.0 {
@@ -210,16 +249,11 @@ impl Serialize for Evidence<'_> {
         let args = request.args;
         let root = &args.root;
         let mut options = json!({"merge":request.merge(),"overwrite":args.has("overwrite"),"portable":args.has("portable"),
-            "registry":request.registry(),"components":ordered(&request.names),"exclude":ordered(&request.exclude)});
+            "registry":if request.kind == Kind::Add {request.source} else {request.registry()},"components":ordered(&request.names),"exclude":ordered(&request.exclude)});
         if args.has("no-install") {
             options["noInstall"] = true.into();
         }
-        let mut project = json!(session.config);
-        project["plugins"] = json!(session.plugins.definitions());
-        project
-            .as_object_mut()
-            .expect("config")
-            .swap_remove("$schema");
+        let project = project(session);
         let mut decisions = session.decisions.clone();
         decisions.sort_unstable_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
 

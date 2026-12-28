@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import * as npm from "../../dist/config.mjs";
+import { openWriter as npmWriter } from "../../dist/write.mjs";
 import { buildSdk } from "../sdk/build.mjs";
 import { native, project, fixtureServer } from "./parity/project.mjs";
 
@@ -101,3 +102,115 @@ test(
     assert.deepEqual(await readdir(cwd), []);
   },
 );
+
+const deny = { project: true, packages: "deny" };
+
+test("JS and Rust can resume each other's drafts and apply the same reviewed plan", async (t) => {
+  const { cwd, write } = project(t);
+  const registry = "lib.json";
+  const paths = ["a.ts", "b.ts", "c.ts", "d.ts"];
+  const manifest = (version) =>
+    write(registry, [
+      { name: "a", version, files: paths.map((target) => ({ target, content: version + "\n" })) },
+    ]);
+  manifest("1.0.0");
+  for (const path of paths.slice(0, 3)) write(path, "local\n");
+  const op = {
+    kind: "add",
+    registry,
+    components: ["a", "a"],
+    saveBase: false,
+    overwrite: false,
+    portable: false,
+  };
+  const reader = sdk.openProject({ cwd });
+  const reference = npm.openProject({ cwd });
+  const draft = await reader.plan(op, { diff: true });
+  assert.equal(draft.status, "needs_decision");
+  assert.deepEqual(draft, await reference.plan(op, { diff: true }));
+  const conflicts = await reader.reviewConflicts(op);
+  assert.deepEqual(conflicts, await reference.reviewConflicts(op));
+  assert.equal(draft.draftId, conflicts.draft.draftId);
+  const keep = [{ id: draft.questions[2].id, choice: "local" }];
+  const partial = await reference.resolve(draft, keep);
+  assert.deepEqual(await reader.resolve(conflicts.draft, keep), partial);
+  assert.equal(partial.status, "needs_decision");
+  const finish = [
+    { id: partial.questions[0].id, choice: "local" },
+    { id: partial.questions[1].id, choice: "registry" },
+  ];
+  // Presentation never participates in replay, even if it is not JSON.
+  const untrusted = structuredClone(partial);
+  untrusted.questions = [1n, untrusted];
+  const ready = await reader.resolve(untrusted, finish);
+  assert.deepEqual(ready, await reference.resolve(partial, finish));
+  assert.equal(ready.status, "ready");
+  const applied = await npmWriter({ cwd }).apply(ready.ref, deny);
+  assert.deepEqual(applied, { status: "applied", planId: ready.ref.planId, packages: "none" });
+  assert.deepEqual(await reader.resolve(draft, keep), { status: "stale" });
+  manifest("2.0.0");
+  write("b.ts", "editable\n");
+  const update = {
+    kind: "update",
+    components: ["a"],
+    exclude: [],
+    merge: true,
+    saveBase: false,
+    reviewDocuments: false,
+  };
+  const fresh = await reader.plan(update);
+  assert.deepEqual(fresh, await reference.plan(update));
+  assert.equal(fresh.status, "needs_decision");
+  const accept = [{ id: fresh.questions[0].id, choice: "registry" }];
+  const changed = await reader.resolve(fresh, accept, { explain: true, diff: true });
+  assert.equal(changed.status, "ready");
+  assert.deepEqual(changed, await reference.resolve(fresh, accept, { explain: true, diff: true }));
+  write("b.ts", "edited again\n");
+  assert.deepEqual(await reader.resolve(fresh, accept), { status: "stale" });
+});
+
+test("bulk file answers discard newly inactive questions and retain shared dependencies", async (t) => {
+  const { cwd, write } = project(t);
+  const registry = "lib.json";
+  const graph = { shared: [], leaf: [], parent: ["leaf", "shared"], other: ["shared"] };
+  write(
+    registry,
+    Object.entries(graph).map(([name, registryDependencies]) => ({
+      name,
+      registryDependencies,
+      files: [{ target: name + ".ts", content: "new" }],
+    })),
+  );
+  write("leaf.ts", "local");
+  write("parent.ts", "local");
+  write("other.ts", "local");
+  const op = { kind: "add", registry, components: ["parent", "other"] };
+  const reader = sdk.openProject({ cwd });
+  const reference = npm.openProject({ cwd });
+  const draft = await reference.plan(op);
+  assert.deepEqual(await reader.plan(op), draft);
+  const id = (name) => draft.questions.find((q) => q.component === name).id;
+  const keep = [{ ids: [id("leaf"), id("parent")], choice: "local" }];
+  const next = await reader.resolve(draft, keep);
+  assert.deepEqual(next, await reference.resolve(draft, keep));
+  assert.equal(next.replay.answers.length, 1);
+  const accept = [{ id: id("other"), choice: "registry" }];
+  const ready = await reader.resolve(next, accept);
+  assert.deepEqual(ready, await reference.resolve(next, accept));
+  assert.deepEqual(
+    ready.view.components.map((c) => c.name),
+    ["shared", "other"],
+  );
+  for (const selection of [
+    [{ ids: [id("leaf"), id("leaf")], choice: "local" }],
+    [
+      { id: id("leaf"), choice: "skip-component" },
+      { id: id("parent"), choice: "registry" },
+    ],
+    [{ ids: [id("leaf"), "1".repeat(64)], choice: "local" }],
+  ]) {
+    const response = await reader.resolve(draft, selection);
+    assert.deepEqual(response, await reference.resolve(draft, selection));
+    assert.equal(response.error.code, "ValidationError");
+  }
+});

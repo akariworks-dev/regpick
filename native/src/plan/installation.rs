@@ -116,9 +116,17 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    pub fn build(mut session: Session, request: &Request<'_>) -> Result<Self> {
+    pub fn build(session: Session, request: &Request<'_>) -> Result<Self> {
+        Self::prepare(session, request, false)
+    }
+
+    pub(super) fn reviewed(session: Session, request: &Request<'_>) -> Result<Self> {
+        Self::prepare(session, request, true)
+    }
+
+    fn prepare(mut session: Session, request: &Request<'_>, reviewed: bool) -> Result<Self> {
         loop {
-            let mut plan = Self::propose(session, request)?;
+            let mut plan = Self::propose(session, request, reviewed)?;
             let Some(owner) = plan.documents.skip else {
                 plan.session.plugins.finish();
                 return Ok(plan);
@@ -134,7 +142,7 @@ impl Prepared {
         }
     }
 
-    fn propose(session: Session, request: &Request<'_>) -> Result<Self> {
+    fn propose(session: Session, request: &Request<'_>, reviewed: bool) -> Result<Self> {
         let args = request.args;
         let root = &args.root;
         let mut next = session.previous.state.clone();
@@ -301,7 +309,7 @@ impl Prepared {
         }
         if request.kind != Kind::Track
             && session.candidate.is_none()
-            && (request.kind == Kind::Update || request.mode == Mode::Apply)
+            && (request.kind == Kind::Update || request.mode == Mode::Apply || reviewed)
         {
             prepared.execution = packages::prepare(
                 args,
@@ -311,7 +319,7 @@ impl Prepared {
                 &session.config.install.package_manager,
                 &mut session.plugins,
             )?;
-            if request.kind == Kind::Update {
+            if request.kind == Kind::Update || reviewed {
                 prepared.id = Some(super::approval::id(&prepared, request));
             }
         }
