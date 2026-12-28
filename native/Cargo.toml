@@ -44,6 +44,7 @@ jsonschema = { version = "0.68.0", default-features = false }
 [target.'cfg(windows)'.dependencies]
 dunce = "1.0"
 which = "8"
+winapi-util = "0.1"
 winsafe = { version = "0.0.29", features = ["kernel"] }
 
 [target.'cfg(unix)'.dependencies]

@@ -1822,6 +1822,7 @@ dependencies = [
  "url",
  "uuid",
  "which",
+ "winapi-util",
  "winsafe",
 ]
 

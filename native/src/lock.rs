@@ -15,8 +15,31 @@ pub struct ProjectLock {
     directory: PathBuf,
     marker: String,
     identity: Handle,
-    owner: Option<Handle>,
+    owner: Option<MarkerId>,
     project: Handle,
+}
+
+// Windows cannot reliably rename a directory containing an open file.
+// Retain the same volume and file index that same_file compares, closing
+// the child handle before publishing the directory. Unix can pin the inode.
+#[cfg(unix)]
+type MarkerId = Handle;
+
+#[cfg(windows)]
+#[derive(PartialEq, Eq)]
+struct MarkerId(u64, u64);
+
+#[cfg(windows)]
+impl MarkerId {
+    fn from_file(file: fs::File) -> io::Result<Self> {
+        let handle = winapi_util::Handle::from_file(file);
+        let info = winapi_util::file::information(&handle)?;
+        Ok(Self(info.volume_serial_number(), info.file_index()))
+    }
+
+    fn from_path(path: PathBuf) -> io::Result<Self> {
+        Self::from_file(fs::File::open(path)?)
+    }
 }
 
 #[cfg(unix)]
@@ -87,8 +110,8 @@ impl ProjectLock {
         let marker = format!("{host}-{}-{}", std::process::id(), Uuid::new_v4());
         let candidate = root.join(format!("{WRITER}-{marker}"));
         crate::atomic::create_dir(&candidate, true)?;
-        let publish = || -> Result<(Handle, Handle)> {
-            let owner = Handle::from_file(fs::File::create_new(candidate.join(&marker))?)?;
+        let publish = || -> Result<(Handle, MarkerId)> {
+            let owner = MarkerId::from_file(fs::File::create_new(candidate.join(&marker))?)?;
             let identity = Handle::from_path(&candidate)?;
             if let Err(error) = fs::rename(&candidate, &directory) {
                 if !fs::symlink_metadata(&directory)?.is_dir() {
@@ -137,9 +160,9 @@ impl ProjectLock {
             && crate::paths::canonical(&self.root)? == self.root)
     }
 
-    fn owns_marker(&self, owner: &Handle) -> io::Result<bool> {
+    fn owns_marker(&self, owner: &MarkerId) -> io::Result<bool> {
         let marker = self.directory.join(&self.marker);
-        Ok(fs::symlink_metadata(&marker)?.is_file() && Handle::from_path(marker)? == *owner)
+        Ok(fs::symlink_metadata(&marker)?.is_file() && MarkerId::from_path(marker)? == *owner)
     }
 
     pub fn verify(&self) -> Result<()> {
@@ -158,7 +181,7 @@ impl ProjectLock {
         }
     }
 
-    // Taking the handle disarms Drop. A failed release must not retry
+    // Taking the identity disarms Drop. A failed release must not retry
     // against a path that may already belong to the next writer.
     fn unlock(&mut self) -> io::Result<()> {
         let Some(owner) = self.owner.take() else {
@@ -171,6 +194,7 @@ impl ProjectLock {
             if !self.owns_marker(&owner)? {
                 return Err(io::Error::other("Lock marker replaced"));
             }
+            #[cfg(unix)]
             drop(owner);
             release(&self.directory, &self.marker)
         };
