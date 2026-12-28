@@ -191,7 +191,7 @@ mod tests {
         for replace in [false, true] {
             for target in [JOURNAL, LOCKFILE] {
                 let dir = tempfile::tempdir().unwrap();
-                let root = dir.path().canonicalize().unwrap();
+                let root = crate::paths::canonical(dir.path()).unwrap();
                 let lock = ProjectLock::acquire(&root).unwrap();
                 fs::write(root.join(JOURNAL), "marker").unwrap();
                 fs::write(root.join(LOCKFILE), "before").unwrap();
