@@ -2,7 +2,7 @@
 //! so every cell compares integer IDs, even on files with very long lines.
 //! Use linear scans for pure insertions/deletions and a bounded edit band
 //! for mixed changes. No quadratic full-file matrix or script enumeration.
-use regpick_policy::{Combine, Hunk, combine};
+use regpick_policy::{Edit, Hunk, apply_edits};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -64,26 +64,6 @@ impl Issue {
 }
 
 type Lines<'a> = &'a [u32];
-
-#[derive(Debug)]
-struct Edit<'a> {
-    range: Hunk,
-    replacement: Lines<'a>,
-}
-
-impl<'a> Edit<'a> {
-    fn new(start: usize, end: usize, replacement: Lines<'a>, uncertain: bool) -> Self {
-        Self {
-            range: Hunk {
-                start,
-                end,
-                lines: replacement.len(),
-                uncertain,
-            },
-            replacement,
-        }
-    }
-}
 
 #[derive(Clone, Copy)]
 enum Placement {
@@ -285,39 +265,6 @@ fn align<'a>(base: Lines<'_>, other: Lines<'a>) -> Option<Vec<Vec<Edit<'a>>>> {
     Some(scripts)
 }
 
-fn apply(base: Lines<'_>, left: &[Edit<'_>], right: &[Edit<'_>]) -> Option<Vec<u32>> {
-    // Both edit scripts are already ordered. Merge their heads in O(L+R)
-    // time and O(1) additional space instead of allocating a sorted copy.
-    let mut a = left.iter().peekable();
-    let mut b = right.iter().peekable();
-    let edits = std::iter::from_fn(|| match (a.peek(), b.peek()) {
-        (Some(l), Some(r)) if regpick_policy::left_first(l.range, r.range) => a.next(),
-        (_, Some(_)) => b.next(),
-        _ => a.next(),
-    });
-    let mut previous: Option<&Edit<'_>> = None;
-    let mut output = Vec::with_capacity(base.len());
-    for edit in edits {
-        if let Some(prior) = previous {
-            match combine(
-                prior.range,
-                edit.range,
-                prior.replacement == edit.replacement,
-            ) {
-                Combine::Overlap => return None,
-                Combine::Duplicate => continue,
-                Combine::Append => {}
-            }
-        }
-        let cursor = previous.map_or(0, |p| p.range.end);
-        output.extend_from_slice(&base[cursor..edit.range.start]);
-        output.extend_from_slice(edit.replacement);
-        previous = Some(edit);
-    }
-    output.extend_from_slice(&base[previous.map_or(0, |p| p.range.end)..]);
-    Some(output)
-}
-
 #[derive(Debug)]
 pub struct Locations {
     pub local: String,
@@ -432,7 +379,7 @@ fn merge(
     let mut result = None;
     for a in &left {
         for b in &right {
-            let text = apply(&base, a, b).ok_or(Issue::Overlap)?;
+            let text = apply_edits(&base, a, b).ok_or(Issue::Overlap)?;
             if result.as_ref().is_some_and(|first| *first != text) {
                 return Err(Issue::Overlap);
             }

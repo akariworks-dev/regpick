@@ -27,11 +27,30 @@ pub fn left_first(left: Hunk, right: Hunk) -> (first: bool)
     left.start < right.start || (left.start == right.start && left.end <= right.end)
 }
 
+/// The abstract relation is phrased using mathematical line counts. Invalid
+/// ranges and uncertain boundaries fail closed even for identical text.
+pub open spec fn relation(a: Hunk, b: Hunk, equal_text: bool) -> Combine {
+    if a.start > a.end || b.start > b.end {
+        Combine::Overlap
+    } else if a.end < b.start {
+        Combine::Append
+    } else if !a.uncertain && !b.uncertain && equal_text
+        && a.start == b.start && a.end == b.end {
+        Combine::Duplicate
+    } else if !a.uncertain && !b.uncertain && a.end == b.start
+        && a.start + a.lines == a.end && b.start + b.lines == b.end {
+        Combine::Append
+    } else {
+        Combine::Overlap
+    }
+}
+
 /// An edit may be appended after a stable separator. Touching edits can
 /// only be joined when both are unambiguous in-place replacements. Equal
 /// text is not enough to deduplicate edits at different locations.
 pub fn combine(left: Hunk, right: Hunk, equal_text: bool) -> (result: Combine)
     ensures
+        result == relation(left, right, equal_text),
         result == Combine::Append ==> (
             left.start <= left.end && left.end <= right.start && right.start <= right.end
         ),

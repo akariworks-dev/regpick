@@ -57,6 +57,9 @@ pub use transaction::*;
 mod merge;
 pub use merge::*;
 
+mod edits;
+pub use edits::*;
+
 mod tracking;
 pub use tracking::*;
 
