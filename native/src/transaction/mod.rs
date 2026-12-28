@@ -247,12 +247,11 @@ impl Transition<'_> {
                 }
                 Step::Journal => return Err(invalid()),
             }
-            let expected = if step == Step::Files {
-                self.previous
-            } else {
-                published
-            };
-            journal::guard(lock, revision, expected)?;
+            // Acknowledge the completed operation first. Publication checks
+            // writer ownership and the previous journal digest. If an editor
+            // saved the new lockfile immediately after its rename, the next
+            // package/cleanup guard must preserve a *committed* journal.
+            lock.verify()?;
             entry.last_completed_step = step;
             revision = entry.publish(lock, Some(revision))?;
         }

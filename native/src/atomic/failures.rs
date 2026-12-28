@@ -195,6 +195,7 @@ fn recovery_cli() {
     // Cargo tests are self-contained. CI repeats this test after building
     // the npm package to exercise the other recovery implementation too.
     let npm = std::env::var_os("REGPICK_TEST_NPM_RECOVERY").is_some();
+    late_lockfile_edit(npm);
     if npm {
         for recover_with_npm in [false, true] {
             first_install(recover_with_npm);
@@ -243,6 +244,44 @@ fn recovery_cli() {
                     .extension()
                     .is_some_and(|x| x == "bak"))
             );
+        }
+    }
+}
+
+/// Once the writer has returned from lockfile publication, an editor save
+/// must leave a commit marker. Restoring those exact bytes allows cleanup.
+fn late_lockfile_edit(npm: bool) {
+    for (operation, existed) in [("add", false), ("add", true), ("remove", true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let tmp = crate::paths::canonical(dir.path()).unwrap();
+        let (root, _) = fixture(&tmp, operation == "remove");
+        let lockfile = root.join(LOCKFILE);
+        if !existed {
+            fs::remove_file(&lockfile).unwrap();
+        }
+        execute(&root, &format!("lockfile@{LOCKFILE}"), operation, false);
+        let pending = fs::read(root.join(JOURNAL)).unwrap();
+        let journal: Value = serde_json::from_slice(&pending).unwrap();
+        assert_eq!(journal["lastCompletedStep"], "commit_lockfile");
+        let edited = fs::read(&lockfile).unwrap();
+        let committed = edited.strip_suffix(b"\n").unwrap();
+        assert_eq!(crate::hash::hash(committed), journal["lockfileAfterHash"]);
+        assert!(crate::transaction::begin(&root, false).is_err());
+        assert_eq!(fs::read(root.join(JOURNAL)).unwrap(), pending);
+        assert_eq!(fs::read(&lockfile).unwrap(), edited);
+        assert!(!root.join(WRITER).exists());
+        fs::write(&lockfile, committed).unwrap();
+        execute(&root, "finish", "recover", npm);
+        assert_eq!(fs::read(&lockfile).unwrap(), committed);
+        assert!(!root.join(JOURNAL).exists());
+        if operation == "remove" {
+            assert!(!root.join("replace.ts").exists());
+        } else {
+            assert_eq!(
+                fs::read_to_string(root.join("replace.ts")).unwrap(),
+                "registry"
+            );
+            assert_eq!(fs::read_to_string(root.join("create.ts")).unwrap(), "new");
         }
     }
 }
