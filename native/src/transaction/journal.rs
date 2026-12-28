@@ -94,9 +94,18 @@ impl Backup {
 }
 
 pub fn physical(root: &Path, file: &str) -> Result<PathBuf> {
-    let location = locate(root, file)?;
+    let invalid = || Error::file(format!("Invalid recovery target: {file}"));
+    // A path read from a journal is a recovery failure, not a bad CLI
+    // argument. Preserve genuine filesystem errors for the operator.
+    let location = locate(root, file).map_err(|e| {
+        if e.code == "ValidationError" {
+            invalid()
+        } else {
+            e
+        }
+    })?;
     if location.blocked_by.is_some() || location.resolved != root.join(file).clean() {
-        return Err(Error::file(format!("Invalid recovery target: {file}")));
+        return Err(invalid());
     }
     Ok(location.resolved)
 }

@@ -97,6 +97,14 @@ fn run(raw: &[String]) -> Result<Outcome> {
     let Some(args) = start::command(raw)? else {
         return Ok(Outcome::text(String::new()));
     };
+    if !args.has("json")
+        && !matches!(
+            args.command,
+            Command::Help | Command::Demo | Command::Review | Command::Completion
+        )
+    {
+        output::line!("regpick");
+    }
     let value = match args.command {
         Command::Help => {
             json!({"schemaVersion":1,"status":"help","usage":cli::help::usage(&args)?})
@@ -200,4 +208,22 @@ fn dispatch(raw: Vec<std::ffi::OsString>) -> ExitCode {
         }
     };
     output::finish(status)
+}
+
+// Return the result before rendering or assigning an exit status. The
+// upstream command tests use pipes for input and a private reply file so
+// reports cannot be confused with messages written by plugins or tools.
+#[test]
+#[ignore = "subprocess driver for native/tests/upstream.mjs"]
+fn command_result() {
+    let Some(reply) = std::env::var_os("REGPICK_TEST_REPLY") else {
+        return;
+    };
+    let args: Vec<String> = serde_json::from_reader(std::io::stdin().lock()).unwrap();
+    let result = match run(&args).map(|result| result.output) {
+        Ok(Output::Command(value)) => json!({ "result": value }),
+        Ok(Output::Text(_)) => json!({}),
+        Err(error) => json!({ "error": error }),
+    };
+    serde_json::to_writer(std::fs::File::create_new(reply).unwrap(), &result).unwrap();
 }

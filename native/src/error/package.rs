@@ -1,6 +1,6 @@
 //! Only package commands started after publication get recovery advice.
 //! Never replay argv, arbitrary subprocess messages or environment values.
-use super::Error;
+use super::{Error, Guidance};
 use crate::paths::{JOURNAL, LOCKFILE};
 use std::fmt;
 use std::io;
@@ -16,7 +16,7 @@ pub(super) struct PackageFailure {
 impl Error {
     pub fn package_command(command: &str, outcome: io::Result<ExitStatus>) -> Self {
         let mut failure = Self::new("InstallError", format!("Failed to execute {command}"));
-        failure.package = Some(Box::new(PackageFailure {
+        failure.guidance = Guidance::Package(Box::new(PackageFailure {
             command: crate::cli::field(command),
             reason: match outcome {
                 Err(error) => io_reason(error).into(),

@@ -441,7 +441,9 @@ pub fn list(args: &Args) -> Result<Value> {
         .first()
         .or_else(|| config.registry.sources.keys().next())
         .ok_or_else(|| {
-            Error::validation("Specify a registry for list or configure a registry source.")
+            Error::validation("Specify a registry for list or configure a registry source.").hint(
+                "Try regpick list ./registry.json or run regpick demo for an offline example.",
+            )
         })?;
     let mut reader = Reader::new(args, plugins)?;
     let source = config.source(name);

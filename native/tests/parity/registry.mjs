@@ -297,3 +297,18 @@ test("required file reads stop on a later failure while validation reports every
   assert.match(issues[0].message, /HTTP 404/);
   assert.match(issues[1].message, /HTTP 503/);
 });
+test("registry setup errors include actionable advice only on the terminal", (t) => {
+  const { write, compare, run } = project(t);
+  write("registry.json", { items: [{ name: "button", files: [] }] });
+  for (const [args, advice] of [
+    [["list"], "Try regpick list"],
+    [["add", "@team/button", "--dry-run"], "Set up shadcn first"],
+    [["add", "registry.json", "missing", "--dry-run"], "Run regpick list"],
+  ]) {
+    const expected = run(process.execPath, bin, ...args);
+    assert.equal(expected.status, 1);
+    assert.ok(expected.stderr.includes(advice), expected.stderr);
+    assert.deepEqual(run(native, ...args), expected);
+    compare(...args);
+  }
+});

@@ -273,7 +273,10 @@ impl Config {
             )
         };
         let bytes = tree.read(path).map_err(|_| invalid())?;
-        let mut layer = parse(path, &bytes)
+        // Only historical JSON accepts a leading UTF-8 BOM. Nothing from
+        // this tree is handed to the executable configuration loader.
+        let bytes = bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(&bytes);
+        let mut layer = parse(path, bytes)
             .map_err(|_| invalid())?
             .ok_or_else(invalid)?;
         defaults(&mut layer, json!(Config::default()));

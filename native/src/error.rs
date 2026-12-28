@@ -8,6 +8,15 @@ use package::PackageFailure;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+// Presentation belongs to the terminal. Keep the public error message
+// unchanged and attach guidance where the failure is diagnosed.
+#[derive(Debug)]
+enum Guidance {
+    None,
+    Hint(&'static str),
+    Package(Box<PackageFailure>),
+}
+
 #[derive(Debug, Serialize)]
 pub struct Error {
     pub code: &'static str,
@@ -15,7 +24,7 @@ pub struct Error {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub details: Option<Box<Value>>,
     #[serde(skip)]
-    package: Option<Box<PackageFailure>>,
+    guidance: Guidance,
     #[serde(skip)]
     pub exit: ExitCode,
 }
@@ -26,7 +35,7 @@ impl Error {
             code,
             message: message.into(),
             details: None,
-            package: None,
+            guidance: Guidance::None,
             exit: ExitCode::FAILURE,
         }
     }
@@ -39,6 +48,11 @@ impl Error {
         Self::new("FileSystemError", message)
     }
 
+    pub fn hint(mut self, suggestion: &'static str) -> Self {
+        self.guidance = Guidance::Hint(suggestion);
+        self
+    }
+
     pub fn details(mut self, details: Value) -> Self {
         self.details = Some(Box::new(details));
         self
@@ -47,7 +61,7 @@ impl Error {
     pub fn with_unlock_warning(mut self, warning: &'static str) -> Self {
         self.message.push(' ');
         self.message.push_str(warning);
-        if let Some(failure) = &mut self.package {
+        if let Guidance::Package(failure) = &mut self.guidance {
             failure.unlock_warning = Some(warning);
         }
         self
@@ -61,9 +75,10 @@ impl Error {
 impl Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "[{}] ", self.code)?;
-        match &self.package {
-            Some(failure) => failure.fmt(f),
-            None => f.write_str(&self.message),
+        match &self.guidance {
+            Guidance::None => f.write_str(&self.message),
+            Guidance::Hint(hint) => write!(f, "{}\n{hint}", self.message),
+            Guidance::Package(failure) => failure.fmt(f),
         }
     }
 }

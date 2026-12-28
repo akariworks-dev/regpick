@@ -315,7 +315,7 @@ impl Settings {
         if !probe(reader, "components.json")? {
             return Err(error(
                 "A shadcn registry name requires components.json in the project root.",
-            ));
+            ).hint("Set up shadcn first (npx shadcn@latest init). Regpick init only configures Regpick. Try regpick demo without shadcn."));
         }
         let file = "components.json";
         let config = super::document(file, &reader.local(Path::new(file))?)?;

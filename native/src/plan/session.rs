@@ -112,7 +112,7 @@ fn choose(manifest: &Manifest, request: &Request<'_>) -> Result<Vec<String>> {
         return Err(Error::validation(format!(
             "Unknown components: {}",
             unknown.join(", ")
-        )));
+        )).hint("Run regpick list <registry> to check names or regpick add to choose interactively."));
     }
     Ok(manifest
         .items

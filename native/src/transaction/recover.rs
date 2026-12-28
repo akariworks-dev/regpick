@@ -111,7 +111,7 @@ fn recover_pending(lock: &ProjectLock) -> Result<()> {
                     "Review files outside the project manually. Recovery leaves them in place."
                 );
             }
-            rollback(lock, &entry, revision, current)?;
+            rollback(lock, &entry, revision, current).map_err(recovery_failure)?;
             before
         }
         Recovery::WarnPackages => {
@@ -123,7 +123,9 @@ fn recover_pending(lock: &ProjectLock) -> Result<()> {
         Recovery::Cleanup => Some(after),
         Recovery::Stop => unreachable!(),
     };
-    entry.clear(lock, revision, expected)?;
+    entry
+        .clear(lock, revision, expected)
+        .map_err(recovery_failure)?;
     output::line!("Recovery completed.");
     Ok(())
 }
@@ -214,11 +216,7 @@ fn rollback(
 }
 
 fn checked_lock_backup(lock: &ProjectLock, entry: &Journal, file: &Backup) -> Result<Vec<u8>> {
-    let failed = |message: &str| {
-        Error::file(format!(
-            "Cannot verify lockfile backup: {message}. Check the journal before retrying."
-        ))
-    };
+    let failed = |message: &str| Error::file(format!("Cannot verify lockfile backup: {message}"));
     let mut bytes = vec![];
     file.copy(lock, &entry.id, &mut bytes)
         .map_err(|e| failed(&e.message))?;
@@ -230,7 +228,15 @@ fn checked_lock_backup(lock: &ProjectLock, entry: &Journal, file: &Backup) -> Re
 }
 
 fn changed(path: &str) -> Error {
+    Error::file(format!("File has changed since installation: {path}"))
+}
+
+fn recovery_failure(cause: Error) -> Error {
+    if cause.code == "UserCancelled" {
+        return cause;
+    }
     Error::file(format!(
-        "Recovery failed: File has changed since installation: {path}. Check the journal before retrying."
+        "Recovery failed: {}. Check the journal before retrying.",
+        cause.message.trim_end_matches('.')
     ))
 }

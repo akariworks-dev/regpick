@@ -186,12 +186,15 @@ details and the command arguments.
 
 The upstream interoperability runner copies the existing end-to-end tests
 to a temporary directory. Ordinary CLI calls run the native executable.
-Shared interruption scenarios use Cargo's test binary. The regular binary
-has no fault injection hooks. Tests that inspect Node's temporary hard
-links or intercept its own filesystem or HTTP calls use the npm writer.
-Each retry selects its writer independently. The runner reports all three
-counts and never falls back to Node after a Rust failure. In-process
-TypeScript commands and SDK tests stay in TypeScript.
+The command helper calls the same Rust handler through Cargo's test
+binary, returning structured results before the CLI chooses an exit code.
+This preserves write semantics without passing `--json`. Shared interruption
+scenarios also use the test binary. The regular binary has no fault
+injection hooks. Tests that inspect Node's temporary hard links or intercept
+its own filesystem or HTTP calls use the npm writer. Each retry selects its
+writer independently. The runner reports separate process counts and never
+falls back to Node after a Rust failure. The JS SDK and tests of internal
+TypeScript functions still run in TypeScript.
 
 Help, completions and starter templates are checked-in data. After changing
 their TypeScript sources run `node --import tsx native/sync-assets.mjs --write`

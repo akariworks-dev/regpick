@@ -1,6 +1,6 @@
 // Exercise the existing project suite in an isolated checkout. The tests,
-// fixtures and JS SDK remain unchanged. Redirect only the CLI entry point,
-// never the checkout's dist/ or any module used by the released package.
+// fixtures and JS SDK remain unchanged. Redirect the CLI and the command
+// helper only in the temporary copy, never in the working tree.
 import assert from "node:assert/strict";
 import {
   copyFile,
@@ -59,6 +59,10 @@ try {
   const cli = join(work, "dist/index.mjs");
   await rename(cli, join(work, "dist/npm-cli.mjs"));
   await copyFile(join(import.meta.dirname, "upstream-entry.mjs"), cli);
+  await copyFile(
+    join(import.meta.dirname, "upstream-command.mjs"),
+    join(work, "src/__tests__/helpers/command.ts"),
+  );
   const trace = join(work, "processes.log");
   const result = await execa(
     process.execPath,
@@ -86,16 +90,24 @@ try {
   const calls = (await readFile(trace, "utf8")).trim().split("\n");
   const native = calls.filter((kind) => kind === "rust").length;
   const interrupts = calls.filter((kind) => kind === "interrupt").length;
-  assert.ok(native > 0, "Expected calls to the Rust CLI");
-  if (process.argv.length === 2)
+  const commands = calls.filter((kind) => kind === "command").length;
+  const node = calls.filter((kind) => kind === "node").length;
+  assert.equal(native + commands + interrupts + node, calls.length, "Unexpected test driver");
+  assert.ok(native + commands + interrupts > 0, "Expected calls to Rust");
+  if (process.argv.length === 2) {
+    assert.ok(native > 0, "Expected calls to the Rust CLI");
+    assert.ok(commands > 0, "Expected calls to the Rust command handler");
     assert.ok(interrupts > 0, "Expected interruptions of the Rust writer");
+  }
   console.log(
     "CLI processes • Rust " +
       native +
+      " • Rust command results " +
+      commands +
       " • Rust with interruption " +
       interrupts +
       " • Node with test preloads " +
-      (calls.length - native - interrupts),
+      node,
   );
 } finally {
   await rm(work, { force: true, recursive: true, maxRetries: 3 });
