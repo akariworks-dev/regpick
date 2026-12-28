@@ -65,6 +65,7 @@ jobs:
           npm run build
           node --import tsx native/sync-assets.mjs
           node --test native/tests/parity.mjs
+          node --test native/tests/sdk.mjs
       - name: Run existing end-to-end scenarios across Rust and Node
         run: node native/tests/upstream.mjs
       - name: Recover interrupted Rust transactions with the npm CLI

@@ -1,6 +1,7 @@
 use crate::output;
 mod command;
 pub mod help;
+pub(crate) mod project;
 pub use command::Command;
 pub mod verdict;
 use crate::error::{Error, Result};
@@ -30,6 +31,8 @@ pub struct Args {
     pub words: Vec<String>,
     pub root: PathBuf,
     flags: IndexMap<String, Vec<String>>,
+    // SDK callers supply arrays of exact names, even if they contain commas.
+    structured: bool,
 }
 
 impl Args {
@@ -90,6 +93,14 @@ impl Args {
         let Some(values) = self.flags.get(name) else {
             return Ok(vec![]);
         };
+        if self.structured {
+            return Ok(values
+                .iter()
+                .cloned()
+                .collect::<indexmap::IndexSet<_>>()
+                .into_iter()
+                .collect());
+        }
         let names: indexmap::IndexSet<_> = values
             .iter()
             .flat_map(|v| v.split(','))

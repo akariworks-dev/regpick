@@ -31,6 +31,7 @@ mod prompt;
 mod registry;
 mod review;
 mod runtime;
+mod sdk;
 mod selection;
 mod start;
 mod state;
@@ -175,6 +176,11 @@ fn main() -> ExitCode {
 }
 
 fn dispatch(raw: Vec<std::ffi::OsString>) -> ExitCode {
+    if let [argument] = raw.as_slice()
+        && argument == sdk::READER
+    {
+        return sdk::read();
+    }
     let json = raw.iter().take_while(|a| *a != "--").any(|a| a == "--json");
     let result = raw
         .into_iter()

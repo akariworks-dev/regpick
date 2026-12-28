@@ -1,6 +1,6 @@
 // Exercise the existing project suite in an isolated checkout. The tests,
-// fixtures and JS SDK remain unchanged. Redirect the CLI and the command
-// helper only in the temporary copy, never in the working tree.
+// fixtures and assertions remain unchanged. Redirect the CLI, read-only
+// client and command helper only in the temporary copy.
 import assert from "node:assert/strict";
 import {
   copyFile,
@@ -12,10 +12,12 @@ import {
   rename,
   rm,
   symlink,
+  writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execa } from "execa";
+import { buildSdk } from "../sdk/build.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const binary = await realpath(
@@ -56,6 +58,18 @@ try {
     await cp(join(root, name), join(work, name), { recursive: true });
   }
   await symlink(join(root, "node_modules"), join(work, "node_modules"), "junction");
+  await buildSdk(work);
+  await symlink(
+    binary,
+    join(work, "bin", process.platform === "win32" ? "regpick.exe" : "regpick"),
+  );
+  await writeFile(
+    join(work, "src/config.ts"),
+    [
+      'export {createRegpick, defineConfig} from "../dist/sdk/config.mjs";',
+      'export {openProject} from "./interfaces/project/client.js";',
+    ].join("\n"),
+  );
   const cli = join(work, "dist/index.mjs");
   await rename(cli, join(work, "dist/npm-cli.mjs"));
   await copyFile(join(import.meta.dirname, "upstream-entry.mjs"), cli);
@@ -69,7 +83,9 @@ try {
     [
       join(root, "node_modules/vitest/vitest.mjs"),
       "run",
-      "src/__tests__/e2e",
+      ...(process.argv.slice(2).some((option) => option.startsWith("src/__tests__/e2e/"))
+        ? []
+        : ["src/__tests__/e2e"]),
       "--maxWorkers=2",
       "--testTimeout=40000",
       ...process.argv.slice(2),
@@ -87,13 +103,20 @@ try {
     },
   );
   assert.equal(result.exitCode, 0, "CLI interoperability tests failed");
-  const calls = (await readFile(trace, "utf8")).trim().split("\n");
+  const calls = (
+    await readFile(trace, "utf8").catch((e) => {
+      if (e.code === "ENOENT" && process.argv.length > 2) return "";
+      throw e;
+    })
+  )
+    .trim()
+    .split("\n")
+    .filter(Boolean);
   const native = calls.filter((kind) => kind === "rust").length;
   const interrupts = calls.filter((kind) => kind === "interrupt").length;
   const commands = calls.filter((kind) => kind === "command").length;
   const node = calls.filter((kind) => kind === "node").length;
   assert.equal(native + commands + interrupts + node, calls.length, "Unexpected test driver");
-  assert.ok(native + commands + interrupts > 0, "Expected calls to Rust");
   if (process.argv.length === 2) {
     assert.ok(native > 0, "Expected calls to the Rust CLI");
     assert.ok(commands > 0, "Expected calls to the Rust command handler");

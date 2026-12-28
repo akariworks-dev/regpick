@@ -4,6 +4,7 @@ use crate::error::{Error, Result};
 use crate::paths::source_id;
 use crate::state::{Record, State};
 use indexmap::IndexSet;
+use path_clean::PathClean;
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -57,6 +58,37 @@ pub struct Filter<'a> {
     pub exclude: &'a [String],
 }
 
+/// An absolute path may start with a second spelling of the project root.
+/// Only rebase that prefix. Symlinks *inside* the project identify distinct
+/// registries, and the manifest need not still exist for a removal.
+fn registry_id(root: &Path, registry: &str, state: &State, config: &Config) -> Result<String> {
+    let id = source_id(root, config.source(registry))?;
+    let path = Path::new(registry);
+    if !path.is_absolute() || config.registry.sources.contains_key(registry) {
+        return Ok(id);
+    }
+    let path = path.clean();
+    if path.starts_with(root) {
+        return Ok(id);
+    }
+    // A source recorded with this exact spelling takes precedence.
+    for record in state.components.values() {
+        if let Some(source) = &record.source
+            && source_id(root, source)? == id
+        {
+            return Ok(id);
+        }
+    }
+    for prefix in path.ancestors().take_while(|p| p.parent().is_some()) {
+        if crate::paths::canonical(prefix).is_ok_and(|p| p == root) {
+            let suffix = path.strip_prefix(prefix).expect("ancestor");
+            let rebased = root.join(suffix);
+            return source_id(root, config.source(&rebased.to_string_lossy()));
+        }
+    }
+    Ok(id)
+}
+
 impl Filter<'_> {
     /// O(records + selection) expected time, preserving lockfile order.
     pub fn select(&self, root: &Path, state: &State, config: &Config) -> Result<IndexSet<String>> {
@@ -65,7 +97,7 @@ impl Filter<'_> {
             .filter(|s| namespace(s) && !config.registry.sources.contains_key(*s));
         let id = self
             .registry
-            .map(|r| source_id(root, config.source(r)))
+            .map(|r| registry_id(root, r, state, config))
             .transpose()?;
         let mut candidates = vec![];
         let mut counts: HashMap<&str, usize> = HashMap::new();
