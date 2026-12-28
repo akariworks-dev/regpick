@@ -15,6 +15,8 @@ pub use review::{Review, Site, Span};
 use std::collections::HashMap;
 use std::time::Duration;
 
+/// Per input. Callers may discard text beyond this limit during verified reads.
+pub const MAX_BYTES: usize = 1024 * 1024;
 const MAX_EDITS: usize = 2048;
 const MAX_LINES: usize = 20_000;
 const LIMIT: Duration = Duration::from_millis(500);
@@ -103,7 +105,7 @@ fn merge(
     aligned: impl FnOnce(&[Vec<Edit<'_>>], &[Vec<Edit<'_>>], bool),
 ) -> Result<String, Conflict> {
     let inputs = [base, local, incoming];
-    if inputs.iter().any(|text| text.len() > 1024 * 1024) {
+    if inputs.iter().any(|text| text.len() > MAX_BYTES) {
         return Err(Conflict::TooLarge);
     }
     if inputs.iter().any(|text| text.contains(['\0', '\u{fffd}'])) {

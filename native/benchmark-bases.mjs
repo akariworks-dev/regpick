@@ -11,7 +11,8 @@ const rust = resolve(process.argv[2] ?? "target/release/regpick");
 const time = process.env.REGPICK_TIME_BIN ?? "/usr/bin/time";
 const root = await realpath(await mkdtemp(join(tmpdir(), "regpick-originals-")));
 const cache = join(root, "cache");
-const args = ["doctor", "--bases", "--json"];
+const doctor = ["doctor", "--bases", "--json"];
+const merge = ["update", "--merge", "--dry-run", "--json"];
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const median = (values) => +values.toSorted((a, b) => a - b)[1].toFixed(2);
 
@@ -48,10 +49,28 @@ async function measure(sizeMiB, storage) {
     JSON.stringify({ lockfileVersion: 5, components: { asset: item } }),
   );
   const options = { cwd, env: { REGPICK_CACHE_DIR: cache } };
+  await measureCommand(options, doctor, storage, sizeMiB);
+  if (sizeMiB > 1) {
+    // Both the original and the local file exceed the merge limit.
+    bytes[0] = 98;
+    await writeFile(join(cwd, "asset.txt"), bytes);
+    await writeFile(
+      join(cwd, "lib.json"),
+      JSON.stringify({
+        name: "asset",
+        files: [{ target: "asset.txt", content: "incoming" }],
+      }),
+    );
+    await measureCommand(options, merge, storage, sizeMiB);
+  }
+}
+
+async function measureCommand(options, args, storage, sizeMiB) {
   const expected = JSON.parse(
     (await execa(process.execPath, [resolve("bin/regpick.js"), ...args], options)).stdout,
   );
-  assert.equal(expected.mergeBases.verified, 1);
+  if (args === doctor) assert.equal(expected.mergeBases.verified, 1);
+  else assert.equal(expected.components[0].files.details[0].mergeIssue, "too_large");
   const log = join(root, "rss");
   const elapsed = [];
   const memory = [];
@@ -65,7 +84,13 @@ async function measure(sizeMiB, storage) {
     memory.push(mib);
   }
   console.log(
-    JSON.stringify({ storage, sizeMiB, medianMs: median(elapsed), medianPeakMiB: median(memory) }),
+    JSON.stringify({
+      command: args[0],
+      storage,
+      sizeMiB,
+      medianMs: median(elapsed),
+      medianPeakMiB: median(memory),
+    }),
   );
 }
 

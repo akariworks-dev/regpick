@@ -73,15 +73,15 @@ impl Cache {
         Ok(String::from_utf8(bytes).ok())
     }
 
-    pub fn has_base(&self, key: &str) -> Result<bool> {
+    pub fn base(&self, key: &str, limit: usize) -> Result<Option<hash::text::Text>> {
         let Some(expected) = hash::parse(key) else {
-            return Ok(false);
+            return Ok(None);
         };
         let Some(mut entry) = self.open(Kind::Base, key)? else {
-            return Ok(false);
+            return Ok(None);
         };
-        let text = hash::text::inspect(&mut entry)?;
-        Ok(entry.verified() && text.utf8 && same(&text.digest, &expected))
+        let text = hash::text::inspect(&mut entry, limit)?;
+        Ok((entry.verified() && text.utf8 && same(&text.digest, &expected)).then_some(text))
     }
 
     pub fn write(&self, kind: Kind, key: &str, payload: &str) -> Result<()> {
@@ -133,23 +133,25 @@ mod tests {
         let expected = hash(format!("{}\n{text}", Kind::Base.name(&key)));
         assert_eq!(stored, format!("{expected}\n{text}").as_bytes());
         assert_eq!(cache.read(Kind::Base, &key).unwrap().as_ref(), Some(&text));
-        assert!(cache.has_base(&key).unwrap());
+        let full = cache.base(&key, text.len()).unwrap().unwrap();
+        assert_eq!(full.bytes.as_deref(), Some(text.as_bytes()));
+        assert!(cache.base(&key, 0).unwrap().unwrap().bytes.is_none());
         for len in [0, 1, 63, 64, 65, stored.len() - 1] {
             fs::write(&file, &stored[..len]).unwrap();
             assert!(cache.read(Kind::Base, &key).unwrap().is_none());
-            assert!(!cache.has_base(&key).unwrap());
+            assert!(cache.base(&key, 0).unwrap().is_none());
         }
         for at in [0, 64, 65, stored.len() - 1] {
             let mut damaged = stored.clone();
             damaged[at] ^= 0x40;
             fs::write(&file, damaged).unwrap();
             assert!(cache.read(Kind::Base, &key).unwrap().is_none());
-            assert!(!cache.has_base(&key).unwrap());
+            assert!(cache.base(&key, 0).unwrap().is_none());
         }
         cache.write(Kind::Base, &key, "different").unwrap();
-        assert!(!cache.has_base(&key).unwrap());
+        assert!(cache.base(&key, 0).unwrap().is_none());
         cache.write(Kind::Http, &key, &text).unwrap();
-        assert!(!cache.has_base(&key).unwrap());
+        assert!(cache.base(&key, 0).unwrap().is_none());
         let invalid = b"\xe2\x82";
         let key = hash(invalid);
         let name = Kind::Base.name(&key);
@@ -159,7 +161,7 @@ mod tests {
             [tag.as_bytes(), b"\n", invalid].concat(),
         )
         .unwrap();
-        assert!(!cache.has_base(&key).unwrap());
+        assert!(cache.base(&key, 0).unwrap().is_none());
         assert!(cache.read(Kind::Base, &key).unwrap().is_none());
     }
 }

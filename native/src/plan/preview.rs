@@ -10,10 +10,14 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 pub fn file_diff(root: &Path, file: &File) -> Result<Option<String>> {
+    // The public diff is independent of the three-way merge limit.
+    let Some(local) = file.read(root, usize::MAX)? else {
+        return Ok(None);
+    };
     Ok(patch(
         &file.path,
         file.before.is_some(),
-        &file.read(root)?,
+        &local,
         file.planned(),
     ))
 }

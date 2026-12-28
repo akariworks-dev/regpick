@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::LazyLock;
-pub use storage::Storage;
+pub use storage::{MergeBase, Storage};
 use storage::{directory, invalid};
 
 pub fn sensitive(path: &str, content: &str) -> bool {

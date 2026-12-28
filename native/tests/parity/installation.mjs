@@ -388,3 +388,45 @@ test("the normal CLI cannot be interrupted by Cargo test settings", (t) => {
   assert.ok(!existsSync(join(cwd, ".regpick-journal.json")));
   assert.ok(!existsSync(join(cwd, ".regpick-lock")));
 });
+test("merge byte limits preserve plan IDs and distinguish a missing or damaged original", (t) => {
+  const { write, cwd, run, compare } = project(t);
+  const bytes = 1024 * 1024;
+  const exact = "Ż".repeat(bytes / 2);
+  const longer = exact + "!";
+  const options = ["update", "--merge", "--dry-run"];
+  mkdirSync(join(cwd, ".regpick", "bases"), { recursive: true });
+  write("lib.json", { name: "asset", files: [{ target: "asset.txt", content: "incoming" }] });
+  for (const [before, local, expected] of [
+    [exact, "edited", "overlap"],
+    [longer, "edited", "too_large"],
+    ["original", exact, "overlap"],
+    ["original", longer, "too_large"],
+    [null, longer, "missing_base"],
+  ]) {
+    const key = hash(before ?? "absent");
+    if (before) write(".regpick/bases/" + key, before);
+    write("asset.txt", local);
+    write("regpick.lock.json", {
+      lockfileVersion: 5,
+      components: {
+        asset: {
+          name: "asset",
+          source: "lib.json",
+          installedAt: "today",
+          portableBases: true,
+          files: [{ path: "asset.txt", hash: key }],
+        },
+      },
+    });
+    compare(...options);
+    const report = JSON.parse(run(native, ...options, "--json").stdout);
+    assert.equal(report.components[0].files.details[0].mergeIssue, expected);
+    if (before === longer) {
+      // The part beyond the merge budget still participates in validation.
+      write(".regpick/bases/" + key, exact + "?");
+      compare(...options);
+      assert.match(run(native, ...options).stderr, /Checksum mismatch/);
+    }
+    assert.equal(readFileSync(join(cwd, "asset.txt"), "utf8"), local);
+  }
+});

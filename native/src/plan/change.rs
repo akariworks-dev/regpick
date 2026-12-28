@@ -1,7 +1,7 @@
 //! Compare a registry component against its prior claim and the working
 //! tree. Keep incoming bytes separate from customized bytes to be written.
 use super::request::{Kind, Request};
-use crate::bases::{self, Storage};
+use crate::bases::{self, MergeBase, Storage};
 use crate::error::{Error, Result};
 use crate::hash::{digest, hash};
 use crate::merge::{self, Issue};
@@ -64,7 +64,7 @@ impl File {
         }
     }
 
-    pub fn read(&self, root: &Path) -> Result<String> {
+    pub fn read(&self, root: &Path, limit: usize) -> Result<Option<String>> {
         let location = locate_with(root, &self.path, || Ok(self.external))?;
         let changed = || {
             Error::validation(format!(
@@ -75,56 +75,73 @@ impl File {
         if location.resolved != self.resolved || location.external() != self.external {
             return Err(changed());
         }
-        let bytes = location.read()?;
-        if bytes.as_deref().map(digest) != self.before {
+        let Some(file) = location.open()? else {
+            return if self.before.is_some() {
+                Err(changed())
+            } else {
+                Ok(Some(String::new()))
+            };
+        };
+        let text = crate::hash::text::inspect(file, limit)?;
+        if Some(text.digest) != self.before {
             return Err(changed());
         }
-        let bytes = bytes.unwrap_or_default();
-        Ok(String::from_utf8(bytes)
-            .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+        Ok(text.bytes.map(|bytes| {
+            String::from_utf8(bytes)
+                .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+        }))
     }
 
     fn merge(&mut self, request: &Request<'_>, storage: Storage) -> Result<()> {
-        let root = &request.args.root;
         self.issue = match (self.base, self.before) {
             (Base::Untracked, _) => Some(Issue::Untracked),
             (_, None) => Some(Issue::Deleted),
             (Base::Tracked(None), _) => Some(Issue::MissingBase),
-            (Base::Tracked(Some(original)), _) => {
-                if let Some(base) = storage.read(root, &hex::encode(original))? {
-                    let local = self.read(root)?;
-                    let (result, locations) =
-                        merge::analyze(&base, &local, &self.content, request.report_positions());
-                    self.locations = locations;
-                    match result {
-                        Ok(text) => {
-                            if text == local {
-                                self.action = Action::Sync;
-                            } else {
-                                self.merged = Some(text.into());
-                            }
-                            None
-                        }
-                        Err(issue) => {
-                            if issue == Issue::Text(regpick_merge::Conflict::Overlap)
-                                && request.args.has("diff")
-                                && self.path.rsplit_once('.').is_some_and(|(_, ext)| {
-                                    ext.eq_ignore_ascii_case("jsx")
-                                        || ext.eq_ignore_ascii_case("tsx")
-                                })
-                            {
-                                self.suggestion =
-                                    super::jsx::suggest(&base, &local, &self.content).map(Box::new);
-                            }
-                            Some(issue)
-                        }
-                    }
-                } else {
-                    Some(Issue::MissingBase)
-                }
+            (Base::Tracked(Some(original)), Some(_)) => {
+                let base = storage.for_merge(&request.args.root, &hex::encode(original))?;
+                self.merge_verified(request, base)?
             }
         };
         Ok(())
+    }
+
+    fn merge_verified(&mut self, request: &Request<'_>, base: MergeBase) -> Result<Option<Issue>> {
+        use regpick_merge::{Conflict, MAX_BYTES};
+
+        if matches!(base, MergeBase::Missing) {
+            return Ok(Some(Issue::MissingBase));
+        }
+        // Even when the original exceeds the limit, recheck all local
+        // bytes against the digest captured during planning.
+        let local = self.read(&request.args.root, MAX_BYTES)?;
+        let (MergeBase::Text(base), Some(local)) = (base, local) else {
+            return Ok(Some(Issue::Text(Conflict::TooLarge)));
+        };
+        let (result, locations) =
+            merge::analyze(&base, &local, &self.content, request.report_positions());
+        self.locations = locations;
+        match result {
+            Ok(text) => {
+                if text == local {
+                    self.action = Action::Sync;
+                } else {
+                    self.merged = Some(text.into());
+                }
+                Ok(None)
+            }
+            Err(issue) => {
+                if issue == Issue::Text(Conflict::Overlap)
+                    && request.args.has("diff")
+                    && self.path.rsplit_once('.').is_some_and(|(_, ext)| {
+                        ext.eq_ignore_ascii_case("jsx") || ext.eq_ignore_ascii_case("tsx")
+                    })
+                {
+                    self.suggestion =
+                        super::jsx::suggest(&base, &local, &self.content).map(Box::new);
+                }
+                Ok(Some(issue))
+            }
+        }
     }
 
     pub fn conflict(&self) -> bool {

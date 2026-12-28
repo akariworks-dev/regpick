@@ -44,8 +44,10 @@ compiler and arbitrary plugin or package commands have separate costs.
   O(B) time and O(1) auxiliary space. A 32 KiB buffer keeps at most three
   bytes between reads to validate a split UTF-8 character. Private originals
   also need a checksum over the cache name and payload. The audit memoizes
-  a result per distinct storage kind and digest. A merge still needs the
-  original text for alignment.
+  a result per distinct storage kind and digest. A merge retains at most
+  1 MiB of each original and local input for alignment. Hashing and UTF-8
+  validation continue past that limit. The registry body, requested diffs
+  and compiler inputs can still require memory proportional to their size.
 - **Git history.** One pass over H bytes of tree entries indexes regular
   files by relative path in expected O(H) time and O(H) space. A single
   batch process streams B requested blob bytes in O(B) time, plus per-path
@@ -157,8 +159,7 @@ not representative of all registries.
 file with one stored original. The fixture puts a four-byte character
 across a buffer boundary. The harness compares each result to the complete
 npm report, outside the measured process. The baseline uses the 0.99.1
-binary from `ae2c274`. Both versions accept an optional path to the
-executable as the first argument to the script.
+binary from `ae2c274`. Pass an optional binary path as the first argument.
 
 | Storage  | File MiB | Before ms | Streaming ms | Before MiB | Streaming MiB |
 | -------- | -------: | --------: | -----------: | ---------: | ------------: |
@@ -169,6 +170,16 @@ executable as the first argument to the script.
 
 The 1 MiB cases were slightly slower on this run. The peak memory for
 both storage kinds now stays close to the process startup footprint.
+
+The same benchmark runs `update --merge --dry-run --json` with a 64 MiB
+original, a separately edited 64 MiB local file and a short incoming version.
+The result must match npm's `too_large` decision and exact approval ID. The
+baseline includes the streaming audit, before limiting the merge reader.
+
+| Storage  | Before ms | Bounded ms | Before MiB | Bounded MiB |
+| -------- | --------: | ---------: | ---------: | ----------: |
+| Portable |    507.22 |     166.03 |     137.73 |       10.93 |
+| Private  |    292.01 |     213.03 |     201.72 |       10.16 |
 
 ### File backups
 

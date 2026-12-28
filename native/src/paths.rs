@@ -128,22 +128,25 @@ impl Location {
         !self.logical_inside || !self.physical_inside
     }
 
-    pub fn read(&self) -> Result<Option<Vec<u8>>> {
+    fn file_path(&self) -> Result<&Path> {
         if let Some(path) = &self.blocked_by {
             return Err(Error::validation(format!(
                 "Expected a regular file: {path}"
             )));
         }
-        read_regular(&self.resolved)
+        Ok(&self.resolved)
+    }
+
+    pub fn open(&self) -> Result<Option<File>> {
+        regular(self.file_path()?)
+    }
+
+    pub fn read(&self) -> Result<Option<Vec<u8>>> {
+        read_regular(self.file_path()?)
     }
 
     pub fn hash(&self) -> Result<Option<Digest>> {
-        if let Some(path) = &self.blocked_by {
-            return Err(Error::validation(format!(
-                "Expected a regular file: {path}"
-            )));
-        }
-        file_hash(&self.resolved)
+        file_hash(self.file_path()?)
     }
 }
 

@@ -3,12 +3,12 @@
 use crate::atomic;
 use crate::cache::{Cache, Kind};
 use crate::error::{Error, Result};
+use crate::hash::text::{self, Text};
 use crate::hash::{hash, parse};
 use crate::paths::{BASES, metadata};
 use crate::state::Record;
 use regpick_policy::Digest;
 use serde::Serialize;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
@@ -81,44 +81,47 @@ pub(super) fn invalid(key: &str, error: Error) -> Error {
     ))
 }
 
+pub enum MergeBase {
+    Missing,
+    Oversized,
+    Text(String),
+}
+
 impl Storage {
-    /// Only a merge needs the full text. Audit and planning use `available`.
-    pub fn read(self, root: &Path, key: &str) -> Result<Option<String>> {
+    /// Check the entire original even when the caller only wants a report.
+    fn inspect(self, root: &Path, key: &str, limit: usize) -> Result<Option<Text>> {
         if self == Self::Private {
-            return Ok(Cache::new(root)?
-                .read(Kind::Base, key)?
-                .filter(|s| hash(s) == key));
+            return Cache::new(root)?.base(key, limit);
         }
         portable(root, key)
             .and_then(|entry| {
-                let Some((mut file, expected)) = entry else {
+                let Some((file, expected)) = entry else {
                     return Ok(None);
                 };
-                let mut bytes = Vec::new();
-                file.read_to_end(&mut bytes)?;
-                check(&expected, &crate::hash::digest(&bytes))?;
-                Ok(Some(String::from_utf8(bytes).map_err(|_| encoding())?))
+                let text = text::inspect(file, limit)?;
+                check(&expected, &text.digest)?;
+                if !text.utf8 {
+                    return Err(encoding());
+                }
+                Ok(Some(text))
             })
             .map_err(|e| invalid(key, e))
     }
 
     pub fn available(self, root: &Path, key: &str) -> Result<bool> {
-        if self == Self::Private {
-            return Cache::new(root)?.has_base(key);
+        Ok(self.inspect(root, key, 0)?.is_some())
+    }
+
+    pub fn for_merge(self, root: &Path, key: &str) -> Result<MergeBase> {
+        let Some(text) = self.inspect(root, key, regpick_merge::MAX_BYTES)? else {
+            return Ok(MergeBase::Missing);
+        };
+        match text.bytes {
+            None => Ok(MergeBase::Oversized),
+            Some(bytes) => Ok(MergeBase::Text(
+                String::from_utf8(bytes).map_err(|_| encoding())?,
+            )),
         }
-        portable(root, key)
-            .and_then(|entry| {
-                let Some((file, expected)) = entry else {
-                    return Ok(false);
-                };
-                let text = crate::hash::text::inspect(file)?;
-                check(&expected, &text.digest)?;
-                if !text.utf8 {
-                    return Err(encoding());
-                }
-                Ok(true)
-            })
-            .map_err(|e| invalid(key, e))
     }
 
     pub fn save(self, root: &Path, key: &str, content: &str) -> Result<()> {
