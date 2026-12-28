@@ -127,7 +127,8 @@ test(
       assert.equal(interrupted.status, 86, interrupted.stderr);
       const resumed = run(native, "init", "--yes");
       assert.equal(resumed.status, 0, resumed.stderr);
-      assert.match(resumed.stderr, /Recovery completed/);
+      assert.match(resumed.stdout, /Recovery completed/);
+      assert.equal(resumed.stderr, "");
       const committed = step === "commit_lockfile";
       assert.equal(readFileSync(join(cwd, "replace.ts"), "utf8"), committed ? "registry" : "human");
       assert.equal(existsSync(join(cwd, "create.ts")), committed);

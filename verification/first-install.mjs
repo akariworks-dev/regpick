@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { nodeWriter } from "./node-writer.mjs";
 
 assert(process.argv[2], "Usage: node verification/first-install.mjs TOOLS [npm pnpm yarn bun]");
 const managers = new Set(process.argv.slice(3));
@@ -19,6 +20,7 @@ const lockfiles = {
 for (const name of managers) assert(Object.hasOwn(lockfiles, name), name);
 const tools = await realpath(process.argv[2]);
 const bin = await realpath(join(tools, "node_modules/regpick/bin/regpick.js"));
+const writer = await nodeWriter(tools);
 const fixture = new URL("../examples/resource-plugin/", import.meta.url);
 const button = "export const Button = () => <button>Save</button>;\n";
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -191,7 +193,7 @@ try {
     await writeFile(join(cwd, "theme.css"), ":root {\r\n  --spacing: 6px;\r\n}\r\n");
     await writeFile(join(cwd, "tokens.json"), '{"theme":{"spacing": 6.00}}\r\n');
     const before = await snapshot(cwd);
-    run(cwd, ["--import", pathToFileURL(preload).href, bin, ...add], 86, stop);
+    run(cwd, ["--import", pathToFileURL(preload).href, writer, ...add], 86, stop);
     const pending = await snapshot(cwd);
     const record = JSON.parse(pending[journal]);
     assert.equal(record.lastCompletedStep, marker);

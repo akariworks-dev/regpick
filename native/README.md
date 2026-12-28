@@ -113,8 +113,7 @@ tracking evidence, path and journal decisions, recovery, approval and review
 gates. For pure insertion or deletion it proves the greedy scans return the
 earliest and latest position of every match, or reject exactly when no full
 embedding exists. For text merges it checks that both kinds of edit scripts
-reconstruct
-their input, and that consuming two scripts agrees with the sequence
+reconstruct their input, and that consuming two scripts agrees with the sequence
 specification, including rejection of invalid or overlapping edits.
 
 The proofs start from supplied evidence and line IDs. They do not establish
@@ -147,9 +146,10 @@ REGPICK_TEST_NPM_RECOVERY=1 cargo test --locked --bin regpick recovery_cli
 The comparison suite runs both processes on the same fixtures, parses public
 results with the installed schema and compares JSON, exit codes, plan IDs and
 cross-applied changes. Rust tests stop actual child processes at durable
-write boundaries. A separate npm upgrade scenario uses the bundled TypeScript
-entry point for the one operation interrupted by a Node filesystem preload.
-The remaining operations of that scenario run through the native package.
+write boundaries. The installed first-install and upgrade scenarios use the bundled TypeScript
+entry point for the operation interrupted by a Node filesystem preload.
+Recovery, retry and partial package installations run through the native
+package.
 
 Help, completions and starter templates are checked-in data. After changing
 their TypeScript sources run `node --import tsx native/sync-assets.mjs --write`

@@ -107,7 +107,7 @@ fn recover_pending(lock: &ProjectLock) -> Result<()> {
     let expected = match action {
         Recovery::RollbackFiles | Recovery::RollbackFull => {
             if entry.has_external_files {
-                output::error!(
+                output::line!(
                     "Review files outside the project manually. Recovery leaves them in place."
                 );
             }
@@ -115,7 +115,7 @@ fn recover_pending(lock: &ProjectLock) -> Result<()> {
             before
         }
         Recovery::WarnPackages => {
-            output::error!(
+            output::line!(
                 "Component files and lockfile were saved. Dependency installation may be incomplete. Check your package manager before retrying."
             );
             Some(after)
@@ -124,7 +124,7 @@ fn recover_pending(lock: &ProjectLock) -> Result<()> {
         Recovery::Stop => unreachable!(),
     };
     entry.clear(lock, revision, expected)?;
-    output::error!("Recovery completed.");
+    output::line!("Recovery completed.");
     Ok(())
 }
 

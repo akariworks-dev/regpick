@@ -11,6 +11,8 @@ on:
       - "package*.json"
       - "tsdown.config.ts"
       - "scripts/test-*.mjs"
+      - "verification/first-install.mjs"
+      - "verification/node-writer.mjs"
       - "scripts/benchmark-registry.mjs"
   push:
     branches: [main]

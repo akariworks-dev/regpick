@@ -419,7 +419,7 @@ test(
       assert.equal(JSON.parse(readFileSync(journal, "utf8")).lastCompletedStep, "commit_lockfile");
       const recovered = run(native, "init", "--yes");
       assert.equal(recovered.status, 0, recovered.stderr);
-      assert.match(recovered.stderr, /Dependency installation may be incomplete/);
+      assert.match(recovered.stdout, /Dependency installation may be incomplete/);
       assert.equal(existsSync(journal), false);
       assert.equal(readFileSync(join(cwd, "starts.txt"), "utf8"), "start");
       assert.equal(readFileSync(join(cwd, "demo.ts"), "utf8"), "export {}");
