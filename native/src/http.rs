@@ -2,10 +2,10 @@
 use crate::cache::{Cache, Kind};
 use crate::error::{Error, Result};
 use chrono::Utc;
-use futures_util::{StreamExt, stream};
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use reqwest::{Client, header::HeaderMap};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::OnceLock;
 use std::time::{Duration, UNIX_EPOCH};
 use tokio::sync::Semaphore;
@@ -116,35 +116,6 @@ impl Http {
                 decode(item, &url, body)
             },
         )))
-    }
-
-    /// Keep a bounded, ordered window of responses. Completed bodies cannot
-    /// accumulate behind a slow first request. A failing consumer drops the
-    /// rest of the window before returning to the synchronous planner.
-    pub fn ordered<T>(
-        &self,
-        tasks: impl Iterator<Item = (T, Result<String>)>,
-        json: bool,
-        mut consume: impl FnMut(T, Result<String>) -> Result<()>,
-    ) -> Result<()> {
-        let responses = stream::iter(tasks)
-            .map(|(context, location)| async move {
-                let body = match location {
-                    Ok(url) => self.fetch(&url, json).await,
-                    Err(e) => Err(e),
-                };
-                (context, body)
-            })
-            .buffered(CONCURRENCY);
-        tokio::pin!(responses);
-        // The synchronous planner may need to drive another I/O operation
-        // (e.g. Git evidence for a remote registry). Never nest block_on.
-        while let Some((context, body)) = crate::runtime::run(async { Ok(responses.next().await) })?
-        {
-            crate::runtime::check()?;
-            consume(context, body)?;
-        }
-        Ok(())
     }
 
     pub async fn fetch(&self, url: &str, json: bool) -> Result<String> {
@@ -303,9 +274,71 @@ impl Http {
     }
 }
 
+/// Poll any response that can make progress, but only admit new work as
+/// the oldest responses are consumed. A required failure cancels siblings
+/// immediately. A slow first response can hold at most one window of bodies.
+pub fn ordered<T>(
+    tasks: impl Iterator<Item = impl Future<Output = Result<T>>>,
+    mut consume: impl FnMut(T) -> Result<()>,
+) -> Result<()> {
+    let mut tasks = tasks.enumerate().fuse();
+    let mut pending = FuturesUnordered::new();
+    let mut ready = VecDeque::with_capacity(CONCURRENCY);
+    let mut first = 0;
+    loop {
+        for (index, task) in tasks.by_ref().take(CONCURRENCY - ready.len()) {
+            ready.push_back(None);
+            pending.push(async move { task.await.map(|body| (index, body)) });
+        }
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let (index, value) =
+            crate::runtime::run(async { pending.next().await.expect("nonempty response window") })?;
+        ready[index - first] = Some(value);
+        // A visitor can itself need I/O, e.g. Git evidence for tracking a
+        // remote file. Run it outside the event loop to avoid nested block_on.
+        while let Some(Some(value)) = ready.pop_front_if(|slot| slot.is_some()) {
+            crate::runtime::check()?;
+            consume(value)?;
+            first += 1;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn completed_bodies_count_toward_the_window_until_consumed() {
+        use std::cell::Cell;
+
+        let started = Cell::new(0);
+        let consumed = Cell::new(0);
+        let gate = tokio::sync::Notify::new();
+        let total = 3 * CONCURRENCY + 1;
+        let tasks = (0..total).map(|index| {
+            started.set(started.get() + 1);
+            assert!(started.get() - consumed.get() <= CONCURRENCY);
+            let gate = &gate;
+            async move {
+                if index == 0 {
+                    gate.notified().await;
+                } else if index == CONCURRENCY - 1 {
+                    gate.notify_one();
+                }
+                Ok(index)
+            }
+        });
+        ordered(tasks, |value| {
+            assert_eq!(consumed.get(), value);
+            consumed.set(value + 1);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(consumed.get(), total);
+    }
+
     #[test]
     fn ambiguous_cache_lifetimes_never_extend_freshness() {
         let rules = directives("No-Cache, max-age=7200, MAX-AGE=30");

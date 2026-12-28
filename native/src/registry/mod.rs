@@ -206,6 +206,16 @@ fn reference(item: &Value, source: &str) -> Result<Option<String>> {
     Ok(None)
 }
 
+fn file_url(item: &Item, file: &File) -> Result<String> {
+    let path = file
+        .url
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .or_else(|| file.path.as_deref().filter(|s| !s.is_empty()))
+        .ok_or_else(|| error("File path or URL is missing"))?;
+    remote_url(&item.origin.source, path, "file URLs")
+}
+
 pub struct Reader<'a> {
     pub root: &'a Path,
     http: Http,
@@ -340,13 +350,32 @@ impl<'a> Reader<'a> {
         Ok(manifest)
     }
 
-    /// Local and inline files stay on the synchronous path. A contiguous
-    /// remote run streams through the shared HTTP window in registry order.
-    /// Validation collects read failures. Planning stops at the first one.
-    pub fn files<'item, T>(
+    /// Planning needs every file. An error aborts the remaining requests
+    /// even if an earlier response is still in flight.
+    pub fn files<'i, T>(
         &mut self,
-        jobs: impl IntoIterator<Item = (&'item Item, &'item File, T)>,
-        mut visit: impl FnMut(&'item Item, &'item File, T, Result<Arc<str>>) -> Result<()>,
+        jobs: impl IntoIterator<Item = (&'i Item, &'i File, T)>,
+        visit: impl FnMut(&'i Item, &'i File, T, Arc<str>) -> Result<()>,
+    ) -> Result<()> {
+        self.read_files(jobs, std::convert::identity, visit)
+    }
+
+    /// Validation reports failures as data in the original file order.
+    fn inspect_files<'i, T>(
+        &mut self,
+        jobs: impl IntoIterator<Item = (&'i Item, &'i File, T)>,
+        visit: impl FnMut(&'i Item, &'i File, T, Result<Arc<str>>) -> Result<()>,
+    ) -> Result<()> {
+        self.read_files(jobs, Ok, visit)
+    }
+
+    /// Keep inline and local files synchronous. Remote runs share the
+    /// bounded HTTP window and deliver decoded results to the same visitor.
+    fn read_files<'i, T, C>(
+        &mut self,
+        jobs: impl IntoIterator<Item = (&'i Item, &'i File, T)>,
+        decode: impl Fn(Result<Arc<str>>) -> Result<C> + Copy,
+        mut visit: impl FnMut(&'i Item, &'i File, T, C) -> Result<()>,
     ) -> Result<()> {
         let remote = |item: &Item, file: &File| {
             file.content.is_none() && matches!(item.origin.adapter.as_ref(), "http" | "shadcn-v4")
@@ -361,33 +390,23 @@ impl<'a> Reader<'a> {
         while let Some((item, file, ctx)) = jobs.next() {
             crate::runtime::check()?;
             if let Some(content) = &file.content {
-                visit(item, file, ctx, Ok(content.clone()))?;
+                visit(item, file, ctx, decode(Ok(content.clone()))?)?;
             } else if remote(item, file) {
                 let rest = std::iter::from_fn(|| jobs.next_if(|(i, f, _)| remote(i, f)));
-                let tasks =
-                    std::iter::once((item, file, ctx))
-                        .chain(rest)
-                        .map(|(item, file, ctx)| {
-                            let url = file
-                                .url
-                                .as_deref()
-                                .filter(|s| !s.is_empty())
-                                .or_else(|| file.path.as_deref().filter(|s| !s.is_empty()))
-                                .ok_or_else(|| error("File path or URL is missing"))
-                                .and_then(|path| {
-                                    remote_url(&item.origin.source, path, "file URLs")
-                                });
-                            ((item, file, ctx), url)
-                        });
-                self.http
-                    .ordered(tasks, false, |(item, file, ctx), content| {
-                        visit(
-                            item,
-                            file,
-                            ctx,
-                            content.map(Arc::from).map_err(|e| failure(item, e)),
-                        )
-                    })?;
+                let http = &self.http;
+                let tasks = std::iter::once((item, file, ctx)).chain(rest).map(
+                    |(item, file, ctx)| async move {
+                        let result = match file_url(item, file) {
+                            Ok(url) => http.fetch(&url, false).await,
+                            Err(e) => Err(e),
+                        };
+                        let content = decode(result.map(Arc::from).map_err(|e| failure(item, e)))?;
+                        Ok((item, file, ctx, content))
+                    },
+                );
+                crate::http::ordered(tasks, |(item, file, ctx, content)| {
+                    visit(item, file, ctx, content)
+                })?;
             } else {
                 let content = match item.origin.adapter.as_ref() {
                     "directory" | "file" => file
@@ -404,7 +423,7 @@ impl<'a> Reader<'a> {
                     item,
                     file,
                     ctx,
-                    content.map(Arc::from).map_err(|e| failure(item, e)),
+                    decode(content.map(Arc::from).map_err(|e| failure(item, e)))?,
                 )?;
             }
         }

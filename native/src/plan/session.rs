@@ -326,7 +326,6 @@ impl Planner<'_, '_> {
         let history = self.reader.history;
         self.reader.files(jobs, |item, _, (dest, before), raw| {
             let group = files.get_mut(&item.name).expect("retained item");
-            let raw = raw?;
             let raw = if let Some(prefix) = &dest.file.directive
                 && kept.contains(dest.path.as_str())
             {

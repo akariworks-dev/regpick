@@ -27,8 +27,12 @@ compiler and arbitrary plugin or package commands have separate costs.
   read buffer per streaming hash, plus the state, path index and report.
   Installation keeps input and proposed content for rechecking, review and
   recovery. Immutable text and identical originals share storage. Eight
-  concurrent HTTP requests bound the work in flight. They do not bound the
-  size of the registry or the responses retained in the plan.
+  slots bound pending and completed file requests together. A slow earlier
+  response cannot cause an unbounded queue of later bodies. Scheduling F
+  files costs O(F) queue operations and O(8) slots, excluding network
+  polling and response bytes. The plan still retains the content it needs.
+  Installation cancels the window on a failed read. Validation visits every
+  result in input order.
 - **Git history.** One pass over H bytes of tree entries indexes regular
   files by relative path in expected O(H) time and O(H) space. A single
   batch process streams B requested blob bytes in O(B) time, plus per-path

@@ -152,32 +152,41 @@ pub fn validate(args: &Args) -> Result<Value> {
             .enumerate()
             .map(move |(index, file)| (item, file, index))
     });
-    reader.files(jobs,|item,file,index,content| {
-            let dest = plan.as_ref().map(|writes| &writes[count]);
-            count += 1;
-            let content = match content {
-                Ok(s) => s,
-                Err(e) => {
-                    issues.push(json!({"code":"unreadable_file","component":item.name,"file":file.label(index),"message":e.message}));
-                    return Ok(());
-                }
-            };
-            let Some(dest) = dest.filter(|w| imports::is_module(&w.path)) else {
+    reader.inspect_files(jobs, |item, file, index, content| {
+        let dest = plan.as_ref().map(|writes| &writes[count]);
+        count += 1;
+        let content = match content {
+            Ok(text) => text,
+            Err(e) => {
+                issues.push(json!({
+                    "code": "unreadable_file", "component": item.name,
+                    "file": file.label(index), "message": e.message
+                }));
                 return Ok(());
-            };
-            match imports::specifiers(&content,&dest.path) {
-                Err(_)=>issues.push(json!({"code":"invalid_module","component":item.name,"file":dest.path,"affected":[item.name],"message":"Cannot parse module imports."})),
-                Ok(literals)=>{
-                    let mut seen=IndexSet::new();
-                    for literal in literals {seen.insert(literal.value);}
-                    for specifier in seen {
-                        if let Some(target)=imports::relative(&dest.path,&specifier){
-                            references.push(Import{component:&item.name,file:&dest.path,specifier,target});
-                        }
-                    }
-                }
             }
-            Ok(())
+        };
+        let Some(dest) = dest.filter(|w| imports::is_module(&w.path)) else {
+            return Ok(());
+        };
+        let Ok(literals) = imports::specifiers(&content, &dest.path) else {
+            issues.push(json!({
+                "code": "invalid_module", "component": item.name, "file": dest.path,
+                "affected": [item.name], "message": "Cannot parse module imports."
+            }));
+            return Ok(());
+        };
+        let unique: IndexSet<_> = literals.into_iter().map(|literal| literal.value).collect();
+        for specifier in unique {
+            if let Some(target) = imports::relative(&dest.path, &specifier) {
+                references.push(Import {
+                    component: &item.name,
+                    file: &dest.path,
+                    specifier,
+                    target,
+                });
+            }
+        }
+        Ok(())
     })?;
     if let Some(writes) = &plan
         && walk.cycle.is_none()

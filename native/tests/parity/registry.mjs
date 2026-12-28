@@ -256,3 +256,44 @@ test("a failing sibling cancels stalled references for both registry formats", a
     assert.equal(count, 2);
   }
 });
+
+test("required file reads stop on a later failure while validation reports every failure in order", async (t) => {
+  const { cwd } = project(t);
+  const items = ["first", "second"].map((name) => ({
+    name,
+    files: [{ path: name + ".ts", target: name + ".ts" }],
+  }));
+  let first;
+  let second;
+  let validate = false;
+  const url = await fixtureServer(t, (req, res) => {
+    if (req.url === "/registry.json") return res.end(JSON.stringify({ items }));
+    if (req.url === "/first.ts") first = res;
+    if (req.url === "/second.ts") second = res;
+    if (!first || !second) return;
+    second.writeHead(503).end();
+    if (validate) setTimeout(() => first.writeHead(404).end(), 40);
+  });
+  const read = async (...args) => {
+    first = second = undefined;
+    return promisify(execFile)(native, args, {
+      cwd,
+      timeout: 6000,
+      killSignal: "SIGKILL",
+    }).catch((e) => e);
+  };
+  const failed = await read("add", url + "/registry.json", "--all", "--yes");
+  assert.equal(failed.code, 1, failed.stderr);
+  assert.match(failed.stderr, /HTTP 503/);
+  assert.deepEqual(readdirSync(cwd), []);
+  validate = true;
+  const checked = await read("validate", url + "/registry.json", "--json");
+  const { issues, fileCount } = JSON.parse(checked.stdout);
+  assert.equal(fileCount, 2);
+  assert.deepEqual(
+    issues.map((issue) => issue.component),
+    ["first", "second"],
+  );
+  assert.match(issues[0].message, /HTTP 404/);
+  assert.match(issues[1].message, /HTTP 503/);
+});
