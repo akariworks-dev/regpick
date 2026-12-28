@@ -8,6 +8,7 @@ from pathlib import Path
 import pty
 import select
 import signal
+import subprocess
 import tempfile
 import termios
 import time
@@ -187,6 +188,81 @@ class Terminal(unittest.TestCase):
         ])
         self.assertEqual(status, 0, log)
         self.assertEqual(target.read_text(), "FIRST\nsecond\nTHIRD\n")
+
+    def test_track_suggests_commits_but_does_not_replace_local_edits(self):
+        self.registry("export const version=1;\n")
+        target = self.root / "main.ts"
+        original = "export const version=1;\n"
+        target.write_text(original)
+        def git(*args):
+            subprocess.run(
+                ["git", "-c", "user.name=Test", "-c", "user.email=t@example.org",
+                 "-c", "commit.gpgSign=false", *args],
+                cwd=self.root, check=True, stdout=subprocess.DEVNULL,
+            )
+        git("init", "--quiet")
+        git("add", "main.ts")
+        git("commit", "-m", "Original utility")
+        target.write_text("export const version=2;\n")
+        status, log = self.run_cli(["track"], [
+            (b"Choose a registry source", b"\r"),
+            (b"Registry path", b"lib.json\r"),
+            (b"Component names", b"main\r"),
+            (b"Original utility", b"\x1b[B\r"),
+            (b"Verified. How should", b"\x1b[B\x1b[B\r"),
+            (b"Save the verified registry originals", b"y\r"),
+        ])
+        self.assertEqual(status, 0, log)
+        self.assertEqual(target.read_text(), "export const version=2;\n")
+        key = hashlib.sha256(original.encode()).hexdigest()
+        self.assertEqual((self.root / ".regpick" / "bases" / key).read_text(), original)
+
+    def test_scan_local_shadcn_then_reconfirm_or_stop_without_writing(self):
+        ui = self.root / "src/components/ui"
+        ui.mkdir(parents=True)
+        (self.root / "r").mkdir()
+        content = "export const Button=1;\n"
+        (ui / "button.tsx").write_text(content)
+        (ui / "ignored.d.ts").write_text("declare const Ignored: number;\n")
+        (ui / "linked.ts").symlink_to(ui / "button.tsx")
+        (self.root / "tsconfig.json").write_text('{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}')
+        (self.root / "components.json").write_text(json.dumps({
+            "aliases": {"components": "@/components", "utils": "@/lib/utils"},
+            "registries": {"@local": "r/{name}.json"},
+        }))
+        (self.root / "r/button.json").write_text(json.dumps({
+            "name": "button", "type": "registry:ui",
+            "files": [{"path":"ui/button.tsx","type":"registry:ui","content":content}],
+        }))
+        chosen = [
+            (b"Choose a registry source", b"\r"),
+            (b"Which registry supplied", b"\x1b[B\r"),
+            (b"Select names from", b" \r"),
+        ]
+        status, log = self.run_cli(["track"], chosen + [(b"Verified. How should", b"\r")])
+        self.assertEqual(status, 0, log)
+        self.assertNotIn(b"ignored", log)
+        self.assertNotIn(b"linked", log)
+        self.assertFalse((self.root / "regpick.lock.json").exists())
+        status, log = self.run_cli(["track"], chosen + [
+            (b"Verified. How should", b"\x1b[B\r"),
+            (b"Save the verified registry originals", b"y\r"),
+        ])
+        self.assertEqual(status, 0, log)
+        self.assertTrue((self.root / "regpick.lock.json").is_file())
+        self.assertEqual((ui / "button.tsx").read_text(), content)
+
+    def test_start_settings_can_preview_and_decline_a_local_alias(self):
+        status, log = self.run_cli([], [
+            (b"Get started with Regpick", b"\x1b[B" * 5 + b"\r"),
+            (b"Project settings", b"\x1b[B" * 2 + b"\r"),
+            (b"Registry alias", b"ui\r"),
+            (b"Registry path or URL", b"--yes\r"),
+            (b"Apply this configuration change?", b"\r"),
+        ])
+        self.assertNotEqual(status, 0, log)
+        self.assertIn(b"Configuration unchanged", log)
+        self.assertFalse((self.root / "regpick.config.json").exists())
 
     def test_menu_uses_untrusted_flags_as_data(self):
         self.registry()

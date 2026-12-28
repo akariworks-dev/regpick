@@ -5,7 +5,7 @@ pub mod build;
 mod config;
 pub mod schema;
 mod transform;
-pub use config::Layout;
+pub use config::{Layout, discover};
 
 use super::candidate::Candidate;
 use super::{File, Item, Manifest, Origin, Reader, error};

@@ -41,6 +41,63 @@ fn object_id(s: &str) -> bool {
             .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
 }
 
+/// Installation hints, never proof. Limit the pathspec and both logs,
+/// preferring commits that added a file. The track planner independently
+/// verifies the selected commit and every blob before writing metadata.
+pub fn candidates<'a>(
+    root: &Path,
+    paths: impl Iterator<Item = &'a str>,
+) -> Result<Vec<(String, String)>> {
+    let mut files = indexmap::IndexSet::new();
+    for path in paths {
+        files.insert(path);
+        if files.len() == 32 {
+            break;
+        }
+    }
+    if files.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut hints = indexmap::IndexMap::new();
+    for initial in [true, false] {
+        let mut command = git(root);
+        command.args([
+            "--literal-pathspecs",
+            "log",
+            "--no-show-signature",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "-6",
+            "--format=%H%x09%cs%x09%s",
+        ]);
+        if initial {
+            command.arg("--diff-filter=A");
+        }
+        let output = command.args(["HEAD", "--"]).args(&files).output()?;
+        if !output.status.success() {
+            return Err(invalid());
+        }
+        for row in String::from_utf8_lossy(&output.stdout).lines() {
+            let mut fields = row.splitn(3, '\t');
+            let (Some(id), Some(date), Some(subject)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
+                continue;
+            };
+            if object_id(id) {
+                let caption = subject
+                    .chars()
+                    .take(90)
+                    .collect::<String>()
+                    .replace('\t', " ");
+                hints.insert(id.to_owned(), format!("{} {date} {caption}", &id[..12]));
+            }
+        }
+    }
+    Ok(hints.into_iter().collect())
+}
+
 struct Batch {
     process: Child,
     reader: BufReader<ChildStdout>,

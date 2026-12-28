@@ -59,6 +59,22 @@ pub struct Args {
 }
 
 impl Args {
+    /// Only a new plan under the writer lock can turn a guided preview
+    /// into a write. Pin the verified Git object, never a moving reference.
+    pub fn track_selection(&mut self, from: Option<&str>, storage: Option<&str>) {
+        debug_assert_eq!(self.command, "track");
+        self.flags.shift_remove("from");
+        if let Some(revision) = from {
+            self.flags.insert("from".into(), vec![revision.into()]);
+        }
+        if let Some(storage) = storage {
+            self.flags.shift_remove("dry-run");
+            if storage == "portable" {
+                self.flags.insert("portable".into(), vec![]);
+            }
+        }
+    }
+
     pub fn checkout(
         root: &std::path::Path,
         registry: &str,

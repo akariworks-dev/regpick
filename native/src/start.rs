@@ -1,21 +1,32 @@
 //! The menu produces normal command arguments. Untrusted input follows
 //! the -- separator, so a registry named "--yes" cannot authorize writes.
+mod tracking;
+use crate::cli::Args;
 use crate::error::{Error, Result};
 use crate::paths::LOCKFILE;
 use crate::prompt::{guided, input, select};
 use crate::selection::qualified;
-use std::borrow::Cow;
 use std::path::Path;
 
-pub fn menu(args: &[String]) -> Result<Cow<'_, [String]>> {
+pub fn command(args: &[String]) -> Result<Option<Args>> {
+    if !guided() {
+        return Args::parse(args).map(Some);
+    }
     let direct = match args {
         [] => None,
         [arg] if matches!(arg.as_str(), "add" | "track") => Some(arg.as_str()),
-        _ => return Ok(Cow::Borrowed(args)),
+        _ => return Args::parse(args).map(Some),
     };
-    if !guided() {
-        return Ok(Cow::Borrowed(args));
+    let choice = menu(direct)?;
+    let selection = Args::parse(&choice)?;
+    if selection.command == "track" {
+        tracking::guide(selection)
+    } else {
+        Ok(Some(selection))
     }
+}
+
+fn menu(direct: Option<&str>) -> Result<Vec<String>> {
     let project = Path::new(LOCKFILE).exists();
     let catalog = Path::new("registry.json").exists();
     let shadcn = Path::new("components.json").exists();
@@ -30,6 +41,8 @@ pub fn menu(args: &[String]) -> Result<Cow<'_, [String]>> {
                 ("preview-update", "Preview updates and merges", "read only"),
                 ("doctor", "Check project health and originals", ""),
             ]);
+        } else {
+            choices.push(("demo", "Try an offline demo", "temporary project"));
         }
         choices.extend([
             ("add", "Install components", ""),
@@ -39,13 +52,19 @@ pub fn menu(args: &[String]) -> Result<Cow<'_, [String]>> {
             choices.push(("validate", "Validate ./registry.json", ""));
         }
         choices.extend([
+            ("create", "Create a registry or plugin", ""),
+            ("pack", "Learn how to build a registry", ""),
+            ("settings", "Manage settings and registry aliases", ""),
             (
                 "init",
                 "Create a Regpick config",
                 "optional, separate from shadcn",
             ),
-            ("help", "Show all commands", ""),
         ]);
+        if project {
+            choices.push(("demo", "Try an offline demo", ""));
+        }
+        choices.push(("help", "Show all commands", ""));
         select(
             if project {
                 "Regpick lockfile found. What would you like to do?"
@@ -62,16 +81,25 @@ pub fn menu(args: &[String]) -> Result<Cow<'_, [String]>> {
             "--merge".into(),
             "--diff".into(),
         ],
+        "settings" => settings()?,
+        "pack" => vec!["help".into(), "pack".into()],
         "doctor" => vec!["doctor".into(), "--bases".into()],
         "validate" => vec!["validate".into(), "./registry.json".into()],
         "add" | "track" => source(action, catalog, shadcn)?,
         _ => vec![action.into()],
     };
-    Ok(Cow::Owned(command))
+    Ok(command)
 }
 
 fn source(action: &str, catalog: bool, shadcn: bool) -> Result<Vec<String>> {
     let mut choices = Vec::new();
+    if action == "track" && shadcn {
+        choices.push((
+            "scan",
+            "Find shadcn files in the configured UI directory",
+            "",
+        ));
+    }
     if catalog {
         choices.push(("catalog", "./registry.json", ""));
     }
@@ -90,12 +118,14 @@ fn source(action: &str, catalog: bool, shadcn: bool) -> Result<Vec<String>> {
     ]);
     let kind = select("Choose a registry source", &choices)?;
     let source = match kind {
+        "scan" => return tracking::choose_ui(),
         "catalog" => "./registry.json".into(),
         "local" => input("Registry path")?,
         "shadcn" if !shadcn => {
-            return Err(Error::validation(
-                "Set up shadcn in your app first (npx shadcn@latest init). Regpick init only creates Regpick configuration.",
-            ));
+            println!(
+                "Set up shadcn in your app first (npx shadcn@latest init). Regpick init only creates Regpick configuration."
+            );
+            return Ok(vec!["help".into(), "start".into()]);
         }
         "shadcn" => input("Component name (button or @team/button)")?,
         _ => input("Registry URL or alias")?,
@@ -145,4 +175,57 @@ fn source(action: &str, catalog: bool, shadcn: bool) -> Result<Vec<String>> {
         ],
     )?;
     Ok(vec![action.into(), flag.into(), "--".into(), target])
+}
+
+fn settings() -> Result<Vec<String>> {
+    let op = select(
+        "Project settings",
+        &[
+            ("config", "Show effective configuration", ""),
+            ("registry", "List registry aliases", ""),
+            ("add", "Add a registry alias", ""),
+            ("set", "Change a registry alias", ""),
+            ("remove", "Remove a registry alias", ""),
+            ("edit", "Change an install setting", ""),
+        ],
+    )?;
+    match op {
+        "config" | "registry" => Ok(vec![op.into()]),
+        "edit" => {
+            let labels = [
+                "Package manager",
+                "Existing file policy",
+                "Prefer manifest targets",
+            ];
+            let keys = crate::config::settings::SETTINGS;
+            let choices = keys
+                .iter()
+                .zip(labels)
+                .enumerate()
+                .map(|(i, (_, label))| (i, label, ""))
+                .collect::<Vec<_>>();
+            let (key, options) = keys[select("Setting", &choices)?];
+            let mut rows = options.iter().map(|&s| (s, s, "")).collect::<Vec<_>>();
+            rows.push(("unset", "Remove local override", ""));
+            let value = select(key, &rows)?;
+            Ok(if value == "unset" {
+                vec!["config".into(), "unset".into(), key.into()]
+            } else {
+                vec!["config".into(), "set".into(), key.into(), value.into()]
+            })
+        }
+        _ => {
+            let alias = input("Registry alias")?;
+            let mut args = vec![
+                "registry".into(),
+                op.into(),
+                "--".into(),
+                alias.trim().into(),
+            ];
+            if op != "remove" {
+                args.push(input("Registry path or URL")?.trim().into());
+            }
+            Ok(args)
+        }
+    }
 }

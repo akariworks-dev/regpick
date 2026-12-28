@@ -115,8 +115,9 @@ fn run(raw: &[String]) -> Result<Outcome> {
             exit: ExitCode::SUCCESS,
         });
     }
-    let selected = start::menu(raw)?;
-    let args = Args::parse(&selected)?;
+    let Some(args) = start::command(raw)? else {
+        return Ok(Outcome::text(String::new()));
+    };
     let value = match args.command.as_str() {
         "help" => json!({"schemaVersion":1,"status":"help","usage":cli::help::usage(&args)?}),
         "completion" => return cli::help::completion(&args).map(Outcome::text),

@@ -245,6 +245,57 @@ impl Layout {
     }
 }
 
+pub struct Discovery {
+    pub directory: String,
+    pub names: Vec<String>,
+    pub scopes: Vec<String>,
+}
+
+/// Suggest names from regular files only. Do not fetch a registry or
+/// execute configuration modules until the user has made a selection.
+pub fn discover(args: &crate::cli::Args) -> Result<Discovery> {
+    let mut reader = Reader::new(args, crate::plugins::Plugins::default())?;
+    let settings = Settings::load(&mut reader)?;
+    let directory = settings.layout(&mut reader)?.directory("ui")?;
+    let dir = args.root.join(&directory);
+    if !dir.starts_with(&args.root) || dir.canonicalize()? != dir {
+        return Err(error("Cannot scan a linked UI directory."));
+    }
+    let mut names = HashSet::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let filename = entry.file_name();
+        let Some(file) = filename.to_str() else {
+            continue;
+        };
+        if let Some(name) = file
+            .strip_suffix(".tsx")
+            .or_else(|| file.strip_suffix(".ts"))
+            && !file.ends_with(".d.ts")
+            && identifier(name)
+            && entry.file_type()?.is_file()
+        {
+            names.insert(name.to_owned());
+        }
+    }
+    let mut names = names.into_iter().collect::<Vec<_>>();
+    names.sort_unstable();
+    let mut scopes = vec!["@shadcn".into()];
+    if let Some(registries) = settings.config["registries"].as_object() {
+        scopes.extend(
+            registries
+                .keys()
+                .filter(|s| s.as_str() != "@shadcn" && crate::selection::namespace(s))
+                .cloned(),
+        );
+    }
+    Ok(Discovery {
+        directory,
+        names,
+        scopes,
+    })
+}
+
 pub struct Settings {
     config: Value,
     style: String,
