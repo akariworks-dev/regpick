@@ -178,3 +178,91 @@ test(
     });
   },
 );
+
+function remoteScope(write, url) {
+  write("components.json", {
+    tsx: true,
+    aliases: { components: "~/blocks", utils: "~/cn" },
+    registries: { "@team": url + "/{name}.json" },
+  });
+  write("tsconfig.json", { compilerOptions: { paths: { "~/*": ["./src/*"] } } });
+}
+
+test("parallel references preserve aliases and discovery order across complete and partial batches", async (t) => {
+  const { cwd, write } = project(t);
+  const names = Array.from({ length: 13 }, (_, i) => "entry" + i);
+  const waiting = [];
+  const batches = [];
+  let calls = 0;
+  const url = await fixtureServer(t, (req, res) => {
+    if (req.url === "/registry.json")
+      return res.end(
+        JSON.stringify(names.map((name) => ({ name: "alias-" + name, href: name + ".json" }))),
+      );
+    calls++;
+    const name = req.url.slice(1, -5);
+    waiting.push(() =>
+      res.end(
+        JSON.stringify({
+          name,
+          type: "registry:ui",
+          files: [
+            { path: "ui/" + name + ".tsx", type: "registry:ui", content: "export default null\n" },
+          ],
+        }),
+      ),
+    );
+    if (waiting.length === 8 || calls === names.length) {
+      batches.push(waiting.length);
+      while (waiting.length) waiting.pop()();
+    }
+  });
+  remoteScope(write, url);
+  const read = async (...args) => {
+    calls = 0;
+    batches.length = 0;
+    const { stdout } = await promisify(execFile)(native, [...args, "--json"], {
+      cwd,
+      timeout: 10000,
+      killSignal: "SIGKILL",
+    });
+    assert.deepEqual(batches, [8, 5]);
+    return JSON.parse(stdout).components.map((c) => c.name);
+  };
+  assert.deepEqual(
+    await read("list", url + "/registry.json"),
+    names.map((n) => "alias-" + n),
+  );
+  assert.deepEqual(
+    await read("add", "@team", ...names, "--diff"),
+    names.map((n) => "@team/" + n),
+  );
+});
+
+test("a failing sibling cancels stalled references for both registry formats", async (t) => {
+  const { cwd, write } = project(t);
+  let count = 0;
+  let failed;
+  const url = await fixtureServer(t, (req, res) => {
+    if (req.url === "/registry.json") return res.end('[{"href":"slow.json"},{"href":"fail.json"}]');
+    if (req.url === "/fail.json") failed = res;
+    if (++count === 2) failed.writeHead(503).end();
+  });
+  remoteScope(write, url);
+  for (const args of [
+    ["list", url + "/registry.json"],
+    ["add", "@team", "slow", "fail", "--diff"],
+  ]) {
+    count = 0;
+    failed = undefined;
+    const child = await promisify(execFile)(native, [...args, "--json"], {
+      cwd,
+      timeout: 6000,
+      killSignal: "SIGKILL",
+    }).catch((e) => e);
+    assert.equal(child.code, 1, child.stderr);
+    const { error } = JSON.parse(child.stdout);
+    assert.match(error.message, /HTTP 503/);
+    assert.equal(count, 2);
+  }
+});

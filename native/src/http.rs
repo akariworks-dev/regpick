@@ -97,6 +97,27 @@ impl Http {
         crate::runtime::run(self.fetch(url, json))
     }
 
+    /// Each item in a manifest batch is required. Poll all of them and
+    /// return the first failure immediately, even behind a slow sibling.
+    /// Successful results retain the order of the input, including aliases.
+    pub fn documents<T, R>(
+        &self,
+        tasks: Vec<(String, T)>,
+        decode: impl Fn(T, &str, Result<String>) -> Result<R>,
+    ) -> Result<Vec<R>> {
+        debug_assert!(tasks.len() <= CONCURRENCY);
+        if tasks.is_empty() {
+            return Ok(Vec::new());
+        }
+        let decode = &decode;
+        crate::runtime::run(futures_util::future::try_join_all(tasks.into_iter().map(
+            |(url, item)| async move {
+                let body = self.fetch(&url, true).await;
+                decode(item, &url, body)
+            },
+        )))
+    }
+
     /// Keep a bounded, ordered window of responses. Completed bodies cannot
     /// accumulate behind a slow first request. A failing consumer drops the
     /// rest of the window before returning to the synchronous planner.

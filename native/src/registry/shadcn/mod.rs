@@ -39,12 +39,7 @@ fn qualify(name: &str, scope: Option<&str>) -> Result<String> {
     ))
 }
 
-fn document(reader: &mut Reader<'_>, file: &str) -> Result<Value> {
-    let text = if file.starts_with("https://") || file.starts_with("http://") {
-        reader.http.get(file, true)?
-    } else {
-        reader.local(Path::new(file))?
-    };
+fn document(file: &str, text: &str) -> Result<Value> {
     unique(text.trim_start_matches('\u{feff}').as_bytes())
         .map_err(|_| error(format!("Invalid JSON in {file}")))
 }
@@ -186,23 +181,56 @@ pub struct Response {
     pub external: Vec<Value>,
 }
 
-fn fetch(
+/// Keep each breadth-first batch in discovery order. A candidate is
+/// authoritative only for its namespace. Adjacent dependencies may come
+/// from the project, a second registry, or both in the same batch.
+fn fetch<'n, T>(
     reader: &mut Reader<'_>,
     settings: &Settings,
-    scope: &str,
-    name: &str,
+    names: impl Iterator<Item = &'n str>,
     candidate: &mut Option<Candidate>,
-) -> Result<Value> {
-    if let Some(candidate) = candidate
-        && candidate.scope.as_deref() == Some(scope)
-    {
-        return candidate
-            .items
-            .swap_remove(name)
-            .ok_or_else(|| error(format!("Missing {scope}/{name} in the registry candidate.")));
+    parse: impl Fn(Value, &str) -> Result<T>,
+) -> Result<Vec<T>> {
+    let mut batch = Vec::new();
+    let mut pending = Vec::new();
+    let read = |file: &str, name: &str, body: Result<String>| {
+        let raw = body
+            .and_then(|text| document(file, &text))
+            .map_err(|e| error(format!("Cannot read {name}. {}", e.message)))?;
+        parse(raw, name)
+    };
+    for name in names {
+        let (scope, short) = qualified(name).expect("qualified name");
+        if let Some(catalog) = candidate.as_mut()
+            && catalog.scope.as_deref() == Some(scope)
+        {
+            let item = catalog
+                .items
+                .swap_remove(short)
+                .ok_or_else(|| error(format!("Missing {name} in the registry candidate.")))?;
+            batch.push(Some(parse(item, name)?));
+            continue;
+        }
+        let file = settings.location(scope, short)?;
+        if file.starts_with("https://") || file.starts_with("http://") {
+            pending.push((file, (batch.len(), name)));
+            batch.push(None);
+        } else {
+            batch.push(Some(read(&file, name, reader.local(Path::new(&file)))?));
+        }
     }
-    document(reader, &settings.location(scope, name)?)
-        .map_err(|e| error(format!("Cannot read {scope}/{name}. {}", e.message)))
+    let documents = reader
+        .http
+        .documents(pending, |(index, name), file, body| {
+            Ok((index, read(file, name, body)?))
+        })?;
+    for (index, item) in documents {
+        batch[index] = Some(item);
+    }
+    Ok(batch
+        .into_iter()
+        .map(|item| item.expect("completed batch"))
+        .collect())
 }
 
 pub fn load<'a>(
@@ -232,7 +260,15 @@ pub fn load<'a>(
     if roots.is_empty() {
         let scope =
             scope.ok_or_else(|| error("Expected a registry namespace or component name."))?;
-        let mut index = fetch(reader, &settings, scope, "registry", &mut query.candidate)?;
+        let mut index = fetch(
+            reader,
+            &settings,
+            std::iter::once(format!("{scope}/registry").as_str()),
+            &mut query.candidate,
+            |index, _| Ok(index),
+        )?
+        .pop()
+        .expect("single index");
         if index.is_object() {
             index = index["items"].take();
         }
@@ -274,24 +310,25 @@ pub fn load<'a>(
         if queue.len() > 2000 {
             return Err(error("Registry graph exceeds 2000 items."));
         }
-        let name = &queue[cursor];
-        cursor += 1;
-        let (scope, short) = qualified(name).expect("qualified name");
-        let raw = fetch(reader, &settings, scope, short, &mut query.candidate)?;
-        let (mut item, vars) = decode(raw, name)?;
-        if layout.is_some() {
-            item.registry_dependencies = installable(&item)?;
-            if !vars.is_empty() {
-                item.css_variables = vars.bind(&settings.stylesheet(!vars.theme.is_empty())?);
+        let end = queue.len().min(cursor + crate::http::CONCURRENCY);
+        let names = (cursor..end).map(|i| queue[i].as_str());
+        let batch = fetch(reader, &settings, names, &mut query.candidate, decode)?;
+        cursor = end;
+        for (mut item, vars) in batch {
+            if layout.is_some() {
+                item.registry_dependencies = installable(&item)?;
+                if !vars.is_empty() {
+                    item.css_variables = vars.bind(&settings.stylesheet(!vars.theme.is_empty())?);
+                }
+                queue.extend(
+                    item.registry_dependencies
+                        .iter()
+                        .filter(|d| !query.retained.contains(d.as_str()))
+                        .cloned(),
+                );
             }
-            queue.extend(
-                item.registry_dependencies
-                    .iter()
-                    .filter(|d| !query.retained.contains(d.as_str()))
-                    .cloned(),
-            );
+            manifest.insert(item)?;
         }
-        manifest.insert(item)?;
     }
     let external = query
         .candidate

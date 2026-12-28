@@ -118,6 +118,50 @@ fn directory(file: &str) -> &Path {
     Path::new(file).parent().unwrap_or_else(|| Path::new("."))
 }
 
+fn remote_adapter(source: &str) -> &'static str {
+    if source.starts_with("shadcn://")
+        || source.contains("ui.shadcn.com")
+        || (source.contains("/r/") && source.ends_with(".json"))
+    {
+        "shadcn-v4"
+    } else {
+        "http"
+    }
+}
+
+fn decode(location: &str, adapter: &str, content: &str) -> Result<(Vec<Value>, Origin)> {
+    let raw = serde_json::from_str(content.strip_prefix('\u{feff}').unwrap_or(content))
+        .map_err(|e| error(format!("Invalid registry JSON. {e}")))?;
+    Ok((
+        entries(raw)?,
+        Origin {
+            adapter: adapter.into(),
+            provider: None,
+            source: location.into(),
+        },
+    ))
+}
+
+fn linked(
+    mut entry: Value,
+    target: &str,
+    (mut entries, origin): (Vec<Value>, Origin),
+) -> Result<Item> {
+    if entries.len() != 1 || !entries[0]["files"].is_array() {
+        return Err(error(format!(
+            "Expected a single inline component at {target}"
+        )));
+    }
+    let mut component = entries.pop().expect("single item");
+    if entry
+        .get("name")
+        .is_some_and(|n| !n.is_null() && n != "" && n != false && n != 0)
+    {
+        component["name"] = entry["name"].take();
+    }
+    Item::parse(component, origin)
+}
+
 fn reference(item: &Value, source: &str) -> Result<Option<String>> {
     if item.get("files").is_some() {
         return Ok(None);
@@ -221,26 +265,11 @@ impl<'a> Reader<'a> {
             || source.starts_with("https://")
             || source.starts_with("shadcn://")
         {
-            let shadcn = source.starts_with("shadcn://")
-                || source.contains("ui.shadcn.com")
-                || (source.contains("/r/") && source.ends_with(".json"));
-            (
-                if shadcn { "shadcn-v4" } else { "http" },
-                self.http.get(&location, true)?,
-            )
+            (remote_adapter(source), self.http.get(&location, true)?)
         } else {
             return Err(error(format!("No registry adapter found for: {source}")));
         };
-        let raw = serde_json::from_str(content.strip_prefix('\u{feff}').unwrap_or(&content))
-            .map_err(|e| error(format!("Invalid registry JSON. {e}")))?;
-        Ok((
-            entries(raw)?,
-            Origin {
-                adapter: adapter.into(),
-                provider: None,
-                source: location.into(),
-            },
-        ))
+        decode(&location, adapter, &content)
     }
 
     fn load(&mut self, source: &str) -> Result<(Vec<Value>, Origin)> {
@@ -248,29 +277,25 @@ impl<'a> Reader<'a> {
             .map_err(|e| error(format!("Cannot load registry {source}: {}", e.message)))
     }
 
-    fn item(&mut self, mut value: Value, origin: &Origin) -> Result<Item> {
-        let Some(target) = reference(&value, &origin.source)? else {
-            return Item::parse(value, origin.clone());
-        };
-        if self.history.is_some() && local_source(&origin.source) && !local_source(&target) {
-            return Err(error(
-                "Historical local registries cannot supply remote references. Select the registry URL directly.",
-            ));
+    fn references(
+        &self,
+        source: &str,
+        manifest: &mut Manifest,
+        tasks: Vec<(String, (Value, &'static str))>,
+    ) -> Result<()> {
+        let items = self
+            .http
+            .documents(tasks, |(entry, adapter), target, body| {
+                let result = body
+                    .and_then(|text| decode(target, adapter, &text))
+                    .map_err(|e| error(format!("Cannot load registry {target}: {}", e.message)))?;
+                linked(entry, target, result)
+            })
+            .map_err(|e| error(format!("Invalid item in {source}: {}", e.message)))?;
+        for item in items {
+            manifest.insert(item)?;
         }
-        let (mut entries, meta) = self.load(&target)?;
-        if entries.len() != 1 || !entries[0]["files"].is_array() {
-            return Err(error(format!(
-                "Expected a single inline component at {target}"
-            )));
-        }
-        let mut component = entries.pop().expect("single item");
-        if value
-            .get("name")
-            .is_some_and(|n| !n.is_null() && n != "" && n != false && n != 0)
-        {
-            component["name"] = value["name"].take();
-        }
-        Item::parse(component, meta)
+        Ok(())
     }
 
     pub fn manifest(&mut self, source: &str) -> Result<Manifest> {
@@ -282,12 +307,34 @@ impl<'a> Reader<'a> {
             source: origin.source.to_string(),
             items: IndexMap::with_capacity(raw.len()),
         };
+        let invalid = |e: Error| error(format!("Invalid item in {source}: {}", e.message));
+        let mut pending = Vec::new();
         for entry in raw {
-            let item = self
-                .item(entry, &origin)
-                .map_err(|e| error(format!("Invalid item in {source}: {}", e.message)))?;
-            manifest.insert(item)?;
+            let mut target = reference(&entry, &origin.source).map_err(invalid)?;
+            if let Some(remote) = target.take_if(|location| !local_source(location)) {
+                if self.history.is_some() && local_source(&origin.source) {
+                    return Err(invalid(error(
+                        "Historical local registries cannot supply remote references. Select the registry URL directly.",
+                    )));
+                }
+                let adapter = remote_adapter(&remote);
+                let location = manifest_location(&remote).map_err(invalid)?;
+                pending.push((location, (entry, adapter)));
+                if pending.len() == crate::http::CONCURRENCY {
+                    self.references(source, &mut manifest, std::mem::take(&mut pending))?;
+                }
+                continue;
+            }
+            if !pending.is_empty() {
+                self.references(source, &mut manifest, std::mem::take(&mut pending))?;
+            }
+            let item = match target {
+                Some(target) => linked(entry, &target, self.load(&target).map_err(invalid)?),
+                None => Item::parse(entry, origin.clone()),
+            };
+            manifest.insert(item.map_err(invalid)?)?;
         }
+        self.references(source, &mut manifest, pending)?;
         self.plugins.resolve(&mut manifest)?;
         Ok(manifest)
     }

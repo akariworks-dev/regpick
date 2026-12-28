@@ -317,7 +317,8 @@ impl Settings {
                 "A shadcn registry name requires components.json in the project root.",
             ));
         }
-        let config = super::document(reader, "components.json")?;
+        let file = "components.json";
+        let config = super::document(file, &reader.local(Path::new(file))?)?;
         if !config.is_object() {
             return Err(error("Invalid components.json."));
         }
