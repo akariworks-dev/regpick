@@ -4,7 +4,7 @@ import { sourceGraph } from "../../scripts/source-graph.mjs";
 const { graph, external, production, sources, reachable, unreachable } = sourceGraph();
 const modules = (match: RegExp) => production.filter((file) => match.test(file));
 
-it("reaches every module from a public entry or schema generation without cycles or self-imports", () => {
+it("reaches every module from a runtime entry or schema generation without cycles or self-imports", () => {
   expect(unreachable).toEqual([]);
   for (const [file, names] of external)
     for (const name of names) expect(name, file).not.toMatch(/^regpick(?:\/|$)/);
@@ -54,8 +54,8 @@ it("keeps parsing CLI output independent of project configuration, reporting and
   }
 });
 
-it("keeps project writers unreachable from the reader API and planning, even transitively", () => {
-  for (const file of reachable(["config.ts", ...modules(/^planning\//)])) {
+it("keeps project writers unreachable from readers, planning and the Rust CLI adapter", () => {
+  for (const file of reachable(["config.ts", "nativeHost.ts", ...modules(/^planning\//)])) {
     expect(file).not.toMatch(
       /^(?:transactions\/|write\.ts|application\/(?:apply|command|configuration|pack|reviewed)\.|adapters\/(?:fs\/writer|lockfile\/service|fileWriter|projectLock|starter|exec\/|journal\/))/,
     );

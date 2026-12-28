@@ -46,8 +46,9 @@ export function sourceGraph() {
     return seen;
   }
   const entryPoints = ["index.ts", "config.ts", "plugin.ts", "write.ts", "review.ts", "result.ts"];
-  // The isolated native compiler helper is invoked by path, not imported.
-  const runtime = reachable([...entryPoints, "typecheck7.ts"]);
+  // The compiler helper and Rust CLI adapter are standalone processes
+  // launched by path. Neither exposes a public SDK entry.
+  const runtime = reachable([...entryPoints, "typecheck7.ts", "nativeHost.ts"]);
   const outsideEntries = production.filter((file) => !runtime.has(file));
   // The generator is a separate build-time consumer of source files.
   const generator = "scripts/generate-schemas.ts";
