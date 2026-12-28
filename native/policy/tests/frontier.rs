@@ -4,8 +4,8 @@ use std::cell::Cell;
 struct Unlimited;
 
 impl SearchBudget for Unlimited {
-    fn expired(&self) -> bool {
-        false
+    fn charge(&self, _: usize) -> bool {
+        true
     }
 }
 
@@ -72,10 +72,10 @@ fn every_column_matches_full_prefix_and_suffix_lcs() {
 fn expiration_never_exposes_a_partial_row() {
     struct TwoRows(Cell<u32>);
     impl SearchBudget for TwoRows {
-        fn expired(&self) -> bool {
+        fn charge(&self, _: usize) -> bool {
             let seen = self.0.get();
             self.0.set(seen + 1);
-            seen == 2
+            seen < 2
         }
     }
     let budget = TwoRows(Cell::new(0));
@@ -146,8 +146,8 @@ fn exact_distance_includes_the_last_admissible_diagonal() {
 
     struct Stopped;
     impl SearchBudget for Stopped {
-        fn expired(&self) -> bool {
-            true
+        fn charge(&self, _: usize) -> bool {
+            false
         }
     }
     assert_eq!(longest_length(&[1], &[1], 0, &Stopped), MatchCount::Expired);

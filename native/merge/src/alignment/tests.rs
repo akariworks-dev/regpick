@@ -2,7 +2,7 @@
 //! participate in a longest common subsequence using a full prefix and
 //! suffix table. Never use the production edit distance or frontier here.
 use super::*;
-use std::time::Duration;
+use crate::budget::{Budget, WORK};
 
 #[derive(Clone, Copy)]
 enum Placement {
@@ -64,10 +64,8 @@ fn compare(a: &[u32], b: &[u32]) {
         }
     }
 
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let extreme = |early| {
-        regpick_policy::extreme_alignment(a, b, longest, early, &Deadline(deadline)).unwrap()
-    };
+    let budget = Budget::new(WORK, &|| false);
+    let extreme = |early| regpick_policy::extreme_alignment(a, b, longest, early, &budget).unwrap();
     let early = extreme(true);
     let late = extreme(false);
     let mut expected = vec![Placement::Deleted; a.len()];
@@ -90,7 +88,7 @@ fn compare(a: &[u32], b: &[u32]) {
             }
         }
     }
-    let result = regpick_policy::stable_edits(a, b, longest, &Deadline(deadline)).unwrap();
+    let result = regpick_policy::stable_edits(a, b, longest, &budget).unwrap();
     // An ambiguous gap needs only one mark, compare the emitted ranges.
     let edits = |changes: Vec<Edit<'_>>| {
         changes
@@ -136,5 +134,7 @@ fn matches_skewed_and_mixed_edit_bands() {
             compare(&b, &a);
         }
     }
-    assert!(regpick_policy::stable_edits(&[1, 2], &[2, 1], 1, &Deadline(Instant::now())).is_none());
+    assert!(
+        regpick_policy::stable_edits(&[1, 2], &[2, 1], 1, &Budget::new(WORK, &|| true)).is_none()
+    );
 }

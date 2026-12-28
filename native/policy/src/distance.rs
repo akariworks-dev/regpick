@@ -103,11 +103,11 @@ pub fn longest_length<B: SearchBudget>(a: &[u32], b: &[u32], limit: usize, budge
                 ),
         decreases limit - d + 1,
     {
-        if budget.expired() {
-            return MatchCount::Expired;
-        }
         if d <= a.len() {
             row.push(0);
+        }
+        if !budget.charge(row.len()) {
+            return MatchCount::Expired;
         }
         let mut i = row.len();
         while i > 0 && d - (i - 1) <= b.len()

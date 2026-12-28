@@ -134,9 +134,14 @@ mod tests {
     use crate::{Conflict, analyze};
 
     fn blocked(base: &str, local: &str, incoming: &str) -> Option<Review> {
-        let result = analyze(base, local, incoming, true);
+        let result = analyze(base, local, incoming, true).unwrap();
         assert_eq!(result.result, Err(Conflict::Overlap));
-        assert!(analyze(base, local, incoming, false).locations.is_none());
+        assert!(
+            analyze(base, local, incoming, false)
+                .unwrap()
+                .locations
+                .is_none()
+        );
         result.locations.unwrap().review
     }
 

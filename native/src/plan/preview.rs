@@ -11,7 +11,7 @@ use std::path::Path;
 
 pub fn file_diff(root: &Path, file: &File) -> Result<Option<String>> {
     // The public diff is independent of the three-way merge limit.
-    let Some(local) = file.read(root, usize::MAX)? else {
+    let Some(local) = file.read(root, regpick_merge::MAX_PATCH_BYTES)? else {
         return Ok(None);
     };
     Ok(patch(

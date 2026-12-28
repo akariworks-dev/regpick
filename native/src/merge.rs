@@ -18,8 +18,17 @@ impl Issue {
             Self::Deleted => "deleted",
             Self::MissingBase => "missing_base",
             Self::Text(Conflict::Unsupported) => "unsupported",
-            Self::Text(Conflict::TooLarge) => "too_large",
+            // Preserve the v1 discriminator and the identity of legacy decisions.
+            Self::Text(Conflict::TooLarge | Conflict::TooComplex) => "too_large",
             Self::Text(Conflict::Overlap) => "overlap",
+        }
+    }
+
+    pub fn limit(self) -> Option<&'static str> {
+        match self {
+            Self::Text(Conflict::TooLarge) => Some("size"),
+            Self::Text(Conflict::TooComplex) => Some("complexity"),
+            _ => None,
         }
     }
 
@@ -29,7 +38,8 @@ impl Issue {
             Self::Deleted => "file was deleted locally",
             Self::MissingBase => "no verified merge base",
             Self::Text(Conflict::Unsupported) => "expected UTF-8 text",
-            Self::Text(Conflict::TooLarge) => "merge limit exceeded",
+            Self::Text(Conflict::TooLarge) => "merge size limit exceeded",
+            Self::Text(Conflict::TooComplex) => "merge edit limit exceeded",
             Self::Text(Conflict::Overlap) => "overlapping edits",
         }
     }
@@ -47,6 +57,7 @@ impl Issue {
                 "Compare the original and incoming files with a tool that supports their encoding."
             }
             Self::Text(Conflict::TooLarge) => "Review files above the merge limit separately.",
+            Self::Text(Conflict::TooComplex) => "Review extensive edits separately.",
             Self::Text(Conflict::Overlap) => {
                 "Compare the overlapping edits with --diff and reconcile them manually."
             }
@@ -203,13 +214,15 @@ fn explain(review: Option<Review>) -> ReviewLabel {
     }
 }
 
+type Outcome = (Result<String, Issue>, Option<Box<Locations>>);
+
 pub fn analyze(
     base: &str,
     local: &str,
     incoming: &str,
     report: bool,
-) -> (Result<String, Issue>, Option<Box<Locations>>) {
-    let analysis = regpick_merge::analyze(base, local, incoming, report);
+) -> Result<Outcome, regpick_merge::Aborted> {
+    let analysis = regpick_merge::analyze(base, local, incoming, report)?;
     let locations = analysis.locations.map(|positions| {
         Box::new(Locations {
             local: describe(positions.local),
@@ -217,5 +230,5 @@ pub fn analyze(
             review: (analysis.result == Err(Conflict::Overlap)).then(|| explain(positions.review)),
         })
     });
-    (analysis.result.map_err(Issue::Text), locations)
+    Ok((analysis.result.map_err(Issue::Text), locations))
 }

@@ -126,6 +126,9 @@ pub(super) fn remaining(request: &Request<'_>, session: &Session) -> Result<Vec<
                 json!({"id":id,"component":change.item.name,"source":change.source,"path":f.path});
             if let Some(issue) = f.issue {
                 question["issue"] = issue.name().into();
+                if let Some(limit) = issue.limit() {
+                    question["limit"] = limit.into();
+                }
             }
             if request.args.has("diff") {
                 question["diff"] = json!(preview::file_diff(&request.args.root, f)?);

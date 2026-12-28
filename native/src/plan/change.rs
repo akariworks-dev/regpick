@@ -118,7 +118,16 @@ impl File {
             return Ok(Some(Issue::Text(Conflict::TooLarge)));
         };
         let (result, locations) =
-            merge::analyze(&base, &local, &self.content, request.report_positions());
+            merge::analyze(&base, &local, &self.content, request.report_positions())
+            .map_err(|why| {
+                let reason = match why {
+                    regpick_merge::Aborted::Work => "work limit exceeded",
+                    regpick_merge::Aborted::Deadline => "emergency timeout",
+                };
+                Error::validation(format!(
+                    "Merge analysis interrupted for {} ({reason}). No plan was created. Review the file manually.", self.path
+                ))
+            })?;
         self.locations = locations;
         match result {
             Ok(text) => {

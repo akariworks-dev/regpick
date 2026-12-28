@@ -67,6 +67,8 @@ export type FileQuestion = {
   readonly source: string;
   readonly path: string;
   readonly issue?: string;
+  /** Distinguish the two deterministic v1 too_large cases. */
+  readonly limit?: "size" | "complexity";
   readonly diff?: string | null;
 };
 type Replay<K extends Kind> = {

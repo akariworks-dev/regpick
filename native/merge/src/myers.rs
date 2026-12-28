@@ -2,7 +2,7 @@
 //! Previews use jsdiff's tie breaking. Merge handles ambiguous matches in
 //! the verified policy crate. Here we retain one midpoint
 //! per diagonal and recompute each half instead of keeping a quadratic trace.
-use std::time::Instant;
+use regpick_policy::SearchBudget;
 
 #[derive(Clone, Copy, Default)]
 struct Point {
@@ -34,7 +34,7 @@ fn search<T: Eq>(
     new: &[T],
     limit: usize,
     midpoint: usize,
-    deadline: Instant,
+    budget: &impl SearchBudget,
 ) -> Option<(usize, Point)> {
     let (n, m) = (old.len(), new.len());
     let mut origin = Path::default();
@@ -48,7 +48,7 @@ fn search<T: Eq>(
     let mut offset = 0;
     let (mut lo, mut hi) = (0usize, 1usize);
     for depth in 1..=limit {
-        if Instant::now() >= deadline {
+        if !budget.charge(hi - lo + 1) {
             return None;
         }
         next.clear();
@@ -95,8 +95,13 @@ fn search<T: Eq>(
     None
 }
 
-fn distance<T: Eq>(old: &[T], new: &[T], limit: usize, deadline: Instant) -> Option<usize> {
-    search(old, new, limit, 0, deadline).map(|p| p.0)
+fn distance<T: Eq>(
+    old: &[T],
+    new: &[T],
+    limit: usize,
+    budget: &impl SearchBudget,
+) -> Option<usize> {
+    search(old, new, limit, 0, budget).map(|p| p.0)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -110,10 +115,10 @@ fn emit<T: Eq>(
     old: &[T],
     new: &[T],
     d: usize,
-    deadline: Instant,
+    budget: &impl SearchBudget,
     out: &mut Vec<Line>,
 ) -> Option<()> {
-    if Instant::now() >= deadline {
+    if !budget.charge(old.len() + new.len()) {
         return None;
     }
     if d == old.len() + new.len() {
@@ -140,9 +145,9 @@ fn emit<T: Eq>(
         }
     } else {
         let left = d / 2;
-        let (_, cut) = search(old, new, d, left, deadline)?;
-        emit(&old[..cut.old], &new[..cut.new], left, deadline, out)?;
-        emit(&old[cut.old..], &new[cut.new..], d - left, deadline, out)?;
+        let (_, cut) = search(old, new, d, left, budget)?;
+        emit(&old[..cut.old], &new[..cut.new], left, budget, out)?;
+        emit(&old[cut.old..], &new[cut.new..], d - left, budget, out)?;
     }
     Some(())
 }
@@ -150,18 +155,18 @@ fn emit<T: Eq>(
 /// Each level partitions the input, halving the edit distance D. The
 /// total cost is O((N+M)(D+1)) comparisons and O(N+M) space including
 /// the script. The frontier is dropped before either recursive call.
-pub fn script<T: Eq>(old: &[T], new: &[T], deadline: Instant) -> Option<Vec<Line>> {
+pub fn script<T: Eq>(old: &[T], new: &[T], budget: &impl SearchBudget) -> Option<Vec<Line>> {
     let size = old.len() + new.len();
-    let d = distance(old, new, size, deadline)?;
+    let d = distance(old, new, size, budget)?;
     let mut lines = Vec::with_capacity(size);
-    emit(old, new, d, deadline, &mut lines)?;
+    emit(old, new, d, budget, &mut lines)?;
     Some(lines)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use crate::budget::{Budget, WORK};
 
     // Independent dynamic-programming oracle for small inputs. Every
     // binary word of up to six tokens occurs once (omit the high bit).
@@ -195,9 +200,9 @@ mod tests {
     fn every_small_script_has_minimum_cost_and_reconstructs_both_inputs() {
         for old in (1..128).map(word) {
             for new in (1..128).map(word) {
-                let deadline = Instant::now() + Duration::from_secs(5);
+                let budget = &Budget::new(WORK, &|| false);
                 let ops =
-                    script(&old, &new, deadline).unwrap_or_else(|| panic!("{old:?} -> {new:?}"));
+                    script(&old, &new, budget).unwrap_or_else(|| panic!("{old:?} -> {new:?}"));
                 let (mut i, mut j, mut d) = (0, 0, 0);
                 for line in ops {
                     match line {
@@ -222,19 +227,19 @@ mod tests {
                     "{old:?} -> {new:?}"
                 );
                 if d > 0 {
-                    assert_eq!(distance(&old, &new, d - 1, deadline), None);
+                    assert_eq!(distance(&old, &new, d - 1, budget), None);
                 }
             }
         }
     }
 
     #[test]
-    fn respects_deadlines_and_narrow_inputs() {
-        assert_eq!(script(&[1, 2], &[2, 1], Instant::now()), None);
-        let deadline = Instant::now() + Duration::from_secs(5);
+    fn respects_work_limits_and_narrow_inputs() {
+        assert_eq!(script(&[1, 2], &[2, 1], &Budget::new(0, &|| false)), None);
+        let budget = &Budget::new(WORK, &|| false);
         let mut long = vec![0; 100_000];
         long.push(1);
-        let path = script(&[1, 2], &long, deadline).unwrap();
+        let path = script(&[1, 2], &long, budget).unwrap();
         assert_eq!(path.len(), 100_002);
         assert!(path.starts_with(&[Line::Insert; 8]));
         assert!(path.ends_with(&[Line::Keep, Line::Delete]));

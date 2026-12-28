@@ -51,7 +51,7 @@ needed for this choice. Keep synchronous public functions synchronous.
    separate project and package consent, reject drift and incomplete plans,
    exercise merge, both manual answers, cancellation, interruption and recovery.
    Run the same writer for add, track and remove. Depends on 1.
-3. [ ] Make merge decisions reproducible. Exercise exact work boundaries, size,
+3. [x] Make merge decisions reproducible. Exercise exact work boundaries, size,
    complexity and emergency cases, replay a large fixture and reject incomplete
    approvals without weakening `--expect-plan`. Depends on 1.
 4. [ ] Split out Rust Core. Compile and drive it without the terminal or machine
@@ -84,6 +84,15 @@ needed for this choice. Keep synchronous public functions synchronous.
   recovered via the CLI and repeated recovery. Verus checked `reviewed_write`
   on the production path. There is no permission implicit in a plan ID.
   The adapter is staged separately until the production package cutover.
+  The full mixed suite also passed 774 cases in 45 files.
+- Stage 3 replaced the two 500 ms searches with a shared deterministic
+  budget. The 19,999-line fixture with 1,000 substitutions produced identical
+  plan IDs in concurrent SDK calls, a diff and a CLI preview. The CLI applied
+  that exact plan. A concentrated edit band exhausted the work budget and
+  blocked preview, SDK replay and `--expect-plan` without changing the target
+  or lockfile. Unit tests cover the last allowed cell and a simulated
+  watchdog on the first row, second side and final publication. Verus
+  checked the reservation arithmetic and the alignment contracts.
 
 ## Test ownership and release evidence
 

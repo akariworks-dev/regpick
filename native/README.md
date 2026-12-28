@@ -48,6 +48,27 @@ exports, schemas, adapter, dependency notices and a compatibility launcher
 for scripts that call `node bin/regpick.js`. The package manager's `regpick`
 link runs the Rust executable directly.
 
+## Reproducible merge decisions
+
+Each of the three texts is limited to 1 MiB and 20,000 lines. Each side
+allows up to 2,048 insertions and deletions combined. Substitution costs
+two. Exceeding these caps is a completed conflict. The v1 CLI result keeps
+`too_large` for compatibility with existing readers and approval IDs.
+Terminal diagnostics and the SDK question's optional `limit` distinguish
+`size` from edit `complexity`.
+
+One comparison has 16,777,216 work units across both sides. A frontier
+row charges its width and a recursive visit charges both input lengths.
+The budget accounts for search structure. Equal-line runs inside a cell
+are bounded by input length. There is also a 30-second emergency watchdog
+checked between rows, on recursive visits and before returning an analysis.
+Exhausting work or tripping the watchdog fails the operation without a
+plan or a conflict answer. A slow machine cannot turn a completed merge
+into an approvable conflict. The clock is a cooperative stop, with no
+hard real-time guarantee. Optional unified diffs have their own budget
+and a 4 MiB / 100,000-line cap per input. The public diff is null when
+unavailable. The display has no effect on a plan ID.
+
 ## How a change reaches disk
 
 Three workspace crates separate decisions, text algorithms and system I/O.

@@ -531,3 +531,65 @@ test(
     assert.equal(requests, 3);
   },
 );
+
+test("large repeated previews agree across clients and an interrupted search cannot apply", async (t) => {
+  const { cwd, write, run } = project(t);
+  const registry = "text.json";
+  const set = (version, content) =>
+    write(registry, [{ name: "a", version, files: [{ target: "a.txt", content }] }]);
+  const lines = Array.from({ length: 19999 }, (_, i) => "line " + i + "\n");
+  const registryText = lines.map((s, i) => (i % 20 === 0 ? "replacement " + i + "\n" : s)).join("");
+  const local = [...lines];
+  local[1] = "local\n";
+  set("1.0.0", lines.join(""));
+  const reader = sdk.openProject({ cwd });
+  const writer = nativeWriter({ cwd });
+  const add = await reader.plan({ kind: "add", registry, components: ["a"], portable: true });
+  assert.equal((await writer.apply(add.ref, deny)).status, "applied");
+  set("2.0.0", registryText);
+  write("a.txt", local.join(""));
+  const op = { kind: "update", merge: true, portable: true };
+  const options = ["update", "--merge", "--portable"];
+  const first = await reader.plan(op);
+  assert.equal(first.status, "ready", JSON.stringify(first.error));
+  assert.equal(first.view.components[0].files.details[0].action, "merge");
+  const id = first.ref.planId;
+  assert.match(id, /^[a-f0-9]{64}$/);
+  for (const repeat of await Promise.all([reader.plan(op), reader.plan(op, { diff: true })])) {
+    assert.equal(repeat.ref?.planId, id);
+    assert.equal(repeat.view.components[0].files.details[0].action, "merge");
+  }
+  const preview = run(native, ...options, "--dry-run", "--json");
+  assert.equal(JSON.parse(preview.stdout).planId, id);
+  const apply = () => run(native, ...options, "--yes", "--expect-plan", id);
+  const read = (name) => readFile(join(cwd, name), "utf8");
+  const before = await read("regpick.lock.json");
+  // A concentrated edit band forces both extreme paths to explore a
+  // large frontier across nested splits, even though D is below 2048.
+  set("2.0.0", "new\n".repeat(1001) + lines.slice(1000).join(""));
+  for (const refused of [await reader.plan(op), await writer.apply(first.ref, deny)]) {
+    assert.equal(refused.status, "error", JSON.stringify(refused).slice(0, 320));
+    assert.match(refused.error.message, /work limit exceeded/);
+    assert.ok(!("ref" in refused));
+  }
+  const blocked = apply();
+  assert.notEqual(blocked.status, 0);
+  assert.match(blocked.stderr + blocked.stdout, /work limit exceeded/);
+  assert.equal(await read("a.txt"), local.join(""));
+  assert.equal(await read("regpick.lock.json"), before);
+  // Size and edit caps are complete decisions. Retain the v1 discriminator.
+  for (const [content, limit] of [
+    ["x\n".repeat(20001), "size"],
+    ["x\n", "complexity"],
+  ]) {
+    set("2.0.0", content);
+    const draft = await reader.plan(op);
+    assert.equal(draft.status, "needs_decision");
+    assert.equal(draft.questions[0].issue, "too_large");
+    assert.equal(draft.questions[0].limit, limit);
+  }
+  set("2.0.0", registryText);
+  const applied = apply();
+  assert.equal(applied.status, 0, applied.stderr);
+  assert.equal(await read("a.txt"), registryText.replace("line 1\n", "local\n"));
+});

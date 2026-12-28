@@ -503,7 +503,7 @@ fn visit<B: SearchBudget>(
             ),
     decreases a.len(),
 {
-    if budget.expired() {
+    if !budget.charge(a.len()) || !budget.charge(b.len()) {
         return None;
     }
     if n == a.len() || n == b.len() {

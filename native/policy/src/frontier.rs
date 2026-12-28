@@ -357,10 +357,23 @@ impl Band {
     }
 }
 
-/// The caller supplies the clock. Expiration can abandon a search but
-/// cannot make a partial result available to the merge.
+/// Charge a whole frontier row or recursive subproblem before visiting it.
+/// Exhaustion is sticky, even if a failed fast path tries another search.
+pub fn reserve(remaining: Option<usize>, units: usize) -> (after: Option<usize>)
+    ensures
+        after.is_some() == (remaining.is_some() && units <= remaining.unwrap()),
+        after.is_some() ==> after.unwrap() + units == remaining.unwrap(),
+{
+    match remaining {
+        Some(n) if units <= n => Some(n - units),
+        _ => None,
+    }
+}
+
+/// A caller may also interrupt the search at any boundary. Irrespective
+/// of its accounting, only complete alignments can reach composition.
 pub trait SearchBudget {
-    fn expired(&self) -> bool;
+    fn charge(&self, units: usize) -> bool;
 }
 
 pub fn deletion_costs<B: SearchBudget>(
@@ -416,7 +429,7 @@ pub fn deletion_costs<B: SearchBudget>(
                 0 <= j <= last ==> predecessor(band.a, band.b, r - 1, j, #[trigger] row@[j] as int),
         decreases removed - r + 1,
     {
-        if budget.expired() {
+        if !budget.charge(row.len()) {
             return None;
         }
         let mut s = 0usize;

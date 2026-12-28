@@ -4,28 +4,30 @@
 //! for mixed changes. No quadratic full-file matrix or script enumeration.
 #![forbid(unsafe_code)]
 mod alignment;
+mod budget;
 mod myers;
 mod patch;
 mod review;
 use alignment::align;
-pub use patch::patch;
+pub use budget::Aborted;
+use budget::Budget;
+pub use patch::{MAX_PATCH_BYTES, patch};
 pub use regpick_policy::Blocker;
 use regpick_policy::{Edit, consensus};
 pub use review::{Review, Site, Span};
 use std::collections::HashMap;
-use std::time::Duration;
 
 /// Per input. Callers may discard text beyond this limit during verified reads.
 pub const MAX_BYTES: usize = 1024 * 1024;
 const MAX_EDITS: usize = 2048;
 const MAX_LINES: usize = 20_000;
-const LIMIT: Duration = Duration::from_millis(500);
 
-/// A text merge stops on binary content, a work limit, or conflicting edits.
+/// Completed refusals are distinct from an aborted search.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Conflict {
     Unsupported,
     TooLarge,
+    TooComplex,
     Overlap,
 }
 
@@ -80,9 +82,19 @@ fn ranges(scripts: &[Vec<Edit<'_>>]) -> Option<Vec<LineChange>> {
 /// Merge two independently changed texts against the same original.
 /// The optional report describes both sides even when an overlap blocks
 /// the merge. It contains positions without retaining any source text.
-pub fn analyze(base: &str, local: &str, incoming: &str, report: bool) -> Analysis {
+pub fn analyze(base: &str, local: &str, incoming: &str, report: bool) -> Result<Analysis, Aborted> {
+    Budget::run(|budget| analyze_with(base, local, incoming, report, budget))
+}
+
+fn analyze_with(
+    base: &str,
+    local: &str,
+    incoming: &str,
+    report: bool,
+    budget: &Budget<'_>,
+) -> Analysis {
     let mut locations = None;
-    let result = merge(base, local, incoming, |left, right, blocked| {
+    let result = merge(base, local, incoming, budget, |left, right, blocked| {
         if report {
             locations = Some(Locations {
                 local: ranges(left),
@@ -102,6 +114,7 @@ fn merge(
     base: &str,
     local: &str,
     incoming: &str,
+    budget: &Budget<'_>,
     aligned: impl FnOnce(&[Vec<Edit<'_>>], &[Vec<Edit<'_>>], bool),
 ) -> Result<String, Conflict> {
     let inputs = [base, local, incoming];
@@ -128,8 +141,8 @@ fn merge(
     if base.len().max(local.len()).max(incoming.len()) > MAX_LINES {
         return Err(Conflict::TooLarge);
     }
-    let left = align(&base, &local).ok_or(Conflict::TooLarge)?;
-    let right = align(&base, &incoming).ok_or(Conflict::TooLarge)?;
+    let left = align(&base, &local, budget).ok_or(Conflict::TooComplex)?;
+    let right = align(&base, &incoming, budget).ok_or(Conflict::TooComplex)?;
     if local == incoming {
         return Ok(inputs[1].to_owned());
     }
@@ -142,7 +155,7 @@ fn merge(
 mod tests {
     use super::*;
     fn merge(base: &str, local: &str, incoming: &str) -> Result<String, Conflict> {
-        analyze(base, local, incoming, false).result
+        analyze(base, local, incoming, false).unwrap().result
     }
 
     #[test]
@@ -166,14 +179,14 @@ mod tests {
         );
         assert_eq!(
             merge("a", &"x\n".repeat(MAX_EDITS + 3), "c"),
-            Err(Conflict::TooLarge)
+            Err(Conflict::TooComplex)
         );
     }
 
     #[test]
     fn report_only_stable_ranges_in_original_coordinates() {
         let local = "a\nB\nC\nd\n";
-        let result = analyze("a\nb\nc\nd\n", local, "a\nb\nD\nd\n", true);
+        let result = analyze("a\nb\nc\nd\n", local, "a\nb\nD\nd\n", true).unwrap();
         assert_eq!(result.result, Err(Conflict::Overlap));
         let positions = result.locations.unwrap();
         assert_eq!(
@@ -191,7 +204,7 @@ mod tests {
             }]
         );
 
-        let result = analyze("a\na\nb\nc\n", "a\nb\nc\n", "a\na\nb\n", true);
+        let result = analyze("a\na\nb\nc\n", "a\nb\nc\n", "a\na\nb\n", true).unwrap();
         assert_eq!(result.result.unwrap(), "a\nb\n");
         let positions = result.locations.unwrap();
         assert!(positions.local.is_none());
@@ -202,7 +215,33 @@ mod tests {
                 added: 0
             }]
         );
-        assert!(analyze("a", "b", "c", false).locations.is_none());
+        assert!(analyze("a", "b", "c", false).unwrap().locations.is_none());
+    }
+
+    #[test]
+    fn one_missing_cell_or_an_emergency_never_returns_a_partial_analysis() {
+        let run = |budget: &Budget<'_>| {
+            budget.evaluate(|b| analyze_with("a\nb\nc\n", "A\nb\nc\n", "a\nb\nC\n", true, b))
+        };
+        // One substitution on each side takes rows of widths 1, 2 and 3.
+        assert_eq!(
+            run(&Budget::new(12, &|| false)).unwrap().result.unwrap(),
+            "A\nb\nC\n"
+        );
+        assert_eq!(run(&Budget::new(11, &|| false)).unwrap_err(), Aborted::Work);
+
+        // First row, transition to the second side and final publication.
+        for stop in [1, 4, 7] {
+            let polls = std::cell::Cell::new(0);
+            let stop_once = || {
+                polls.set(polls.get() + 1);
+                polls.get() == stop
+            };
+            assert_eq!(
+                run(&Budget::new(12, &stop_once)).unwrap_err(),
+                Aborted::Deadline
+            );
+        }
     }
 
     #[test]
