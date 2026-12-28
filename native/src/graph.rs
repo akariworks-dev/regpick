@@ -28,6 +28,15 @@ enum Visit {
     Done,
 }
 
+/// Reuse traversal state across roots without clearing all V marks on each
+/// search. A catalog of V independent items then needs O(V) total work.
+pub struct Traversal<'g, 'a> {
+    nodes: &'g IndexMap<&'a str, &'a [String]>,
+    visited: Vec<Visit>,
+    touched: Vec<usize>,
+    stack: Vec<(usize, usize)>,
+}
+
 impl<'a> Graph<'a> {
     pub fn new(items: impl IntoIterator<Item = (&'a str, &'a [String])>) -> Self {
         Self {
@@ -40,9 +49,31 @@ impl<'a> Graph<'a> {
         roots: impl IntoIterator<Item = &'a str>,
         retained: &HashSet<&str>,
     ) -> Walk<'a> {
+        self.traversal().walk(roots, retained)
+    }
+
+    pub fn traversal(&self) -> Traversal<'_, 'a> {
+        Traversal {
+            nodes: &self.nodes,
+            visited: vec![Visit::Unseen; self.nodes.len()],
+            touched: Vec::new(),
+            stack: Vec::new(),
+        }
+    }
+}
+
+impl<'a> Traversal<'_, 'a> {
+    pub fn walk(
+        &mut self,
+        roots: impl IntoIterator<Item = &'a str>,
+        retained: &HashSet<&str>,
+    ) -> Walk<'a> {
         let mut result = Walk::default();
-        let mut visited = vec![Visit::Unseen; self.nodes.len()];
-        let mut stack = Vec::new();
+        let visited = &mut self.visited;
+        for i in self.touched.drain(..) {
+            visited[i] = Visit::Unseen;
+        }
+        let stack = &mut self.stack;
         for root in roots {
             let Some(start) = self.nodes.get_index_of(root) else {
                 continue;
@@ -56,6 +87,7 @@ impl<'a> Graph<'a> {
                 let (name, edges) = self.nodes.get_index(*index).expect("indexed graph node");
                 let Some(dep) = edges.get(*cursor).map(String::as_str) else {
                     visited[*index] = Visit::Done;
+                    self.touched.push(*index);
                     result.ordered.push(*name);
                     stack.pop();
                     continue;

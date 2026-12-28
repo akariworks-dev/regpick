@@ -205,6 +205,27 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// Publication cannot consult a consumer's paths, configuration or disk.
+    pub(super) fn publication() -> Self {
+        let aliases = [
+            ("components", "@/components"),
+            ("ui", "@/components/ui"),
+            ("lib", "@/lib"),
+            ("hooks", "@/hooks"),
+            ("utils", "@/lib/utils"),
+        ];
+        Self {
+            aliases: aliases.into_iter().map(|(k, v)| (k, v.into())).collect(),
+            mapping: Mapping::new(
+                Path::new(""),
+                PathBuf::new(),
+                Map::from_iter([("@/*".into(), serde_json::json!(["src/*"]))]),
+            ),
+            src: true,
+            rsc: true,
+        }
+    }
+
     pub fn directory(&self, group: &str) -> Result<String> {
         self.mapping.expand(&self.aliases[group])
     }

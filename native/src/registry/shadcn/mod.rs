@@ -1,6 +1,7 @@
 //! Namespaced shadcn registries. Only the consumer's components.json
 //! supplies URL templates, alias paths and the target stylesheet. Resolve
 //! dependency identities before applying any project-specific transform.
+pub mod build;
 mod config;
 pub mod schema;
 mod transform;
@@ -142,7 +143,7 @@ fn decode(mut raw: Value, name: &str) -> Result<(Item, Variables)> {
     Ok((item, vars))
 }
 
-fn installable(item: &mut Item) -> Result<()> {
+fn installable(item: &Item) -> Result<Vec<String>> {
     item.check_supported().map_err(|e| error(e.message))?;
     if !matches!(
         item.kind.as_str(),
@@ -160,11 +161,13 @@ fn installable(item: &mut Item) -> Result<()> {
             item.kind, item.name
         )));
     }
-    for dep in &mut item.registry_dependencies {
-        *dep = qualify(dep, Some("@shadcn"))
-            .map_err(|e| error(format!("Cannot plan {}. {}", item.name, e.message)))?;
-    }
-    Ok(())
+    item.registry_dependencies
+        .iter()
+        .map(|dep| {
+            qualify(dep, Some("@shadcn"))
+                .map_err(|e| error(format!("Cannot plan {}. {}", item.name, e.message)))
+        })
+        .collect()
 }
 
 #[derive(Default)]
@@ -276,7 +279,7 @@ pub fn load<'a>(
         let raw = fetch(reader, &settings, scope, short, &mut query.candidate)?;
         let (mut item, vars) = decode(raw, name)?;
         if layout.is_some() {
-            installable(&mut item)?;
+            item.registry_dependencies = installable(&item)?;
             if !vars.is_empty() {
                 item.css_variables = vars.bind(&settings.stylesheet(!vars.theme.is_empty())?);
             }

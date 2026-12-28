@@ -103,7 +103,7 @@ impl Resource {
     }
 }
 
-fn unsupported(raw: &Value) -> Vec<String> {
+pub(super) fn unsupported(raw: &Value) -> Vec<String> {
     ["css", "cssVars", "tailwind", "envVars", "font", "extends"]
         .into_iter()
         .filter(|&key| match &raw[key] {

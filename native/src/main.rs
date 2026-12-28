@@ -88,7 +88,8 @@ fn main() -> ExitCode {
                     Some("help") => println!("{USAGE}"),
                     Some("version") => println!("{}", version()),
                     _ if value["message"].is_string() => {
-                        println!("{}", field(value["message"].as_str().unwrap_or_default()))
+                        println!("{}", field(value["message"].as_str().unwrap_or_default()));
+                        registry::validate::render_build(&value["build"], true);
                     }
                     _ if matches!(
                         value["command"].as_str(),

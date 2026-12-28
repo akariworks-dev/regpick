@@ -14,9 +14,41 @@ fn invalid(message: impl AsRef<str>) -> Value {
     json!({"code":"invalid_target","message":message.as_ref()})
 }
 
+fn inspect_claims<T: PartialEq>(
+    claims: &[(&str, &T)],
+    label: &str,
+    path: &str,
+    key: &str,
+    issues: &mut Vec<Value>,
+) {
+    let mut owners = HashSet::new();
+    for (owner, _) in claims {
+        if !owners.insert(owner) {
+            issues.push(invalid(format!(
+                "Duplicate {label} claim for {key} in {owner} ({path})."
+            )));
+        }
+    }
+    if claims.iter().any(|(_, v)| *v != claims[0].1) {
+        let names = claims
+            .iter()
+            .map(|(owner, _)| *owner)
+            .collect::<Vec<_>>()
+            .join(", ");
+        issues.push(invalid(format!("Conflicting {label} requirements for {path} {key} ({names}). Review all owners together.")));
+    }
+}
+
 fn documents<'a>(manifest: &'a Manifest, issues: &mut Vec<Value>) -> IndexSet<&'a str> {
+    let mut variables = IndexMap::<_, Vec<_>>::new();
     let mut properties = IndexMap::<_, Vec<_>>::new();
     for item in manifest.items.values() {
+        for var in &item.css_variables {
+            variables
+                .entry((var.path.as_str(), &var.selector, &var.name))
+                .or_default()
+                .push((item.name.as_str(), &var.value));
+        }
         for p in &item.json_properties {
             properties
                 .entry((p.path.as_str(), p.pointer.as_str()))
@@ -26,22 +58,7 @@ fn documents<'a>(manifest: &'a Manifest, issues: &mut Vec<Value>) -> IndexSet<&'
     }
     let mut pointers = IndexMap::<_, IndexSet<_>>::new();
     for ((path, key), claims) in properties {
-        let mut owners = HashSet::new();
-        for (owner, _) in &claims {
-            if !owners.insert(owner) {
-                issues.push(invalid(format!(
-                    "Duplicate jsonProperties claim for {key} in {owner} ({path})."
-                )));
-            }
-        }
-        if claims.iter().any(|(_, v)| *v != claims[0].1) {
-            let names = claims
-                .iter()
-                .map(|(owner, _)| *owner)
-                .collect::<Vec<_>>()
-                .join(", ");
-            issues.push(invalid(format!("Conflicting jsonProperties requirements for {path} {key} ({names}). Review all owners together.")));
-        }
+        inspect_claims(&claims, "jsonProperties", path, key, issues);
         pointers.entry(path).or_default().insert(key);
     }
     for (path, keys) in &pointers {
@@ -51,7 +68,18 @@ fn documents<'a>(manifest: &'a Manifest, issues: &mut Vec<Value>) -> IndexSet<&'
             )));
         }
     }
-    pointers.into_keys().collect()
+    let mut paths: IndexSet<_> = pointers.into_keys().collect();
+    for ((path, selector, name), claims) in variables {
+        paths.insert(path);
+        inspect_claims(
+            &claims,
+            "cssVars",
+            path,
+            &format!("{selector} {name}"),
+            issues,
+        );
+    }
+    paths
 }
 
 fn consumers<'a>(
@@ -143,8 +171,11 @@ pub fn validate(args: &Args) -> Result<Value> {
             "Expected validate <registry-name-or-url>.",
         ));
     }
-    if args.value("format") == Some("shadcn") && !args.has("cache") && source.ends_with(".json") {
-        return super::shadcn::schema::validate(args, source);
+    if args.value("format") == Some("shadcn") && !args.has("cache") {
+        if source.ends_with(".json") {
+            return super::shadcn::schema::validate(args, source);
+        }
+        return Ok(super::shadcn::build::inspect(args, source)?.result);
     }
     if args.has("format") {
         return Err(Error::validation(
@@ -229,14 +260,123 @@ pub fn validate(args: &Args) -> Result<Value> {
     )
 }
 
+fn describe(issue: &Value) -> String {
+    let value = |k: &str| issue[k].as_str().unwrap_or_default();
+    let component = value("component");
+    let file = value("file");
+    let message = value("message");
+    match value("code") {
+        "schema_violation" => format!("{} {message}", value("path")),
+        "invalid_name" => format!(
+            "Missing component name or title at items[{}].",
+            issue["index"]
+        ),
+        "missing_registry_dependency" => format!(
+            "Missing registry dependency: {} (required by {component})",
+            value("dependency")
+        ),
+        "invalid_package" => format!(
+            "Invalid dependency specification in {component}: {}",
+            issue["spec"]
+        ),
+        "unreadable_file" => format!("Cannot read {file} for {component}: {message}"),
+        "dependency_cycle" | "invalid_target" => message.into(),
+        _ if issue["affected"].is_array() => {
+            let mut out = component.to_owned();
+            if !file.is_empty() {
+                out.push_str(&format!(" ({file})"));
+            }
+            out.push_str(": ");
+            if issue["specifier"].is_string() {
+                out.push_str(&format!("Import {}. ", issue["specifier"]));
+            }
+            out.push_str(message);
+            let others = issue["affected"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|s| *s != component)
+                .collect::<Vec<_>>();
+            if !others.is_empty() {
+                out.push_str(&format!(" Also affects {}.", others.join(", ")));
+            }
+            out
+        }
+        _ => issue.to_string(),
+    }
+}
+
+pub fn render_build(build: &Value, packed: bool) {
+    if !build.is_object() {
+        return;
+    }
+    let checked = build["checked"].as_u64().unwrap_or_default();
+    let total = build["total"].as_u64().unwrap_or_default();
+    if checked < total {
+        println!("Selected {checked} of {total} registry items including dependencies.");
+    }
+    if !packed {
+        let passed = checked.saturating_sub(build["blocked"].as_array().map_or(0, Vec::len) as u64);
+        println!(
+            "Standalone checks for {}: {passed} of {checked} passed in the default src/ layout.",
+            field(build["registry"].as_str().unwrap_or_default())
+        );
+    }
+    let external = build["externalDependencies"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(field)
+        .collect::<Vec<_>>();
+    if !external.is_empty() {
+        let label = if packed {
+            "are not included"
+        } else {
+            "not checked"
+        };
+        println!("External dependencies {label}: {}", external.join(", "));
+    }
+    if !packed {
+        for import in build["externalImports"].as_array().into_iter().flatten() {
+            println!(
+                "Check external import {} in {} in a consumer.",
+                field(&import["specifier"].to_string()),
+                field(import["file"].as_str().unwrap_or_default())
+            );
+        }
+    }
+    if let Some(id) = build["candidateId"].as_str() {
+        println!("Candidate SHA-256: {id}");
+    }
+}
+
 pub fn render(result: &Value) {
+    let count = |key: &str, noun: &str| {
+        let n = result[key].as_u64().unwrap_or_default();
+        format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+    };
     println!(
-        "Checked {} components and {} files in {}.",
-        result["componentCount"],
-        result["fileCount"],
-        field(result["source"].as_str().unwrap_or_default())
+        "Checked {} ({}, {})",
+        field(result["source"].as_str().unwrap_or_default()),
+        count("componentCount", "component"),
+        count("fileCount", "file")
     );
-    for issue in result["issues"].as_array().expect("validation issues") {
-        println!("- {}", field(&issue.to_string()));
+    let issues = result["issues"].as_array().expect("validation issues");
+    for issue in issues {
+        println!("- {}", field(&describe(issue)));
+    }
+    if result["build"].is_object() {
+        render_build(&result["build"], false);
+    } else if let Some(schema) = result["schema"].as_str() {
+        println!(
+            "Checked the shadcn {schema} JSON Schema only. No includes, dependencies or install targets were resolved."
+        );
+        if issues.is_empty() {
+            println!("Schema check passed.");
+        }
+    } else if issues.is_empty() {
+        println!("Registry checks passed.");
     }
 }

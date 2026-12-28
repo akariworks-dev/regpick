@@ -313,8 +313,13 @@ pub fn pack(args: &Args) -> Result<Value> {
             "Manifest already exists: {name}. Use --force to replace it."
         )));
     }
-    let (count, bytes) = match args.value("format") {
-        None => native(&source, output.parent().expect("manifest directory"))?,
+    let (count, bytes, build) = match args.value("format") {
+        None => {
+            let (count, bytes) = native(&source, output.parent().expect("manifest directory"))?;
+            (count, bytes, Value::Null)
+        }
+        Some("shadcn") => crate::registry::shadcn::build::inspect(args, &args.words[0])?
+            .manifest(&dest.resolved)?,
         _ => {
             return Err(Error::validation(
                 "Use pack <directory> [release.json] --format shadcn.",
@@ -339,7 +344,7 @@ pub fn pack(args: &Args) -> Result<Value> {
     atomic::ensure_dirs(existing, parent, false)?;
     atomic::publish(&dest.resolved, &bytes, before, None, verify)?;
     let label = if count == 1 { "item" } else { "items" };
-    Ok(json!({"message":format!("Packed {count} {label} to {name}")}))
+    Ok(json!({"message":format!("Packed {count} {label} to {name}"),"build":build}))
 }
 
 #[cfg(test)]

@@ -1252,3 +1252,163 @@ test("shadcn schema validation is offline, data-only and redacts private keys", 
   assert.equal(result.status, 1);
   assert.doesNotMatch(result.stdout, /SECRET_KEY/);
 });
+
+function publication(t) {
+  const p = project(t);
+  mkdirSync(join(p.cwd, "r"));
+  p.write(
+    "regpick.config.mjs",
+    "throw new Error('must not evaluate project code when authoring shadcn builds')",
+  );
+  const item = (name, content = "export const size=12\n", registryDependencies = []) => ({
+    name,
+    type: "registry:ui",
+    registryDependencies,
+    files: [{ type: "registry:ui", path: "ui/" + name + ".tsx", content }],
+  });
+  const build = (items, name = "acme", extra = {}) => {
+    const index = items.map(({ files, ...fields }) => ({
+      ...fields,
+      ...(files && { files: files.map(({ content, ...f }) => f) }),
+    }));
+    p.write("r/registry.json", { name, homepage: "https://example.org", items: index, ...extra });
+    for (const entry of items) p.write("r/" + entry.name + ".json", entry);
+  };
+  const check = (...args) => {
+    p.compare("validate", "r", "--format", "shadcn", ...args);
+    return JSON.parse(
+      p.run(native, "validate", "r", "--format", "shadcn", "--json", ...args).stdout,
+    );
+  };
+  const pack = (...args) => {
+    const call = (cmd, dest) =>
+      p.run(...cmd, "pack", "r", dest, "--force", "--format", "shadcn", ...args);
+    const js = call([process.execPath, bin], "js.json");
+    const rs = call([native], "rs.json");
+    assert.equal(js.status, 0, js.stderr + js.stdout);
+    assert.equal(rs.status, 0, rs.stderr + rs.stdout);
+    assert.deepEqual(readFileSync(join(p.cwd, "rs.json")), readFileSync(join(p.cwd, "js.json")));
+    return rs;
+  };
+  return { ...p, item, build, check, pack };
+}
+
+test("shadcn builds validate standalone roots and publish byte-identical selected candidates", (t) => {
+  const { write, cwd, run, item, build, check, pack } = publication(t);
+  const base = item("button"),
+    dialog = item("dialog", 'import "@/registry/style/ui/button"');
+  build([dialog, base, item("command", 'export * from "./dialog"', ["dialog"])], "shadcn/ui");
+  write("release.json", "previous");
+  const blocked = check();
+  assert.equal(blocked.status, "issues_found");
+  assert.deepEqual(blocked.build.blocked, ["@shadcn/command", "@shadcn/dialog"]);
+  assert.equal(run(native, "pack", "r", "--force", "--format", "shadcn").status, 1);
+  assert.equal(readFileSync(join(cwd, "release.json"), "utf8"), "previous");
+  dialog.registryDependencies = ["@acme/button", "@icons/star"];
+  dialog.version = "1.0.0";
+  dialog.cssVars = { dark: { z: "black", a: "white" }, light: { fg: "oklch(0.7 0.1 80)" } };
+  build([dialog, base, item("invalid", "const a =")]);
+  check();
+  const selection = ["--select", "@acme/dialog,button"];
+  const result = check(...selection);
+  assert.equal(result.status, "ok");
+  assert.equal(result.componentCount, 2);
+  pack(...selection);
+  assert.equal(hash(readFileSync(join(cwd, "rs.json"))), result.build.candidateId);
+  const old = readFileSync(join(cwd, "r/button.json"));
+  assert.equal(
+    run(native, "pack", "r", "r/button.json", "--force", "--format", "shadcn", ...selection).status,
+    1,
+  );
+  assert.deepEqual(readFileSync(join(cwd, "r/button.json")), old);
+  check("--registry", "@scope", "--select", "@acme/dialog");
+  build([item("a", 'import "@/components/ui/button"', ["button", "@icons/star"])]);
+  assert.equal(check("--offline").build.externalImports.length, 1);
+  pack();
+});
+
+test("shadcn builds group cycles, conflicts, missing providers and stale inline artifacts", (t) => {
+  const { item, build, write, check, pack, cwd } = publication(t);
+  build([
+    item("a", "", ["@acme/b"]),
+    item("b", "", ["@acme/a"]),
+    item("c", "", ["@acme/b"]),
+    item("d", "", ["@acme/missing"]),
+    item("e", 'import "@/registry/wrong/bad/path"'),
+    item("f", "", ["https://example.invalid/PRIVATE"]),
+    { ...item("g"), envVars: { PRIVATE: "SECRET" } },
+  ]);
+  const issues = check();
+  assert.doesNotMatch(JSON.stringify(issues), /PRIVATE|SECRET/);
+  const provider = { ...item("aaa"), dependencies: ["a@^1"], cssVars: { light: { bg: "black" } } };
+  const duplicate = {
+    ...item("bbb"),
+    dependencies: ["a@^2"],
+    cssVars: { light: { bg: "red" } },
+    files: provider.files,
+  };
+  build([
+    provider,
+    duplicate,
+    item("c", "", ["@acme/aaa", "@acme/bbb"]),
+    item("d", 'import "./aaa"'),
+  ]);
+  check();
+  const pkg = { name: "pkg", type: "registry:item", dependencies: ["react@19"] };
+  build([pkg, { name: "collection", type: "registry:item", registryDependencies: ["@acme/pkg"] }]);
+  check();
+  pack();
+  build(
+    ["absent", "bad", "different", "file", "graph", "inline", "props", "url", "valid"].map((n) =>
+      item(n),
+    ),
+  );
+  rmSync(join(cwd, "r/absent.json"));
+  write("r/bad.json", '{"broken":"PRIVATE');
+  write("r/different.json", item("another"));
+  write("r/file.json", {
+    ...item("file"),
+    files: [{ path: "stale.tsx", type: "registry:ui", content: "PRIVATE" }],
+  });
+  write("r/graph.json", item("graph", "", ["@acme/valid"]));
+  write("r/inline.json", {
+    ...item("inline"),
+    files: [{ path: "ui/inline.tsx", type: "registry:ui" }],
+  });
+  write("r/props.json", { ...item("props"), envVars: { PRIVATE: { value: "PRIVATE" } } });
+  write("r/url.json", {
+    ...item("url"),
+    files: [{ ...item("url").files[0], url: "https://example.org/PRIVATE" }],
+  });
+  const report = check();
+  assert.equal(report.issues.length, 8);
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE/);
+  build([item("normal")]);
+  symlinkSync("normal.json", join(cwd, "r/link.json"));
+  write("r/registry.json", { name: "acme", items: [item("link")] });
+  check();
+  for (const props of [
+    { items: [] },
+    { items: [item("../path")] },
+    { items: [item("card"), item("CARD")] },
+    { items: [item("registry")] },
+    { include: ["other.json"] },
+    { pagination: { offset: 0, total: 2, hasMore: true } },
+    { name: "Bad Namespace" },
+  ]) {
+    build([item("ok")], "acme", props);
+    assert.equal(check().status, "error");
+  }
+});
+
+test("validate checks CSS member claims across the entire shadcn registry", (t) => {
+  const { write, card, ui, compare, run } = shadcn(t);
+  const first = card("1rem"),
+    second = { ...ui("side", "export const x = true"), cssVars: { light: { radius: "2rem" } } };
+  write("r/side.json", second);
+  write("r/registry.json", { items: [first, second] });
+  compare("validate", "@team", "--offline");
+  const report = JSON.parse(run(native, "validate", "@team", "--offline", "--json").stdout);
+  assert.equal(report.status, "issues_found");
+  assert.match(report.issues[0].message, /Conflicting cssVars requirements/);
+});
