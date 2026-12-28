@@ -56,7 +56,7 @@ Obie próby są syntetyczne. Skrypty usuwają swoje projekty tymczasowe, a katal
 ## Przygotowanie
 
 1. Wybierz po dziesięć historycznych zmian przed rozpoczęciem pomiaru. Uwzględnij zwykłą aktualizację, lokalne zmiany w innym i tym samym wierszu, zmianę liczby plików, zależności oraz brak oryginału.
-2. Dla każdej zmiany przygotuj dwie kopie identycznego projektu, tę samą wersję rejestru i te same kryteria akceptacji. Zapisz oczekiwane pliki, zależności, zmiany globalne i lokalne poprawki, które muszą przetrwać. Użyj danych testowych.
+2. Dla każdej zmiany przygotuj dwie kopie identycznego projektu, tę samą wersję rejestru i te same kryteria akceptacji. Jeśli pomaga agent, użyj tego samego modelu, zadania i uprawnień w osobnych sesjach bez wspólnej historii. Zapisz oczekiwane pliki, zależności, zmiany globalne i lokalne poprawki, które muszą przetrwać. Użyj danych testowych.
 3. Przypnij te same wersje Regpick i shadcn we wszystkich zespołach. Jeśli używasz [prywatnej paczki testowej](../../website/DEVELOPMENT.md#test-a-local-archive), porównaj jej sumę SHA-256 z otrzymaną przed instalacją. Zanotuj obie wersje i rewizje. Startuj z tak samo przygotowanymi zależnościami i pamięcią podręczną. Zmierz osobno czas pierwszego wdrożenia Regpick.
 4. Wygeneruj pusty formularz w wybranym prywatnym katalogu. Zastąp ścieżkę w obu poleceniach. Nie uruchamiaj ponownie pierwszego polecenia na wypełnionym pliku.
 
@@ -77,21 +77,41 @@ Pole `first` wskazuje kolejność prób, po pięć z każdym narzędziem jako pi
 
 ## Wypełnienie formularza
 
-Zostaw `null` w każdym niezmierzonym polu. Wartość `0` oznacza zmierzone zero. Nieznane wyniki nie potwierdzają sukcesu.
+Nowy formularz ma `version: 2`. Kalkulator nadal czyta wersję 1 z jednym polem `completed` dla pary, bez przypisywania blokad do narzędzi ani wyliczania brakujących poprawek. Zostaw `null` w każdym niezmierzonym polu. Wartość `0` oznacza zmierzone zero.
 
 | Pole | Co zapisać |
 | --- | --- |
 | `setupSeconds` | Czas pierwszej konfiguracji i weryfikacji oryginałów w sekundach dla zespołu. |
 | `returned` | Czy zespół użył Regpick ponownie przy kolejnym rzeczywistym wydaniu. Do tego czasu zostaw `null`. |
-| `completed` | `true`, jeśli obie metody doprowadziły do poprawnego wyniku. W przeciwnym razie `false`. |
+| `shadcnCompleted`, `regpickCompleted` | Osobno dla każdej metody wpisz `true` po spełnieniu kryteriów akceptacji albo `false` dla zablokowanej próby. |
 | `shadcnSeconds`, `regpickSeconds` | Czas do akceptacji w pełnych sekundach, minimum jedna sekunda. |
+| `shadcnRepairs`, `regpickRepairs` | Liczba ręcznych poprawek, także przed blokadą. Przed rozpoczęciem ustal jedną jednostkę, np. jedno ręczne usunięcie usterki niezależnie od liczby zmienionych wierszy. |
 | `unexpectedWrites` | Liczba niezamierzonych zapisów przez Regpick, w tym zapisów podczas podglądu i utraconych lokalnych zmian. |
 | `missedOperations` | Liczba wymaganych operacji, których Regpick nie zastosował ani nie zgłosił jako nieobsługiwane. |
 | `suggestion` | Wynik oceny sugestii JSX. Użyj `none`, `accepted`, `edited` albo `rejected`. |
 
+`blocked` liczy każdą zablokowaną parę raz, nawet jeśli nie udała się żadna z prób. `shadcnBlocked` i `regpickBlocked` rozdzielają blokady. `repairPairs` liczy pary z obiema liczbami poprawek. Sumy poprawek dla obu metod pojawiają się po zebraniu wszystkich 30 par.
+
+## Ocena wpływu wydania na aplikacje
+
+Opiekun rejestru może wypełnić tablicę `reviews`. Przed rozpoczęciem dodaj po jednym anonimowym wierszu dla każdej oczekiwanej pary aplikacji i wydania. Uwzględnij także aplikacje, których zmiana nie dotyczy. Dla dwóch aplikacji zacznij od takiego fragmentu formularza.
+
+```json
+{
+  "reviews": [
+    { "affected": null, "shadcn": null, "regpick": null },
+    { "affected": null, "shadcn": null, "regpick": null }
+  ]
+}
+```
+
+W `affected` wpisz ustalony niezależnie wynik kontroli wpływu zmiany. W `shadcn` i `regpick` zaznacz, czy przegląd wskazał tę aplikację. `true` oznacza tak, `false` oznacza nie. Brakujący raport pozostaw jako `null` i zachowaj jego wiersz.
+
+`missRatePercent` to odsetek pominiętych aplikacji wśród faktycznie dotkniętych zmianą. `falseAlarmRatePercent` to odsetek fałszywych wskazań wśród pozostałych. Kalkulator podaje odsetki osobno dla każdej metody, wyłącznie przy pełnych wynikach i niezerowym mianowniku. Wynik `reviews` ocenia jakość przeglądu oddzielnie od czasu aktualizacji. Wyjaśnij każde pominięcie przed wdrożeniem.
+
 ## Decyzja po pilotażu
 
-Proponowany próg to spadek mediany czasu o co najmniej 30%, brak niezamierzonych zapisów i powrót przynajmniej dwóch zespołów. Spadek liczymy jako `100 × (1 − mediana Regpick / mediana shadcn)` dla wszystkich 30 ukończonych par. Pierwsze wdrożenie raportujemy oddzielnie. Taki pilotaż sprawdza użyteczność w badanych projektach. Nie dowodzi takiej samej oszczędności w innych zespołach.
+Proponowany próg to spadek mediany czasu o co najmniej 30%, brak niezamierzonych zapisów i pominiętych wymaganych operacji oraz powrót przynajmniej dwóch zespołów. Spadek liczymy jako `100 × (1 − mediana Regpick / mediana shadcn)` dla wszystkich 30 ukończonych par. Pierwsze wdrożenie raportujemy oddzielnie. Taki pilotaż sprawdza użyteczność w badanych projektach. Nie dowodzi takiej samej oszczędności w innych zespołach.
 
 W podsumowaniu pola `writeChecks` i `operationChecks` pokazują, w ilu próbach sprawdzono zapisy i wymagane operacje. Kalkulator pokazuje pierwszy wykryty problem od razu. Dopóki brakuje pomiarów, pola bez wykrytych problemów zawierają `null`. Wartość `0` pojawia się po zakończeniu wszystkich kontroli.
 
