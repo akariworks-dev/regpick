@@ -1,12 +1,12 @@
 //! The JavaScript boundary is a private Node entry point from the same
-//! checkout. Never search the consumer project for this executable code.
+//! installation. Never search the consumer project for this executable code.
 use crate::error::{Error, Result};
 use crate::http::Http;
 use crate::runtime;
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -70,12 +70,43 @@ async fn fetch(http: &Http, reply: u64, url: String) -> Reply {
     Reply { reply, text }
 }
 
+/// Resolve from the real executable, which npm normally symlinks into
+/// .bin. Only Cargo outputs within the checkout can use a development
+/// adapter. A relocated binary must never run code left at its build path.
+fn adapter(exe: &Path) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    let package = if dir.ends_with("bin") {
+        let root = dir.parent()?;
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Installation {
+            name: String,
+            version: String,
+            regpick_native: u32,
+        }
+        let bytes = std::fs::read(root.join("package.json")).ok()?;
+        let p: Installation = serde_json::from_slice(&bytes).ok()?;
+        if p.name != "regpick" || p.version != crate::version() || p.regpick_native != 1 {
+            return None;
+        }
+        root
+    } else {
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?;
+        let target = checkout.join(option_env!("CARGO_TARGET_DIR").unwrap_or("target"));
+        if !exe.starts_with(target.canonicalize().ok()?) {
+            return None;
+        }
+        checkout
+    };
+    let script = package.join("dist/nativeHost.mjs");
+    script.is_file().then_some(script)
+}
+
 impl Host {
     pub fn start(root: &Path) -> Result<Self> {
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/nativeHost.mjs");
-        if !script.is_file() {
-            return Err(unavailable());
-        }
+        let exe = std::env::current_exe().map_err(|_| unavailable())?;
+        let script =
+            adapter(&exe.canonicalize().map_err(|_| unavailable())?).ok_or_else(unavailable)?;
         runtime::run(async {
             let mut child = Command::new("node")
                 .arg(script)
@@ -161,5 +192,39 @@ impl Drop for Host {
             }
             let _ = self.child.kill().await;
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn only_a_matching_installation_can_supply_a_relocated_adapter() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let script = root.join("dist/nativeHost.mjs");
+        let binary = root.join("bin/regpick");
+        let write_manifest = |version: &str, protocol: i32| {
+            fs::write(
+                root.join("package.json"),
+                serde_json::json!({
+                    "name":"regpick", "version":version, "regpickNative":protocol
+                })
+                .to_string(),
+            )
+            .unwrap();
+        };
+        fs::create_dir(root.join("dist")).unwrap();
+        fs::write(&script, "").unwrap();
+        assert_eq!(adapter(&binary), None);
+        write_manifest("0.0.0", 1);
+        assert_eq!(adapter(&binary), None);
+        write_manifest(crate::version(), 2);
+        assert_eq!(adapter(&binary), None);
+        write_manifest(crate::version(), 1);
+        assert_eq!(adapter(&binary), Some(script));
+        assert_eq!(adapter(&root.join("regpick")), None);
     }
 }

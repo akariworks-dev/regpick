@@ -89,6 +89,7 @@
     "test:dx": "node scripts/test-dx.mjs",
     "test:package": "node scripts/test-package.mjs",
     "pack:preview": "node scripts/pack-preview.mjs",
+    "pack:native": "npm run build && cargo build --locked --release && node native/pack.mjs",
     "release": "release-it",
     "start": "node ./dist/index.mjs",
     "dev": "tsx ./src/index.ts",

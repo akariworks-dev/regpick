@@ -346,3 +346,21 @@ test("recheck the manifest after project code without installing or writing file
       assert.equal(existsSync(join(cwd, f)), false);
   }
 });
+
+test("abrupt plugin exits are contained and release the project lock without publishing files", (t) => {
+  const { cwd, write, run } = project(t);
+  write("catalog.json", { name: "demo", files: [{ target: "demo.ts", content: "export {}" }] });
+  write(
+    "regpick.config.mjs",
+    "export default {plugins:[" + plugin("stop", "()=>{process.exit(9)}") + "]}",
+  );
+  const failed = run(native, "add", "catalog.json", "--all", "--yes");
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /Cannot run the JavaScript adapter/);
+  for (const path of ["demo.ts", "regpick.lock.json", ".regpick-lock", ".regpick-journal.json"]) {
+    assert.equal(existsSync(join(cwd, path)), false, path);
+  }
+  write("regpick.config.mjs", "export default {}");
+  const retry = run(native, "add", "catalog.json", "--all", "--yes");
+  assert.equal(retry.status, 0, retry.stderr);
+});

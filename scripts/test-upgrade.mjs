@@ -101,9 +101,17 @@ export async function testUpgrade(consumer) {
     syncBuiltinESMExports();
   `,
   );
+  // The preload intercepts Node's fs.rename. In a native package, have
+  // the bundled JS writer apply the Rust preview at this one boundary.
+  // Recovery, retry and all other calls still exercise the installed CLI.
+  const pkg = JSON.parse(
+    await readFile(join(consumer, "node_modules/regpick/package.json"), "utf8"),
+  );
+  const writer =
+    pkg.regpickNative === 1 ? join(consumer, "node_modules/regpick/dist/index.mjs") : bin;
   const interrupted = await execa(
     process.execPath,
-    ["--import", pathToFileURL(stop).href, bin, ...approved],
+    ["--import", pathToFileURL(stop).href, writer, ...approved],
     {
       ...options,
       reject: false,

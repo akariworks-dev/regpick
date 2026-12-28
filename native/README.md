@@ -22,3 +22,25 @@ the release's precompiled standard library. To rebuild it, use
 The proofs reason over all supplied digests and ownership counts. Computing
 SHA-256, reading bytes, choosing owners and checking the filesystem remain
 outside these proofs. The caller must take a fresh snapshot before a write.
+
+## Try a local installation
+
+From the repository root with Node.js 24+, npm, Rust and the system TLS
+development libraries installed, run the following commands.
+
+```sh
+npm ci
+npm run pack:native -- --test
+```
+
+This creates a private archive and checksum under
+`target/native/<host>/<digest>/` and runs the consumer tests in a
+temporary directory. Install that specific archive with
+`npm install --ignore-scripts /absolute/path/to/regpick-<version>.tgz`.
+The package has the same version as the SDK, targets the build machine
+and has no lifecycle scripts. It is for local evaluation. The usual
+`npm pack` and release workflow continue to build the TypeScript CLI.
+
+The npm executable link points to Rust. The package also supports older
+scripts that run `node bin/regpick.js` directly. The JS SDK, config and
+plugin helpers, schemas and project compiler bridge are included.
