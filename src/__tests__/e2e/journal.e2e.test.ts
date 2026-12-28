@@ -77,7 +77,8 @@ describe("CLI recovery", () => {
   ] as const)(
     "recovers after the process exits immediately after writing %s",
     async (stopAfter, committed) => {
-      await write("interrupt.mjs", interruptAfter(stopAfter));
+      const linked = stopAfter === "new.ts" || stopAfter === "write_journal";
+      await write("interrupt.mjs", interruptAfter(stopAfter, linked ? "exitAfterLink" : "exit"));
       await write(
         "regpick.config.mjs",
         `export default {plugins: [{
@@ -125,8 +126,7 @@ describe("CLI recovery", () => {
         { cwd, reject: false },
       );
       expect(interrupted.exitCode, interrupted.stderr).toBe(86);
-      if (stopAfter === "new.ts" || stopAfter === "write_journal")
-        expect(await temps()).toHaveLength(1);
+      if (linked) expect(await temps()).toHaveLength(1);
       const pending = await read(JOURNAL_NAME);
       await command("status");
       expect(await read(JOURNAL_NAME)).toBe(pending);
@@ -155,7 +155,7 @@ describe("CLI recovery", () => {
   );
 
   it("keeps a different hard link at a temporary path and ignores unrelated names", async () => {
-    await write("interrupt.mjs", interruptAfter("button.ts"));
+    await write("interrupt.mjs", interruptAfter("button.ts", "exitAfterLink"));
     await write("registry.json", [
       { name: "button", files: [{ target: "button.ts", content: "generated" }] },
     ]);
@@ -551,7 +551,10 @@ describe("CLI recovery", () => {
     "restores initial lockfile absence (%s) after a first add crashes",
     async (absent) => {
       if (!absent) await write(LOCKFILE_NAME, { lockfileVersion: 5, components: {} });
-      await write("interrupt.mjs", interruptAfter(LOCKFILE_NAME));
+      await write(
+        "interrupt.mjs",
+        interruptAfter(LOCKFILE_NAME, absent ? "exitAfterLink" : "exit"),
+      );
       const install = await execa(
         process.execPath,
         ["--import", "./interrupt.mjs", cli, "add", registry, "format-date", "--yes"],

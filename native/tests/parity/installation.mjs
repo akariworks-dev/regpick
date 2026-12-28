@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -363,4 +364,27 @@ test("ambiguous three-way merges agree on conflicts, patches and approval IDs", 
   assert.equal(typeof report.planId, "string");
   for (const { target, local } of cases)
     assert.equal(readFileSync(join(cwd, target), "utf8"), local);
+});
+
+test("the normal CLI cannot be interrupted by Cargo test settings", (t) => {
+  const { cwd, write } = project(t);
+  write("lib.json", [{ name: "a", files: [{ target: "a.ts", content: "kept" }] }]);
+  const args = ["add", "lib.json", "a", "--yes"];
+  const { status, stderr } = spawnSync(native, args, {
+    cwd,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      REGPICK_CACHE_DIR: join(cwd, "..", "cache"),
+      REGPICK_NATIVE_CRASH_TEST: JSON.stringify({
+        args,
+        interrupt: { stop: "write_journal", action: "exit" },
+      }),
+    },
+  });
+  assert.equal(status, 0, stderr);
+  assert.equal(readFileSync(join(cwd, "a.ts"), "utf8"), "kept");
+  assert.ok(existsSync(join(cwd, "regpick.lock.json")));
+  assert.ok(!existsSync(join(cwd, ".regpick-journal.json")));
+  assert.ok(!existsSync(join(cwd, ".regpick-lock")));
 });

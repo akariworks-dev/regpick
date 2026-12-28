@@ -6,6 +6,7 @@ export const interruptAfter = (
   step: string,
   action:
     | "exit"
+    | "exitAfterLink"
     | "pause"
     | "replaceLock"
     | "editJournal"
@@ -20,6 +21,13 @@ export const interruptAfter = (
   import { syncBuiltinESMExports } from "node:module";
   const stop = ${JSON.stringify(step)};
   const action = ${JSON.stringify(action)};
+  // The interoperability runner shares this trigger with Cargo's test binary.
+  // Normal npm tests interrupt the Node writer directly as before.
+  // A test that examines the linked temporary name needs Node's actual
+  // link-before-unlink boundary. A completed Rust publication has no alias.
+  if (process.env.REGPICK_TEST_WRITER && action !== "exitAfterLink" && action !== "pause") {
+    globalThis[Symbol.for("regpick.test.interrupt")] = { stop, action };
+  }
   async function interrupt(target) {
     if (action === "exit") process.exit(86);
     if (action === "pause") {
@@ -66,13 +74,18 @@ export const interruptAfter = (
       const step = file === "${JOURNAL_NAME}"
         ? JSON.parse(await fs.readFile(to, "utf8")).lastCompletedStep
         : file;
-      if (step === stop) await interrupt(to);
+      if (step !== stop) return;
+      if (action === "exitAfterLink") {
+        if (method !== "link") throw new Error("Expected hard-link publication.");
+        process.exit(86);
+      }
+      await interrupt(to);
     };
   }
   const unlink = fs.unlink;
   fs.unlink = async file => {
     await unlink(file);
-    if (path.basename(file) === stop) await interrupt(file);
+    if (action !== "exitAfterLink" && path.basename(file) === stop) await interrupt(file);
   };
   syncBuiltinESMExports();
 `;

@@ -160,11 +160,13 @@ Recovery, retry and partial package installations run through the native
 package.
 
 The upstream interoperability runner copies the existing end-to-end tests
-to a temporary directory. CLI subprocesses run Rust, except when the test
-explicitly preloads a Node module to intercept filesystem or HTTP calls.
-In-process TypeScript commands and SDK tests stay in TypeScript. The
-runner prints separate counts for native and preloaded CLI invocations.
-It never retries a failing Rust operation with Node.
+to a temporary directory. Ordinary CLI calls run the native executable.
+Shared interruption scenarios use Cargo's test binary. The regular binary
+has no fault injection hooks. Tests that inspect Node's temporary hard
+links or intercept its own filesystem or HTTP calls use the npm writer.
+Each retry selects its writer independently. The runner reports all three
+counts and never falls back to Node after a Rust failure. In-process
+TypeScript commands and SDK tests stay in TypeScript.
 
 Help, completions and starter templates are checked-in data. After changing
 their TypeScript sources run `node --import tsx native/sync-assets.mjs --write`

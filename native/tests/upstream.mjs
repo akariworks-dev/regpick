@@ -22,6 +22,24 @@ const binary = await realpath(
   process.env.REGPICK_NATIVE_BIN ??
     join(root, "target/debug", process.platform === "win32" ? "regpick.exe" : "regpick"),
 );
+// Ask Cargo for the test executable. The regular CLI contains no fault hooks.
+const { stdout } = await execa(
+  "cargo",
+  ["test", "--locked", "--bin", "regpick", "--no-run", "--message-format=json"],
+  { cwd: root },
+);
+const driver = stdout
+  .trim()
+  .split("\n")
+  .map((line) => JSON.parse(line))
+  .find(
+    (message) =>
+      message.reason === "compiler-artifact" &&
+      message.target.name === "regpick" &&
+      message.profile.test &&
+      message.executable,
+  );
+assert.ok(driver, "Missing Rust test writer");
 const work = await mkdtemp(join(tmpdir(), "regpick-interop-"));
 try {
   const files = (await readdir(root)).filter((name) => name.endsWith(".json"));
@@ -56,15 +74,28 @@ try {
       cwd: work,
       stdio: "inherit",
       reject: false,
-      env: { SKIP_BUILD: "1", REGPICK_NATIVE_BIN: binary, REGPICK_TEST_TRACE: trace },
+      env: {
+        SKIP_BUILD: "1",
+        REGPICK_NATIVE_BIN: binary,
+        REGPICK_TEST_TRACE: trace,
+        REGPICK_TEST_WRITER: driver.executable,
+      },
     },
   );
   assert.equal(result.exitCode, 0, "CLI interoperability tests failed");
   const calls = (await readFile(trace, "utf8")).trim().split("\n");
   const native = calls.filter((kind) => kind === "rust").length;
+  const interrupts = calls.filter((kind) => kind === "interrupt").length;
   assert.ok(native > 0, "Expected calls to the Rust CLI");
+  if (process.argv.length === 2)
+    assert.ok(interrupts > 0, "Expected interruptions of the Rust writer");
   console.log(
-    "CLI processes • Rust " + native + " • Node with test preloads " + (calls.length - native),
+    "CLI processes • Rust " +
+      native +
+      " • Rust with interruption " +
+      interrupts +
+      " • Node with test preloads " +
+      (calls.length - native - interrupts),
   );
 } finally {
   await rm(work, { force: true, recursive: true, maxRetries: 3 });

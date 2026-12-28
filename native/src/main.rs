@@ -163,7 +163,10 @@ fn render(value: &Value) {
 }
 
 fn main() -> ExitCode {
-    let raw: Vec<_> = std::env::args_os().skip(1).collect();
+    dispatch(std::env::args_os().skip(1).collect())
+}
+
+fn dispatch(raw: Vec<std::ffi::OsString>) -> ExitCode {
     let json = raw.iter().take_while(|a| *a != "--").any(|a| a == "--json");
     let result = raw
         .into_iter()

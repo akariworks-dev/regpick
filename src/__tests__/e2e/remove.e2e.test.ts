@@ -363,6 +363,7 @@ it.each(["write_journal", "button.ts", "commit_files", LOCKFILE_NAME, "commit_lo
 
 it("cleans up the restored file's temporary link after a second interruption", async () => {
   await interrupt("button.ts");
+  await write("interrupt.mjs", interruptAfter("button.ts", "exitAfterLink"));
   const retried = await execa(
     process.execPath,
     ["--import", "./interrupt.mjs", bin, "init", "--yes"],

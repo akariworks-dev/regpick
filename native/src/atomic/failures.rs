@@ -2,7 +2,7 @@
 //! site only exist in the test binary. No timers or racing file watches.
 use crate::paths::{JOURNAL, LOCKFILE, WRITER};
 use serde_json::{Value, json};
-use std::cell::{Cell, OnceCell};
+use std::cell::Cell;
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 thread_local! {
-    static STOP: OnceCell<String> = const { OnceCell::new() };
     static EDIT: Cell<Option<Edit>> = const { Cell::new(None) };
 }
 
@@ -24,77 +23,13 @@ pub(super) fn staged(path: &Path) {
     }
 }
 
-pub(super) fn published(path: &Path) {
-    STOP.with(|cell| {
-        let Some(stop) = cell.get() else { return };
-        let (action, stop) = stop.split_once('@').unwrap_or(("exit", stop));
-        let name = path.file_name().unwrap().to_str().unwrap();
-        let reached = if name == JOURNAL && path.exists() {
-            let journal: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-            journal["lastCompletedStep"] == stop
-        } else {
-            name == stop
-        };
-        if !reached {
-            return;
-        }
-        let root = path.parent().unwrap();
-        match action {
-            // Deliberately leave the writer marker behind (no Drop).
-            "exit" => std::process::exit(86),
-            #[cfg(unix)]
-            "int" | "term" => {
-                use rustix::process::{Signal, getpid, kill_process};
-                use std::time::{Duration, Instant};
-                let signal = if action == "int" {
-                    Signal::INT
-                } else {
-                    Signal::TERM
-                };
-                kill_process(getpid(), signal).unwrap();
-                let start = Instant::now();
-                while crate::runtime::check().is_ok() {
-                    assert!(start.elapsed() < Duration::from_secs(3), "missed signal");
-                    std::thread::yield_now();
-                }
-                assert!(root.join(WRITER).is_dir());
-            }
-            "journal" | "lockfile" => {
-                use std::io::Write;
-                let path = root.join(if action == "journal" {
-                    JOURNAL
-                } else {
-                    LOCKFILE
-                });
-                fs::OpenOptions::new()
-                    .append(true)
-                    .open(path)
-                    .unwrap()
-                    .write_all(b"\n")
-                    .unwrap();
-            }
-            "writer" => {
-                let dir = root.join(WRITER);
-                let marker = fs::read_dir(&dir)
-                    .unwrap()
-                    .next()
-                    .unwrap()
-                    .unwrap()
-                    .file_name();
-                fs::rename(&dir, root.join("previous-lock")).unwrap();
-                fs::create_dir(&dir).unwrap();
-                fs::write(dir.join(marker), "replacement").unwrap();
-            }
-            _ => panic!("unexpected failure action"),
-        }
-    });
-}
+mod interrupt;
+pub(super) use interrupt::published;
 
 const CASE: &str = "REGPICK_NATIVE_CRASH_TEST";
 const NAME: &str = "atomic::failures::recovery_cli";
 
-fn child(request: &str) {
-    let (step, operation) = request.split_once(':').unwrap();
+fn request(step: &str, operation: &str) -> String {
     let command = match operation {
         "add" => "add registry.json pair --overwrite --yes",
         "first" => "add ./registry.json button card --portable --offline --yes",
@@ -102,29 +37,13 @@ fn child(request: &str) {
         "recover" => "init --yes",
         _ => panic!("unexpected test operation"),
     };
-    STOP.with(|cell| cell.set(step.into()).unwrap());
-    let args = command
-        .split_whitespace()
-        .map(String::from)
-        .collect::<Vec<_>>();
-    crate::runtime::install().unwrap();
-    let outcome = crate::run(&args);
-    if let Some((action, _)) = step.split_once('@') {
-        let failure = outcome.err().expect("mutation should have stopped");
-        match action {
-            "term" | "int" => assert_eq!(failure.code, "UserCancelled"),
-            "writer" => assert!(failure.message.contains("project lock"), "{failure}"),
-            "journal" | "lockfile" => assert!(failure.message.contains("changed"), "{failure}"),
-            _ => panic!("unknown failure action"),
-        }
-        return;
-    }
-    let outcome = outcome.unwrap();
-    assert!(matches!(
-        outcome.verdict,
-        crate::cli::verdict::Verdict::Success
-    ));
-    assert_eq!(step, "finish", "missed {step}");
+    let (action, stop) = step.split_once('@').unwrap_or(("exit", step));
+    let interrupt = (step != "finish").then(|| json!({"stop":stop, "action":action}));
+    json!({
+        "args": command.split_whitespace().collect::<Vec<_>>(),
+        "interrupt": interrupt,
+    })
+    .to_string()
 }
 
 fn execute(project: &Path, step: &str, operation: &str, npm: bool) {
@@ -136,7 +55,7 @@ fn execute(project: &Path, step: &str, operation: &str, npm: bool) {
     } else {
         let mut cmd = Command::new(std::env::current_exe().unwrap());
         cmd.args(["--exact", NAME, "--nocapture"])
-            .env(CASE, format!("{step}:{operation}"));
+            .env(CASE, request(step, operation));
         cmd
     };
     let tmp = project.parent().unwrap();
@@ -148,16 +67,26 @@ fn execute(project: &Path, step: &str, operation: &str, npm: bool) {
         .env("REGPICK_CACHE_DIR", tmp.join("cache"))
         .output()
         .unwrap();
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    let status = match step.split_once('@') {
+        _ if step == "finish" => 0,
+        None => 86,
+        Some((action, _)) => {
+            let expected = match action {
+                "SIGINT" | "SIGTERM" => "Operation cancelled",
+                "replaceLock" => "project lock",
+                "editJournal" | "editLockfile" => "changed",
+                _ => panic!("unknown failure action"),
+            };
+            assert!(diagnostic.contains(expected), "{diagnostic}");
+            1
+        }
+    };
     assert_eq!(
         output.status.code(),
-        Some(if step == "finish" || step.contains('@') {
-            0
-        } else {
-            86
-        }),
-        "{operation}/{step} npm={npm}\n{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
+        Some(status),
+        "{operation}/{step} npm={npm}\n{}\n{diagnostic}",
+        String::from_utf8_lossy(&output.stdout)
     );
 }
 
@@ -189,8 +118,7 @@ fn fixture(tmp: &Path, remove: bool) -> (PathBuf, String) {
 #[test]
 fn recovery_cli() {
     if let Ok(request) = std::env::var(CASE) {
-        child(&request);
-        return;
+        interrupt::child(&request);
     }
     // Cargo tests are self-contained. CI repeats this test after building
     // the npm package to exercise the other recovery implementation too.
@@ -259,7 +187,7 @@ fn late_lockfile_edit(npm: bool) {
         if !existed {
             fs::remove_file(&lockfile).unwrap();
         }
-        execute(&root, &format!("lockfile@{LOCKFILE}"), operation, false);
+        execute(&root, &format!("editLockfile@{LOCKFILE}"), operation, false);
         let pending = fs::read(root.join(JOURNAL)).unwrap();
         let journal: Value = serde_json::from_slice(&pending).unwrap();
         assert_eq!(journal["lastCompletedStep"], "commit_lockfile");
@@ -455,9 +383,15 @@ fn never_claim_or_rollback_a_late_editor_save() {
 fn signals_and_replaced_ownership_stop_apply_and_rollback_at_the_next_boundary() {
     for operation in ["add", "remove"] {
         let actions = if cfg!(unix) {
-            &["int", "term", "writer", "journal", "lockfile"][..]
+            &[
+                "SIGINT",
+                "SIGTERM",
+                "replaceLock",
+                "editJournal",
+                "editLockfile",
+            ][..]
         } else {
-            &["writer", "journal", "lockfile"][..]
+            &["replaceLock", "editJournal", "editLockfile"][..]
         };
         for &action in actions {
             for recovering in [false, true] {
@@ -484,7 +418,7 @@ fn signals_and_replaced_ownership_stop_apply_and_rollback_at_the_next_boundary()
                     recovering && operation == "add",
                     "{action}/{operation}/recover={recovering}"
                 );
-                if action == "writer" {
+                if action == "replaceLock" {
                     let marker = fs::read_dir(writer)
                         .unwrap()
                         .next()
@@ -495,8 +429,8 @@ fn signals_and_replaced_ownership_stop_apply_and_rollback_at_the_next_boundary()
                     continue;
                 }
                 assert!(!writer.exists());
-                if action == "journal" || action == "lockfile" {
-                    let changed = if action == "journal" {
+                if action == "editJournal" || action == "editLockfile" {
+                    let changed = if action == "editJournal" {
                         journal
                     } else {
                         root.join(LOCKFILE)
