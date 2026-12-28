@@ -197,3 +197,75 @@ test("candidate comparison is local, immutable and never an apply ID", (t) => {
   write("candidate.json", '[{"name":"a","name":"b","files":[]}]');
   compare(...args, "--check");
 });
+
+test("terminal line positions stay out of JSON, JSX hints cannot resolve conflicts or approve a write", (t) => {
+  const { write, cwd, run, compare } = project(t);
+  const base =
+    'export function Button(props: Props) {\n  return <button type="button" {...props} />;\n}\n';
+  const local = base.replace("{...props}", 'className="px-5" {...props}');
+  const incoming = base.replace("<button ", '<button data-slot="button" ');
+  const manifest = (content) =>
+    write("registry.json", {
+      name: "button",
+      files: [{ path: "button.tsx", target: "button.tsx", content }],
+    });
+  manifest(base);
+  assert.equal(run(native, "add", "registry.json", "button", "--portable", "--yes").status, 0);
+  const lock = readFileSync(join(cwd, "regpick.lock.json"));
+  write("button.tsx", local);
+  manifest(incoming);
+  const args = ["update", "button", "--merge"];
+  compare(...args, "--dry-run");
+  compare(...args, "--diff");
+  const preview = (flag) => JSON.parse(run(native, ...args, flag, "--json").stdout);
+  const detail = preview("--diff"),
+    short = preview("--dry-run");
+  assert.equal(detail.planId, short.planId);
+  assert.ok(detail.planId);
+  assert.deepEqual(short.components[0].files.details[0], {
+    action: "conflict",
+    path: "button.tsx",
+    mergeIssue: "overlap",
+  });
+  const hint = detail.components[0].files.details[0].suggestion;
+  assert.equal(hint.decision, "review_only");
+  assert.equal(
+    hint.openingTag,
+    '<button data-slot="button" type="button" className="px-5" {...props} />',
+  );
+  const report = run(native, ...args, "--diff");
+  assert.match(
+    report.stdout,
+    /Local +changed line 2\n +Registry +changed line 2\n +Comparison only/,
+  );
+  assert.match(report.stdout, /JSX suggestion for review only/);
+  assert.match(report.stdout, /Update blocked by 1 file conflict/);
+  assert.doesNotMatch(report.stdout, /Plan ID/);
+  const blocked = run(native, ...args, "--yes", "--expect-plan", detail.planId);
+  assert.equal(blocked.status, 1, blocked.stdout);
+  assert.match(blocked.stderr, /overlapping edits/);
+  assert.equal(readFileSync(join(cwd, "button.tsx"), "utf8"), local);
+  assert.deepEqual(readFileSync(join(cwd, "regpick.lock.json")), lock);
+});
+test("merge review coalesces adjacent edits and suppresses ambiguous positions", (t) => {
+  const { write, run } = project(t);
+  const sample = (base, local, next) => {
+    const registry = (content) =>
+      write("sample.json", { name: "item", files: [{ target: "sample.txt", content }] });
+    registry(base);
+    const add = run(native, "add", "sample.json", "item", "--portable", "--yes", "--overwrite");
+    assert.equal(add.status, 0, add.stderr);
+    write("sample.txt", local);
+    registry(next);
+    const report = run(native, "update", "--merge", "--diff");
+    assert.equal(report.status, 0, report.stderr);
+    return report.stdout;
+  };
+  const review = sample("a\nb\nc\nd\ne\n", "a\nB\nC\nd\ne\n", "a\nb\nc\nd\ne\nf\n");
+  assert.match(
+    review,
+    /Local +changed lines 2–3\n +Registry +inserted 1 line after line 5\n +Proposed merge/,
+  );
+  assert.match(review, /Plan ID [a-f0-9]{64}/);
+  assert.match(sample("a\na\n", "a\n", "a\nA\n"), /ambiguous line positions/);
+});

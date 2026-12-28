@@ -13,6 +13,20 @@ pub struct Hunk {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Combine { Append, Duplicate, Overlap }
 
+/// Choose the next edit from two streams in original line order. Handle
+/// insertions before replacements at the same line so touching boundaries
+/// are always checked by combine. Equal ranges keep the left side first.
+pub fn left_first(left: Hunk, right: Hunk) -> (first: bool)
+    ensures
+        first == (left.start < right.start ||
+                  (left.start == right.start && left.end <= right.end)),
+        first ==> left.start <= right.start,
+        !first ==> right.start <= left.start,
+        left.start == right.start && left.end == left.start && right.end >= right.start ==> first,
+{
+    left.start < right.start || (left.start == right.start && left.end <= right.end)
+}
+
 /// An edit may be appended after a stable separator. Touching edits can
 /// only be joined when both are unambiguous in-place replacements. Equal
 /// text is not enough to deduplicate edits at different locations.

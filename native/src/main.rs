@@ -160,7 +160,7 @@ fn render(value: &Value) {
         return;
     }
     match value["command"].as_str() {
-        Some("add" | "update" | "conflicts") => plan::preview::render(value),
+        Some("conflicts") => plan::render::conflicts(value),
         Some("validate") => registry::validate::render(value),
         Some("list") => registry::render(value),
         Some("track") => plan::track::render(value),

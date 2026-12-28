@@ -34,7 +34,15 @@ pub fn run(args: &Args) -> Result<Value> {
     }
     let plan = Prepared::build(session, &request)?;
     match request.mode {
-        Mode::Preview => preview::preview(&request, &plan),
+        Mode::Preview => {
+            let report = preview::preview(&request, &plan)?;
+            // Locations belong to this checked plan only. Present them
+            // before dropping it, without extending the JSON contract.
+            if !args.has("json") {
+                super::render::preview(&request, &plan, &report);
+            }
+            Ok(report)
+        }
         Mode::Conflicts => Ok(preview::conflicts(&request, &plan)),
         Mode::Apply => {
             plan.check(&request)?;
@@ -53,6 +61,16 @@ pub fn run(args: &Args) -> Result<Value> {
             };
             let lock = lock.expect("apply lock");
             plan.apply(&request, &lock, commands)?;
+            for file in plan
+                .session
+                .changes
+                .iter()
+                .filter(|c| c.changed)
+                .flat_map(|c| &c.files)
+                .filter(|f| f.merged.is_some())
+            {
+                println!("Merged {}", field(&file.path));
+            }
             if auto_base && plan.session.reason(&request).is_none() {
                 match plan.cache_writes(&lock) {
                     Ok(0) => {}
@@ -262,14 +280,7 @@ fn answers(request: &Request<'_>, session: &mut Session) -> Result<()> {
 
 fn show_diff(request: &Request<'_>, file: &super::change::File) -> Result<()> {
     let patch = preview::file_diff(&request.args.root, file)?;
-    println!(
-        "{}",
-        prompt::text(
-            patch
-                .as_deref()
-                .unwrap_or("Diff too large. Review this file separately.")
-        )
-    );
+    super::render::diff(file, patch.as_deref());
     Ok(())
 }
 

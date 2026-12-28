@@ -1,10 +1,8 @@
 use super::change::{Change, File};
 use super::installation::Prepared;
 use super::request::{Kind, Request};
-use crate::cli::field;
 use crate::error::Result;
 use crate::packages;
-use crate::prompt;
 use crate::selection::{SHADCN, qualified};
 use serde_json::{Value, json};
 use similar::{ChangeTag, TextDiff};
@@ -90,6 +88,9 @@ fn component(request: &Request<'_>, plan: &Prepared, c: &Change) -> Result<Value
         }
         if request.args.has("diff") && !matches!(action, "sync" | "preserve") {
             row["diff"] = json!(file_diff(&request.args.root, f)?);
+            if let Some(suggestion) = &f.suggestion {
+                row["suggestion"] = json!(suggestion);
+            }
         }
         details.push(row);
     }
@@ -229,66 +230,6 @@ pub fn conflicts(request: &Request<'_>, plan: &Prepared) -> Value {
     json!({"schemaVersion":1,"command":"conflicts","operation":request.kind.name(),"status":"reviewed","total":conflicts.len(),
         "counts":{"file":file_count,"css-variable":css,"json-property":json_count,"package":plan.resolution.conflicts.len()},
         "conflicts":conflicts,"unverifiedPackages":unverified})
-}
-
-pub fn render(result: &Value) {
-    super::typecheck::render(&result["typecheck"]);
-    if result["command"] == "conflicts" {
-        for issue in result["conflicts"].as_array().expect("conflicts") {
-            println!("{}", field(&issue.to_string()));
-        }
-        println!("Conflicts: {}", result["total"]);
-        return;
-    }
-    println!("Preview only. No project files will be changed.");
-    if let Some(reason) = result["reason"].as_str() {
-        println!(
-            "{}",
-            match reason {
-                "no_components" => "No components tracked.",
-                "no_updates" => "Everything is up to date.",
-                _ => "No components selected.",
-            }
-        );
-    }
-    for c in result["components"].as_array().expect("components") {
-        println!(
-            "{} ({})",
-            field(c["name"].as_str().unwrap_or_default()),
-            field(c["source"].as_str().unwrap_or_default())
-        );
-        for file in c["files"]["details"].as_array().expect("files") {
-            println!(
-                "  {:12} {}",
-                file["action"].as_str().unwrap_or_default(),
-                field(file["path"].as_str().unwrap_or_default())
-            );
-            if let Some(diff) = file["diff"].as_str() {
-                print!("{}", prompt::text(diff));
-            } else if file.get("diff").is_some() {
-                println!("Diff too large. Review this file separately.");
-            }
-        }
-    }
-    crate::documents::render_report(result);
-    for name in ["dependencies", "devDependencies"] {
-        if let Some(deps) = result["packages"][name]
-            .as_array()
-            .filter(|v| !v.is_empty())
-        {
-            println!(
-                "{name}: {}",
-                deps.iter()
-                    .filter_map(Value::as_str)
-                    .map(field)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
-        }
-    }
-    if let Some(id) = result["planId"].as_str() {
-        println!("Plan ID: {id}");
-    }
 }
 
 #[cfg(test)]

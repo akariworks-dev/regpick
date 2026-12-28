@@ -286,8 +286,15 @@ fn align<'a>(base: Lines<'_>, other: Lines<'a>) -> Option<Vec<Vec<Edit<'a>>>> {
 }
 
 fn apply(base: Lines<'_>, left: &[Edit<'_>], right: &[Edit<'_>]) -> Option<Vec<u32>> {
-    let mut edits = left.iter().chain(right).collect::<Vec<_>>();
-    edits.sort_unstable_by_key(|e| (e.range.start, e.range.end));
+    // Both edit scripts are already ordered. Merge their heads in O(L+R)
+    // time and O(1) additional space instead of allocating a sorted copy.
+    let mut a = left.iter().peekable();
+    let mut b = right.iter().peekable();
+    let edits = std::iter::from_fn(|| match (a.peek(), b.peek()) {
+        (Some(l), Some(r)) if regpick_policy::left_first(l.range, r.range) => a.next(),
+        (_, Some(_)) => b.next(),
+        _ => a.next(),
+    });
     let mut previous: Option<&Edit<'_>> = None;
     let mut output = Vec::with_capacity(base.len());
     for edit in edits {
@@ -311,7 +318,87 @@ fn apply(base: Lines<'_>, left: &[Edit<'_>], right: &[Edit<'_>]) -> Option<Vec<u
     Some(output)
 }
 
-pub fn merge(base: &str, local: &str, incoming: &str) -> Result<String, Issue> {
+#[derive(Debug)]
+pub struct Locations {
+    pub local: String,
+    pub registry: String,
+}
+
+fn describe(scripts: &[Vec<Edit<'_>>]) -> String {
+    let [edits] = scripts else {
+        return "ambiguous line positions".into();
+    };
+    let mut labels = Vec::with_capacity(5);
+    let mut changes = edits.iter().map(|edit| edit.range).peekable();
+    let mut count = 0;
+    while let Some(mut range) = changes.next() {
+        if range.uncertain {
+            return "ambiguous line positions".into();
+        }
+        while let Some(next) = changes.next_if(|e| e.start == range.end) {
+            if next.uncertain {
+                return "ambiguous line positions".into();
+            }
+            range.end = next.end;
+            range.lines += next.lines;
+        }
+        count += 1;
+        if count > 4 {
+            continue;
+        }
+        let Hunk {
+            start, end, lines, ..
+        } = range;
+        if start == end {
+            let at = if start == 0 {
+                "at start".to_owned()
+            } else {
+                format!("after line {start}")
+            };
+            let unit = if lines == 1 { "line" } else { "lines" };
+            labels.push(format!("inserted {lines} {unit} {at}"));
+        } else {
+            let verb = if lines == 0 { "deleted" } else { "changed" };
+            if start + 1 == end {
+                labels.push(format!("{verb} line {end}"));
+            } else {
+                labels.push(format!("{verb} lines {}–{end}", start + 1));
+            }
+        }
+    }
+    if count > 4 {
+        labels.push(format!("+{} more", count - 4));
+    }
+    labels.join(", ")
+}
+
+/// Positions are terminal-only and bounded to four ranges per side.
+/// The callback runs before overlap detection so a blocked merge can
+/// still explain both edits. It never receives source text.
+pub fn analyze(
+    base: &str,
+    local: &str,
+    incoming: &str,
+    report: bool,
+) -> (Result<String, Issue>, Option<Box<Locations>>) {
+    let mut labels = None;
+    let result = merge(base, local, incoming, |left, right| {
+        if report {
+            labels = Some(Box::new(Locations {
+                local: describe(left),
+                registry: describe(right),
+            }));
+        }
+    });
+    (result, labels)
+}
+
+fn merge(
+    base: &str,
+    local: &str,
+    incoming: &str,
+    aligned: impl FnOnce(&[Vec<Edit<'_>>], &[Vec<Edit<'_>>]),
+) -> Result<String, Issue> {
     let inputs = [base, local, incoming];
     if inputs.iter().any(|text| text.len() > 1024 * 1024) {
         return Err(Issue::TooLarge);
@@ -338,14 +425,14 @@ pub fn merge(base: &str, local: &str, incoming: &str) -> Result<String, Issue> {
     }
     let left = align(&base, &local).ok_or(Issue::TooLarge)?;
     let right = align(&base, &incoming).ok_or(Issue::TooLarge)?;
+    if local == incoming {
+        return Ok(inputs[1].to_owned());
+    }
+    aligned(&left, &right);
     let mut result = None;
     for a in &left {
         for b in &right {
-            let text = if local == incoming {
-                local.clone()
-            } else {
-                apply(&base, a, b).ok_or(Issue::Overlap)?
-            };
+            let text = apply(&base, a, b).ok_or(Issue::Overlap)?;
             if result.as_ref().is_some_and(|first| *first != text) {
                 return Err(Issue::Overlap);
             }
@@ -362,6 +449,10 @@ pub fn merge(base: &str, local: &str, incoming: &str) -> Result<String, Issue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn merge(base: &str, local: &str, incoming: &str) -> Result<String, Issue> {
+        analyze(base, local, incoming, false).0
+    }
+
     #[test]
     fn separate_and_adjacent_replacements_preserve_terminators() {
         assert_eq!(merge("a\r\nb", "A\r\nb", "a\r\nB").unwrap(), "A\r\nB");

@@ -211,6 +211,18 @@ impl Request<'_> {
         })
     }
 
+    pub fn report_positions(&self) -> bool {
+        self.kind == Kind::Update
+            && self.merge()
+            && !self.args.has("json")
+            && (self.args.has("diff")
+                || self.mode == Mode::Apply
+                    && self.interactive
+                    && !self.args.has("yes")
+                    && !self.args.has("all")
+                    && self.expected.is_none())
+    }
+
     pub fn guided_update(&self) -> bool {
         self.kind == Kind::Update && self.args.bare && crate::prompt::guided()
     }

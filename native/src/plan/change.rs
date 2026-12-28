@@ -32,6 +32,8 @@ pub struct File {
     pub action: Action,
     pub merged: Option<Arc<str>>,
     pub issue: Option<Issue>,
+    pub locations: Option<Box<merge::Locations>>,
+    pub suggestion: Option<Box<super::jsx::Suggestion>>,
 }
 
 impl File {
@@ -50,6 +52,8 @@ impl File {
             action: Action::Conflict,
             merged: None,
             issue: None,
+            locations: None,
+            suggestion: None,
         }
     }
 
@@ -73,7 +77,8 @@ impl File {
             .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
     }
 
-    fn merge(&mut self, root: &Path, portable: bool) -> Result<()> {
+    fn merge(&mut self, request: &Request<'_>, portable: bool) -> Result<()> {
+        let root = &request.args.root;
         self.issue = match (self.base, self.before) {
             (Base::Untracked, _) => Some(Issue::Untracked),
             (_, None) => Some(Issue::Deleted),
@@ -81,7 +86,10 @@ impl File {
             (Base::Tracked(Some(original)), _) => {
                 if let Some(base) = bases::read(root, &hex::encode(original), portable)? {
                     let local = self.read(root)?;
-                    match merge::merge(&base, &local, &self.content) {
+                    let (result, locations) =
+                        merge::analyze(&base, &local, &self.content, request.report_positions());
+                    self.locations = locations;
+                    match result {
                         Ok(text) => {
                             if text == local {
                                 self.action = Action::Sync;
@@ -90,7 +98,19 @@ impl File {
                             }
                             None
                         }
-                        Err(issue) => Some(issue),
+                        Err(issue) => {
+                            if issue == Issue::Overlap
+                                && request.args.has("diff")
+                                && self.path.rsplit_once('.').is_some_and(|(_, ext)| {
+                                    ext.eq_ignore_ascii_case("jsx")
+                                        || ext.eq_ignore_ascii_case("tsx")
+                                })
+                            {
+                                self.suggestion =
+                                    super::jsx::suggest(&base, &local, &self.content).map(Box::new);
+                            }
+                            Some(issue)
+                        }
                     }
                 } else {
                     Some(Issue::MissingBase)
@@ -258,7 +278,7 @@ impl Materialized {
             file.base = base;
             file.action = classify(base, file.before, file.incoming, add, overwrite);
             if !add && request.merge() && file.conflict() {
-                file.merge(root, portable)?;
+                file.merge(request, portable)?;
             }
             let key = hex::encode(file.incoming);
             if (request.kind != Kind::Track || stored.is_none())
