@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.97.0](https://github.com/akariworks-dev/regpick/compare/v0.96.12...v0.97.0) (2026-12-28)
+
+### Features
+
+* check native TypeScript previews without writing the project ([7d73312](https://github.com/akariworks-dev/regpick/commit/7d73312fdcef6ea55e72b6c0923d8b689a677008))
+* read versioned CLI reports from raw JSON with regpick/result ([9117c8a](https://github.com/akariworks-dev/regpick/commit/9117c8aed0ef03ccd9a92fb641461430d9715b11))
+
+### Bug Fixes
+
+* handle both JSX quote styles and report unavailable TypeScript APIs ([e28799a](https://github.com/akariworks-dev/regpick/commit/e28799abed08ccd2ca68405bf8e5dea9d6e5ec80))
+* withhold update approval when TypeScript omits a proposed file ([52a9ae4](https://github.com/akariworks-dev/regpick/commit/52a9ae4580bdcab083be59175acc62b968d17e0b))
+
+### Documentation
+
+* pin Regpick 0.96.12 and explain blocked paths and TypeScript checks ([d277358](https://github.com/akariworks-dev/regpick/commit/d277358a6edf39030dea1c18997eac3fe2a64eff))
+* restore the lockfile migration section linked from npm ([7f718a9](https://github.com/akariworks-dev/regpick/commit/7f718a9e435d34cf64b79028342ee22ae464a173))
+
+### Tests
+
+* compare public contracts with 0.96.12 and model schema evolution ([cb7cba8](https://github.com/akariworks-dev/regpick/commit/cb7cba8520f3bf71b74dff948d7b8bfdb065b09f))
+
 ## [0.96.12](https://github.com/akariworks-dev/regpick/compare/v0.96.11...v0.96.12) (2026-12-27)
 
 ### Bug Fixes
