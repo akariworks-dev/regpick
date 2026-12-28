@@ -23,9 +23,7 @@ npx regpick --version
 npx regpick demo
 ```
 
-The demo runs offline in a temporary directory after installation. In 0.97.0
-it uses a greeting. To try the button walkthrough from a development checkout,
-run `npm run build` and `node bin/regpick.js demo`. It verifies an existing
+The demo runs offline in a temporary directory after installation. It verifies an existing
 shadcn button, saves a portable original and changes the padding locally.
 It applies the reviewed height update with `--expect-plan`, leaves a padding
 conflict pending and checks that removal keeps the edited file. The demo
@@ -43,7 +41,7 @@ before upgrading.
 Outside an interactive terminal or with `CI=true`, use `npx regpick help start`
 and explicit commands. Review option changes before upgrading scripts.
 
-**The development build requires lockfile v5.** It also checks lockfile
+**Regpick 0.98.0 requires lockfile v5.** It also checks lockfile
 backups in recovery journals. For other formats, preserve the project and
 use a matching CLI. Finish pending writes with the CLI that started them.
 Never change the version number by hand or delete the lockfile.
@@ -412,7 +410,7 @@ See the [command guide](src/content/docs/COMMANDS_STORIES.md).
 
 ### Read CLI JSON
 
-Regpick 0.97.0 provides `parseRegpickResult` in `regpick/result`.
+Regpick 0.98.0 provides `parseRegpickResult` in `regpick/result`.
 Use the same Regpick build for the CLI and the reader. Feed it a string or
 UTF-8 bytes directly from stdout. Calling `JSON.parse` first would discard
 duplicate keys. The reader accepts a leading UTF-8 BOM.
@@ -521,7 +519,7 @@ For a candidate, use `summarizeCandidate(updateResult, doctorResult)` from
 `reviewTable(rows, candidateId, { requireExternalRevisions: true })`.
 Keep raw CLI output local. Update all exporters and the collector together.
 For live updates, `summarizeProject` returns version 2 with separate upstream
-and local results. In the development build a successful release requires
+and local results. A successful release check requires
 doctor evidence and v2 for live checks or v3 for a candidate. Regenerate
 all summaries before collecting them. `summarizeUpdate` returns version 1
 for displaying upstream changes only.
@@ -620,7 +618,7 @@ packages or applies the plan, even with `--yes`. Use a single application
 config without project references. Check the [limitations and exit codes](../examples/ci/README.md#check-proposed-typescript-in-memory)
 before using this as a CI gate.
 
-Regpick 0.97.0 uses the JavaScript compiler API in TypeScript 5 and 6.
+Regpick 0.98.0 uses the JavaScript compiler API in TypeScript 5 and 6.
 It also supports native TypeScript 7.0.x through
 `typescript/unstable/async` (tested with 7.0.2). This starts a helper and
 the trusted project's native compiler service. The helper has a two-minute
@@ -630,7 +628,7 @@ check times out, the preview returns `incomplete` and exits 1. Review the
 diff and run the project's own type check on a separate copy with the
 reviewed changes before rolling them out.
 
-In 0.97.0 the compiler's root files and reachable imports or
+In 0.98.0 the compiler's root files and reachable imports or
 references determine coverage on every supported version. For example,
 an unreferenced `types/card.d.ts` outside `include` cannot supply a
 global type to `src/card.ts`. That update is `incomplete` and has no
@@ -678,7 +676,7 @@ for existing installs and cleanup.
 
 ### Read a merge preview
 
-The development CLI shows where each side edited the verified original.
+Regpick 0.98.0 shows where each side edited the verified original.
 For example, the offline button demo prints this before the height patch.
 
 ```text
@@ -873,6 +871,8 @@ for freshness and cleanup rules.
 ## Plan from Node.js
 
 Install `regpick` in your project and use the read-only client in an ES module.
+Create the project directory first. The client resolves `cwd` when constructed,
+including any existing directory symlinks.
 
 ```js
 import { createRegpick } from "regpick";

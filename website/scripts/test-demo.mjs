@@ -73,17 +73,35 @@ async function testArchive(root) {
         [
           cli,
           ...args,
-          ...(["remove", "registry", "config", "status"].includes(args[0]) ? [] : ["--offline"]),
+          ...(["remove", "registry", "config", "status", "demo"].includes(args[0])
+            ? []
+            : ["--offline"]),
         ],
         {
           cwd,
           timeout: 30000,
-          env: { ...process.env, REGPICK_CACHE_DIR: join(root, "cache"), CI: "1" },
+          env: { ...process.env, REGPICK_CACHE_DIR: join(root, "cache"), CI: "1", NO_COLOR: "1" },
         },
       )
     ).stdout;
   const download = (name) => copyFile(join(dist, name), join(cwd, "demo.json"));
   const button = join(cwd, "src/components/ui/button.tsx");
+  const gettingStarted = new URL("../src/content/docs/getting-started.mdx", import.meta.url);
+  const guide = (await readFile(gettingStarted, "utf8")).replaceAll("\r\n", "\n");
+  assert.ok(guide.includes("npm install --save-dev --save-exact regpick@" + version + "\n"));
+  function example(heading) {
+    const section = guide.split("### " + heading + "\n")[1]?.split("\n##")[0];
+    const snippet = section?.match(/```text\n([\s\S]*?)```/)?.[1];
+    assert.ok(snippet?.includes("Compared with the verified original"), "Check " + heading);
+    return snippet;
+  }
+  const initial = await projectFiles(cwd);
+  const demo = await run("demo");
+  assert.match(demo, /Local +changed line 4\n +Registry +changed line 6/);
+  assert.match(demo, /Local +changed line 4\n +Registry +changed line 4/);
+  assert.match(demo, /keep_modified[\s\S]+Demo cleaned up/);
+  assert.deepEqual(await projectFiles(cwd), initial);
+  console.log("Verified the offline demo and the unchanged project.");
   await download("demo.json");
   await run("registry", "add", "ui", "./demo.json", "--dry-run");
   assert.ok(!(await readdir(cwd)).includes("regpick.config.json"));
@@ -111,11 +129,18 @@ async function testArchive(root) {
   assert.equal(await removeAction(), "keep_modified");
   const check = () => run("update", "button", "--merge", "--check", "--json");
   assert.equal(JSON.parse(await check()).status, "up_to_date");
-  const preview = async (archiveName) => {
+  const preview = async (archiveName, heading) => {
     await download(archiveName);
     const before = await projectFiles(cwd);
-    const plan = JSON.parse(await run("update", "button", "--merge", "--diff", "--json"));
+    const args = ["update", "button", "--merge", "--diff"];
+    const text = await run(...args);
+    const plan = JSON.parse(await run(...args, "--json"));
     assert.equal(plan.status, "updates_available");
+    const file = plan.components[0].files.details[0];
+    assert.ok(text.includes(example(heading)), "Update the documented output for " + archiveName);
+    assert.ok(text.includes(file.diff), "The terminal and JSON must show the same patch");
+    if (file.action === "conflict") assert.doesNotMatch(text, /Plan ID/);
+    else assert.ok(text.includes("Plan ID " + plan.planId));
     await assert.rejects(check(), (error) => {
       assert.equal(error.code, 1);
       const pending = JSON.parse(error.stdout);
@@ -132,13 +157,14 @@ async function testArchive(root) {
       plan.components.map((c) => c.files.details.map((file) => file.path)),
       [["src/components/ui/button.tsx"]],
     );
-    return { planId: plan.planId, ...plan.components[0].files.details[0] };
+    return { planId: plan.planId, ...file };
   };
-  const height = await preview("demo-height.json");
+  const heightPreview = () => preview("demo-height.json", "Keep your padding");
+  const height = await heightPreview();
   assert.equal(height.action, "merge");
   assert.match(height.planId, /^[0-9a-f]{64}$/);
   assert.match(height.diff, /\+ +style=\{\{ minHeight: 44 \}\}/);
-  const padding = await preview("demo-padding.json");
+  const padding = await preview("demo-padding.json", "See a conflict");
   assert.equal(padding.action, "conflict");
   assert.equal(padding.mergeIssue, "overlap");
   assert.match(padding.diff, /- +className="px-5 py-2"/);
@@ -147,7 +173,10 @@ async function testArchive(root) {
   const blocked = await projectFiles(cwd);
   await assert.rejects(apply(height.planId), /no longer matches --expect-plan/);
   assert.deepEqual(await projectFiles(cwd), blocked);
-  const reviewed = await preview("demo-height.json");
+  assert.match(padding.planId, /^[0-9a-f]{64}$/);
+  await assert.rejects(apply(padding.planId), /overlapping edits/);
+  assert.deepEqual(await projectFiles(cwd), blocked);
+  const reviewed = await heightPreview();
   assert.deepEqual(reviewed, height);
   const before = await projectFiles(cwd);
   await apply(reviewed.planId);
@@ -217,25 +246,39 @@ async function testManager(cwd) {
   assert.ok(config, "Expected the custom manager example");
   await mkdir(cwd);
   await writeFile(join(cwd, "regpick.config.ts"), config);
-  await writeFile(join(cwd, "registry.json"), JSON.stringify({
-    items: [{
-      name: "label",
-      files: [{ path: "label.ts", content: "export const label = 1;" }],
-      dependencies: ["clsx"],
-      devDependencies: ["typescript"],
-    }],
-  }));
+  await writeFile(
+    join(cwd, "registry.json"),
+    JSON.stringify({
+      items: [
+        {
+          name: "label",
+          files: [{ path: "label.ts", content: "export const label = 1;" }],
+          dependencies: ["clsx"],
+          devDependencies: ["typescript"],
+        },
+      ],
+    }),
+  );
   // Load the installed API and plan both commands without installing anything.
-  const { stdout } = await exec(process.execPath, ["--input-type=module", "-e", `
+  const { stdout } = await exec(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
     import { openProject } from "regpick";
     const plan = await openProject({ cwd: process.cwd() }).plan({
       kind: "add", registry: "./registry.json", components: ["label"],
     });
     if (plan.status !== "ready") throw new Error(JSON.stringify(plan));
     console.log(JSON.stringify(plan.execution));
-  `], { cwd });
+  `,
+    ],
+    { cwd },
+  );
   assert.deepEqual(JSON.parse(stdout), {
-    kind: "install", manager: "team-npm",
+    kind: "install",
+    manager: "team-npm",
     commands: [
       { command: "npm", args: ["install", "--ignore-scripts", "clsx"] },
       { command: "npm", args: ["install", "--ignore-scripts", "-D", "typescript"] },
