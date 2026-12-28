@@ -34,7 +34,12 @@ fn inputs(snapshot: &Inputs, root: &Path) -> Value {
     for (name, exists) in &snapshot.probes {
         probes.insert(relative(root, name), json!(exists));
     }
-    let mut evidence = json!({"locations":locations,"probes":probes,"modules":[]});
+    let modules = snapshot
+        .modules
+        .iter()
+        .map(|m| json!({"specifier":m.specifier,"file":relative(root,&m.file)}))
+        .collect::<Vec<_>>();
+    let mut evidence = json!({"locations":locations,"probes":probes,"modules":modules});
     if let Some(sources) = &snapshot.config_sources {
         let mut configs = vec![];
         for file in sources {
@@ -210,6 +215,7 @@ impl Serialize for Evidence<'_> {
             options["noInstall"] = true.into();
         }
         let mut project = json!(session.config);
+        project["plugins"] = json!(session.plugins.definitions());
         project
             .as_object_mut()
             .expect("config")

@@ -175,7 +175,7 @@ impl RemovalPlan {
         }
         let mut inputs = Inputs::default();
         let config = if filter.registry.is_some() {
-            Config::load(root, &mut inputs)?
+            Config::load(root, &mut inputs)?.0
         } else {
             Config::default()
         };

@@ -182,8 +182,8 @@ pub fn validate(args: &Args) -> Result<Value> {
             "Use validate <file.json|directory> --format shadcn without --cache.",
         ));
     }
-    let config = Config::load(&args.root, &mut Inputs::default())?;
-    let mut reader = Reader::new(args)?;
+    let (config, plugins) = Config::load(&args.root, &mut Inputs::default())?;
+    let mut reader = Reader::new(args, plugins)?;
     let registry = reader.manifest(config.source(source))?;
     let mut issues = vec![];
     let documents = documents(&registry, &mut issues);

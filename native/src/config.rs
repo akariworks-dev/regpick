@@ -5,6 +5,7 @@ use crate::hash::digest;
 use crate::inputs::Inputs;
 use crate::json::unique;
 use crate::paths::read_regular;
+use crate::plugins::{Plugins, Reference};
 use crate::transaction;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -21,7 +22,7 @@ pub struct Config {
     pub resolve: Resolve,
     pub registry: Registry,
     pub install: Install,
-    pub plugins: Vec<String>,
+    pub plugins: Vec<Reference>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -235,7 +236,14 @@ fn parse(file: &Path, bytes: &[u8]) -> Result<Option<Value>> {
         };
         value = settings;
     }
-    if !value.is_object() || !safe_keys(&value) {
+    if !value.is_object()
+        || !safe_keys(&value)
+        || value["plugins"].as_array().is_some_and(|items| {
+            items
+                .iter()
+                .any(|entry| !entry.as_str().is_some_and(|s| !s.is_empty()))
+        })
+    {
         return Err(invalid());
     }
     Ok(Some(value))
@@ -266,11 +274,20 @@ impl Config {
         Ok(Some(config.resolve))
     }
 
-    pub fn load(root: &Path, inputs: &mut Inputs) -> Result<Self> {
+    pub fn load(root: &Path, inputs: &mut Inputs) -> Result<(Self, Plugins)> {
+        let mut plugins = Plugins::default();
         let files = discover(root)?;
         let mut settings = json!({});
         for file in &files {
-            if let Some(layer) = parse(file, &inputs.read(file)?)? {
+            let bytes = inputs.read(file)?;
+            let layer = match parse(file, &bytes) {
+                Ok(layer) => layer,
+                Err(_) if !file.extension().is_some_and(|ext| ext == "json") => {
+                    Some(plugins.configuration(root, file, &bytes)?)
+                }
+                Err(e) => return Err(e),
+            };
+            if let Some(layer) = layer {
                 let mut check = layer.clone();
                 defaults(&mut check, json!(Self::default()));
                 serde_json::from_value::<Self>(check)
@@ -280,13 +297,10 @@ impl Config {
         }
         inputs.config_sources = Some(files);
         defaults(&mut settings, json!(Self::default()));
-        let config: Self = serde_json::from_value(settings)
+        let mut config: Self = serde_json::from_value(settings)
             .map_err(|e| error(format!("Config validation failed: {e}")))?;
         if config.install.package_manager.is_empty() {
             return Err(error("Expected a package manager name."));
-        }
-        if !config.plugins.is_empty() {
-            return Err(error("This configuration requires JavaScript plugins."));
         }
         if !config.install.allow_outside_project
             && config.resolve.targets.values().any(|target| {
@@ -301,7 +315,8 @@ impl Config {
                 "Target paths outside project are disallowed when install.allowOutsideProject is false",
             ));
         }
-        Ok(config)
+        plugins.load(root, inputs, std::mem::take(&mut config.plugins))?;
+        Ok((config, plugins))
     }
 
     pub fn source<'a>(&'a self, name: &'a str) -> &'a str {

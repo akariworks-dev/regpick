@@ -37,8 +37,15 @@ impl InputLocation {
     }
 }
 
+#[derive(Debug, serde::Serialize)]
+pub struct Module {
+    pub specifier: String,
+    pub file: PathBuf,
+}
+
 #[derive(Debug, Default)]
 pub struct Inputs {
+    pub modules: Vec<Module>,
     pub files: IndexMap<PathBuf, InputFile>,
     pub locations: IndexMap<PathBuf, InputLocation>,
     pub probes: IndexMap<PathBuf, bool>,
@@ -62,6 +69,7 @@ fn observe<T: PartialEq>(map: &mut IndexMap<PathBuf, T>, file: &Path, value: T) 
 
 impl Inputs {
     pub fn absorb(&mut self, other: Inputs) -> Result<()> {
+        self.modules.extend(other.modules);
         for (file, value) in other.files {
             observe(&mut self.files, &file, value)?;
         }
@@ -124,6 +132,9 @@ impl Inputs {
     }
 
     pub fn verify(&self, root: &Path) -> Result<()> {
+        if !self.modules.is_empty() && !crate::plugins::modules_match(root, &self.modules)? {
+            return Err(changed());
+        }
         if let Some(files) = &self.config_sources
             && *files != config::discover(root)?
         {

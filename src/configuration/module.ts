@@ -18,6 +18,10 @@ async function projectLoader(cwd: string) {
   return { loader, resolve: (name: string) => fileURLToPath(loader.esmResolve(name)) };
 }
 
+export async function resolveProjectModule(cwd: string, name: string) {
+  return (await projectLoader(cwd)).resolve(name);
+}
+
 // Resolution can follow a symlink or package entry before the reader sees
 // the filename. A changed mapping can leave the old file perfectly intact.
 export async function modulePathsMatch(cwd: string, entries: InputSnapshot["modules"]) {
@@ -32,7 +36,7 @@ export async function readProjectModule(
   cwd: string,
   specifier: string,
   signal: AbortSignal,
-  inputs?: typeof ProjectInputs.Service,
+  inputs?: Pick<typeof ProjectInputs.Service, "readModule">,
 ) {
   signal.throwIfAborted();
   const { loader, resolve } = await projectLoader(cwd);

@@ -55,11 +55,28 @@ impl Host {
             .map_err(|_| unavailable())?;
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        struct Response<T> {
-            value: T,
+        struct Failure {
+            code: String,
+            message: String,
         }
-        let response: Response<T> = serde_json::from_slice(&line).map_err(|_| unavailable())?;
-        Ok(response.value)
+        #[derive(serde::Deserialize)]
+        #[serde(untagged, deny_unknown_fields)]
+        enum Response<T> {
+            Ok { value: T },
+            Err { error: Failure },
+        }
+        match serde_json::from_slice::<Response<T>>(&line).map_err(|_| unavailable())? {
+            Response::Ok { value } => Ok(value),
+            Response::Err { error } => Err(Error::new(
+                match error.code.as_str() {
+                    "PluginError" => "PluginError",
+                    "RegistryError" => "RegistryError",
+                    "InstallError" => "InstallError",
+                    _ => "ConfigError",
+                },
+                error.message,
+            )),
+        }
     }
 }
 

@@ -20,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 pub struct Session {
+    pub plugins: crate::plugins::Plugins,
     pub previous: Snapshot,
     pub config: Config,
     pub inputs: Inputs,
@@ -298,11 +299,33 @@ impl Planner<'_, '_> {
             .into_iter()
             .map(|name| (name.to_owned(), vec![]))
             .collect();
+        let transforms = self.reader.plugins.has_transforms();
+        let kept: HashSet<_> = if transforms {
+            installed
+                .values()
+                .flat_map(|key| &self.previous.components[*key].files)
+                .filter(|f| {
+                    f.extra
+                        .get("shadcnTransform")
+                        .is_some_and(|t| t["useClient"] == "keep")
+                })
+                .map(|f| f.path.as_str())
+                .collect()
+        } else {
+            HashSet::new()
+        };
         for (dest, before) in remaining {
             let Some(group) = files.get_mut(&dest.item.name) else {
                 continue;
             };
             let raw = self.reader.content(dest.item, dest.file)?;
+            let raw = if let Some(prefix) = &dest.file.directive
+                && kept.contains(dest.path.as_str())
+            {
+                format!("{prefix}{raw}").into()
+            } else {
+                raw
+            };
             let content = self.aliases.apply(raw, &dest.path)?;
             let original = if request.kind == Kind::Track
                 && !installed.contains_key(dest.item.name.as_str())
@@ -317,9 +340,12 @@ impl Planner<'_, '_> {
             };
             let mut file = File::new(dest.path, dest.location.resolved, before, content);
             file.original = original;
-            file.directive = dest.file.directive.clone();
+            if !transforms {
+                file.directive = dest.file.directive.clone();
+            }
             group.push(file);
         }
+        self.reader.plugins.transform(&mut files)?;
         let selected: HashSet<_> = roots.into_iter().collect();
         for (name, files) in files {
             let item = manifest.items.swap_remove(&name).expect("ordered item");
@@ -416,7 +442,7 @@ impl Session {
         let root = &request.args.root;
         let mut inputs = Inputs::default();
         let historical = history.map(Config::historical).transpose()?.flatten();
-        let mut config = Config::load(root, &mut inputs)?;
+        let (mut config, plugins) = Config::load(root, &mut inputs)?;
         if let Some(resolve) = historical {
             config.resolve = resolve;
         }
@@ -425,7 +451,7 @@ impl Session {
         let mut skipped = vec![];
         let mut planner = Planner {
             request,
-            reader: Reader::new(request.args)?,
+            reader: Reader::new(request.args, plugins)?,
             config: &config,
             inputs: &mut inputs,
             previous: &previous.state,
@@ -454,6 +480,7 @@ impl Session {
         let external = planner.external;
         planner.inputs.absorb(planner.reader.inputs)?;
         Ok(Self {
+            plugins: planner.reader.plugins,
             previous,
             config,
             inputs,

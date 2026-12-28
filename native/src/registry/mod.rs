@@ -176,14 +176,16 @@ fn reference(item: &Value, source: &str) -> Result<Option<String>> {
 pub struct Reader<'a> {
     pub root: &'a Path,
     http: Http,
+    pub plugins: crate::plugins::Plugins,
     pub inputs: Inputs,
     pub history: Option<&'a crate::history::Tree>,
 }
 
 impl<'a> Reader<'a> {
-    pub fn new(args: &'a Args) -> Result<Self> {
+    pub fn new(args: &'a Args, plugins: crate::plugins::Plugins) -> Result<Self> {
         Ok(Self {
             root: &args.root,
+            plugins,
             inputs: Inputs::default(),
             history: None,
             http: Http::new(&args.root, args.has("cache"), args.has("offline"))?,
@@ -338,7 +340,7 @@ pub fn list(args: &Args) -> Result<Value> {
     if args.words.len() > 1 || args.words.first().is_some_and(|s| s.trim().is_empty()) {
         return Err(Error::validation("Expected at most one registry for list."));
     }
-    let config = Config::load(&args.root, &mut Inputs::default())?;
+    let (config, plugins) = Config::load(&args.root, &mut Inputs::default())?;
     let name = args
         .words
         .first()
@@ -346,7 +348,7 @@ pub fn list(args: &Args) -> Result<Value> {
         .ok_or_else(|| {
             Error::validation("Specify a registry for list or configure a registry source.")
         })?;
-    let mut reader = Reader::new(args)?;
+    let mut reader = Reader::new(args, plugins)?;
     let source = config.source(name);
     let manifest = if shadcn::matches(source) {
         shadcn::load(

@@ -5,6 +5,7 @@ use super::model::{
 };
 use crate::cli::Args;
 use crate::error::Result;
+use crate::hash;
 use crate::inspect;
 use crate::merge::Issue;
 use crate::plan::{installation::Prepared, request::Request, session::Session, typecheck};
@@ -95,10 +96,22 @@ fn observe(args: &Args) -> Result<Observation> {
                 revision: entry["revision"].as_str().map(String::from),
             });
         }
-        if session.config.plugins.is_empty() && !session.changes.is_empty() {
+        if !session.changes.is_empty() {
+            let plugins = session
+                .plugins
+                .used(&session.changes)
+                .map(|p| {
+                    let id = hash::json(&("regpick.plugin.v1", &p.name));
+                    let revision = hash::json(&(&id, &p.kind, p.api_version, &p.version));
+                    Revision {
+                        id,
+                        revision: Some(revision),
+                    }
+                })
+                .collect();
             provenance = Some(Provenance {
                 version: 1,
-                plugins: vec![],
+                plugins,
             });
         }
     }

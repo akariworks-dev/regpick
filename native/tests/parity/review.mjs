@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { bin, native, project, hash } from "./project.mjs";
 
-function roster(t) {
+function roster(t, npmLogs = "") {
   const p = project(t);
   const release = JSON.stringify({
     name: "private-card",
@@ -53,7 +53,7 @@ function roster(t) {
     if (flags.includes("json") && js.stdout)
       assert.deepEqual(JSON.parse(rs.stdout), JSON.parse(js.stdout));
     else assert.equal(rs.stdout, js.stdout);
-    if (rs.status !== 1) assert.equal(rs.stderr, js.stderr);
+    if (rs.status !== 1) assert.equal(rs.stderr + npmLogs, js.stderr);
     return rs;
   };
   return { ...p, review, summary, app, missing, release };
@@ -183,4 +183,37 @@ test("review checks local projects against the candidate and committed portable 
   write("release.json", { name: "other", files: [] });
   const failed = review([app], "--format", "json", "--check");
   assert.doesNotMatch(failed.stdout + failed.stderr, /catalog|private-card|card\.ts/);
+});
+
+test("review compares local plugin evidence without leaking module output", (t) => {
+  // The npm CLI redirects console.log to stderr. Keep both Rust output
+  // streams free of project output, even for an otherwise valid report.
+  const { write, cwd, review, app, release, run } = roster(t, "PRIVATE\nPRIVATE\n");
+  const rows = [];
+  for (const n of ["one", "two"]) {
+    mkdirSync(join(cwd, n));
+    write(n + "/catalog.json", release);
+    write(
+      n + "/regpick.config.mjs",
+      "console.log('PRIVATE');export default {plugins:[{type:'file-transform',name:'test-transform',apiVersion:1,version:'" +
+        n +
+        "',transform:()=>null}]};",
+    );
+    const add = run(
+      native,
+      "add",
+      "catalog.json",
+      "private-card",
+      "--offline",
+      "--yes",
+      "--cwd",
+      n,
+    );
+    assert.equal(add.status, 0, add.stderr);
+    rows.push({ ...app, cwd: "../" + n, project: n });
+  }
+  const result = review(rows, "--format", "json", "--check");
+  assert.doesNotMatch(result.stdout + result.stderr, /test-transform|PRIVATE/);
+  const report = JSON.parse(result.stdout);
+  assert.ok(report.rows.every((row) => row.pluginCount === 1 && row.blockers.includes("drift")));
 });

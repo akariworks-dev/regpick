@@ -10,3 +10,4 @@ import "./parity/authoring.mjs";
 import "./parity/shadcn.mjs";
 import "./parity/typecheck.mjs";
 import "./parity/review.mjs";
+import "./parity/plugins.mjs";

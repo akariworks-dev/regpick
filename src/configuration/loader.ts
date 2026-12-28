@@ -19,7 +19,7 @@ import fs from "node:fs/promises";
 import { readProjectModule } from "./module.js";
 import path from "node:path";
 
-function validateSource(input: unknown, file: string) {
+export function validateSource(input: unknown, file: string) {
   try {
     return decodeConfigInput(input);
   } catch (cause) {

@@ -22,6 +22,7 @@ mod pack;
 mod packages;
 mod paths;
 mod plan;
+mod plugins;
 mod prefix;
 mod prompt;
 mod registry;

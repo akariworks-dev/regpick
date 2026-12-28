@@ -154,7 +154,7 @@ pub fn preview(request: &Request<'_>, plan: &Prepared) -> Result<Value> {
         result["scope"] = json!({"components":session.changes.len(),"registries":sources.len()});
         if request.args.has("explain") {
             result["provenance"]=Value::Array(session.changes.iter().map(|c|json!({
-                "component":c.item.name,"source":c.source,"adapter":c.item.origin.adapter,"version":c.item.version,"changed":c.changed,"plugins":[]})
+                "component":c.item.name,"source":c.source,"adapter":c.item.origin.adapter,"version":c.item.version,"changed":c.changed,"plugins":session.plugins.uses(c)})
             ).collect());
         }
         if let Some(id) = &session.candidate {
