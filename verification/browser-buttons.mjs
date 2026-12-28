@@ -19,11 +19,16 @@ import { parseArgs } from "node:util";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { fetch: { type: "boolean" }, sources: { type: "string" }, output: { type: "string" } },
+  options: {
+    fetch: { type: "boolean" },
+    sources: { type: "string" },
+    history: { type: "boolean" },
+    output: { type: "string" },
+  },
 });
 assert(
   positionals.length === 1 && Boolean(values.fetch) !== Boolean(values.sources),
-  "Usage: node browser-buttons.mjs TOOLS (--fetch | --sources GIT_DIRECTORY) [--output FILE]",
+  "Usage: node browser-buttons.mjs TOOLS (--fetch | --sources GIT_DIRECTORY) [--history] [--output FILE]",
 );
 const tools = resolve(positionals[0]);
 const load = createRequire(join(tools, "package.json"));
@@ -41,6 +46,11 @@ const fixtures = [
     height: 36,
     button: "97ed8ef5651a6e264ded042b024b5be39673ba2ff222017fbcf845cf3ed37226",
     utils: "cc244af40baa5fe88abff3f80b424a7aa654b3137a7db612a8fe94861b61e04e",
+    previous: {
+      ref: "284aad767baf71e32540c9eafa91ad127bdfb2f3",
+      button: "997bb27fff0fedff37453b4fbbd938da27c2671f591b632a0cfe774bd15d96fc",
+      site: "Overlap local line 23 | registry lines 24–27",
+    },
   },
   {
     project: "Kiranism/next-shadcn-dashboard-starter",
@@ -50,6 +60,11 @@ const fixtures = [
     height: 32,
     button: "879c9358423d24d2badb90c09e9ac33de72b785beaea1e2e6b1d768dc55b4369",
     utils: "df461508a4fdc22379f002ab33cc90b34d6ac0b1ddce6a723388b958b836dbc4",
+    previous: {
+      ref: "5fa205a0eaefce66d7b7a3c064e70ac11b1c97cd",
+      button: "678afc76a862e9e9fa431e64cc0af2a3b2132520291a95c9990cd2c401663c0f",
+      site: "Overlap local line 23 | registry lines 23–33",
+    },
   },
   {
     project: "jnsahaj/tweakcn",
@@ -59,6 +74,11 @@ const fixtures = [
     height: 36,
     button: "44db5ff107d5c0b08ab6889a0dbb1a58274951a34dfc020e1e0d43dd00026bd7",
     utils: "0639124ddf9d3026802fe13ae2861b02c4ea7b8bf26b628a46ef4e67f157d6ed",
+    previous: {
+      ref: "c797cc7bc4dd5ed7ff720f1307d0f816710c5b6f",
+      button: "2b3783d80fa6fc016229ca1c911c842bed0e9ade2a51b43fa5993e1a565b5f1d",
+      site: "Adjacent edits local line 24 | registry lines 26–27",
+    },
   },
 ];
 const hash = (data) => createHash("sha256").update(data).digest("hex");
@@ -215,9 +235,39 @@ async function render(browser, cwd, stage, padding, height) {
     await page.close();
   }
 }
+// Use the public API behind "Keep local changes". The decision concerns the
+// entire file and must match the comparison after the manual edit.
+async function keepReviewed(cwd, diff) {
+  const { openProject } = load("regpick");
+  const { openWriter } = load("regpick/write");
+  const options = { cwd, offline: true };
+  const project = openProject(options);
+  const request = { kind: "update", components: ["button"], merge: true };
+  const draft = await project.plan(request, { diff: true });
+  assert.equal(draft.status, "needs_decision");
+  assert.equal(draft.questions.length, 1);
+  const [question] = draft.questions;
+  assert.equal(question.path, target);
+  assert.equal(question.diff, diff);
+  const plan = await project.resolve(draft, [{ id: question.id, choice: "local" }]);
+  assert.equal(plan.status, "ready");
+  assert.equal(plan.view.components[0].files.details[0].action, "preserve");
+  const receipt = await openWriter(options).apply(plan.ref, { project: true, packages: "deny" });
+  assert.equal(receipt.status, "applied");
+}
+
 async function exercise(browser, fixture) {
   const original = await source(fixture, "components/ui/button.tsx", fixture.button);
   const utils = await source(fixture, "lib/utils.ts", fixture.utils);
+  // The earlier revision is merge input only. It can import other files
+  // which are outside the two pinned modules used by the browser host.
+  const initial = values.history
+    ? await source(
+        { ...fixture, ref: fixture.previous.ref },
+        "components/ui/button.tsx",
+        fixture.previous.button,
+      )
+    : original;
   const sourcePadding = "px-" + fixture.spacing;
   const wider = (text, width) => text.replace(sourcePadding, "px-" + width);
   const taller = (text) => text.replace(/data-slot=(["'])button\1/, "$& style={{ minHeight: 44 }}");
@@ -283,15 +333,66 @@ async function exercise(browser, fixture) {
       },
       include: ["src"],
     });
-    write(target, original);
+    write(target, initial);
     write("src/lib/utils.ts", utils);
     write("src/screen.tsx", entry);
-    publish(original);
+    publish(initial);
     assert.equal(cli(["--version"]).stdout.trim(), version);
     cli(["track", "@pilot/button", "--portable", "--offline", "--yes"]);
-    stages.push(await check("original", fixture.spacing * 4, fixture.height));
-    write(target, local);
-    stages.push(await check("local", 20, fixture.height));
+    if (values.history) {
+      const customized = initial.replace(" px-4 ", " px-5 ");
+      assert.notEqual(customized, initial);
+      write(target, customized);
+      publish(original);
+      const pending = snapshot();
+      const plan = report([...update, "--diff"]);
+      assert.match(plan.planId, /^[a-f0-9]{64}$/);
+      assert.equal(plan.components.length, 1);
+      assert.equal(plan.components[0].files.details.length, 1);
+      const [file] = plan.components[0].files.details;
+      assert.equal(file.path, target);
+      assert.equal(file.action, "conflict");
+      assert.equal(file.mergeIssue, "overlap");
+      const comparison = cli([...update, "--diff"]).stdout;
+      assert(file.diff && comparison.includes(file.diff));
+      assert(comparison.replace(/ +/g, " ").includes(fixture.previous.site), comparison);
+      assert.match(comparison, /Also review +registry/);
+      assert.doesNotMatch(comparison, /Plan ID |Proposed merge/);
+      assert.deepEqual(snapshot(), pending);
+      const blocked = cli(approved(plan.planId), 1);
+      assert.match(blocked.stdout + blocked.stderr, /overlapping edits/);
+      assert.deepEqual(snapshot(), pending);
+
+      // Take the new implementation, then restore only our default padding.
+      write(target, local);
+      const edited = snapshot();
+      const reviewed = report([...update, "--diff"]).components[0].files.details[0];
+      assert.equal(reviewed.action, "conflict");
+      const changes = reviewed.diff
+        .split("\n")
+        .slice(3)
+        .filter((line) => /^[+-]/.test(line));
+      assert.equal(changes.length, 2);
+      assert.equal(changes[0], "-" + local.split("\n")[localLine - 1]);
+      assert.equal(changes[1], "+" + original.split("\n")[localLine - 1]);
+      assert.deepEqual(snapshot(), edited);
+      await keepReviewed(cwd, reviewed.diff);
+      const lock = get("regpick.lock.json");
+      assert.equal(Object.values(JSON.parse(lock).components)[0].files[0].hash, hash(original));
+      assert.deepEqual(snapshot(), {
+        ...edited,
+        "regpick.lock.json": hash(lock),
+        [".regpick/bases/" + hash(original)]: hash(original),
+      });
+      assert.equal(report([...update, "--check"]).status, "up_to_date");
+      assert.equal(report(["status"]).components[0].files[0].status, "modified");
+      console.log("PASS historical update", fixture.previous.site, "and whole-file decision");
+      stages.push(await check("reviewed", 20, fixture.height));
+    } else {
+      stages.push(await check("original", fixture.spacing * 4, fixture.height));
+      write(target, local);
+      stages.push(await check("local", 20, fixture.height));
+    }
     publish(incoming);
     const before = snapshot();
     const preview = report([...update, "--typecheck", "--diff"]);
@@ -359,6 +460,7 @@ async function exercise(browser, fixture) {
     return {
       project: fixture.project,
       commit: fixture.ref,
+      ...(values.history && { previous: fixture.previous, decision: "keep manually edited file" }),
       localLine,
       incomingLine,
       stages,

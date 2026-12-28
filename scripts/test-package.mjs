@@ -139,6 +139,9 @@ async function installPackage() {
   // merge, conflict and removal in a temporary project.
   const demo = await execa(bin, ["demo"], { cwd: consumer });
   assert.match(demo.stdout, /overlapping edits/);
+  assert.match(demo.stdout, /Overlap +local line 4 \| registry line 4/);
+  assert.match(demo.stdout, /Also review +registry line 6/);
+  assert.match(demo.stdout, /\+ +style=\{\{ minHeight: 48 \}\}/);
   assert.match(demo.stdout, /keep_modified/);
   assert.match(demo.stdout, /Demo cleaned up/);
   for (const shell of ["bash", "zsh"]) {
