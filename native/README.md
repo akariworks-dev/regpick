@@ -170,7 +170,12 @@ sync, publication and directory sync and test both recovery paths. The
 installed first-install and upgrade scenarios use the bundled TypeScript
 entry point for the operation interrupted by a Node filesystem preload.
 Recovery, retry and partial package installations run through the native
-package.
+package. On POSIX a test shim observes the actual package manager while
+it fetches a local dependency. It forwards the termination signal to the
+Rust CLI. Node-based managers also stop during package reads and at exit.
+For a failed command after publication, terminal output includes the exit
+status or signal and recovery guidance. The v1 error report omits those
+details and the command arguments.
 
 The upstream interoperability runner copies the existing end-to-end tests
 to a temporary directory. Ordinary CLI calls run the native executable.

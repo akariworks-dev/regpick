@@ -194,7 +194,7 @@ fn dispatch(raw: Vec<std::ffi::OsString>) -> ExitCode {
             } else if error.code == "UserCancelled" {
                 output::error!("{}", prompt::text(&error.message));
             } else {
-                output::error!("[{}] {}", error.code, prompt::text(&error.message));
+                output::error!("{}", prompt::text(&error.to_string()));
             }
             error.exit
         }

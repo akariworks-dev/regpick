@@ -1798,6 +1798,7 @@ dependencies = [
  "indexmap",
  "jsonc-parser",
  "jsonschema",
+ "nix",
  "nodejs-semver",
  "oxc_allocator",
  "oxc_ast",

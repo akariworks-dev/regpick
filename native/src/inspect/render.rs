@@ -113,7 +113,7 @@ fn finding(issue: &Value) {
             }
         }
         Some("pending_operation") => output::line!(
-            "{path} present. A write may be active or interrupted. Check again after it completes."
+            "{path} present. Wait for any active write to finish. If it stopped early, preserve your files, the journal and temporary backups before retrying."
         ),
         Some("missing_registry_dependency") => output::line!(
             "{}",

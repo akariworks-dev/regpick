@@ -12,6 +12,7 @@ on:
       - "tsdown.config.ts"
       - "scripts/test-*.mjs"
       - "verification/first-install.mjs"
+      - "verification/*-manager.mjs"
       - "verification/node-writer.mjs"
       - "scripts/benchmark-registry.mjs"
   push:

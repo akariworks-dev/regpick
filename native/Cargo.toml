@@ -48,4 +48,5 @@ winapi-util = "0.1"
 winsafe = { version = "0.0.29", features = ["kernel"] }
 
 [target.'cfg(unix)'.dependencies]
+nix = { version = "0.32", default-features = false, features = ["signal"] }
 rustix = { version = "1", features = ["fs", "process", "system", "termios"] }

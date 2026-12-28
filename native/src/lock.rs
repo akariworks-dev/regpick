@@ -217,11 +217,7 @@ impl ProjectLock {
         }
         match result {
             Ok(_) => Err(Error::file(UNLOCK_FAILED)),
-            Err(mut error) => {
-                error.message.push(' ');
-                error.message.push_str(UNLOCK_FAILED);
-                Err(error)
-            }
+            Err(error) => Err(error.with_unlock_warning(UNLOCK_FAILED)),
         }
     }
 

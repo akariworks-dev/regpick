@@ -545,3 +545,52 @@ test("abrupt manager death after the first command preserves partial installs ac
     assert.deepEqual(snapshot(), saved);
   }
 });
+
+test("package diagnostics distinguish failed planning from a failed command after publication", (t) => {
+  for (const [command, reason] of [
+    ["node", /exit code 17/],
+    ["regpick-fixture-missing", /ENOENT/],
+  ]) {
+    const attempts = [];
+    for (const prefix of [[process.execPath, bin], [native]]) {
+      const { write, cwd, run } = project(t);
+      write("manager.cjs", "console.error('manager diagnostic');process.exit(17)");
+      write("package.json", { name: "fixture" });
+      write("deps.json", {
+        name: "demo",
+        files: [{ target: "demo.ts", content: "export {}" }],
+        dependencies: ["example@1"],
+      });
+      const configure = (builder) =>
+        write(
+          "regpick.config.mjs",
+          "export default {plugins:[" + managerPlugin("fixture", "()=>true", builder) + "]};",
+        );
+      configure("()=>{throw Error('private planning notes')}");
+      const args = ["add", "deps.json", "--all", "--yes"];
+      const preflight = run(...prefix, ...args);
+      assert.equal(preflight.status, 1, preflight.stderr);
+      assert.doesNotMatch(preflight.stderr, /Regpick saved|may be incomplete|regpick doctor/);
+      assert.equal(existsSync(join(cwd, ".regpick-journal.json")), false);
+      configure(
+        "()=>[" + JSON.stringify({ command, args: ["manager.cjs", "private-argument"] }) + "]",
+      );
+      const failed = run(...prefix, ...args);
+      assert.equal(failed.status, 1, failed.stderr);
+      const message = failed.stderr;
+      if (command === "node") assert.match(message, /manager diagnostic/);
+      assert.match(message, reason);
+      assert.match(message, /Regpick saved the component files and regpick.lock.json/);
+      assert.match(message, /Keep .regpick-journal.json and any backups/);
+      assert.match(message, /regpick doctor/);
+      assert.doesNotMatch(message, /manager\.cjs|private-argument|SubprocessError|Cause:/);
+      const pending = readFileSync(join(cwd, ".regpick-journal.json"));
+      const doctor = run(...prefix, "doctor");
+      assert.equal(doctor.status, 1, doctor.stderr);
+      assert.match(doctor.stdout + doctor.stderr, /active write.*backups/);
+      assert.deepEqual(readFileSync(join(cwd, ".regpick-journal.json")), pending);
+      attempts.push(message);
+    }
+    assert.equal(attempts[1], attempts[0]);
+  }
+});

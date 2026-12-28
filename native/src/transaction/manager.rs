@@ -15,20 +15,12 @@ pub struct PackageCommand {
 
 impl PackageCommand {
     pub(super) fn run(&self, root: &Path) -> Result<()> {
-        let failed = || {
-            Error::new(
-                "InstallError",
-                format!(
-                    "Package installation failed: {}. Check your package manager and retry.",
-                    self.command
-                ),
-            )
-        };
+        let failed = |error| Error::package_command(&self.command, Err(error));
         // Windows package managers often provide a .cmd shim. Resolve
         // PATHEXT without constructing or interpolating a shell command.
         #[cfg(windows)]
-        let program =
-            which::which_in(&self.command, std::env::var_os("PATH"), root).map_err(|_| failed())?;
+        let program = which::which_in(&self.command, std::env::var_os("PATH"), root)
+            .map_err(|_| failed(std::io::ErrorKind::NotFound.into()))?;
         #[cfg(not(windows))]
         let program = &self.command;
         let mut child = runtime::run(async {
@@ -37,12 +29,12 @@ impl PackageCommand {
                 .current_dir(root)
                 .kill_on_drop(true)
                 .spawn()
-                .map_err(|_| failed())
+                .map_err(failed)
         })?;
-        let status = runtime::run(async { child.wait().await.map_err(|_| failed()) });
+        let status = runtime::run(async { child.wait().await.map_err(failed) });
         match status {
             Ok(exit) if exit.success() => Ok(()),
-            Ok(_) => Err(failed()),
+            Ok(exit) => Err(Error::package_command(&self.command, Ok(exit))),
             Err(error) => {
                 runtime::finish(stop(&mut child));
                 Err(error)

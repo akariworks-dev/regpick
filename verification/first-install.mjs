@@ -13,7 +13,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { delimiter, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { nodeWriter } from "./node-writer.mjs";
 
@@ -102,14 +102,25 @@ function run(cwd, args, code = 0, env = {}) {
   return result;
 }
 
-function failInstall(cwd, packageManager, args, stage) {
+async function failInstall(cwd, packageManager, args, stage) {
   const command = [bin, ...args, "--yes"];
   const env = {};
   if (stage !== "malformed") {
     env.REGPICK_TEST_INTERRUPT = stage;
     // Observe the child from the CLI during a transfer. For Node managers
     // the other two interruptions happen inside the manager itself.
-    if (stage === "fetch") command.unshift("--import", managerPreload);
+    if (stage === "fetch" && writer !== bin) {
+      // Only the disposable project sees this PATH. Use the actual installed
+      // Rust CLI for both the interrupted operation and subsequent recovery.
+      const dir = await mkdtemp(join(tmp, "manager-"));
+      const observer = new URL("./native-manager.mjs", import.meta.url).href;
+      await writeFile(
+        join(dir, packageManager),
+        "#!/usr/bin/env node\nimport(" + JSON.stringify(observer) + ");\n",
+        { mode: 0o700 },
+      );
+      env.PATH = dir + delimiter + process.env.PATH;
+    } else if (stage === "fetch") command.unshift("--import", managerPreload);
     else env.NODE_OPTIONS = "--import=" + managerPreload;
   }
   const { stderr } = run(cwd, command, 1, env);
@@ -192,7 +203,7 @@ async function partialInstall(packageManager, stage) {
   const updating = stage === "read";
   if (!updating) await json("registry.json", registry);
   const command = updating ? await prepareUpdate(cwd, registry, args) : args;
-  failInstall(cwd, packageManager, command, stage);
+  await failInstall(cwd, packageManager, command, stage);
   if (stage !== "malformed") assert.equal(await read("interrupted"), stage);
   assert(!(await readdir(cwd)).includes(".regpick-lock"));
   const pending = await read(journal);
