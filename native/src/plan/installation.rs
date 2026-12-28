@@ -15,6 +15,7 @@ use crate::state::State;
 use crate::transaction::{Operation, Target, Transition};
 use chrono::{SecondsFormat, Utc};
 use indexmap::IndexSet;
+use path_clean::PathClean;
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -222,7 +223,7 @@ impl Prepared {
         }
         for path in previous.locations.keys().chain(layout.locations.keys()) {
             if known.insert(path.as_str()) {
-                session.inputs.exists(&root.join(path))?;
+                session.inputs.exists(&root.join(path).clean())?;
             }
         }
         if request.mode != Mode::Conflicts {

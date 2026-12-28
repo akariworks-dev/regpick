@@ -23,6 +23,7 @@ pub struct Specifier {
 struct Collector {
     imports: Vec<Specifier>,
     invalid: bool,
+    offset: usize,
 }
 
 impl<'a> Visit<'a> for Collector {
@@ -56,14 +57,13 @@ impl<'a> Visit<'a> for Collector {
         };
         self.imports.push(Specifier {
             value: value.into(),
-            start: literal.span.start as usize,
-            end: literal.span.end as usize,
+            start: self.offset + literal.span.start as usize,
+            end: self.offset + literal.span.end as usize,
         });
     }
 }
 
 pub fn specifiers(text: &str, file: &str) -> Result<Vec<Specifier>> {
-    let arena = Allocator::default();
     let lower = file.to_ascii_lowercase();
     let typescript = [".ts", ".mts", ".cts"].iter().any(|e| lower.ends_with(e));
     let declaration = [".d.ts", ".d.mts", ".d.cts"]
@@ -73,19 +73,13 @@ pub fn specifiers(text: &str, file: &str) -> Result<Vec<Specifier>> {
         .with_jsx(!typescript)
         .with_unambiguous(true)
         .with_typescript_definition(declaration);
-    let parsed = Parser::new(&arena, text, source)
-        .with_options(ParseOptions {
-            allow_return_outside_function: true,
-            build_module_record: false,
-            ..ParseOptions::default()
-        })
-        .parse();
     let invalid = || Error::validation(format!("Cannot resolve imports in {file}."));
-    if parsed.fatal_error {
-        return Err(invalid());
-    }
     let mut collector = Collector::default();
-    collector.visit_program(&parsed.program);
+    while collector.offset < text.len() {
+        let part = &text[collector.offset..];
+        let consumed = collect_part(part, source, &mut collector).ok_or_else(invalid)?;
+        collector.offset += consumed;
+    }
     if collector.invalid {
         return Err(invalid());
     }
@@ -94,6 +88,43 @@ pub fn specifiers(text: &str, file: &str) -> Result<Vec<Specifier>> {
         collector.imports.sort_unstable_by_key(|s| s.start);
     }
     Ok(collector.imports)
+}
+
+/// Babel's error recovery permits adjacent expression statements. Oxc
+/// reports a missing semicolon as fatal. Accept only a complete prefix
+/// ending exactly at that diagnostic, then continue on the untouched suffix.
+/// Every prefix is parsed at most twice. No source bytes are rewritten.
+fn collect_part(text: &str, source: SourceType, collector: &mut Collector) -> Option<usize> {
+    let arena = Allocator::default();
+    let parse = |input| {
+        Parser::new(&arena, input, source)
+            .with_options(ParseOptions {
+                allow_return_outside_function: true,
+                build_module_record: false,
+                preserve_parens: false,
+                ..ParseOptions::default()
+            })
+            .parse()
+    };
+    let parsed = parse(text);
+    if !parsed.fatal_error {
+        collector.visit_program(&parsed.program);
+        return Some(text.len());
+    }
+    let diagnostic = parsed.diagnostics.last()?;
+    if !diagnostic.message.starts_with("Expected a semicolon") {
+        return None;
+    }
+    let end = diagnostic.labels.first()?.offset() as usize;
+    if end == 0 || end >= text.len() {
+        return None;
+    }
+    let prefix = parse(text.get(..end)?);
+    if prefix.fatal_error {
+        return None;
+    }
+    collector.visit_program(&prefix.program);
+    Some(end)
 }
 
 #[derive(Default)]
@@ -160,6 +191,21 @@ pub fn rewrite(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_semicolons_preserve_offsets_and_late_import_checks() {
+        let text = "π variable 1.0.0\nimport './x'\nfrom helper\nrequire(('./y'))";
+        let sources = specifiers(text, "file.ts").unwrap();
+        assert_eq!(
+            sources
+                .iter()
+                .map(|s| &text[s.start..s.end])
+                .collect::<Vec<_>>(),
+            ["'./x'", "'./y'"]
+        );
+        assert!(specifiers("from helper\nimport { x } from ;", "broken.ts").is_err());
+        assert!(specifiers("const s = 'unterminated", "broken.ts").is_err());
+    }
+
     #[test]
     fn only_rewrite_real_module_literals() {
         let aliases = IndexMap::from([("@/".into(), "ui/".into()), ("@/a/".into(), "a'b/".into())]);

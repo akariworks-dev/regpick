@@ -52,10 +52,15 @@ fn read_paths(reader: &mut Reader<'_>) -> Result<Mapping> {
                     ))
                 };
                 let path = reader.root.join(&file);
-                if !reader.history.is_some_and(|tree| tree.has(&path))
-                    && path.canonicalize().ok().as_ref() != Some(&path)
-                {
-                    return Err(fail());
+                if !reader.history.is_some_and(|tree| tree.has(&path)) {
+                    // Inherited configs bind both inspected locations to the
+                    // approval, as well as the bytes read at the destination.
+                    reader.inputs.exists(reader.root).map_err(|_| fail())?;
+                    reader.inputs.exists(&path).map_err(|_| fail())?;
+                    let target = &reader.inputs.locations[&path];
+                    if !target.regular || target.resolved != path {
+                        return Err(fail());
+                    }
                 }
                 reader.local(&path).map_err(|_| fail())?
             } else {

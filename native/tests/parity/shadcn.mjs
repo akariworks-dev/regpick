@@ -383,3 +383,36 @@ test("validate checks CSS member claims across the entire shadcn registry", (t) 
   assert.equal(report.status, "issues_found");
   assert.match(report.issues[0].message, /Conflicting cssVars requirements/);
 });
+
+test("inherited JSONC locations bind Rust and npm approvals in both directions", (t) => {
+  const { write, cwd, run, compare, ui } = shadcn(t);
+  mkdirSync(join(cwd, "config"));
+  write("tsconfig.json", { extends: "./config/app" });
+  write("config/app.json", { extends: "./base.json" });
+  const base = '// shared aliases\n{"compilerOptions":{"paths":{"~/*":["../src/*"],},},}';
+  write("config/base.json", base);
+  const icon = (n) => write("r/icon.json", ui("icon", "export const Icon = " + n));
+  icon(1);
+  const result = run(native, "add", "@team/icon", "--yes");
+  assert.equal(result.status, 0, result.stderr);
+  const file = join(cwd, "src/blocks/ui/icon.tsx");
+  const args = ["update", "@team/icon"];
+  for (const [i, preview, apply] of [
+    [2, [native], [process.execPath, bin]],
+    [3, [process.execPath, bin], [native]],
+  ]) {
+    icon(i);
+    compare(...args, "--diff");
+    const { planId } = JSON.parse(run(...preview, ...args, "--diff", "--json").stdout);
+    assert.match(planId, /^[0-9a-f]{64}$/);
+    write("config/base.json", base + "\n");
+    const stale = run(...apply, ...args, "--expect-plan", planId, "--yes");
+    assert.notEqual(stale.status, 0);
+    assert.match(stale.stderr + stale.stdout, /no longer matches/);
+    assert.equal(readFileSync(file, "utf8"), "export const Icon = " + (i - 1));
+    write("config/base.json", base);
+    const updated = run(...apply, ...args, "--expect-plan", planId, "--yes");
+    assert.equal(updated.status, 0, updated.stderr);
+    assert.equal(readFileSync(file, "utf8"), "export const Icon = " + i);
+  }
+});
