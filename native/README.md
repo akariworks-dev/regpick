@@ -128,7 +128,9 @@ of edit scripts reconstruct their input. The verified selector checks the
 edit budget and includes a stable script whenever a positional script
 is unavailable or longer than a shortest one. Consuming two scripts agrees
 with the sequence specification, including rejection of invalid or
-overlapping edits.
+overlapping edits. For distinct sides the final decision requires every
+pairing to succeed and return identical line IDs. An empty set of
+alternatives fails closed. Identical texts pass through unchanged.
 
 The proofs start from supplied evidence and line IDs. They do not establish
 the correctness of SHA-256, path resolution, parsers, patch rendering, I/O,

@@ -1,4 +1,4 @@
-use regpick_policy::{Edit, apply_edits};
+use regpick_policy::{Edit, apply_edits, consensus};
 
 #[test]
 fn emits_gaps_and_keeps_each_shared_edit_once() {
@@ -72,4 +72,33 @@ fn every_pair_of_in_place_changes_obeys_single_ownership_per_line() {
             assert_eq!(apply_edits(&base, &left, &right), expected);
         }
     }
+}
+
+#[test]
+fn all_pairs_must_produce_the_same_text() {
+    let base = [1, 2, 3];
+    let left = [
+        vec![Edit::new(0, 1, &[10], false)],
+        vec![Edit::new(0, 1, &[10], false), Edit::new(1, 2, &[2], false)],
+    ];
+    let right = [
+        vec![Edit::new(2, 3, &[30], false)],
+        vec![Edit::new(1, 2, &[2], false), Edit::new(2, 3, &[30], false)],
+    ];
+    assert!(consensus(&base, &[], &right).is_none());
+    assert!(consensus(&base, &left, &[]).is_none());
+    assert_eq!(consensus(&base, &left, &right), Some(vec![10, 2, 30]));
+
+    // Each of the first three pairs succeeds. Only the two large
+    // replacements overlap. A majority of successful pairs is unsafe.
+    let left = [left[0].clone(), vec![Edit::new(0, 2, &[10, 2], false)]];
+    let right = [right[0].clone(), vec![Edit::new(1, 3, &[2, 30], false)]];
+    assert_eq!(consensus(&base, &left[..1], &right), Some(vec![10, 2, 30]));
+    assert_eq!(consensus(&base, &left, &right[..1]), Some(vec![10, 2, 30]));
+    assert_eq!(consensus(&base, &left, &right), None);
+
+    // Every pairing is valid in isolation, but the results disagree.
+    let different = [right[0].clone(), vec![Edit::new(2, 3, &[31], false)]];
+    assert_eq!(consensus(&base, &left, &different), None);
+    assert_eq!(consensus(&base, &different, &left), None);
 }

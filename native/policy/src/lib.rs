@@ -98,3 +98,6 @@ pub use distance::*;
 
 mod scripts;
 pub use scripts::*;
+
+mod consensus;
+pub use consensus::*;

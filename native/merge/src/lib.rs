@@ -10,7 +10,7 @@ mod review;
 use alignment::align;
 pub use patch::patch;
 pub use regpick_policy::Blocker;
-use regpick_policy::{Edit, apply_edits};
+use regpick_policy::{Edit, consensus};
 pub use review::{Review, Site, Span};
 use std::collections::HashMap;
 use std::time::Duration;
@@ -131,27 +131,9 @@ fn merge(
     if local == incoming {
         return Ok(inputs[1].to_owned());
     }
-    let result = compose(&base, &left, &right);
+    let result = consensus(&base, &left, &right).ok_or(Conflict::Overlap);
     aligned(&left, &right, result.is_err());
     Ok(result?.into_iter().map(|id| lines[id as usize]).collect())
-}
-
-fn compose(
-    base: &[u32],
-    left: &[Vec<Edit<'_>>],
-    right: &[Vec<Edit<'_>>],
-) -> Result<Vec<u32>, Conflict> {
-    let mut result = None;
-    for a in left {
-        for b in right {
-            let text = apply_edits(base, a, b).ok_or(Conflict::Overlap)?;
-            if result.as_ref().is_some_and(|first| *first != text) {
-                return Err(Conflict::Overlap);
-            }
-            result = Some(text);
-        }
-    }
-    result.ok_or(Conflict::Overlap)
 }
 
 #[cfg(test)]

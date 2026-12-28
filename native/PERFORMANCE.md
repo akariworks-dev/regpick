@@ -156,16 +156,16 @@ fails verification. Plans and lockfiles still scale with project size.
 
 ### Near the merge limit
 
-The merge benchmark installs 19,999 lines with a portable base. It inserts a
+The merge benchmark at `8f5be44` installs 19,999 lines with a portable base. It inserts a
 first line locally, replaces evenly spaced lines and changes the penultimate
 line upstream. The last case repeats 23 distinct lines before a unique tail.
 Times cover `update --dry-run --json --merge --no-install`.
 
-| Local replacements    | Rust ms | npm ms | Rust MiB | npm MiB | Rust result | npm result |
-| --------------------- | ------: | -----: | -------: | ------: | ----------- | ---------- |
-| 8                     |   15.93 | 261.12 |    11.41 |   63.80 | merge       | merge      |
-| 1,000                 |   47.10 | 766.64 |    11.44 |   86.83 | merge       | too_large  |
-| 1,000 with repetition |   67.19 | 941.75 |    10.97 |  101.29 | merge       | too_large  |
+| Local replacements    | Rust ms |  npm ms | Rust MiB | npm MiB | Rust result | npm result |
+| --------------------- | ------: | ------: | -------: | ------: | ----------- | ---------- |
+| 8                     |   17.14 |  202.52 |    11.60 |   63.86 | merge       | merge      |
+| 1,000                 |   64.74 |  702.77 |    11.45 |   72.25 | merge       | too_large  |
+| 1,000 with repetition |   56.52 | 1081.07 |    10.61 |   99.57 | merge       | too_large  |
 
 The last two rows have **different results**. A time budget can expire in
 only one runtime or on a slower machine. Run the preview and apply with the
