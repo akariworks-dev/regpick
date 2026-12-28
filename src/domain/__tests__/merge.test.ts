@@ -17,6 +17,11 @@ it("reports each side in original coordinates without retaining source lines", (
     locations: {
       local: [{ start: 1, end: 3, added: 2 }],
       registry: [{ start: 2, end: 3, added: 1 }],
+      review: {
+        sites: [{ kind: "overlap", local: { start: 2, end: 3 }, registry: { start: 2, end: 3 } }],
+        otherLocal: [{ start: 1, end: 2 }],
+        otherRegistry: [],
+      },
     },
   });
 });

@@ -210,6 +210,39 @@ it("reviews selected diffs across components and keeps the remaining choice indi
   expect((await state()).components.card.files[0].hash).toBe(computeHash("remote"));
 });
 
+it("keeps grouped conflict locations with the right file and cancels without writing", async () => {
+  const previous = "start\nmiddle\nend\n";
+  await manifest(item("card", { "card.ts": previous, "label.ts": previous }));
+  await run("update", "card", "--overwrite", "--yes", "--save-base");
+  await write("card.ts", "start\nmiddle\nlocal card\n");
+  await write("label.ts", "local label\nmiddle\nend\n");
+  await manifest(
+    item("card", {
+      "card.ts": "start\nmiddle\nnew card\n",
+      "label.ts": "start\nnew label\nmiddle\nend\n",
+    }),
+  );
+  const before = await read(LOCKFILE_NAME);
+  prompt.select
+    .mockReturnValueOnce(Effect.succeed("group"))
+    .mockReturnValueOnce(Effect.succeed("diff"))
+    .mockReturnValueOnce(Effect.succeed("abort"));
+  await expect(guidedUpdate("card", "--merge")).rejects.toThrow(/cancelled/);
+  expect(prompt.multiselect.mock.calls[0][0].options.map((entry) => entry.label)).toEqual([
+    "card.ts (overlapping edits)",
+    "label.ts (adjacent edits)",
+  ]);
+  expect(prompt.log).toHaveBeenCalledWith(
+    expect.stringMatching(/Overlap +local line 3 \| registry line 3[\s\S]*-local card/),
+  );
+  expect(prompt.log).toHaveBeenCalledWith(
+    expect.stringMatching(/Adjacent edits +local line 1 \| registry line 2[\s\S]*-local label/),
+  );
+  expect(await read("card.ts")).toBe("start\nmiddle\nlocal card\n");
+  expect(await read("label.ts")).toBe("local label\nmiddle\nend\n");
+  expect(await read(LOCKFILE_NAME)).toBe(before);
+});
+
 it("keeps local files together when rejecting a dependency also removes other questions", async () => {
   await write("part.ts", "my part");
   await write("leaf.ts", "my leaf");
@@ -337,13 +370,13 @@ it("rejects unknown group IDs without applying earlier decisions", async () => {
   expect(await read("label.ts")).toBe("my label");
 });
 
-const guidedUpdate = () => {
-  const intent = parseCliArgs(["update"], true, "false")!;
+function guidedUpdate(...args: string[]) {
+  const intent = parseCliArgs(["update", ...args], true, "false")!;
   intent.flags.cwd = cwd;
   return Effect.runPromise(
     runCommand(intent).pipe(Effect.provideService(PromptPort, prompt), Effect.provide(ProjectLive)),
   );
-};
+}
 
 it("shows missing originals and allows cancellation after inspecting only planned writes", async () => {
   const before = await state();
@@ -404,6 +437,23 @@ it("labels an overlap as a comparison during guided review and keeps cancellatio
   expect(prompt.log).toHaveBeenCalledWith(expect.stringMatching(/Local +changed line 1/));
   expect(prompt.log).toHaveBeenCalledWith(expect.stringMatching(/Registry +changed line 1/));
   expect(prompt.log).toHaveBeenCalledWith(expect.stringContaining("Comparison only"));
+  expect(prompt.log).toHaveBeenCalledWith(
+    expect.stringMatching(/Overlap +local line 1 \| registry line 1/),
+  );
+  expect(prompt.select).toHaveBeenCalledWith(
+    expect.objectContaining({
+      options: expect.arrayContaining([
+        expect.objectContaining({
+          value: "local",
+          hint: expect.stringContaining("mark the update as handled"),
+        }),
+        expect.objectContaining({
+          value: "registry",
+          hint: expect.stringContaining("Replace the entire file"),
+        }),
+      ]),
+    }),
+  );
   expect(prompt.log).not.toHaveBeenCalledWith(expect.stringContaining("Proposed merge"));
   expect(await read("card.ts")).toBe("my card");
   expect(await read(LOCKFILE_NAME)).toBe(before);

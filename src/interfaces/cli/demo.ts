@@ -114,8 +114,10 @@ export const demo = () =>
         throw new Error("Expected a customized button at the current registry revision.");
       console.log("The file is modified locally. The registry check reports up_to_date in JSON.");
 
-      console.log("\nThe registry now changes px-3 to px-4 on the same line you edited.");
-      publish(button(4, 44));
+      console.log(
+        "\nThe registry now changes px-3 to px-4 on the same line you edited. It also raises minHeight to 48.",
+      );
+      publish(button(4, 48));
       const conflict = yield* step(...update, "--diff");
       if (
         conflict?.command !== "update" ||
@@ -125,6 +127,9 @@ export const demo = () =>
       )
         throw new Error("Expected a conflict with the local button unchanged.");
 
+      console.log(
+        "\nBoth choices cover the whole file. Keeping your file now would skip the height change on line 6.\nTo take just the height, edit it to 48, preview again and keep the reviewed local file.",
+      );
       console.log(
         "\nLeave this update pending. In a separate removal, check that your edited file survives.",
       );

@@ -77,8 +77,14 @@ describe("argument validation before side effects", () => {
     expect(stdout).toMatch(/modified +src\/components\/ui\/button.tsx[\s\S]+No updates found/);
     expect(stdout).toContain("The registry check reports up_to_date in JSON.");
     expect(stdout).toContain("overlapping edits");
-    expect(stdout).toMatch(/Local +changed line 4\n +Registry +changed line 4\n +Comparison only/);
+    expect(stdout).toMatch(
+      /Local +changed line 4\n +Registry +changed line 4, changed line 6\n +Comparison only/,
+    );
+    expect(stdout).toMatch(/Overlap +local line 4 \| registry line 4/);
+    expect(stdout).toMatch(/Also review +registry line 6/);
+    expect(stdout).toContain("Keeping your file now would skip the height change on line 6.");
     expect(stdout).toMatch(/- +className="px-5 py-2"\n\+ +className="px-4 py-2"/);
+    expect(stdout).toMatch(/- +style={{ minHeight: 44 }}\n\+ +style={{ minHeight: 48 }}/);
     expect(stdout).toContain("Update blocked by 1 file conflict.");
     expect(stdout).toContain(
       "keep the local file, accept the registry file, skip the component or cancel",
