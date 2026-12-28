@@ -398,7 +398,10 @@ To share a test build, run `npm run pack:preview` on a clean commit. The
 script rebuilds the CLI and writes a private, versioned tarball and a SHA-256
 checksum under `dist-preview/`. Supply a different output directory with
 `npm run pack:preview -- ./artifacts`. It leaves the checkout version and Git
-tags unchanged. Check the actual archive with
+tags unchanged. On POSIX, the script normalizes permissions in the temporary
+copy so the installation umask for bundled licenses does not change the digest.
+It refuses to replace a different archive for the same commit in the output
+directory. Check the actual archive with
 `npm run test:package -- --archive ./dist-preview/regpick-VERSION.tgz`,
 using the generated filename.
 
