@@ -115,6 +115,38 @@ offline lifecycle and Git inverse-edit exercises against the installed CLI.
 The examples' dependencies are downloaded with lifecycle scripts disabled.
 CI tests the packed CLI on Linux, Windows and macOS, including a separate
 Linux check on the minimum supported runtime, Node.js 24.0.0.
+
+The [first install test](../verification/first-install.mjs) interrupts an
+offline `add` at seven points. The child exits immediately after publishing
+the initial journal, a button, either shared document, the files marker,
+the new lockfile or its commit marker. Each case starts in a fresh directory
+with local CSS and JSON values and no lockfile. Before the final marker,
+recovery must restore the original files byte for byte and remove the new
+lockfile and button. The verified portable original was saved before the
+journal and stays available. After the final marker, recovery must keep the
+installation. The test also checks for leftover backups and temporary files.
+
+A separate case runs each selected package manager against two local packages.
+CI uses npm on all three platforms and also runs pnpm, Yarn and Bun on Linux.
+The runtime dependency installs successfully. The next command fails on
+a malformed development package. The test
+edits the button, checks both issues with `doctor`, recovers with an existing
+configuration and repairs the package. A fresh preview must preserve the
+button and propose just the missing dependency. The test reads the installed
+manifests and checks the edited button and its saved original after retry.
+
+To run just this test from the repository root, use a temporary tools directory
+with the CLI installed. The fixture loads the [example plugin](../examples/resource-plugin/radius.mjs).
+
+```bash
+tools=$(mktemp -d)
+npm install --prefix "$tools" --ignore-scripts --no-fund --no-audit regpick@0.99.0
+node verification/first-install.mjs "$tools"
+```
+
+To repeat the dependency test with all four managers on your PATH, run
+`node verification/first-install.mjs "$tools" npm pnpm yarn bun`.
+
 The [upgrade test](../scripts/test-upgrade.mjs) starts with
 [saved 0.97.0 project data](../src/__tests__/fixtures/upgrade-0.97.0.json).
 It checks rejection of v1–v4 lockfile headers, then interrupts a v5 update

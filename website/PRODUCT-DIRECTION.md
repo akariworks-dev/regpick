@@ -128,7 +128,7 @@ The following work is independent of the Rust experiment.
 | Area | Evidence to collect |
 | --- | --- |
 | Public compatibility | Decide which CLI, JSON, configuration and SDK contracts are stable. The [API inventory](../scripts/public-api.json) includes `regpick/result` alongside the four earlier entry points. Exercise real consumers as well as the [published baseline](../scripts/test-compatibility.mjs). |
-| Upgrades and recovery | Rehearse supported upgrades, rejection of older lockfiles, interrupted writes and shared CSS and JSON ownership on Linux, macOS and Windows. Verify local edits and saved originals after recovery. |
+| Upgrades and recovery | Repeat the [first installation](../verification/first-install.mjs) and [upgrade](../scripts/test-upgrade.mjs) checks on Linux, macOS and Windows. Verify local edits, shared ownership and saved originals after recovery. Test abrupt package manager exits separately from [failed dependency installs](src/content/docs/HOW_TO.md#recover-after-a-dependency-install-fails). |
 | Guides and packaging | Run the documented workflows against the packed candidate in clean projects. Compare the approved changes with the actual files and dependencies. |
 | Candidate distribution | Rehearse publishing and installing an exact candidate under npm `next` while keeping `latest` unchanged. The [regular release workflow](../.github/workflows/release.yml) verifies `latest`. Check the candidate separately. |
 | Real applications | Review preview discrepancies and remaining limitations with users. Resolve any data loss or unexpected writes before promoting the candidate. |
