@@ -65,6 +65,8 @@ It checks the accessible name before and after the approved merge, then tests
 a direct edit that only the application's compiler sees. Keep browser tooling
 outside the CLI install.
 
+## Test the packed CLI
+
 The test setup runs type checking, linting and the build before the unit and end-to-end tests.
 Use `npm run test:integration` to run the end-to-end CLI tests on their own.
 After `npm run build`, use `npm run test:package` to pack the CLI, install it in
@@ -80,10 +82,12 @@ The package suite compiles the [consumer](../scripts/consumer.mts), [plugins](..
 
 Run `npm run test:package -- --compatibility` to compare the packed build with
 [0.96.12](https://github.com/akariworks-dev/regpick/releases/tag/v0.96.12),
-[0.97.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.97.0) and
-[0.98.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.98.0).
+[0.97.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.97.0),
+[0.98.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.98.0) and
+[0.99.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.99.0).
 The second release adds the `regpick/result` reader and both of its public types.
-The third provides the baseline for the terminal conflict review.
+The third and fourth cover the CLI before and after the conflict locations
+appeared in the terminal.
 The test uses npm and tar, checks each archive's SHA-256 before extraction
 and reads its declarations and three JSON schemas. It compares
 public types, including each operation accepted by `Project.plan`. TypeScript
@@ -97,7 +101,7 @@ each other and a separate `tsc` run. It verifies read-only previews, plan
 IDs, diagnostic locations and incomplete checks. Keep this compiler out
 of the repository's development installation, which builds with TypeScript 6.
 
-Keep the v1 output contract aligned with all three releases. Its objects reject extra
+Keep the v1 output contract aligned with these releases. Its objects reject extra
 keys, so even an optional field emitted by default or a new enum member can
 break existing readers. For an incompatible result, design a new schema
 version and document the transition before changing the reference. Review
@@ -126,26 +130,48 @@ lockfile and button. The verified portable original was saved before the
 journal and stays available. After the final marker, recovery must keep the
 installation. The test also checks for leftover backups and temporary files.
 
-A separate case runs each selected package manager against two local packages.
-CI uses npm on all three platforms and also runs pnpm, Yarn and Bun on Linux.
-The runtime dependency installs successfully. The next command fails on
-a malformed development package. The test
-edits the button, checks both issues with `doctor`, recovers with an existing
-configuration and repairs the package. A fresh preview must preserve the
-button and propose just the missing dependency. The test reads the installed
-manifests and checks the edited button and its saved original after retry.
+### Reproduce interrupted dependency installs
 
-To run just this test from the repository root, use a temporary tools directory
-with the CLI installed. The fixture loads the [example plugin](../examples/resource-plugin/radius.mjs).
+The [dependency tests](../verification/first-install.mjs) install a local
+runtime package and interrupt the development install. The CLI must exit
+with code 1, report the saved files and point to `regpick doctor`. The
+[test preload](../verification/interrupt-manager.mjs) runs only in the
+disposable fixture. It waits for the specified operation before stopping
+a manager. No public package downloads are required for these cases.
+
+| Case | What happens | Managers in CI |
+| --- | --- | --- |
+| `malformed` | `add` encounters an invalid local package manifest and the manager reports an ordinary error. | All four |
+| `fetch` | A request for a nested tarball reaches a loopback server. The test stops its own development install child and checks for `SIGKILL`. | All four on Linux and npm on macOS |
+| `read` | During a reviewed `update --merge`, the manager stops itself at the first read of the development package manifest. | npm on Linux, macOS and Windows, plus pnpm and Yarn on Linux |
+| `exit` | The manager stops itself in its successful exit handler after installing both packages, before Regpick receives success. | Same as `read` |
+
+The two self-termination cases use Node's preload support. Bun runs a native
+executable. The transfer case needs a direct child process, so it skips
+Windows command wrappers.
+
+The tests compare the edited button, portable original, configuration,
+manifest and both lockfiles across [recovery](src/content/docs/HOW_TO.md#recover-after-a-dependency-install-fails).
+An approval cannot clear a pending operation. After recovery the old plan
+is stale. A fresh `add` preview must preserve the local label and request
+only missing packages. In the late exit case, a separate control temporarily
+moves one installed package aside. `doctor` still passes while Node fails
+to load it. After checking both imports, each test uses a fresh cache and
+the portable original to merge a new height while retaining the local label.
+
+To run just the installation tests from the repository root, install the
+CLI in a temporary directory. The fixture loads the [example plugin](../examples/resource-plugin/radius.mjs).
 
 ```bash
 tools=$(mktemp -d)
-npm install --prefix "$tools" --ignore-scripts --no-fund --no-audit regpick@0.99.0
+npm install --prefix "$tools" --ignore-scripts --no-fund --no-audit regpick@0.99.1
 node verification/first-install.mjs "$tools"
 ```
 
-To repeat the dependency test with all four managers on your PATH, run
+To repeat the dependency tests with all four managers on your PATH, run
 `node verification/first-install.mjs "$tools" npm pnpm yarn bun`.
+
+### Verify upgrades
 
 The [upgrade test](../scripts/test-upgrade.mjs) starts with
 [saved 0.97.0 project data](../src/__tests__/fixtures/upgrade-0.97.0.json).
@@ -399,18 +425,49 @@ and lifecycle scripts disabled. It compares the installed package version
 with the checkout before executing any Regpick commands. A mismatch fails
 the job. It cannot undo a publication.
 
+### Compare the published archive with the tag
+
+Run `node .github/release/archive.mjs audit 0.99.1` to check the release
+archive against its SHA-256 file, npm integrity and the public npm download.
+This command only reads published data.
+
+To compare the npm archive with a clean build, start in the repository
+with the release tag available. This example reproduced the 0.99.1
+archive on Linux with Node.js 24.22.3 and npm 11.19.1.
+
+```bash
+(
+  set -e
+  work=$(mktemp -d)
+  npm pack regpick@0.99.1 --ignore-scripts --pack-destination "$work"
+  umask 022
+  mkdir "$work/source"
+  git archive v0.99.1 | tar -x -C "$work/source"
+  cd "$work/source"
+  npm ci --ignore-scripts --no-audit --no-fund
+  npm run build
+  npm pack --ignore-scripts
+  cmp regpick-0.99.1.tgz ../regpick-0.99.1.tgz
+)
+```
+
+`cmp` exits with code 0 for identical bytes. If it reports a difference,
+compare the extracted files and their modes. With a private umask of
+`077`, all 112 files had matching contents but different permissions in
+the tar header. Tool versions can also affect the archive.
+
 ### Check published buttons in Chromium
 
 The optional [browser test](../verification/browser-buttons.mjs) renders
 three public components with their own `cn` helpers. It uses a temporary
 React app, a small Tailwind utility set and a local registry for each pair.
 Install the tools in a separate directory and use a local Chromium executable.
-To test a reviewed package instead, substitute its tarball for `regpick@0.99.0`.
+To test a reviewed package instead, substitute its tarball for `regpick@0.99.1`.
 
 ```bash
 tools=$(mktemp -d)
 npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund --save-exact \
-  regpick@0.99.0 esbuild@0.28.2 playwright-core@1.66.1 typescript@6.0.3 \
+  regpick@0.99.1 esbuild@0.28.2 playwright-core@1.66.1 typescript@6.0.3 \
   react@19.3.1 react-dom@19.3.1 @types/react@19.3.4 @types/react-dom@19.3.0 \
   @base-ui/react@1.9.0 @radix-ui/react-slot@1.2.4 radix-ui@1.4.3 \
   class-variance-authority@0.7.1 clsx@2.1.1 @ngard/tiny-isequal@1.1.0 \
@@ -444,7 +501,7 @@ full application's own tests before rollout and keep these trials out of
 
 ### Replay historical button changes
 
-Use the same tools directory as above with Regpick 0.99.0. Add `--history`
+Use the same tools directory as above with Regpick 0.99.1. Add `--history`
 to start with each button's previous revision. The script checks the
 earlier SHA-256 and uses that file only
 as merge input. It never imports the earlier component.
@@ -484,7 +541,7 @@ version and the **exact** candidate archive. Substitute your own values for
 these illustrative versions.
 
 ```bash
-npm run test:package -- --archive /path/to/regpick-1.0.0-rc.1.tgz --verify-next 0.99.0
+npm run test:package -- --archive /path/to/regpick-1.0.0-rc.1.tgz --verify-next 0.99.1
 ```
 
 This mode checks `next` and `latest` before the install. It installs

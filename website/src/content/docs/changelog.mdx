@@ -1,13 +1,21 @@
 ---
 title: Changelog
-description: Check what changed in Regpick 0.99.0, review CLI and lockfile compatibility and browse previous releases.
+description: Check what changed in Regpick 0.99.1, review CLI and lockfile compatibility and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
+## Regpick 0.99.1
+
+[Install 0.99.1](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.99.1) · [Compare with 0.99.0](https://github.com/akariworks-dev/regpick/compare/v0.99.0...v0.99.1)
+
+- If a package manager fails after an `add` or `update`, the CLI now identifies the files already saved and points to [recovery steps](/how_to/#recover-after-a-dependency-install-fails). Keep the journal and backups. Run `regpick doctor` before another write.
+- The diagnostic keeps the exit code or signal when available and omits the subprocess stack and arguments. Review the manager's own output before sharing logs.
+- The CLI still exits with code 1 on this failure. The [JSON v1 result](/commands_stories/#read-json-in-scripts), TypeScript exports and v5 lockfile remain compatible with 0.99.0.
+
 ## Regpick 0.99.0
 
-[Install 0.99.0](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.99.0) · [Compare with 0.98.0](https://github.com/akariworks-dev/regpick/compare/v0.98.0...v0.99.0)
+[npm](https://www.npmjs.com/package/regpick/v/0.99.0) · [Compare with 0.98.0](https://github.com/akariworks-dev/regpick/compare/v0.98.0...v0.99.0)
 
 - Run `npx regpick@0.99.0 demo` to see which change you would miss by keeping the whole local file. [Combine the changes by hand](/getting-started/#combine-both-versions-by-hand) and check the new comparison.
 - In `update --merge --diff` and **Show diff**, follow [conflict locations](/commands_stories/#merge-local-edits) into the local and incoming files. The CLI distinguishes overlapping edits, adjacent changes and competing insertions. It withholds ambiguous positions.

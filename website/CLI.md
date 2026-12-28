@@ -41,7 +41,7 @@ before upgrading.
 Outside an interactive terminal or with `CI=true`, use `npx regpick help start`
 and explicit commands. Review option changes before upgrading scripts.
 
-**Regpick 0.99.0 requires lockfile v5.** It also checks lockfile
+**Regpick 0.99.1 requires lockfile v5.** It also checks lockfile
 backups in recovery journals. For other formats, preserve the project and
 use a matching CLI. Finish pending writes with the CLI that started them.
 Never change the version number by hand or delete the lockfile.
@@ -169,6 +169,17 @@ A version conflict still blocks writing. The preview lists proposed packages
 in `packages`. Check `doctor` for undeclared requirements, including ones
 skipped on earlier runs. It checks declarations in `package.json` and does
 not verify the contents of `node_modules`.
+
+### If the package manager stops
+
+Regpick writes the component files and `regpick.lock.json` before it starts
+package commands. If one fails, the terminal shows the exit code or signal
+when available. The manager's own output may still include private details.
+
+Keep the journal and backups. Run `regpick doctor` in the affected package.
+A merged component can be current with its registry while a dependency is
+missing. Follow the [recovery guide](src/content/docs/HOW_TO.md#recover-after-a-dependency-install-fails)
+before retrying a write. Verify imports and run the project's own tests.
 
 ### Use a shadcn registry
 
@@ -410,7 +421,7 @@ See the [command guide](src/content/docs/COMMANDS_STORIES.md).
 
 ### Read CLI JSON
 
-Regpick 0.99.0 provides `parseRegpickResult` in `regpick/result`.
+Regpick 0.99.1 provides `parseRegpickResult` in `regpick/result`.
 Use the same Regpick build for the CLI and the reader. Feed it a string or
 UTF-8 bytes directly from stdout. Calling `JSON.parse` first would discard
 duplicate keys. The reader accepts a leading UTF-8 BOM.
@@ -618,7 +629,7 @@ packages or applies the plan, even with `--yes`. Use a single application
 config without project references. Check the [limitations and exit codes](../examples/ci/README.md#check-proposed-typescript-in-memory)
 before using this as a CI gate.
 
-Regpick 0.99.0 uses the JavaScript compiler API in TypeScript 5 and 6.
+Regpick 0.99.1 uses the JavaScript compiler API in TypeScript 5 and 6.
 It also supports native TypeScript 7.0.x through
 `typescript/unstable/async` (tested with 7.0.2). This starts a helper and
 the trusted project's native compiler service. The helper has a two-minute
@@ -628,7 +639,7 @@ check times out, the preview returns `incomplete` and exits 1. Review the
 diff and run the project's own type check on a separate copy with the
 reviewed changes before rolling them out.
 
-In 0.99.0 the compiler's root files and reachable imports or
+In 0.99.1 the compiler's root files and reachable imports or
 references determine coverage on every supported version. For example,
 an unreferenced `types/card.d.ts` outside `include` cannot supply a
 global type to `src/card.ts`. That update is `incomplete` and has no
@@ -676,7 +687,7 @@ for existing installs and cleanup.
 
 ### Read a merge preview
 
-Regpick 0.99.0 shows where each side edited the verified original.
+Regpick 0.99.1 shows where each side edited the verified original.
 For example, the offline button demo prints this before the height patch.
 
 ```text

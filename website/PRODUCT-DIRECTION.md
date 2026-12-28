@@ -1,6 +1,6 @@
 # Regpick product direction before 1.0
 
-28 December 2026 · Engineering recommendation and [Regpick 0.99.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.99.0) verification
+28 December 2026 · Engineering recommendation and [Regpick 0.99.1](https://github.com/akariworks-dev/regpick/releases/tag/v0.99.1) verification
 
 **Keep the CLI in TypeScript for the next release candidate.** Focus on what
 happens after a team customizes a component. On the next update, developers
@@ -32,7 +32,7 @@ plan check.
 
 ### Which changes would a decision discard?
 
-Run `npx regpick@0.99.0 demo` with Node.js 24 or later. Look at the second
+Run `npx regpick@0.99.1 demo` with Node.js 24 or later. Look at the second
 update. Both sides changed the padding on line 4, and the registry raised
 the minimum height on line 6. Keeping the current file would skip that height
 change. [Try combining the changes](src/content/docs/getting-started.mdx#combine-both-versions-by-hand)
@@ -67,6 +67,22 @@ files after approval, rejection and a stale plan. The optional
 [Chromium test](DEVELOPMENT.md#check-published-buttons-in-chromium) checks
 three public buttons with controlled registry edits. Keep those results
 separate from observed use by teams.
+
+## When a package manager stops after a merge
+
+A merged component can be current with its registry and still lack a
+dependency. In the [reviewed update test](DEVELOPMENT.md#reproduce-interrupted-dependency-installs),
+the local label **Zapisz** and the author's height change both survive.
+The package manager stops while reading the new development dependency.
+After recovery, `update` reports `up_to_date` and `doctor` reports
+`missing_package`. A fresh `add` preview preserves the button and proposes
+only that dependency.
+
+An interruption after both packages were installed produces a different
+result. The journal still needs attention, yet no package needs reinstalling.
+Check the [recovery guide](src/content/docs/HOW_TO.md#recover-after-a-dependency-install-fails)
+and verify imports. In a separate control, moving an installed package
+aside leaves `doctor` reporting `ok` while the application cannot load the module.
 
 ## Where a clean merge can go wrong
 
@@ -128,7 +144,7 @@ The following work is independent of the Rust experiment.
 | Area | Evidence to collect |
 | --- | --- |
 | Public compatibility | Decide which CLI, JSON, configuration and SDK contracts are stable. The [API inventory](../scripts/public-api.json) includes `regpick/result` alongside the four earlier entry points. Exercise real consumers as well as the [published baseline](../scripts/test-compatibility.mjs). |
-| Upgrades and recovery | Repeat the [first installation](../verification/first-install.mjs) and [upgrade](../scripts/test-upgrade.mjs) checks on Linux, macOS and Windows. Verify local edits, shared ownership and saved originals after recovery. Test abrupt package manager exits separately from [failed dependency installs](src/content/docs/HOW_TO.md#recover-after-a-dependency-install-fails). |
+| Upgrades and recovery | Keep the [first installation](../verification/first-install.mjs), [package manager interruption](DEVELOPMENT.md#reproduce-interrupted-dependency-installs) and [upgrade](../scripts/test-upgrade.mjs) checks in CI. Test interrupted writes inside the package manager's own lockfile and loss of power separately. |
 | Guides and packaging | Run the documented workflows against the packed candidate in clean projects. Compare the approved changes with the actual files and dependencies. |
 | Candidate distribution | Rehearse publishing and installing an exact candidate under npm `next` while keeping `latest` unchanged. The [regular release workflow](../.github/workflows/release.yml) verifies `latest`. Check the candidate separately. |
 | Real applications | Review preview discrepancies and remaining limitations with users. Resolve any data loss or unexpected writes before promoting the candidate. |
