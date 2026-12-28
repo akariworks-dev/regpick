@@ -139,7 +139,7 @@ impl Cache {
         if !private_directory(&dir, create, false)? {
             return Ok(None);
         }
-        Ok(Some(dir.canonicalize()?))
+        Ok(Some(crate::paths::canonical(&dir)?))
     }
 
     pub fn read(&self, kind: Kind, key: &str) -> Result<Option<String>> {

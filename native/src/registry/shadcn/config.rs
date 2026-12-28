@@ -263,7 +263,7 @@ pub fn discover(args: &crate::cli::Args) -> Result<Discovery> {
     let settings = Settings::load(&mut reader)?;
     let directory = settings.layout(&mut reader)?.directory("ui")?;
     let dir = args.root.join(&directory);
-    if !dir.starts_with(&args.root) || dir.canonicalize()? != dir {
+    if !dir.starts_with(&args.root) || crate::paths::canonical(&dir)? != dir {
         return Err(error("Cannot scan a linked UI directory."));
     }
     let mut names = HashSet::new();

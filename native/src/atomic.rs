@@ -58,7 +58,7 @@ pub fn ensure_dirs(root: &Path, directory: &Path, private: bool) -> Result<()> {
         {
             return Err(e.into());
         }
-        if !fs::symlink_metadata(&path)?.is_dir() || path.canonicalize()? != path {
+        if !fs::symlink_metadata(&path)?.is_dir() || crate::paths::canonical(&path)? != path {
             return Err(Error::file(format!(
                 "Expected an unlinked directory at {}.",
                 path.display()
@@ -108,7 +108,7 @@ pub fn publish_checked(
         path.display()
     );
     verify()?;
-    if parent.canonicalize()? != parent {
+    if crate::paths::canonical(parent)? != parent {
         return Err(Error::file(changed));
     }
     let previous = metadata(path)?;
@@ -142,7 +142,7 @@ pub fn publish_checked(
     failures::staged(path);
     check()?;
     verify()?;
-    if parent.canonicalize()? != parent
+    if crate::paths::canonical(parent)? != parent
         || same_file::Handle::from_path(temp.path())?
             != same_file::Handle::from_file(temp.as_file().try_clone()?)?
     {
@@ -164,7 +164,7 @@ pub fn remove(
     verify: impl Fn() -> Result<()>,
 ) -> Result<()> {
     verify()?;
-    if path.canonicalize()? != path
+    if crate::paths::canonical(path)? != path
         || permissions
             .is_some_and(|bits| !fs::symlink_metadata(path).is_ok_and(|m| mode(&m) == bits))
     {
@@ -192,7 +192,9 @@ mod tests {
     fn rechecks_before_publishing_and_preserves_a_racing_save() {
         for old in [None, Some("before")] {
             let project = tempfile::tempdir().unwrap();
-            let path = project.path().canonicalize().unwrap().join("file");
+            let path = crate::paths::canonical(project.path())
+                .unwrap()
+                .join("file");
             if let Some(content) = old {
                 fs::write(&path, content).unwrap();
             }

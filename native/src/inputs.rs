@@ -25,7 +25,7 @@ impl InputLocation {
     fn new(path: &Path) -> Result<Self> {
         let info = metadata(path)?;
         let resolved = if info.is_some() {
-            path.canonicalize()?
+            crate::paths::canonical(path)?
         } else {
             crate::paths::resolve(Path::new(""), &path.to_string_lossy())?.resolved
         };
@@ -118,7 +118,7 @@ impl Inputs {
     }
 
     pub fn read(&mut self, path: &Path) -> Result<Vec<u8>> {
-        let resolved = path.canonicalize()?;
+        let resolved = crate::paths::canonical(path)?;
         let data = read_regular(&resolved)?.ok_or_else(changed)?;
         observe(
             &mut self.files,
@@ -151,7 +151,7 @@ impl Inputs {
             }
         }
         for (path, first) in &self.files {
-            if path.canonicalize().ok().as_ref() != Some(&first.resolved)
+            if crate::paths::canonical(path).ok().as_ref() != Some(&first.resolved)
                 || file_hash(&first.resolved)? != Some(first.hash)
             {
                 return Err(changed());

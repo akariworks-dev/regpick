@@ -9,6 +9,9 @@ on:
       - "src/**"
       - "bin/**"
       - "package*.json"
+      - "tsdown.config.ts"
+      - "scripts/test-*.mjs"
+      - "scripts/benchmark-registry.mjs"
   push:
     branches: [main]
 
@@ -61,3 +64,30 @@ jobs:
           node --test native/tests/parity.mjs
       - name: Recover interrupted Rust transactions with the npm CLI
         run: REGPICK_TEST_NPM_RECOVERY=1 cargo test --locked --bin regpick recovery_cli
+
+  package:
+    name: Installed Rust CLI (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      HUSKY: "0"
+      RUSTUP_TOOLCHAIN: "1.100.1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: rustup toolchain install "${{ env.RUSTUP_TOOLCHAIN }}" --profile minimal
+      - run: npm ci
+      - name: Pack and install the host-specific archive in a clean consumer
+        run: npm run pack:native -- --test
+      - name: Exercise platform filesystem and lock behavior
+        if: runner.os != 'Linux'
+        run: cargo test --workspace --locked --release

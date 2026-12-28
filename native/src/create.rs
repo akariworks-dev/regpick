@@ -94,7 +94,9 @@ impl<'a> Publishing<'a> {
     }
 
     fn verify(&self) -> Result<()> {
-        if self.path.canonicalize()? != self.path || Handle::from_path(self.path)? != self.handle {
+        if crate::paths::canonical(self.path)? != self.path
+            || Handle::from_path(self.path)? != self.handle
+        {
             return Err(Error::file(
                 "The new project directory changed during creation.",
             ));
@@ -232,7 +234,7 @@ mod tests {
     #[test]
     fn exclusive_directory_and_partial_publication() {
         let root = tempfile::tempdir().unwrap();
-        let directory = root.path().canonicalize().unwrap().join("demo");
+        let directory = crate::paths::canonical(root.path()).unwrap().join("demo");
         let files = files("registry", "demo").unwrap();
         let mut job = Publishing::start(&directory).unwrap();
         assert!(Publishing::start(&directory).is_err());

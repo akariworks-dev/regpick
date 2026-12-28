@@ -24,8 +24,15 @@ impl PackageCommand {
                 ),
             )
         };
+        // Windows package managers often provide a .cmd shim. Resolve
+        // PATHEXT without constructing or interpolating a shell command.
+        #[cfg(windows)]
+        let program =
+            which::which_in(&self.command, std::env::var_os("PATH"), root).map_err(|_| failed())?;
+        #[cfg(not(windows))]
+        let program = &self.command;
         let mut child = runtime::run(async {
-            Command::new(&self.command)
+            Command::new(program)
                 .args(&self.args)
                 .current_dir(root)
                 .kill_on_drop(true)

@@ -5,6 +5,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 const workspaceLicenses = new Map([
+  ["https://github.com/madsmtm/objc2", "objc2"],
   ["https://github.com/rutrum/convert-case", "convert-case"],
   ["https://github.com/diesel-rs/diesel", "diesel"],
   ["https://github.com/Stranger6667/jsonschema", "jsonschema"],

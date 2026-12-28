@@ -40,5 +40,10 @@ ryu-js = "1"
 jsonc-parser = { version = "0.35.0", features = ["serde"] }
 jsonschema = { version = "0.68.0", default-features = false }
 
+[target.'cfg(windows)'.dependencies]
+dunce = "1.0"
+which = "8"
+winsafe = { version = "0.0.29", features = ["kernel"] }
+
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process", "system", "termios"] }

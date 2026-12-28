@@ -132,7 +132,7 @@ impl Journal {
                 || path.file_name().is_none_or(|f| f != LOCKFILE)
                 || !path
                     .parent()
-                    .and_then(|p| p.canonicalize().ok())
+                    .and_then(|p| crate::paths::canonical(p).ok())
                     .is_some_and(|p| p == root)
             {
                 return Err(Error::file(

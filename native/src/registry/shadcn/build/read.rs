@@ -23,7 +23,7 @@ fn read(dir: &Path, file: &str) -> Result<Value> {
     let invalid =
         || Error::validation(format!("Expected a regular {file} in the build directory."));
     if !paths::metadata(&path)?.is_some_and(|m| m.is_file())
-        || path.canonicalize().ok().as_ref() != Some(&path)
+        || paths::canonical(&path).ok().as_ref() != Some(&path)
     {
         return Err(invalid());
     }

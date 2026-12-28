@@ -247,7 +247,7 @@ impl Args {
                 "Use --cwd to select an existing parent directory.",
             ));
         }
-        args.root = directory.canonicalize()?;
+        args.root = crate::paths::canonical(&directory)?;
         if !args.root.is_dir() {
             return Err(Error::validation("Expected a project directory."));
         }

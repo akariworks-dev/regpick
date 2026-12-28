@@ -167,7 +167,7 @@ fn walkthrough(root: &Path) -> Result<()> {
 pub fn run() -> Result<String> {
     let demo = tempfile::Builder::new().prefix("regpick-demo-").tempdir()?;
     println!("Offline demo in a temporary project. Only the demo approves its own writes.");
-    let result = walkthrough(&demo.path().canonicalize()?.join("app"));
+    let result = walkthrough(&crate::paths::canonical(demo.path())?.join("app"));
     demo.close()?;
     result?;
     Ok("Demo cleaned up. Try regpick track in an interactive terminal.\n".into())

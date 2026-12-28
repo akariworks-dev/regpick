@@ -23,7 +23,7 @@ fn crash_recovery_is_idempotent() {
     for prior in [false, true] {
         for stop in 0..=6 {
             let dir = tempfile::tempdir().unwrap();
-            let root = dir.path().canonicalize().unwrap();
+            let root = crate::paths::canonical(dir.path()).unwrap();
             let path = root.join(LOCKFILE);
             if prior {
                 fs::write(&path, ORIGINAL).unwrap();
@@ -94,7 +94,7 @@ fn crash_recovery_is_idempotent() {
 #[test]
 fn later_edit_blocks_the_entire_rollback() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = crate::paths::canonical(dir.path()).unwrap();
     let lock = begin(&root, false).unwrap();
     let targets = [
         write(&root, "one", None, "alpha"),
@@ -127,7 +127,7 @@ fn later_edit_blocks_the_entire_rollback() {
 #[test]
 fn commit_rejects_stale_bytes_before_opening_a_journal() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = crate::paths::canonical(dir.path()).unwrap();
     let lock = begin(&root, false).unwrap();
     let targets = [
         write(&root, "one", None, "alpha"),
@@ -156,7 +156,7 @@ fn commit_rejects_stale_bytes_before_opening_a_journal() {
 #[test]
 fn external_writes_are_manual_and_never_rollback_destinations() {
     let dir = tempfile::tempdir().unwrap();
-    let workspace = dir.path().canonicalize().unwrap();
+    let workspace = crate::paths::canonical(dir.path()).unwrap();
     let root = workspace.join("project");
     fs::create_dir(&root).unwrap();
     fs::write(workspace.join("replace"), "original").unwrap();

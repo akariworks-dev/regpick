@@ -13,6 +13,20 @@ pub const JOURNAL: &str = ".regpick-journal.json";
 pub const WRITER: &str = ".regpick-lock";
 pub const BASES: &str = ".regpick/bases";
 
+/// Use the same physical path spelling that Node records in cache keys,
+/// the v5 journal and module snapshots. Preserve verbatim Windows paths
+/// when shortening them would change the target.
+pub fn canonical(path: &Path) -> io::Result<PathBuf> {
+    #[cfg(windows)]
+    {
+        dunce::canonicalize(path)
+    }
+    #[cfg(not(windows))]
+    {
+        path.canonicalize()
+    }
+}
+
 pub fn slashes(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
@@ -209,8 +223,7 @@ fn resolve_at(root: &Path, absolute: &Path) -> Result<Location> {
             }
         }
     };
-    let physical = parent
-        .canonicalize()
+    let physical = canonical(parent)
         .map_err(|_| Error::file(format!("Failed to resolve {}", absolute.display())))?;
     let suffix = absolute.strip_prefix(parent).expect("ancestor");
     let resolved = if suffix.as_os_str().is_empty() {

@@ -32,7 +32,7 @@ fn directory(root: &Path) -> Result<Option<PathBuf>> {
         let Some(info) = metadata(&folder)? else {
             return Ok(None);
         };
-        if !info.is_dir() || folder.canonicalize()? != folder {
+        if !info.is_dir() || crate::paths::canonical(&folder)? != folder {
             return Err(Error::file(format!(
                 "Expected an unlinked directory at {}.",
                 folder.display()
@@ -53,7 +53,7 @@ fn portable(root: &Path, key: &str) -> Result<Option<String>> {
     let Some(info) = metadata(&path)? else {
         return Ok(None);
     };
-    if !info.is_file() || path.canonicalize()? != path {
+    if !info.is_file() || crate::paths::canonical(&path)? != path {
         return Err(Error::file("Expected a regular base file."));
     }
     let Some(data) = read_regular(&path)? else {
@@ -314,7 +314,7 @@ mod tests {
     #[test]
     fn portable_storage_never_replaces_corrupt_entries() {
         let project = tempfile::tempdir().unwrap();
-        let root = &project.path().canonicalize().unwrap();
+        let root = &crate::paths::canonical(project.path()).unwrap();
         let key = hash("original");
         save(root, &key, "original", true).unwrap();
         save(root, &key, "original", true).unwrap();

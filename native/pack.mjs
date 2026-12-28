@@ -93,7 +93,9 @@ const archive = await pack().finally(() =>
   rm(temp, { force: true, recursive: true, maxRetries: 3 }),
 );
 if (values.test) {
-  await execa(process.execPath, ["scripts/test-package.mjs", "--archive", archive, "--examples"], {
+  const tests = ["scripts/test-package.mjs", "--archive", archive, "--native-types"];
+  if (process.platform === "linux") tests.push("--examples");
+  await execa(process.execPath, tests, {
     stdio: "inherit",
   });
 }

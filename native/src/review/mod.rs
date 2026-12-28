@@ -118,7 +118,7 @@ fn parse(value: Value, base: &Path) -> Result<Vec<Row>> {
         let origin=match (entry.cwd,entry.registry,entry.artifact){
             (Some(cwd),Some(registry),None)=>{
                 let path=base.join(cwd).clean();
-                Origin::Checkout{root:path.canonicalize().unwrap_or(path),registry}
+                Origin::Checkout{root:crate::paths::canonical(&path).unwrap_or(path),registry}
             }
             (None,None,Some(artifact))=>Origin::Artifact(base.join(artifact).clean()),
             _=>return Err(invalid()),
