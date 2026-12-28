@@ -141,6 +141,6 @@ Run the [getting started guide](/getting-started/) and [local merge example](/ho
 
 ## Validate a release candidate
 
-Publish a candidate under the npm `next` tag. Invite users to test it on real projects and report differences between previews and actual changes. Document any remaining limitations.
+Record the stable `latest` version and the reviewed candidate archive before publishing under npm `next`. [Check both tags and install the exact candidate](https://github.com/akariworks-dev/regpick/blob/main/website/DEVELOPMENT.md#verify-an-npm-candidate-separately) separately from the stable release job. Invite users to test it on real projects and report differences between previews and actual changes. Document any remaining limitations.
 
 **Ready for 1.0** when the compatibility checks pass, the release process can publish and install a verified package, and there are no unresolved issues involving data loss or unexpected writes.

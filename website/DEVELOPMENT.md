@@ -365,6 +365,33 @@ and lifecycle scripts disabled. It compares the installed package version
 with the checkout before executing any Regpick commands. A mismatch fails
 the job. It cannot undo a publication.
 
+### Verify an npm candidate separately
+
+Before a candidate publication, record the exact stable version from
+`npm view regpick dist-tags.latest`. Retain the reviewed pre-release tarball
+and its `.tgz.sha256` file from the build. The checksum file contains the
+SHA-256 digest, two spaces and the archive basename. Use the same registry
+for publication and verification.
+
+Once an authorized release has assigned `next`, supply the saved stable
+version and the **exact** candidate archive. Substitute your own values for
+these illustrative versions.
+
+```bash
+npm run test:package -- --archive /path/to/regpick-0.98.0-rc.1.tgz --verify-next 0.97.0
+```
+
+This mode checks `next` and `latest` before the install. It installs
+`regpick@next` into a fresh consumer with lifecycle scripts disabled and
+compares the installed version and npm integrity with the reviewed archive
+before executing the CLI. A successful run rechecks both tags at the end.
+It makes no registry writes. Investigate any mismatch before promotion.
+The checks cover the sampled tag values and cannot verify publisher
+permissions or detect a temporary tag change between reads.
+
+The normal release workflow continues to verify `latest`. Keep private
+`pack:preview` snapshots local. They are for installation tests only.
+
 ## Test a local archive
 
 To share a test build, run `npm run pack:preview` on a clean commit. The
