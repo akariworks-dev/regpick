@@ -16,6 +16,7 @@ const { values } = parseArgs({
   options: {
     local: { type: "boolean" },
     workspace: { type: "boolean" },
+    transitive: { type: "boolean" },
     pnpm: { type: "boolean" },
     json: { type: "boolean" },
     "max-regression": { type: "string" },
@@ -245,6 +246,21 @@ try {
   await measure("update --check (local)", installed, ["update", "--check"], "updates_available");
   await measure("doctor (local)", installed, ["doctor"], "ok");
   await measure("validate (local)", empty, ["validate", "registry.json"], "ok");
+  if (values.transitive) {
+    // All but two components import item0 through item1. A reverse closure
+    // per import is quadratic even though both the input and result are linear.
+    const shared = items.map((item, i) =>
+      i < 2
+        ? item
+        : {
+            name: item.name,
+            registryDependencies: ["item1"],
+            files: [{ ...item.files[0], content: 'export {item0} from "./item0.js";\n' }],
+          },
+    );
+    await writeFile(path.join(empty, "shared.json"), JSON.stringify({ items: shared }));
+    await measure("validate (shared transitive imports)", empty, ["validate", "shared.json"], "ok");
+  }
   if (values.workspace) await benchmarkWorkspace(root, size, measure, values.pnpm);
   if (!values.local) {
     server.listen(0, "127.0.0.1");

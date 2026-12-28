@@ -55,3 +55,58 @@ test("validate checks every file, dependency, target and package in registry ord
   ]);
   verify([{ name: "bad", files: [{ path: "missing.ts" }, { target: "exception.ts" }] }]);
 });
+
+test("grouped transitive validation preserves import order and prunes consumers with another provider", (t) => {
+  const { write, compare, run } = project(t);
+  const names = Array.from({ length: 64 }, (_, i) => "item" + i);
+  const item = (i, deps, imports = []) => ({
+    name: names[i],
+    registryDependencies: deps.map((x) => names[x]),
+    files: [
+      {
+        target: "lib/" + names[i] + ".ts",
+        content: imports.map((name) => "import './" + name + ".js';\n").join("") + "export {};\n",
+      },
+    ],
+  });
+  const graph = names.map((name, i) => {
+    if (i < 3) return item(i, []);
+    const deps = i % 4 === 0 ? [i - 1, 1] : i % 4 === 1 ? [i - 2, 0] : [i - 2, i - 3];
+    return item(i, [...new Set(deps)], ["item0", "absent", "item1", "item2", "either"]);
+  });
+  graph[0].files.push({ target: "lib/either.ts", content: "export {}" });
+  graph[2].files.push({ target: "lib/either.tsx", content: "export {}" });
+  // A tiny independent oracle enumerates each root's install closure.
+  const dependencies = new Map();
+  for (const node of graph) {
+    const installed = new Set([node.name]);
+    for (const dep of node.registryDependencies)
+      for (const child of dependencies.get(dep)) installed.add(child);
+    dependencies.set(node.name, installed);
+  }
+  graph.reverse();
+  write("lib.json", graph);
+  compare("validate", "lib.json");
+  const issues = JSON.parse(run(native, "validate", "lib.json", "--json").stdout).issues;
+  const expected = [];
+  for (const node of graph) {
+    if (!node.registryDependencies.length) continue;
+    for (const name of ["item0", "absent", "item1", "item2", "either"]) {
+      const providers = name === "either" ? ["item0", "item2"] : [name];
+      if (providers.some((p) => dependencies.get(node.name).has(p))) continue;
+      const affected = names
+        .filter(
+          (root) =>
+            dependencies.get(root).has(node.name) &&
+            !providers.some((p) => dependencies.get(root).has(p)),
+        )
+        .sort();
+      expected.push([node.name, "./" + name + ".js", affected]);
+    }
+  }
+  assert.ok(expected.length >= 60);
+  assert.deepEqual(
+    issues.map((x) => [x.component, x.specifier, x.affected]),
+    expected,
+  );
+});

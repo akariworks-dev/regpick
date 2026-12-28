@@ -1,3 +1,4 @@
+mod links;
 use super::{Manifest, Reader};
 use crate::cli::{Args, field};
 use crate::config::Config;
@@ -5,10 +6,11 @@ use crate::error::{Error, Result};
 use crate::imports;
 use crate::inputs::Inputs;
 use crate::packages;
-use crate::plan::destination::{self, Destination};
+use crate::plan::destination;
 use indexmap::{IndexMap, IndexSet};
+use links::Import;
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 fn invalid(message: impl AsRef<str>) -> Value {
     json!({"code":"invalid_target","message":message.as_ref()})
@@ -80,84 +82,6 @@ fn documents<'a>(manifest: &'a Manifest, issues: &mut Vec<Value>) -> IndexSet<&'
         );
     }
     paths
-}
-
-fn consumers<'a>(
-    parents: &HashMap<&'a str, Vec<&'a str>>,
-    roots: impl IntoIterator<Item = &'a str>,
-) -> HashSet<&'a str> {
-    let mut seen = HashSet::new();
-    let mut queue = roots.into_iter().collect::<Vec<_>>();
-    while let Some(node) = queue.pop() {
-        if seen.insert(node)
-            && let Some(dependents) = parents.get(node)
-        {
-            queue.extend(dependents.iter().copied());
-        }
-    }
-    seen
-}
-
-struct Import<'a> {
-    component: &'a str,
-    file: &'a str,
-    specifier: String,
-    target: String,
-}
-
-/// A provider is valid only if installing the component brings it in too.
-/// Reverse walks are delayed until a direct lookup has failed.
-fn dependencies(
-    registry: &Manifest,
-    files: &[Destination<'_>],
-    imports: Vec<Import<'_>>,
-    issues: &mut Vec<Value>,
-) {
-    let owners: HashMap<_, _> = files
-        .iter()
-        .map(|w| (w.path.as_str(), w.item.name.as_str()))
-        .collect();
-    let mut parents = HashMap::<_, Vec<_>>::new();
-    let mut direct = HashSet::new();
-    for item in registry.items.values() {
-        for dep in &item.registry_dependencies {
-            parents
-                .entry(dep.as_str())
-                .or_default()
-                .push(item.name.as_str());
-            direct.insert((item.name.as_str(), dep.as_str()));
-        }
-    }
-    for Import {
-        component,
-        file,
-        specifier,
-        target,
-    } in imports
-    {
-        let providers: IndexSet<_> = imports::candidates(&target)
-            .iter()
-            .filter_map(|path| owners.get(path.as_str()).copied())
-            .collect();
-        if providers.contains(component)
-            || (providers.is_empty() && !imports::code(&target))
-            || providers.iter().any(|&p| direct.contains(&(component, p)))
-        {
-            continue;
-        }
-        let supplied = consumers(&parents, providers.iter().copied());
-        if supplied.contains(component) {
-            continue;
-        }
-        let mut affected: Vec<_> = consumers(&parents, [component])
-            .into_iter()
-            .filter(|name| !supplied.contains(name))
-            .collect();
-        affected.sort_unstable_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
-        let mut finding = imports::missing(component, file, &specifier, &providers);
-        finding["affected"] = json!(affected);
-        issues.push(finding);
-    }
 }
 
 pub fn validate(args: &Args) -> Result<Value> {
@@ -258,7 +182,7 @@ pub fn validate(args: &Args) -> Result<Value> {
         && walk.cycle.is_none()
         && walk.missing.is_empty()
     {
-        dependencies(&registry, writes, references, &mut issues);
+        links::check(&registry, writes, references, &mut issues);
     }
     Ok(
         json!({"schemaVersion":1,"command":"validate","status":if issues.is_empty(){"ok"}else{"issues_found"},"source":registry.source,"componentCount":registry.items.len(),"fileCount":count,"issues":issues}),
