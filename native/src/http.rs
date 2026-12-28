@@ -15,6 +15,19 @@ mod transport;
 
 pub const CONCURRENCY: usize = 8;
 
+/// Keep rejected credentials out of the error context added by callers.
+pub fn label(source: &str) -> &str {
+    if source.contains('@')
+        && source.contains("://")
+        && url::Url::parse(source)
+            .ok()
+            .is_none_or(|u| transport::has_userinfo(&u))
+    {
+        return "[redacted URL]";
+    }
+    source
+}
+
 pub struct Http {
     client: OnceLock<std::result::Result<Client, reqwest::Error>>,
     slots: Semaphore,
@@ -69,6 +82,16 @@ impl Http {
             .acquire()
             .await
             .expect("request limit is never closed");
+        // Unlike Fetch, reqwest can turn userinfo into Basic authorization.
+        // Check before consulting the cache or constructing the request.
+        let initial = url::Url::parse(url)
+            .map_err(|_| Error::new("NetworkError", "Invalid registry URL."))?;
+        if transport::has_userinfo(&initial) {
+            return Err(Error::new(
+                "NetworkError",
+                "Registry URLs cannot contain credentials.",
+            ));
+        }
         let kind = if json { "JSON" } else { "text" };
         let fail = |reason: &str| {
             Error::new(
@@ -108,7 +131,6 @@ impl Http {
             .get_or_init(transport::client)
             .as_ref()
             .map_err(|_| fail("Cannot initialize HTTP client."))?;
-        let initial = url::Url::parse(url).map_err(|_| fail("Invalid URL."))?;
         let mut request = client.get(initial);
         if let Some(entry) = &conditional {
             request = entry.validate(request);

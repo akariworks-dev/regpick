@@ -10,10 +10,17 @@ tokio::task_local! {
     static REDIRECTED: Cell<bool>;
 }
 
+pub(super) fn has_userinfo(url: &url::Url) -> bool {
+    !url.username().is_empty() || url.password().is_some()
+}
+
 pub(super) fn client() -> Result<Client, Error> {
     let limit = Policy::limited(20);
     Client::builder()
         .redirect(Policy::custom(move |attempt| {
+            if has_userinfo(attempt.url()) {
+                return attempt.error("Registry redirects cannot contain credentials.");
+            }
             if REDIRECTED.try_with(|flag| flag.set(true)).is_err() {
                 // A request outside the scope must not follow silently.
                 return attempt.stop();

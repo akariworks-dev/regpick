@@ -105,6 +105,14 @@ pub fn entries(value: Value) -> Result<Vec<Value>> {
     }
 }
 
+fn load_error(source: &str, e: Error) -> Error {
+    error(format!(
+        "Cannot load registry {}: {}",
+        crate::http::label(source),
+        e.message
+    ))
+}
+
 fn remote_url(source: &str, reference: &str, kind: &str) -> Result<String> {
     let url = Url::parse(source)
         .and_then(|u| u.join(reference))
@@ -284,8 +292,7 @@ impl<'a> Reader<'a> {
     }
 
     fn load(&mut self, source: &str) -> Result<(Vec<Value>, Origin)> {
-        self.read(source)
-            .map_err(|e| error(format!("Cannot load registry {source}: {}", e.message)))
+        self.read(source).map_err(|e| load_error(source, e))
     }
 
     fn references(
@@ -299,7 +306,7 @@ impl<'a> Reader<'a> {
             .documents(tasks, |(entry, adapter), target, body| {
                 let result = body
                     .and_then(|text| decode(target, adapter, &text))
-                    .map_err(|e| error(format!("Cannot load registry {target}: {}", e.message)))?;
+                    .map_err(|e| load_error(target, e))?;
                 linked(entry, target, result)
             })
             .map_err(|e| error(format!("Invalid item in {source}: {}", e.message)))?;

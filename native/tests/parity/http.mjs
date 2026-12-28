@@ -241,3 +241,33 @@ test("partial responses never supply source files and only definitive failures e
   });
   assert.deepEqual(readdirSync(cwd), []);
 });
+
+test("registry URLs cannot opt into implicit HTTP authentication", async (t) => {
+  const { cwd, write } = project(t);
+  const hits = [];
+  const base = await fixtureServer(t, (req, res) => {
+    hits.push(req.url);
+    if (req.url === "/redirect.json")
+      return res.writeHead(302, { location: address + "/private.json" }).end();
+    res.end("[]");
+  });
+  const address = base.replace("://", "://fixture:sample-value@");
+  write("links.json", [{ name: "a", href: address + "/component.json" }]);
+  const options = {
+    cwd,
+    timeout: 6000,
+    env: { ...process.env, REGPICK_CACHE_DIR: join(cwd, "..", "cache") },
+  };
+  for (const registry of [address + "/private.json", "links.json", base + "/redirect.json"]) {
+    await assert.rejects(
+      promisify(execFile)(native, ["list", registry, "--cache", "--json"], options),
+      (error) => {
+        assert.equal(error.code, 1);
+        assert.doesNotMatch(error.stdout + error.stderr, /sample-value/);
+        assert.equal(JSON.parse(error.stdout).status, "error");
+        return true;
+      },
+    );
+  }
+  assert.deepEqual(hits, ["/redirect.json"]);
+});
