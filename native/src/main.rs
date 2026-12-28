@@ -36,6 +36,18 @@ use std::process::ExitCode;
 
 const USAGE: &str = "Usage: regpick <command> [options]\n\n  status    Compare local files with recorded hashes\n\nUse --cwd=<path> to select a project and --json for machine-readable output.";
 
+// The CLI and SDK follow the same release. A PR is tested on its merge
+// with main, which can include a newer npm release than the branch tip.
+fn version() -> &'static str {
+    #[derive(serde::Deserialize)]
+    struct Package<'a> {
+        version: &'a str,
+    }
+    serde_json::from_str::<Package<'static>>(include_str!("../../package.json"))
+        .expect("project package metadata")
+        .version
+}
+
 fn run(raw: &[String]) -> Result<Value> {
     let options: Vec<_> = raw
         .iter()
@@ -43,9 +55,7 @@ fn run(raw: &[String]) -> Result<Value> {
         .filter(|s| *s != "--json")
         .collect();
     if matches!(options.as_slice(), ["--version" | "-v"]) {
-        return Ok(
-            json!({"schemaVersion":1,"status":"version","version":env!("CARGO_PKG_VERSION")}),
-        );
+        return Ok(json!({"schemaVersion":1,"status":"version","version":version()}));
     }
     let selected = start::menu(raw)?;
     let args = Args::parse(&selected)?;
@@ -76,7 +86,7 @@ fn main() -> ExitCode {
             } else {
                 match value["status"].as_str() {
                     Some("help") => println!("{USAGE}"),
-                    Some("version") => println!("{}", env!("CARGO_PKG_VERSION")),
+                    Some("version") => println!("{}", version()),
                     _ if value["message"].is_string() => {
                         println!("{}", field(value["message"].as_str().unwrap_or_default()))
                     }
