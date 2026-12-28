@@ -67,6 +67,10 @@ impl Error {
         self
     }
 
+    pub fn is_package_failure(&self) -> bool {
+        matches!(self.guidance, Guidance::Package(_))
+    }
+
     pub fn report(&self) -> Value {
         json!({"schemaVersion":1,"status":"error","error":self})
     }

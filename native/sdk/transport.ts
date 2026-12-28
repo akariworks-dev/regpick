@@ -14,9 +14,15 @@ const executable = join(
 );
 const cancelled = () => new UserCancelled({ message: "Operation cancelled." });
 
-function exchange(payload: string, signal: AbortSignal | undefined): Promise<unknown> {
+type Channel = "read" | "write";
+
+function exchange(
+  channel: Channel,
+  payload: string,
+  signal: AbortSignal | undefined,
+): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, ["--regpick-project-read-v1"], {
+    const child = spawn(executable, [`--regpick-project-${channel}-v1`], {
       stdio: ["pipe", "pipe", "ignore"],
       windowsHide: true,
     });
@@ -59,12 +65,13 @@ function exchange(payload: string, signal: AbortSignal | undefined): Promise<unk
 export async function request<T>(
   context: ProjectContext,
   read: () => unknown,
+  channel: Channel = "read",
 ): Promise<T | RegpickFailure> {
   const { cwd, offline, signal } = context;
   try {
     if (signal?.aborted) throw cancelled();
     const payload = JSON.stringify({ cwd, offline, request: read() });
-    return (await exchange(payload, signal)) as T | RegpickFailure;
+    return (await exchange(channel, payload, signal)) as T | RegpickFailure;
   } catch (error) {
     return failureResult(toAppError(error));
   }

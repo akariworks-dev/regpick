@@ -12,7 +12,7 @@ use crate::lock::ProjectLock;
 use crate::packages::{self, Execution, Resolution};
 use crate::paths::{BASES, LOCKFILE, file_hash};
 use crate::state::State;
-use crate::transaction::{Operation, Target, Transition};
+use crate::transaction::{Operation, PackageIo, Target, Transition};
 use chrono::{SecondsFormat, Utc};
 use indexmap::IndexSet;
 use path_clean::PathClean;
@@ -231,11 +231,7 @@ impl Prepared {
             declarations: None,
             originals: Originals::default(),
             id: None,
-            execution: Execution {
-                kind: "none",
-                manager: None,
-                commands: vec![],
-            },
+            execution: Execution::None,
         };
         let session = &mut prepared.session;
         if changed.is_empty() {
@@ -451,7 +447,12 @@ impl Prepared {
         bases::Required::from_records(self.session.changes.iter().map(|change| &change.record))
     }
 
-    pub fn apply(&self, request: &Request<'_>, lock: &ProjectLock, install: bool) -> Result<()> {
+    pub fn apply(
+        &self,
+        request: &Request<'_>,
+        lock: &ProjectLock,
+        install: Option<PackageIo>,
+    ) -> Result<()> {
         self.check(request)?;
         let root = &lock.root;
         lock.idle()?;
@@ -496,12 +497,8 @@ impl Prepared {
             next: &self.next,
             targets: &self.targets,
             bases: required,
-            packages: if install {
-                &self.execution.commands
-            } else {
-                &[]
-            },
+            packages: install.map_or(&[][..], |_| self.execution.commands()),
         }
-        .commit(lock)
+        .commit_with(lock, install.unwrap_or(PackageIo::Isolated))
     }
 }

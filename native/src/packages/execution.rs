@@ -14,12 +14,42 @@ const MANAGERS: [(&str, &[&str]); 4] = [
     ("bun", &["bun.lockb", "bun.lock"]),
 ];
 
-#[derive(Debug, Serialize)]
-pub struct Execution {
-    pub kind: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub manager: Option<String>,
-    pub commands: Vec<PackageCommand>,
+#[derive(Debug)]
+pub enum Execution {
+    None,
+    Offline,
+    Install {
+        manager: String,
+        commands: Vec<PackageCommand>,
+    },
+}
+
+impl Execution {
+    pub fn commands(&self) -> &[PackageCommand] {
+        match self {
+            Self::Install { commands, .. } => commands,
+            Self::None | Self::Offline => &[],
+        }
+    }
+}
+
+// V1 requires the empty commands array even when no manager can run.
+impl Serialize for Execution {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let (kind, manager) = match self {
+            Self::None => ("none", None),
+            Self::Offline => ("offline", None),
+            Self::Install { manager, .. } => ("install", Some(manager)),
+        };
+        let mut item = s.serialize_struct("Execution", 2 + usize::from(manager.is_some()))?;
+        item.serialize_field("kind", kind)?;
+        if let Some(manager) = manager {
+            item.serialize_field("manager", manager)?;
+        }
+        item.serialize_field("commands", self.commands())?;
+        item.end()
+    }
 }
 
 fn package_path(path: &str) -> bool {
@@ -58,11 +88,7 @@ pub fn prepare(
         validate_targets(&args.root, targets)?;
     }
     if args.has("no-install") || plan.all().next().is_none() {
-        return Ok(Execution {
-            kind: "none",
-            manager: None,
-            commands: vec![],
-        });
+        return Ok(Execution::None);
     }
     for (_, files) in MANAGERS {
         for file in files {
@@ -73,11 +99,7 @@ pub fn prepare(
         }
     }
     if args.has("offline") {
-        return Ok(Execution {
-            kind: "offline",
-            manager: None,
-            commands: vec![],
-        });
+        return Ok(Execution::Offline);
     }
     if !plan.all().all(valid) {
         return Err(Error::new(
@@ -135,9 +157,8 @@ pub fn prepare(
             args,
         });
     }
-    Ok(Execution {
-        kind: "install",
-        manager: Some(manager.into()),
+    Ok(Execution::Install {
+        manager: manager.into(),
         commands,
     })
 }

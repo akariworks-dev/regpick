@@ -5,6 +5,15 @@ use crate::error::{Error, Result};
 use crate::runtime;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::process::Stdio;
+
+/// SDK pipes carry a single request, cancellation and a single response.
+/// Package managers never get access to these descriptors.
+#[derive(Clone, Copy)]
+pub enum PackageIo {
+    Terminal,
+    Isolated,
+}
 use tokio::process::{Child, Command};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -14,7 +23,7 @@ pub struct PackageCommand {
 }
 
 impl PackageCommand {
-    pub(super) fn run(&self, root: &Path) -> Result<()> {
+    pub(super) fn run(&self, root: &Path, io: PackageIo) -> Result<()> {
         let failed = |error| Error::package_command(&self.command, Err(error));
         // Windows package managers often provide a .cmd shim. Resolve
         // PATHEXT without constructing or interpolating a shell command.
@@ -24,7 +33,14 @@ impl PackageCommand {
         #[cfg(not(windows))]
         let program = &self.command;
         let mut child = runtime::run(async {
-            Command::new(program)
+            let mut command = Command::new(program);
+            if matches!(io, PackageIo::Isolated) {
+                command
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+            }
+            command
                 .args(&self.args)
                 .current_dir(root)
                 .kill_on_drop(true)

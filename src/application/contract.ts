@@ -56,6 +56,11 @@ export const install = S.Union([add, update]);
 const request = S.Union([install, track, remove]);
 export type Operation = typeof request.Type;
 const replay = S.Struct({ version: S.Literal(1), request: install, answers: S.Array(answer) });
+export const consentSchema = S.Struct({
+  project: S.Literal(true),
+  packages: S.Literals(["allow", "deny"]),
+});
+
 export const reference = S.Struct({ ...replay.fields, request, planId: sha256 });
 export const planInput = S.Union([
   S.Struct({ request, display }),

@@ -5,7 +5,7 @@ mod journal;
 mod manager;
 mod recover;
 
-pub use manager::PackageCommand;
+pub use manager::{PackageCommand, PackageIo};
 pub use recover::Pending;
 #[cfg(test)]
 pub use recover::begin;
@@ -208,6 +208,10 @@ impl Transition<'_> {
     }
 
     pub fn commit(&self, lock: &ProjectLock) -> Result<()> {
+        self.commit_with(lock, PackageIo::Terminal)
+    }
+
+    pub fn commit_with(&self, lock: &ProjectLock, io: PackageIo) -> Result<()> {
         let root = &lock.root;
         let bytes = encode(self.next, root)?;
         let published = Some(digest(&bytes));
@@ -242,7 +246,7 @@ impl Transition<'_> {
                 Step::Packages => {
                     for command in self.packages {
                         journal::guard(lock, revision, published)?;
-                        command.run(root)?;
+                        command.run(root, io)?;
                     }
                 }
                 Step::Journal => return Err(invalid()),

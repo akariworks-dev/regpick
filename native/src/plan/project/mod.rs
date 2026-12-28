@@ -4,7 +4,10 @@ mod contract;
 mod draft;
 mod files;
 mod members;
+mod writer;
 use members::Members;
+use writer::Approval;
+pub(crate) use writer::write;
 
 fn inactive() -> Error {
     Error::validation("Unknown, duplicate or inactive conflict answer.")
@@ -67,7 +70,7 @@ pub(crate) fn conflicts(root: PathBuf, offline: bool, op: Operation) -> Result<V
     Ok(report)
 }
 
-fn metadata_plan(args: &Args, op: &Operation) -> Result<Value> {
+fn metadata_plan(args: &Args, op: &Operation, writer: Option<&Approval<'_>>) -> Result<Value> {
     let (id, view) = if matches!(op, Operation::Track { .. }) {
         let request = Request::parse(args)?;
         let mut evidence = approval::Tracking::default();
@@ -75,6 +78,9 @@ fn metadata_plan(args: &Args, op: &Operation) -> Result<Value> {
             evidence.capture(session, args.has("from"))
         })?;
         let Some(verified) = ready else {
+            if writer.is_some() {
+                return Ok(stale());
+            }
             let status = if report["status"] == "unverified" {
                 "blocked"
             } else {
@@ -82,7 +88,13 @@ fn metadata_plan(args: &Args, op: &Operation) -> Result<Value> {
             };
             return Ok(json!({"status":status,"view":report}));
         };
-        (evidence.id(&args.root, op, &report, &verified), report)
+        let id = evidence.id(&args.root, op, &report, &verified);
+        if let Some(writer) = writer {
+            return writer.commit(Some(id), &crate::packages::Execution::None, |lock, _| {
+                verified.commit(lock)
+            });
+        }
+        (id, report)
     } else {
         let filter = crate::selection::Filter {
             registry: args.value("registry"),
@@ -90,7 +102,13 @@ fn metadata_plan(args: &Args, op: &Operation) -> Result<Value> {
             exclude: &[],
         };
         let plan = RemovalPlan::prepare(&args.root, &filter)?;
-        (approval::removal(&args.root, op, &plan), plan.report())
+        let id = approval::removal(&args.root, op, &plan);
+        if let Some(writer) = writer {
+            return writer.commit(Some(id), &crate::packages::Execution::None, |lock, _| {
+                plan.commit(lock)
+            });
+        }
+        (id, plan.report())
     };
     let mut result = json!({"status":"ready","execution":{"kind":"none","commands":[]},
         "ref":{"version":1,"request":op,"answers":[],"planId":hex::encode(id)}});
@@ -99,6 +117,15 @@ fn metadata_plan(args: &Args, op: &Operation) -> Result<Value> {
 }
 
 pub(crate) fn read(root: PathBuf, offline: bool, input: Plan) -> Result<Value> {
+    evaluate(root, offline, input, None)
+}
+
+fn evaluate(
+    root: PathBuf,
+    offline: bool,
+    input: Plan,
+    writer: Option<&Approval<'_>>,
+) -> Result<Value> {
     let op = &input.request;
     let args = op.query(&input.display).arguments(root, offline);
     if matches!(op, Operation::Track { .. } | Operation::Remove { .. }) {
@@ -107,15 +134,19 @@ pub(crate) fn read(root: PathBuf, offline: bool, input: Plan) -> Result<Value> {
                 "Tracking and removal cannot accept file answers.",
             ));
         }
-        return metadata_plan(&args, op);
+        return metadata_plan(&args, op, writer);
     }
-    let request = installation(&args, op)?;
+    let mut request = installation(&args, op)?;
+    if writer.is_some() {
+        request.mode = Mode::Apply;
+    }
     let mut session = Session::load(&request)?;
     let mut files = Files::new(&session, request.kind)?;
     let documents = op.review_documents();
     let mut resume = input.resume;
-    let mut draft = (!files.empty() || (documents && Prepared::has_documents(&session)))
-        .then(|| Draft::capture(op, &request, &session));
+    let mut draft = (writer.is_none()
+        && (!files.empty() || (documents && Prepared::has_documents(&session))))
+    .then(|| Draft::capture(op, &request, &session));
     // Restore only the file prefix here. Document questions are computed
     // from the surviving owners once the last file has been resolved.
     let mut prior = input.answers.as_slice();
@@ -126,7 +157,7 @@ pub(crate) fn read(root: PathBuf, offline: bool, input: Plan) -> Result<Value> {
         prior = tail;
     }
     if !files.empty() {
-        if !prior.is_empty() {
+        if writer.is_some() || !prior.is_empty() {
             return Ok(stale());
         }
         if let Some(input) = resume.take() {
@@ -166,6 +197,9 @@ pub(crate) fn read(root: PathBuf, offline: bool, input: Plan) -> Result<Value> {
         }
         let pending = members.remaining();
         if !pending.is_empty() {
+            if writer.is_some() {
+                return Ok(stale());
+            }
             return Ok(draft
                 .expect("document draft")
                 .response(op, &session, vec![], &pending));
@@ -175,6 +209,11 @@ pub(crate) fn read(root: PathBuf, offline: bool, input: Plan) -> Result<Value> {
     }
     drop(draft);
     let plan = Prepared::reviewed(session, &request, &members.answers)?;
+    if let Some(writer) = writer {
+        return writer.commit(plan.id, &plan.execution, |lock, permission| {
+            plan.apply(&request, lock, permission)
+        });
+    }
     let view = preview::preview(&request, &plan)?;
     let Some(id) = plan.id else {
         return Ok(json!({"status":"unchanged","view":view}));

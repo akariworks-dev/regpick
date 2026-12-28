@@ -2,7 +2,7 @@
 // executable is the real Cargo binary. Removing it must fail closed.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { mkdir, mkdtemp, readdir, rename, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -15,11 +15,13 @@ import { native, project, fixtureServer } from "./parity/project.mjs";
 const stage = await mkdtemp(join(tmpdir(), "regpick-sdk-"));
 const executable = join(stage, "bin", process.platform === "win32" ? "regpick.exe" : "regpick");
 let sdk;
+let nativeWriter;
 before(async () => {
   await mkdir(join(stage, "bin"));
   await symlink(native, executable);
   await buildSdk(stage);
   sdk = await import(pathToFileURL(join(stage, "dist/sdk/config.mjs")).href);
+  nativeWriter = (await import(pathToFileURL(join(stage, "dist/sdk/write.mjs")).href)).openWriter;
 });
 after(() => rm(stage, { force: true, recursive: true, maxRetries: 3 }));
 
@@ -383,3 +385,149 @@ test("keeping all edited files on removal does not add a package manifest observ
   assert.deepEqual(ready, await npm.openProject({ cwd }).plan(remove));
   assert.equal((await writer.apply(ready.ref, deny)).status, "applied");
 });
+
+test("the native writer replays the complete update, binds answers and protects edited data", async (t) => {
+  const { cwd, write, run } = project(t);
+  const registry = "lib.json";
+  const set = (version, content) =>
+    write(registry, [{ name: "a", version, files: [{ target: "a.ts", content }] }]);
+  const read = () => readFile(join(cwd, "a.ts"), "utf8");
+  const reader = sdk.openProject({ cwd });
+  const writer = nativeWriter({ cwd });
+  const remote = npm.openProject({ cwd });
+  set("1.0.0", "one\ntwo\nthree\n");
+  const add = await remote.plan({ kind: "add", registry, components: ["a"], portable: true });
+  assert.equal((await writer.apply(add.ref, deny)).status, "applied");
+  set("2.0.0", "one\ntwo\nTHREE\n");
+  write("a.ts", "ONE\ntwo\nthree\n");
+  const op = { kind: "update", merge: true, portable: true };
+  const merge = await reader.plan(op);
+  assert.deepEqual(merge, await remote.plan(op));
+  assert.equal(merge.view.components[0].files.details[0].action, "merge");
+  const copy = structuredClone(merge.ref);
+  const pending = writer.apply(copy, deny);
+  copy.request.overwrite = true;
+  copy.planId = "0".repeat(64);
+  assert.deepEqual(await pending, {
+    status: "applied",
+    planId: merge.ref.planId,
+    packages: "none",
+  });
+  assert.equal(await read(), "ONE\ntwo\nTHREE\n");
+  assert.deepEqual(await writer.apply(merge.ref, deny), { status: "stale" });
+
+  set("3.0.0", "conflicting\ntwo\nTHREE\n");
+  const draft = await reader.plan(op);
+  assert.equal(draft.status, "needs_decision");
+  const id = draft.questions[0].id;
+  const decision = (choice) => [{ id, choice }];
+  const local = await reader.resolve(draft, decision("local"));
+  const accept = await remote.resolve(draft, decision("registry"));
+  assert.equal(local.status, "ready");
+  assert.notEqual(local.ref.planId, accept.ref.planId);
+  assert.notEqual(
+    run(native, "update", "--merge", "--portable", "--expect-plan", local.ref.planId, "--yes")
+      .status,
+    0,
+  );
+  for (const ref of [
+    { ...local.ref, answers: [] },
+    { ...local.ref, answers: decision("registry") },
+    { ...local.ref, planId: "f".repeat(64) },
+    { ...accept.ref, answers: decision("local") },
+  ]) {
+    assert.deepEqual(await writer.apply(ref, deny), { status: "stale" });
+  }
+  for (const consent of [{ project: false, packages: "allow" }, { project: true }, undefined]) {
+    assert.equal((await writer.apply(local.ref, consent)).error.code, "ValidationError");
+  }
+  set("3.0.1", "changed again\n");
+  assert.deepEqual(await writer.apply(local.ref, deny), { status: "stale" });
+  set("3.0.0", "conflicting\ntwo\nTHREE\n");
+  write("a.ts", "saved by an editor");
+  assert.deepEqual(await writer.apply(accept.ref, deny), { status: "stale" });
+  assert.equal(await read(), "saved by an editor");
+  write("a.ts", "ONE\ntwo\nTHREE\n");
+  const controller = new AbortController();
+  controller.abort();
+  const stopped = await nativeWriter({ cwd, signal: controller.signal }).apply(local.ref, deny);
+  assert.equal(stopped.error.code, "UserCancelled");
+  write(".regpick-journal.json", "unreadable");
+  assert.deepEqual(await writer.apply(local.ref, deny), { status: "recovery_required" });
+  assert.equal(await readFile(join(cwd, ".regpick-journal.json"), "utf8"), "unreadable");
+  await rm(join(cwd, ".regpick-journal.json"));
+  assert.equal((await writer.apply(local.ref, deny)).status, "applied");
+  assert.equal(await read(), "ONE\ntwo\nTHREE\n");
+  set("4.0.0", "FOUR\ntwo\nTHREE\n");
+  const next = await remote.plan(op);
+  const replace = await remote.resolve(next, [{ id: next.questions[0].id, choice: "registry" }]);
+  assert.equal((await writer.apply(replace.ref, deny)).status, "applied");
+  assert.equal(await read(), "FOUR\ntwo\nTHREE\n");
+});
+
+test(
+  "package consent precedes all project effects and a manager cannot corrupt the response",
+  { timeout: 15000 },
+  async (t) => {
+    const { cwd, write } = project(t);
+    const registry = "lib.json";
+    write(registry, [
+      { name: "a", files: [{ target: "a.ts", content: "x" }], dependencies: ["dep"] },
+    ]);
+    write(
+      "regpick.config.mjs",
+      `export default {plugins:[{type:"package-manager",apiVersion:1,version:"1",name:"local",
+    detect:()=>true,buildInstallCommands:()=>[{command:process.execPath,args:["manager.cjs"]}]}]}`,
+    );
+    write(
+      "manager.cjs",
+      `
+    const fs = require("node:fs");
+    if (fs.readFileSync(0).length) process.exit(21);
+    console.log(JSON.stringify({status:"forged"}));
+    console.error("mock diagnostic");
+    fs.appendFileSync("calls","x");
+  `,
+    );
+    const request = { kind: "add", registry, components: ["a"], portable: true };
+    const reference = await npm.openProject({ cwd }).plan(request);
+    const writer = nativeWriter({ cwd });
+    assert.equal(reference.execution.kind, "install");
+    const original = await readdir(cwd);
+    const denied = await writer.apply(reference.ref, deny);
+    assert.equal(denied.error.code, "ValidationError");
+    assert.deepEqual(await readdir(cwd), original);
+    const apply = () => writer.apply(reference.ref, { project: true, packages: "allow" });
+    assert.deepEqual(await apply(), {
+      status: "applied",
+      planId: reference.ref.planId,
+      packages: "installed",
+    });
+    assert.deepEqual(await apply(), { status: "stale" });
+    assert.equal(await readFile(join(cwd, "calls"), "utf8"), "x");
+  },
+);
+
+test(
+  "aborting the writer during replay releases the lock and makes no project change",
+  { timeout: 15000 },
+  async (t) => {
+    const { cwd } = project(t);
+    const controller = new AbortController();
+    let requests = 0;
+    const registry = await fixtureServer(t, (_request, response) => {
+      requests++;
+      response.setHeader("Cache-Control", "no-store");
+      if (requests === 2) return controller.abort();
+      response.end(JSON.stringify([{ name: "a", files: [{ target: "a.ts", content: "x" }] }]));
+    });
+    const reader = sdk.openProject({ cwd });
+    const ready = await reader.plan({ kind: "add", registry, components: ["a"] });
+    assert.equal(ready.status, "ready", JSON.stringify(ready));
+    const result = await nativeWriter({ cwd, signal: controller.signal }).apply(ready.ref, deny);
+    assert.equal(result.error.code, "UserCancelled");
+    assert.deepEqual(await readdir(cwd), []);
+    assert.equal((await nativeWriter({ cwd }).apply(ready.ref, deny)).status, "applied");
+    assert.equal(requests, 3);
+  },
+);

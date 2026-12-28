@@ -109,9 +109,8 @@ impl Manager<'_> {
         {
             return Err(invalid());
         }
-        Ok(Execution {
-            kind: "install",
-            manager: Some(name.clone()),
+        Ok(Execution::Install {
+            manager: name.clone(),
             commands,
         })
     }

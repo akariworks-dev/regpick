@@ -176,10 +176,12 @@ fn main() -> ExitCode {
 }
 
 fn dispatch(raw: Vec<std::ffi::OsString>) -> ExitCode {
-    if let [argument] = raw.as_slice()
-        && argument == sdk::READER
-    {
-        return sdk::read();
+    if let [argument] = raw.as_slice() {
+        match argument.to_str() {
+            Some(sdk::READER) => return sdk::read(),
+            Some(sdk::WRITER) => return sdk::write(),
+            _ => {}
+        }
     }
     let json = raw.iter().take_while(|a| *a != "--").any(|a| a == "--json");
     let result = raw

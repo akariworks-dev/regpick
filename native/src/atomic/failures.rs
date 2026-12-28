@@ -35,6 +35,7 @@ fn request(step: &str, operation: &str) -> String {
         "add" => "add registry.json pair --overwrite --yes",
         "first" => "add ./registry.json button card --portable --offline --yes",
         "remove" => "remove pair --yes",
+        "sdk" => crate::sdk::WRITER,
         "recover" => "init --yes",
         _ => panic!("unexpected test operation"),
     };
@@ -130,6 +131,7 @@ fn recovery_cli() {
     // Cargo tests are self-contained. CI repeats this test after building
     // the npm package to exercise the other recovery implementation too.
     let npm = std::env::var_os("REGPICK_TEST_NPM_RECOVERY").is_some();
+    interrupted_sdk_update(npm);
     late_lockfile_edit(npm);
     storage::failed_publications(npm);
     if npm {
@@ -181,6 +183,80 @@ fn recovery_cli() {
                     .is_some_and(|x| x == "bak"))
             );
         }
+    }
+}
+
+/// Drive the same private pipe as the JS SDK and exit between durable
+/// publications. A retry may detect the journal but cannot recover it.
+fn interrupted_sdk_update(npm: bool) {
+    use crate::plan::project;
+    use std::io::Write;
+    use std::process::Stdio;
+
+    for step in [
+        "write_journal",
+        "replace.ts",
+        "create.ts",
+        "commit_files",
+        LOCKFILE,
+        "commit_lockfile",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let tmp = crate::paths::canonical(dir.path()).unwrap();
+        let (root, previous) = fixture(&tmp, true);
+        let input = json!({"request":{"kind":"update"},"display":{}});
+        let plan =
+            project::read(root.clone(), true, serde_json::from_value(input).unwrap()).unwrap();
+        assert_eq!(plan["status"], "ready", "{plan}");
+        let submission =
+            json!({"reference":plan["ref"],"consent":{"project":true,"packages":"deny"}});
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--nocapture"])
+            .current_dir(&root)
+            .env(CASE, request(step, "sdk"))
+            .env("TMPDIR", &tmp)
+            .env("TEMP", &tmp)
+            .env("TMP", &tmp)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut pipe = child.stdin.take().unwrap();
+        writeln!(
+            pipe,
+            "{}",
+            json!({"cwd":root,"offline":true,"request":submission})
+        )
+        .unwrap();
+        let exit = child.wait_with_output().unwrap();
+        drop(pipe);
+        assert_eq!(exit.status.code(), Some(86), "{step}: {exit:?}");
+        let journal = fs::read(root.join(JOURNAL)).unwrap();
+        let retry = project::write(
+            root.clone(),
+            true,
+            serde_json::from_value(submission).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(retry, json!({"status":"recovery_required"}));
+        assert_eq!(fs::read(root.join(JOURNAL)).unwrap(), journal);
+        execute(&root, "finish", "recover", npm);
+        let committed = step == "commit_lockfile";
+        assert_eq!(
+            fs::read_to_string(root.join("replace.ts")).unwrap(),
+            if committed { "registry" } else { "human" }
+        );
+        assert_eq!(root.join("create.ts").exists(), committed);
+        let restored = fs::read_to_string(root.join(LOCKFILE)).unwrap();
+        assert_eq!(restored == previous, !committed);
+        // A second admission has no further recovery work to perform.
+        crate::transaction::begin(&root, false)
+            .unwrap()
+            .finish(Ok(()))
+            .unwrap();
+        assert_eq!(fs::read_to_string(root.join(LOCKFILE)).unwrap(), restored);
+        assert!(!root.join(JOURNAL).exists() && !root.join(WRITER).exists());
     }
 }
 

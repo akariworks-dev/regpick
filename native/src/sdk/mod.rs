@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 pub const READER: &str = "--regpick-project-read-v1";
+pub const WRITER: &str = "--regpick-project-write-v1";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -86,9 +87,17 @@ fn receive<T: DeserializeOwned>() -> Result<Envelope<T>> {
 }
 
 pub fn read() -> ExitCode {
+    serve(execute)
+}
+
+pub fn write() -> ExitCode {
+    serve(plan::project::write)
+}
+
+fn serve<T: DeserializeOwned>(run: impl FnOnce(PathBuf, bool, T) -> Result<Value>) -> ExitCode {
     let result = runtime::install()
         .and_then(|_| receive())
-        .and_then(|m| execute(m.cwd, m.offline, m.request));
+        .and_then(|m| run(m.cwd, m.offline, m.request));
     let reply = result.unwrap_or_else(|e| e.report());
     output::json(&reply);
     output::finish(ExitCode::SUCCESS)

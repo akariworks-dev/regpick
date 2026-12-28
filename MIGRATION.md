@@ -47,7 +47,7 @@ needed for this choice. Keep synchronous public functions synchronous.
 ## Stages and acceptance criteria
 
 1. [x] Audit the active branch and identify ownership, compatibility and test boundaries.
-2. [ ] Complete the SDK update vertical slice. Exchange the full v1 reference,
+2. [x] Complete the SDK update vertical slice. Exchange the full v1 reference,
    separate project and package consent, reject drift and incomplete plans,
    exercise merge, both manual answers, cancellation, interruption and recovery.
    Run the same writer for add, track and remove. Depends on 1.
@@ -75,6 +75,15 @@ needed for this choice. Keep synchronous public functions synchronous.
 9. [ ] Re-run the release checks against the final tree, update user and
    developer docs, PR and migration report. Record blockers and prepare a
    separate benchmark plan. Depends on all previous stages.
+
+## Evidence by stage
+
+- Stage 2 passed all 12 SDK integration tests, 41 project and concurrency
+  tests through the native adapter, and the workspace tests with npm recovery
+  enabled. The fault harness stopped a real SDK writer mid-transaction,
+  recovered via the CLI and repeated recovery. Verus checked `reviewed_write`
+  on the production path. There is no permission implicit in a plan ID.
+  The adapter is staged separately until the production package cutover.
 
 ## Test ownership and release evidence
 

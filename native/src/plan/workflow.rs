@@ -64,7 +64,11 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
                 None => "Done.",
             };
             let lock = lock.expect("apply lock");
-            plan.apply(&request, lock, commands)?;
+            plan.apply(
+                &request,
+                lock,
+                commands.then_some(transaction::PackageIo::Terminal),
+            )?;
             if args.has("save-base")
                 && plan.session.reason(&request).is_some()
                 && !plan.session.changes.is_empty()
@@ -232,14 +236,14 @@ fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
             "Skipped package installation (--no-install). Required packages: {packages}. Run regpick doctor to review undeclared dependencies."
         );
     }
-    if plan.execution.kind == "offline" {
+    if matches!(plan.execution, crate::packages::Execution::Offline) {
         output::line!(
             "Offline mode skipped package installation. Run regpick doctor to review undeclared dependencies."
         );
     }
-    if plan.execution.commands.is_empty() {
+    let crate::packages::Execution::Install { manager, .. } = &plan.execution else {
         return Ok(false);
-    }
+    };
     if yes {
         return Ok(true);
     }
@@ -249,6 +253,5 @@ fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
         ));
     }
     output::line!("Required packages: {packages}");
-    let manager = plan.execution.manager.as_deref().unwrap_or_default();
     prompt::confirm(&format!("Install dependencies using {manager}?"), true)
 }
