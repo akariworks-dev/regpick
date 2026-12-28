@@ -40,7 +40,7 @@ pub struct Request<'a> {
     excluded: std::collections::HashSet<String>,
     pub interactive: bool,
     pub save_base: bool,
-    pub expected: Option<&'a str>,
+    pub expected: Option<regpick_policy::Digest>,
 }
 
 impl Request<'_> {
@@ -156,13 +156,15 @@ impl Request<'_> {
                 "Use --candidate with --registry and a read-only preview flag ({PREVIEWS})."
             )));
         }
-        let expected = args.value("expect-plan");
-        if let Some(value) = expected {
-            if hash::parse(value).is_none() {
-                return Err(Error::validation(
+        let expected =
+            args.value("expect-plan")
+                .map(|value| {
+                    hash::parse(value).ok_or_else(|| Error::validation(
                     "Expected a 64-character lowercase SHA-256 identifier for --expect-plan.",
-                ));
-            }
+                ))
+                })
+                .transpose()?;
+        if expected.is_some() {
             if preview {
                 return Err(Error::validation(format!(
                     "Use --expect-plan when applying a reviewed update, without preview flags ({PREVIEWS})."

@@ -245,6 +245,6 @@ impl Serialize for Evidence<'_> {
     }
 }
 
-pub fn id(plan: &Prepared, request: &Request<'_>) -> String {
-    crate::hash::json(&Evidence { plan, request })
+pub fn id(plan: &Prepared, request: &Request<'_>) -> regpick_policy::Digest {
+    crate::hash::json_digest(&Evidence { plan, request })
 }

@@ -106,7 +106,7 @@ pub struct Prepared {
     pub resolution: Resolution,
     pub execution: Execution,
     pub originals: Originals,
-    pub id: Option<String>,
+    pub id: Option<regpick_policy::Digest>,
 }
 
 impl Prepared {
@@ -304,15 +304,23 @@ impl Prepared {
     }
 
     pub fn check(&self, request: &Request<'_>) -> Result<()> {
-        if self.session.candidate.is_some() || request.mode != Mode::Apply {
-            return Err(Error::validation("Candidates are read-only."));
-        }
-        if let Some(expected) = request.expected
-            && self.id.as_deref() != Some(expected)
-        {
-            return Err(Error::validation(
-                "The update no longer matches --expect-plan. Review a new update --diff before applying changes.",
-            ));
+        use regpick_policy::{ReviewAction, review_plan};
+        match review_plan(
+            request.mode == Mode::Apply,
+            self.session.candidate.is_some(),
+            request.args.has("typecheck").then_some(false),
+            request.expected,
+            self.id,
+        ) {
+            ReviewAction::Inspect | ReviewAction::ShowId => {
+                return Err(Error::validation("Candidates are read-only."));
+            }
+            ReviewAction::Stale => {
+                return Err(Error::validation(
+                    "The update no longer matches --expect-plan. Review a new update --diff before applying changes.",
+                ));
+            }
+            ReviewAction::Continue => {}
         }
         let mut conflicts = vec![];
         let mut hints = IndexSet::new();

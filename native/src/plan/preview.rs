@@ -129,6 +129,9 @@ pub fn preview(request: &Request<'_>, plan: &Prepared) -> Result<Value> {
     };
     let mut result = json!({"schemaVersion":1,"command":request.kind.name(),"status":status,"components":components,
         "skipped":session.skipped,"packages":plan.resolution.packages,"warnings":plan.resolution.warnings});
+    if request.args.has("typecheck") {
+        result["typecheck"] = super::typecheck::check(request, plan);
+    }
     plan.documents.attach(&mut result, request.args.has("diff"));
     if let Some(reason) = session.reason(request) {
         result["reason"] = reason.into();
@@ -158,8 +161,20 @@ pub fn preview(request: &Request<'_>, plan: &Prepared) -> Result<Value> {
             result["candidateId"] = json!(id);
             result["externalDependencies"] = json!(session.external);
         }
-        if let Some(id) = &plan.id {
-            result["planId"] = json!(id);
+        let checked = request
+            .args
+            .has("typecheck")
+            .then(|| result["typecheck"]["status"] == "passed");
+        if let Some(id) = plan.id
+            && regpick_policy::review_plan(
+                false,
+                session.candidate.is_some(),
+                checked,
+                request.expected,
+                Some(id),
+            ) == regpick_policy::ReviewAction::ShowId
+        {
+            result["planId"] = hex::encode(id).into();
         }
     }
     Ok(result)
@@ -217,6 +232,7 @@ pub fn conflicts(request: &Request<'_>, plan: &Prepared) -> Value {
 }
 
 pub fn render(result: &Value) {
+    super::typecheck::render(&result["typecheck"]);
     if result["command"] == "conflicts" {
         for issue in result["conflicts"].as_array().expect("conflicts") {
             println!("{}", field(&issue.to_string()));

@@ -14,11 +14,6 @@ use std::collections::{HashSet, VecDeque};
 
 pub fn run(args: &Args) -> Result<Value> {
     let request = Request::parse(args)?;
-    if args.has("typecheck") {
-        return Err(Error::validation(
-            "The project TypeScript compiler is required for --typecheck.",
-        ));
-    }
     let lock = (request.mode == Mode::Apply)
         .then(|| {
             transaction::begin(
@@ -360,7 +355,7 @@ fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
         && !yes
     {
         prompt::approve(
-            &format!("Apply reviewed plan {id}?"),
+            &format!("Apply reviewed plan {}?", hex::encode(id)),
             false,
             "Update cancelled.",
         )?;

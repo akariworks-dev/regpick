@@ -47,6 +47,7 @@ export default defineConfig({
     "./src/review.ts",
     "./src/result.ts",
     "./src/typecheck7.ts",
+    "./src/nativeHost.ts",
     "./src/write.ts",
     "./src/plugin.ts",
   ],

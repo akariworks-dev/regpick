@@ -9,6 +9,7 @@ mod error;
 mod graph;
 mod hash;
 mod history;
+mod host;
 mod http;
 mod imports;
 mod inputs;
@@ -112,6 +113,14 @@ fn main() -> ExitCode {
                     .any(|s| s == name || s.strip_prefix(name).is_some_and(|p| p.starts_with('=')))
             };
             match value["command"].as_str() {
+                Some("add" | "update")
+                    if matches!(
+                        value["typecheck"]["status"].as_str(),
+                        Some("failed" | "incomplete")
+                    ) =>
+                {
+                    ExitCode::FAILURE
+                }
                 Some("track") if value["status"] == "unverified" => ExitCode::FAILURE,
                 Some("doctor" | "validate") if value["status"] == "issues_found" => {
                     ExitCode::FAILURE

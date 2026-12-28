@@ -46,6 +46,10 @@ impl serde_json::ser::Formatter for Js {
 }
 
 pub fn json(value: &impl serde::Serialize) -> String {
+    hex::encode(json_digest(value))
+}
+
+pub fn json_digest(value: &impl serde::Serialize) -> Digest {
     let mut sha = Sha256::new();
     value
         .serialize(&mut serde_json::Serializer::with_formatter(
@@ -53,7 +57,7 @@ pub fn json(value: &impl serde::Serialize) -> String {
             Js,
         ))
         .expect("serializable evidence");
-    hex::encode(sha.finalize())
+    sha.finalize().into()
 }
 
 #[cfg(test)]
