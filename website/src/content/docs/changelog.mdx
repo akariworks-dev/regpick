@@ -1,13 +1,21 @@
 ---
 title: Changelog
-description: Check what changed in Regpick 0.98.0, review CLI and lockfile compatibility and browse previous releases.
+description: Check what changed in Regpick 0.99.0, review CLI and lockfile compatibility and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
+## Regpick 0.99.0
+
+[Install 0.99.0](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.99.0) · [Compare with 0.98.0](https://github.com/akariworks-dev/regpick/compare/v0.98.0...v0.99.0)
+
+- Run `npx regpick@0.99.0 demo` to see which change you would miss by keeping the whole local file. [Combine the changes by hand](/getting-started/#combine-both-versions-by-hand) and check the new comparison.
+- In `update --merge --diff` and **Show diff**, follow [conflict locations](/commands_stories/#merge-local-edits) into the local and incoming files. The CLI distinguishes overlapping edits, adjacent changes and competing insertions. It withholds ambiguous positions.
+- The merge rules, JSON v1 result, TypeScript exports and v5 lockfile remain compatible with 0.98.0. Check each file action before approving a plan.
+
 ## Regpick 0.98.0
 
-[Install 0.98.0](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.98.0) · [Compare with 0.97.0](https://github.com/akariworks-dev/regpick/compare/v0.97.0...v0.98.0)
+[npm](https://www.npmjs.com/package/regpick/v/0.98.0) · [Compare with 0.97.0](https://github.com/akariworks-dev/regpick/compare/v0.97.0...v0.98.0)
 
 - Run `npx regpick@0.98.0 demo` to [try a shadcn update](/getting-started/#try-the-cli-without-a-registry). The temporary project keeps local padding through a height update and stops when the registry edits the same line.
 - Read [which lines each side changed](/getting-started/#review-updates) in `update --merge --diff`. The CLI distinguishes a proposed patch from a comparison that still requires a decision. A file conflict hides the plan ID in the text preview.

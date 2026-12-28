@@ -3,7 +3,7 @@ title: Roll out Regpick to a team
 description: Adopt an existing component, rehearse shared ownership, check a private release in CI and restore a verified checkpoint.
 ---
 
-Start with one application and a component whose local behavior you can test. This guide uses Regpick 0.98.0, Node.js 24 or newer and npm. Run commands in the package that owns the components. In a workspace, run dependency installation where the package manager keeps its lockfile.
+Start with one application and a component whose local behavior you can test. This guide uses Regpick 0.99.0, Node.js 24 or newer and npm. Run commands in the package that owns the components. In a workspace, run dependency installation where the package manager keeps its lockfile.
 
 ## Establish a checkpoint
 
@@ -74,7 +74,7 @@ Now restore that saved copy **before** adding both owners and repeat the same st
 
 ## Rehearse a lockfile migration
 
-Work in a separate copy of the [checkpoint](#establish-a-checkpoint). Check `lockfileVersion` in `regpick.lock.json` before switching tools. Regpick 0.98.0 requires v5. For an older format, keep the matching CLI and [review the migration path](/roadmap/#check-the-lockfile-before-upgrading). Changing the version number by hand can hide incompatible records.
+Work in a separate copy of the [checkpoint](#establish-a-checkpoint). Check `lockfileVersion` in `regpick.lock.json` before switching tools. Regpick 0.99.0 requires v5. For an older format, keep the matching CLI and [review the migration path](/roadmap/#check-the-lockfile-before-upgrading). Changing the version number by hand can hide incompatible records.
 
 For a v5 project, run `npx regpick doctor --bases` with the current CLI and repeat it with the new CLI in the copy. Compare the owners and originals with the checkpoint. Resolve any issues before applying [one reviewed update](/roadmap/#upgrade-an-existing-project). Inspect the lockfile diff, verify that local edits survived and run the application tests. Repeat the preview to check for unexpected changes.
 

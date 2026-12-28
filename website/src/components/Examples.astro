@@ -6,9 +6,9 @@ import DecisionDemo from "./DecisionDemo.astro";
 import { version } from "../data/release";
 
 const examples = [
-  { id: "update-demo", label: "Update", title: "Keep your edits", intro: "Change the padding, then see what happens when the registry changes the same line.", component: UpdateDemo },
+  { id: "update-demo", label: "Update", title: "Keep your edits", intro: "Choose your padding, then try a registry update. Pick Both to see what you could miss by keeping your file.", component: UpdateDemo },
   { id: "demo", label: "Install", title: "Pick your components", intro: "Choose items from demo.json and preview the files they add to your project.", component: PickerDemo },
-  { id: "resolve", label: "Resolve", title: "Resolve a conflict", intro: "The registry wants px-4. Compare your options before you decide which padding to keep.", kind: "resolve" },
+  { id: "resolve", label: "Resolve", title: "Resolve a conflict", intro: "The registry wants px-4. Each choice covers the entire file. Check the height as well as the padding.", kind: "resolve" },
   { id: "check", label: "Check CI", title: "Would CI pass?", intro: "Your button has local edits and a saved original. Switch the upstream change to see the exit code.", kind: "check" },
   { id: "compare", label: "Compare", title: "Compare two apps", intro: "Both apps request the same icon. Change the dashboard copy and check whether the revisions match.", component: RevisionDemo },
   { id: "remove", label: "Remove", title: "What stays on disk?", intro: "Change the state of a tracked button and preview removal. This example assumes no other component needs it.", kind: "remove" },
@@ -30,7 +30,7 @@ const examples = [
     <div class="panels">
       {examples.map((item, i) => (
         <article id={"panel-" + item.id} aria-labelledby={"title-" + item.id} hidden={i !== 0}>
-          <h3 id={"title-" + item.id}>{item.title}</h3>
+          <h3 id={"title-" + item.id} tabindex="-1">{item.title}</h3>
           <p class="brief">{item.intro}</p>
           {"component" in item ? <item.component /> : <DecisionDemo kind={item.kind}/>}
           {item.id === "compare" && <a class="more" href="/preview/#compare-external-revisions">Check external revisions →</a>}
@@ -42,13 +42,18 @@ const examples = [
 </section>
 <script>
   const links = [...document.querySelectorAll<HTMLAnchorElement>(".directory nav a")];
-  function showExample() {
+  function showExample(event?: HashChangeEvent) {
     const active = links.find(link => link.hash === location.hash) ?? links[0];
     for (const link of links) {
       const panel = document.getElementById(link.getAttribute("aria-controls")!)!;
       panel.hidden = link !== active;
       if (panel.hidden) link.removeAttribute("aria-current");
       else link.setAttribute("aria-current", "true");
+    }
+    // The hash target is a layout anchor. Let keyboard review continue at
+    // the visible example when following a link from another panel.
+    if (event && active.hash === location.hash) {
+      document.querySelector<HTMLElement>(".panels article:not([hidden]) h3")?.focus({ preventScroll: true });
     }
   }
   window.addEventListener("hashchange", showExample);

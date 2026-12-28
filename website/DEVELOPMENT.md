@@ -373,12 +373,12 @@ The optional [browser test](../verification/browser-buttons.mjs) renders
 three public components with their own `cn` helpers. It uses a temporary
 React app, a small Tailwind utility set and a local registry for each pair.
 Install the tools in a separate directory and use a local Chromium executable.
-To test a reviewed package instead, substitute its tarball for `regpick@0.98.0`.
+To test a reviewed package instead, substitute its tarball for `regpick@0.99.0`.
 
 ```bash
 tools=$(mktemp -d)
 npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund --save-exact \
-  regpick@0.98.0 esbuild@0.28.2 playwright-core@1.66.1 typescript@6.0.3 \
+  regpick@0.99.0 esbuild@0.28.2 playwright-core@1.66.1 typescript@6.0.3 \
   react@19.3.1 react-dom@19.3.1 @types/react@19.3.4 @types/react-dom@19.3.0 \
   @base-ui/react@1.9.0 @radix-ui/react-slot@1.2.4 radix-ui@1.4.3 \
   class-variance-authority@0.7.1 clsx@2.1.1 @ngard/tiny-isequal@1.1.0 \
@@ -412,9 +412,9 @@ full application's own tests before rollout and keep these trials out of
 
 ### Replay historical button changes
 
-Install the build with conflict locations from this checkout in the same
-tools directory. Add `--history` to start with each button's previous
-revision. The script checks the earlier SHA-256 and uses that file only
+Use the same tools directory as above with Regpick 0.99.0. Add `--history`
+to start with each button's previous revision. The script checks the
+earlier SHA-256 and uses that file only
 as merge input. It never imports the earlier component.
 
 ```bash
@@ -452,7 +452,7 @@ version and the **exact** candidate archive. Substitute your own values for
 these illustrative versions.
 
 ```bash
-npm run test:package -- --archive /path/to/regpick-0.99.0-rc.1.tgz --verify-next 0.98.0
+npm run test:package -- --archive /path/to/regpick-1.0.0-rc.1.tgz --verify-next 0.99.0
 ```
 
 This mode checks `next` and `latest` before the install. It installs
