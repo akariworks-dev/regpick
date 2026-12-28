@@ -1,4 +1,4 @@
-use regpick_policy::{SearchBudget, alignment_cut, deletion_costs};
+use regpick_policy::{MatchCount, SearchBudget, alignment_cut, deletion_costs, longest_length};
 use std::cell::Cell;
 
 struct Unlimited;
@@ -123,4 +123,36 @@ fn cuts_select_both_extremes_and_reject_wrong_match_counts() {
             }
         }
     }
+}
+
+#[test]
+fn exact_distance_includes_the_last_admissible_diagonal() {
+    let words = words();
+    for a in &words {
+        for b in &words {
+            let count = lengths(a, b)[b.len()];
+            let distance = a.len() + b.len() - 2 * count;
+            for limit in 0..=a.len() + b.len() + 1 {
+                let found = longest_length(a, b, limit, &Unlimited);
+                let expected = if limit >= distance {
+                    MatchCount::Found(count)
+                } else {
+                    MatchCount::OverLimit
+                };
+                assert_eq!(found, expected, "a={a:?}, b={b:?}, limit={limit}");
+            }
+        }
+    }
+
+    struct Stopped;
+    impl SearchBudget for Stopped {
+        fn expired(&self) -> bool {
+            true
+        }
+    }
+    assert_eq!(longest_length(&[1], &[1], 0, &Stopped), MatchCount::Expired);
+    assert_eq!(
+        longest_length(&[1], &[1], usize::MAX, &Unlimited),
+        MatchCount::Found(1)
+    );
 }

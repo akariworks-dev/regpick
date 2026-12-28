@@ -14,7 +14,7 @@
 //! children partition the edit budget D and halve the base length.
 //! Total time is O((N+M)(D+1)), space O(N+M), including output.
 use super::Lines;
-use regpick_policy::{Edit, SearchBudget, stable_edits};
+use regpick_policy::{Edit, SearchBudget, edit_scripts};
 use std::time::Instant;
 
 struct Deadline(Instant);
@@ -25,14 +25,13 @@ impl SearchBudget for Deadline {
     }
 }
 
-pub(super) fn stable<'a>(
-    base: Lines<'_>,
-    other: Lines<'a>,
-    removed: usize,
-    deadline: Instant,
-) -> Option<Vec<Edit<'a>>> {
-    let count = base.len().checked_sub(removed)?;
-    stable_edits(base, other, count, &Deadline(deadline))
+pub(super) fn align<'a>(base: Lines<'_>, other: Lines<'a>) -> Option<Vec<Vec<Edit<'a>>>> {
+    edit_scripts(
+        base,
+        other,
+        super::MAX_EDITS,
+        &Deadline(Instant::now() + super::LIMIT),
+    )
 }
 
 #[cfg(test)]

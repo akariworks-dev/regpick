@@ -104,7 +104,7 @@ proof fn boundary(a: Seq<u32>, b: Seq<u32>, r: int, s: int, n: int)
     assert(crate::matching_pair(a, b, p, n));
 }
 
-spec fn predecessor(a: Seq<u32>, b: Seq<u32>, r: int, s: int, n: int) -> bool {
+pub(crate) open spec fn predecessor(a: Seq<u32>, b: Seq<u32>, r: int, s: int, n: int) -> bool {
     if r < 0 || s < 0 {
         n == 0
     } else {
@@ -153,7 +153,7 @@ proof fn seed(a: Seq<u32>, b: Seq<u32>, r: int, s: int, x: int, y: int, n: int)
     }
 }
 
-fn advance(
+pub(crate) fn advance(
     a: &[u32],
     b: &[u32],
     back: bool,

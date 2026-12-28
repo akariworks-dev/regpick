@@ -1,6 +1,6 @@
 //! Myers' shortest line edit distance and deterministic script reconstruction.
-//! Merge needs only the distance, since it must consider ambiguous matches.
-//! Preview also needs the path preferred by jsdiff. Retain one midpoint
+//! Previews use jsdiff's tie breaking. Merge handles ambiguous matches in
+//! the verified policy crate. Here we retain one midpoint
 //! per diagonal and recompute each half instead of keeping a quadratic trace.
 use std::time::Instant;
 
@@ -95,7 +95,7 @@ fn search<T: Eq>(
     None
 }
 
-pub fn distance<T: Eq>(old: &[T], new: &[T], limit: usize, deadline: Instant) -> Option<usize> {
+fn distance<T: Eq>(old: &[T], new: &[T], limit: usize, deadline: Instant) -> Option<usize> {
     search(old, new, limit, 0, deadline).map(|p| p.0)
 }
 

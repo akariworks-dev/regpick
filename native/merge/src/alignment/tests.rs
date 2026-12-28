@@ -90,7 +90,7 @@ fn compare(a: &[u32], b: &[u32]) {
             }
         }
     }
-    let result = stable(a, b, a.len() - longest, deadline).unwrap();
+    let result = regpick_policy::stable_edits(a, b, longest, &Deadline(deadline)).unwrap();
     // An ambiguous gap needs only one mark, compare the emitted ranges.
     let edits = |changes: Vec<Edit<'_>>| {
         changes
@@ -136,5 +136,5 @@ fn matches_skewed_and_mixed_edit_bands() {
             compare(&b, &a);
         }
     }
-    assert!(stable(&[1, 2], &[2, 1], 1, Instant::now()).is_none());
+    assert!(regpick_policy::stable_edits(&[1, 2], &[2, 1], 1, &Deadline(Instant::now())).is_none());
 }

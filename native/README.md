@@ -115,19 +115,23 @@ Cargo. Their contracts cover classification, removal, member ownership,
 tracking evidence, path and journal decisions, recovery, approval and review
 gates. For pure insertion or deletion it proves the greedy scans return the
 earliest and latest position of every match, or reject exactly when no full
-embedding exists. For mixed edits the forward and reverse searches return
+embedding exists. The bounded distance search returns an exact longest
+subsequence length, proves that every alignment exceeds the edit limit,
+or reports an expired budget. For mixed edits the forward and reverse searches return
 minimum deletion counts for every prefix in the edit band, or the search
 stops without returning a partial row. The split checks both halves against
 all possible alignments and rejects a cheaper path. Recursive reconstruction
 returns two longest common subsequences at opposite position extremes. Every
 match where they agree occurs at that rank in all longest paths. Every
 disagreement belongs to an emitted edit marked as uncertain. Both kinds
-of edit scripts reconstruct their input. Consuming two scripts agrees
+of edit scripts reconstruct their input. The verified selector checks the
+edit budget and includes a stable script whenever a positional script
+is unavailable or longer than a shortest one. Consuming two scripts agrees
 with the sequence specification, including rejection of invalid or
 overlapping edits.
 
 The proofs start from supplied evidence and line IDs. They do not establish
-the correctness of SHA-256, path resolution, parsers, the initial distance search, I/O,
+the correctness of SHA-256, path resolution, parsers, patch rendering, I/O,
 the compiler, plugin code or the operating system. Integration tests exercise
 these boundaries. In particular filesystem checks cannot make arbitrary
 outside writers participate in a project lock.

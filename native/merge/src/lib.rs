@@ -7,13 +7,13 @@ mod alignment;
 mod myers;
 mod patch;
 mod review;
-use alignment::stable;
+use alignment::align;
 pub use patch::patch;
 pub use regpick_policy::Blocker;
 use regpick_policy::{Edit, apply_edits};
 pub use review::{Review, Site, Span};
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const MAX_EDITS: usize = 2048;
 const MAX_LINES: usize = 20_000;
@@ -28,38 +28,6 @@ pub enum Conflict {
 }
 
 type Lines<'a> = &'a [u32];
-
-fn align<'a>(base: Lines<'_>, other: Lines<'a>) -> Option<Vec<Vec<Edit<'a>>>> {
-    let deadline = Instant::now() + LIMIT;
-    if base.len().abs_diff(other.len()) > MAX_EDITS {
-        return None;
-    }
-    // Try the minimum possible edit budget first. A pure insertion or
-    // deletion needs only two greedy scans, even with repeated lines.
-    if base.len() != other.len()
-        && let Some(edits) = stable(
-            base,
-            other,
-            base.len().saturating_sub(other.len()),
-            deadline,
-        )
-    {
-        return Some(vec![edits]);
-    }
-    let d = crate::myers::distance(base, other, MAX_EDITS, deadline)?;
-    let removed = (base.len() + d - other.len()) / 2;
-    let mut scripts = vec![];
-    if base.len() == other.len() {
-        let replacements = regpick_policy::positional_edits(base, other, MAX_EDITS / 2)?;
-        let shortest = replacements.len() == removed;
-        scripts.push(replacements);
-        if shortest {
-            return Some(scripts);
-        }
-    }
-    scripts.push(stable(base, other, removed, deadline)?);
-    Some(scripts)
-}
 
 /// A half-open, zero-based range in the original text. Insertions have
 /// an empty range and deletions add zero lines.
