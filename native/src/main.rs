@@ -1,9 +1,12 @@
 #![forbid(unsafe_code)]
 mod atomic;
+mod cache;
 mod cli;
 mod config;
 mod error;
+mod graph;
 mod hash;
+mod http;
 mod inputs;
 mod inspect;
 mod json;
@@ -11,6 +14,7 @@ mod layout;
 mod lock;
 mod paths;
 mod plan;
+mod registry;
 mod selection;
 mod state;
 mod transaction;
@@ -36,6 +40,8 @@ fn run(raw: &[String]) -> Result<Value> {
     let args = Args::parse(raw)?;
     match args.command.as_str() {
         "help" => Ok(json!({"schemaVersion":1,"status":"help","usage":USAGE})),
+        "list" => registry::list(&args),
+        "cache" => cli::cache(&args),
         "init" => config::init(&args),
         "remove" => cli::remove(&args),
         "status" => inspect::inspect(&args),
@@ -59,7 +65,9 @@ fn main() -> ExitCode {
                     _ if value["message"].is_string() => {
                         println!("{}", field(value["message"].as_str().unwrap_or_default()))
                     }
+                    _ if value["command"] == "list" => registry::render(&value),
                     _ if value["command"] == "remove" => cli::render_remove(&value),
+                    _ if value["command"] == "cache" => cli::render_cache(&value),
                     _ => inspect::render(&value),
                 }
             }

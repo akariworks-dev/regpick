@@ -9,13 +9,25 @@ publish.workspace = true
 
 [dependencies]
 regpick-policy = { path = "policy" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+httpdate = "1"
+nodejs-semver = "8"
+oxc_allocator = "0.165"
+oxc_ast = "0.165"
+oxc_ast_visit = "0.165"
+oxc_parser = "0.165"
+oxc_span = "0.165"
+pathdiff = "0.2"
+similar = "3"
 same-file = "1"
 tempfile = "3"
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "gzip"] }
 uuid = { version = "1", features = ["v4"] }
 hex = "0.4"
 indexmap = { version = "2", features = ["serde"] }
 path-clean = "1"
-serde = { version = "1", features = ["derive"] }
+regex = "1"
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
 url = "2"

@@ -1,0 +1,247 @@
+//! Conditional HTTP reads with the npm-compatible project cache.
+use crate::cache::{Cache, Kind};
+use crate::error::{Error, Result};
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::Path;
+use std::time::{Duration, UNIX_EPOCH};
+use ureq::http::HeaderMap;
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+use ureq::{Agent, ResponseExt};
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Cached {
+    text: String,
+    etag: Option<String>,
+    modified: Option<String>,
+    policy: String,
+    fresh_until: i64,
+}
+
+fn directives(policy: &str) -> HashMap<String, &str> {
+    let mut rules = HashMap::new();
+    for part in policy.split(',') {
+        let (key, value) = part.split_once('=').unwrap_or((part, ""));
+        rules
+            .entry(key.trim().to_ascii_lowercase())
+            .and_modify(|v| *v = "")
+            .or_insert(value.trim());
+    }
+    rules
+}
+
+fn seconds(value: &str) -> Option<i64> {
+    let decimal = value
+        .strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .unwrap_or(value);
+    if !decimal.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    decimal
+        .parse::<i64>()
+        .ok()?
+        .checked_mul(1000)
+        .filter(|v| *v <= 9_007_199_254_740_991)
+}
+
+fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name)?.to_str().ok()
+}
+
+fn expires(headers: &HeaderMap, max_age: Option<&&str>) -> i64 {
+    let date = |name| {
+        let time = httpdate::parse_http_date(header(headers, name)?).ok()?;
+        i64::try_from(time.duration_since(UNIX_EPOCH).ok()?.as_millis()).ok()
+    };
+    let now = Utc::now().timestamp_millis();
+    let Some(age) = seconds(header(headers, "age").unwrap_or("0")) else {
+        return 0;
+    };
+    let sent = date("date").unwrap_or(now);
+    let start = sent.min(now - age);
+    match max_age {
+        Some(value) => start + seconds(value).unwrap_or_default(),
+        None => date("expires").map_or(0, |expiry| start + expiry - sent),
+    }
+}
+
+pub struct Http {
+    agent: Agent,
+    cache: Option<Cache>,
+    offline: bool,
+}
+
+impl Http {
+    pub fn new(root: &Path, cache: bool, offline: bool) -> Result<Self> {
+        let config = Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(15)))
+            .save_redirect_history(true)
+            .tls_config(
+                TlsConfig::builder()
+                    .provider(TlsProvider::NativeTls)
+                    .root_certs(RootCerts::PlatformVerifier)
+                    .build(),
+            )
+            .build();
+        Ok(Self {
+            agent: config.into(),
+            cache: (cache || offline).then(|| Cache::new(root)).transpose()?,
+            offline,
+        })
+    }
+
+    pub fn get(&self, url: &str, json: bool) -> Result<String> {
+        let kind = if json { "JSON" } else { "text" };
+        let fail = |reason: &str| {
+            Error::new(
+                "NetworkError",
+                format!("Failed to fetch {kind} from: {url}. {reason}"),
+            )
+        };
+        let valid = |text: &str| {
+            !json
+                || serde_json::from_str::<serde::de::IgnoredAny>(
+                    text.strip_prefix('\u{feff}').unwrap_or(text),
+                )
+                .is_ok()
+        };
+        let mut stored = None;
+        if let Some(cache) = &self.cache
+            && let Some(data) = cache.read(Kind::Http, url)?
+            && let Ok(entry) = serde_json::from_str::<Cached>(&data)
+        {
+            let rules = directives(&entry.policy);
+            if !rules.contains_key("no-store") && valid(&entry.text) {
+                if !rules.contains_key("no-cache")
+                    && (entry.fresh_until > Utc::now().timestamp_millis()
+                        || (self.offline && !rules.contains_key("must-revalidate")))
+                {
+                    return Ok(entry.text);
+                }
+                stored = Some(entry);
+            }
+        }
+        if self.offline {
+            return Err(fail(
+                "No usable offline copy. Fetch this registry with --cache while online.",
+            ));
+        }
+        let mut request = self.agent.get(url);
+        let mut conditional = false;
+        if let Some(entry) = &stored {
+            if let Some(etag) = &entry.etag {
+                request = request.header("if-none-match", etag);
+                conditional = true;
+            }
+            if let Some(modified) = &entry.modified {
+                request = request.header("if-modified-since", modified);
+                conditional = true;
+            }
+        }
+        let mut response = request.call().map_err(|e| fail(&e.to_string()))?;
+        let redirected = response
+            .get_redirect_history()
+            .is_some_and(|history| history.len() > 1);
+        let status = response.status().as_u16();
+        let headers = response.headers();
+        let etag = header(headers, "etag").map(str::to_owned);
+        if status == 304 {
+            let mismatch = etag
+                .as_ref()
+                .zip(stored.as_ref().and_then(|e| e.etag.as_ref()))
+                .is_some_and(|(a, b)| a.trim_start_matches("W/") != b.trim_start_matches("W/"));
+            if !conditional || redirected || mismatch {
+                if let Some(cache) = &self.cache {
+                    cache.forget_http(url)?;
+                }
+                return Err(fail("HTTP 304 does not match the cached response."));
+            }
+        } else {
+            stored = None;
+        }
+        let policies: Vec<_> = headers
+            .get_all("cache-control")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .collect();
+        let policy = if policies.is_empty() {
+            stored
+                .as_ref()
+                .map(|e| e.policy.clone())
+                .unwrap_or_default()
+        } else {
+            policies.join(",")
+        };
+        let rules = directives(&policy);
+        let vary = headers.get_all("vary").iter().all(|v| {
+            v.to_str().is_ok_and(|s| {
+                s.trim().is_empty() || s.trim().eq_ignore_ascii_case("accept-encoding")
+            })
+        });
+        let reusable = !redirected && vary && !rules.contains_key("no-store");
+        if let Some(cache) = &self.cache
+            && (!reusable || matches!(status, 401 | 403 | 404 | 410))
+        {
+            cache.forget_http(url)?;
+        }
+        let fresh_until = expires(headers, rules.get("max-age"));
+        let modified = header(headers, "last-modified")
+            .map(str::to_owned)
+            .or_else(|| stored.as_ref()?.modified.clone());
+        let etag = etag.or_else(|| stored.as_ref()?.etag.clone());
+        let text = if let Some(previous) = stored {
+            previous.text
+        } else {
+            if status != 200 {
+                return Err(fail(&format!("HTTP {status}")));
+            }
+            let mut bytes = Vec::new();
+            response
+                .body_mut()
+                .as_reader()
+                .read_to_end(&mut bytes)
+                .map_err(|e| fail(&e.to_string()))?;
+            let text = String::from_utf8(bytes).map_err(|_| fail("Expected valid UTF-8 text."))?;
+            if !valid(&text) {
+                return Err(fail("Expected valid JSON."));
+            }
+            text
+        };
+        if let Some(cache) = &self.cache
+            && reusable
+        {
+            let entry = Cached {
+                text,
+                etag,
+                modified,
+                policy,
+                fresh_until,
+            };
+            cache.write(
+                Kind::Http,
+                url,
+                &serde_json::to_string(&entry).expect("HTTP cache"),
+            )?;
+            return Ok(entry.text);
+        }
+        Ok(text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ambiguous_cache_lifetimes_never_extend_freshness() {
+        let rules = directives("No-Cache, max-age=7200, MAX-AGE=30");
+        assert!(rules.contains_key("no-cache"));
+        assert_eq!(seconds(rules["max-age"]), None);
+        assert_eq!(seconds("\"42\""), Some(42000));
+        assert_eq!(seconds("18446744073709551615"), None);
+    }
+}

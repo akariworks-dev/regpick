@@ -247,3 +247,33 @@ pub fn render_remove(report: &serde_json::Value) {
     }
     println!("Packages and unselected components will stay installed.");
 }
+
+pub fn cache(args: &Args) -> Result<serde_json::Value> {
+    let store = crate::cache::Cache::new(&args.root)?;
+    match args.words.as_slice() {
+        [op] if op == "list" && !args.has("yes") && !args.has("http-only") => Ok(
+            serde_json::json!({"schemaVersion":1,"command":"cache","operation":"list","status":"ok","entries":store.list()?}),
+        ),
+        [op] if op == "clean" && !args.has("json") => {
+            let count = store.clean(args.has("http-only"), args.has("yes"))?;
+            Ok(serde_json::json!({"message": format!("Removed cached entries: {count}")}))
+        }
+        [op] if op == "list" || op == "clean" => Err(Error::validation(
+            "Use cache list [--json] or cache clean [--http-only] [--yes].",
+        )),
+        _ => Err(Error::validation("Expected cache list or cache clean.")),
+    }
+}
+
+pub fn render_cache(value: &serde_json::Value) {
+    let entries = value["entries"].as_array().expect("cache entries");
+    for e in entries {
+        println!(
+            "{}  {} bytes  {}",
+            e["name"].as_str().unwrap_or_default(),
+            e["bytes"],
+            e["modifiedAt"].as_str().unwrap_or_default()
+        );
+    }
+    println!("Cached entries for this project: {}", entries.len());
+}

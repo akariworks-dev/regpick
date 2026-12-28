@@ -191,21 +191,40 @@ pub fn resolve(root: &Path, name: &str) -> Result<Location> {
     })
 }
 
-/// Match the TypeScript source identity rules without opening the manifest.
-pub fn source_id(root: &Path, source: &str) -> Result<String> {
+/// A source may be local even when a directory in its path contains a colon.
+pub fn local_source(source: &str) -> bool {
+    if source.starts_with("file://") {
+        return true;
+    }
+    !source.split_once("://").is_some_and(|(scheme, _)| {
+        scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_.+-".contains(&c))
+    })
+}
+
+pub fn relative_path(source: &str) -> String {
+    if source.starts_with(['/', '\\'])
+        || (source.as_bytes().get(1) == Some(&b':')
+            && source.as_bytes().get(2).is_some_and(|c| b"/\\".contains(c)))
+    {
+        source.into()
+    } else {
+        source.replace('\\', "/")
+    }
+}
+
+pub fn manifest_location(source: &str) -> Result<String> {
     if let Some(rest) = source.strip_prefix("shadcn://") {
         return Ok(format!("https://ui.shadcn.com/r/{rest}"));
     }
-    let mut path = if source.starts_with("file://") {
-        url::Url::parse(source)
-            .ok()
-            .and_then(|u| u.to_file_path().ok())
-            .ok_or_else(|| Error::validation(format!("Invalid registry: {source}.")))?
-    } else if source.contains("://") {
-        if source.contains("/r/")
-            && source.ends_with(".json")
+    if !local_source(source) {
+        if (source.contains("ui.shadcn.com")
+            || (source.contains("/r/") && source.ends_with(".json")))
             && source.contains("/blob/")
             && let Ok(mut url) = url::Url::parse(source)
+            && matches!(url.scheme(), "http" | "https")
             && url.host_str() == Some("github.com")
         {
             let path = url.path().replacen("/blob/", "/", 1);
@@ -215,13 +234,35 @@ pub fn source_id(root: &Path, source: &str) -> Result<String> {
             return Ok(url.into());
         }
         return Ok(source.to_owned());
-    } else {
-        root.join(source.replace('\\', "/"))
-    };
-    if !source.ends_with(".json") {
-        path.push("registry.json");
     }
-    Ok(path.clean().to_string_lossy().into_owned())
+    let path = if source.starts_with("file://") {
+        url::Url::parse(source)
+            .ok()
+            .and_then(|u| u.to_file_path().ok())
+            .ok_or_else(|| Error::validation(format!("Invalid registry: {source}.")))?
+    } else {
+        PathBuf::from(relative_path(source))
+    };
+    if source.ends_with(".json") {
+        Ok(path.to_string_lossy().into_owned())
+    } else {
+        Ok(path
+            .join("registry.json")
+            .clean()
+            .to_string_lossy()
+            .into_owned())
+    }
+}
+
+/// Keep display paths portable. Only a separate, normalized key is used for
+/// source identity. The identity itself does not follow registry symlinks.
+pub fn source_id(root: &Path, source: &str) -> Result<String> {
+    let location = manifest_location(source)?;
+    if local_source(source) {
+        Ok(root.join(location).clean().to_string_lossy().into_owned())
+    } else {
+        Ok(location)
+    }
 }
 
 /// Only readers that need the original bytes allocate an entire file.
