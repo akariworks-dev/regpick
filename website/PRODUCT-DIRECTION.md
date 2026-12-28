@@ -107,22 +107,18 @@ checkpoints and the cost to developers still need field observations.
 
 ## Rust, verification and iteration speed
 
-A prototype completed a subset of local status checks faster in Rust. The
-full cost of editing, compiling, testing and shipping a Rust CLI is still unknown.
-A proof of a transaction decision in Verus covers the modeled assumptions.
-Filesystem failures, competing writers, plugins and compiler behavior still
-need integration tests.
+The [Rust CLI](../native/README.md) runs alongside the released TypeScript CLI.
+See the [measurements](../native/PERFORMANCE.md) for registry workloads, the
+edit-to-test loop, memory, package size and the cost of the TypeScript adapter.
+Keep the native package private while evaluating the tradeoffs on supported
+platforms. The npm release and public SDK still use TypeScript.
 
-First measure the time from an edit to a test result. Use the existing
-[in-process command helper](../src/__tests__/helpers/command.ts) for tests
-of command behavior. Keep process tests for startup, terminal output, exit
-codes and recovery across restarts. Run focused tests during editing and the
-full suite before release.
-
-If that loop is still too slow, compare one isolated Rust module against the
-same TypeScript behavior. Include warm rebuilds, a failing test followed by
-a fix, memory, package size and the cost of shipping supported platforms.
-Keep any experiment off the release path until it shows a repeatable gain.
+Verus checks the executable policy against explicit contracts. Filesystem
+failures, competing writers, plugins and compiler behavior still need
+integration tests. Use the existing [in-process command helper](../src/__tests__/helpers/command.ts)
+for TypeScript behavior and focused crate tests for Rust changes. Keep process
+tests for startup, terminal output, interoperability and recovery across
+restarts. Run the full suite before release.
 
 ## Evidence still needed for 1.0
 

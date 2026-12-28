@@ -1,46 +1,154 @@
 # Regpick in Rust
 
-Work on the native CLI lives in this workspace. The npm CLI and the public
-JavaScript API remain available during migration.
+The native CLI implements the Regpick commands, including the guided terminal,
+registry authoring, shadcn, multi-project reviews and recovery. It shares the
+v5 lockfile, v1 CLI results, v4 review artifacts and update approval IDs with
+the TypeScript CLI. The public JavaScript SDK remains available. The normal
+npm release still uses the TypeScript entry point.
 
-## Check the policy
+## Run from the checkout
 
-Run these commands from the repository root with Rust 1.100.1 and the
-[Verus 0.2026.12.27.fb52791 release](https://github.com/verus-lang/verus/releases/tag/release/0.2026.12.27.fb52791)
-on PATH.
+Use Rust 1.100.1 and the platform TLS development libraries. On Linux the
+build needs `pkg-config` and the OpenSSL headers. Run these commands from
+the repository root.
 
 ```sh
-cargo test --locked
-verus --crate-type=lib --edition=2024 native/policy/src/lib.rs
+cargo build --locked
+cargo run --locked -- demo
+cargo run --locked -- help update
 ```
 
-Cargo builds the executable functions in `regpick-policy`. Verus checks their
-contracts and loop invariants in the same source. The direct invocation uses
-the release's precompiled standard library. To rebuild it, use
-`cargo verus verify --locked -p regpick-policy`.
+The demo uses a temporary project and works offline. For project commands,
+replace `npx regpick` in the CLI guide with `target/debug/regpick`
+(`target\debug\regpick.exe` on Windows). Set `--cwd` to the project root.
+Use `cargo build --release --locked` for performance measurements.
 
-The proofs reason over all supplied digests and ownership counts. Computing
-SHA-256, reading bytes, choosing owners and checking the filesystem remain
-outside these proofs. The caller must take a fresh snapshot before a write.
+Node.js 24+ and `npm ci && npm run build` provide the adapter for executable
+JS/TS configuration, plugins and the project TypeScript compiler. Git history
+and installing dependencies also require the corresponding command on PATH.
+Plain local registries, JSON settings, inspection and text merges run in Rust.
+Treat executable configuration and plugins as project code, including during
+previews. A separate process protects the CLI protocol and its lock lifetime.
+It does not sandbox that code.
 
-## Try a local installation
-
-From the repository root with Node.js 24+, npm, Rust and the system TLS
-development libraries installed, run the following commands.
+## Install a private build
 
 ```sh
 npm ci
 npm run pack:native -- --test
 ```
 
-This creates a private archive and checksum under
-`target/native/<host>/<digest>/` and runs the consumer tests in a
-temporary directory. Install that specific archive with
+The command prints the archive path and SHA-256, saves both under
+`target/native/<host>/<digest>/` and exercises the installed package in a
+temporary consumer. Install the printed file in another project with
 `npm install --ignore-scripts /absolute/path/to/regpick-<version>.tgz`.
-The package has the same version as the SDK, targets the build machine
-and has no lifecycle scripts. It is for local evaluation. The usual
-`npm pack` and release workflow continue to build the TypeScript CLI.
+Build on the target OS and architecture. The archive is private, has no
+install hook and uses the SDK's version. It includes the executable, JS
+exports, schemas, adapter, dependency notices and a compatibility launcher
+for scripts that call `node bin/regpick.js`. The package manager's `regpick`
+link runs the Rust executable directly.
 
-The npm executable link points to Rust. The package also supports older
-scripts that run `node bin/regpick.js` directly. The JS SDK, config and
-plugin helpers, schemas and project compiler bridge are included.
+## How a change reaches disk
+
+Three workspace crates separate decisions, text algorithms and system I/O.
+
+| Crate            | Responsibility                                                                                                                     | Focused check                           |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `regpick-policy` | Executable functions checked by Verus. Operates on digests, counts, flags and sequences of line IDs.                               | `cargo test --locked -p regpick-policy` |
+| `regpick-merge`  | Line interning, shortest scripts, conservative three-way merges and unified diffs. Depends on the policy and the standard library. | `cargo test --locked -p regpick-merge`  |
+| `regpick`        | CLI, registries, parsing, planning, project integration, output and writes.                                                        | `cargo test --locked --bin regpick`     |
+
+1. `cli` converts arguments to a command and checks its options. `start`
+   and `prompt` use [cliclack](https://docs.rs/cliclack/0.5.8/cliclack/) for
+   input, selections and confirmations. The planner owns the meaning of each
+   answer. JSON commands never ask questions. Command results and exit codes
+   are separate so a failed check can still print a valid report.
+2. `config`, `inputs`, `state` and `layout` capture project evidence. The
+   planner indexes components by source and name and checks both logical
+   paths and resolved destinations. `registry` normalizes native and shadcn
+   input. `graph` orders dependencies before materialization. A lazy Tokio
+   runtime services HTTP and child pipes. File requests share eight permits.
+3. `plan` resolves selection, import aliases, transformations, packages and
+   file actions. `documents` groups CSS variables and JSON properties by
+   shared document and preserves unrelated source bytes. The proposal owns
+   the next state and the expected bytes of each target. Approval evidence
+   uses canonical ordering and the same number representation as JavaScript.
+   `--expect-plan` checks a recomputed live plan. A candidate comparison
+   never authorizes a write.
+4. A live operation acquires the project writer lock before planning. The
+   writer checks the evidence again, journals the transition, saves backups,
+   applies files and checks targets and required originals before publishing
+   the lockfile. Package commands run last. `track` has a separate
+   metadata-only path. It can save originals and cannot install packages
+   or rewrite tracked sources.
+5. Recovery checks the entire rollback set before changing a target and
+   repeats checks during restoration. A later edit stops recovery. A
+   completed lockfile with an interrupted install requires a package review.
+   External files require opt-in and manual recovery. Keep the journal and
+   backups when a check fails. For real projects finish pending operations
+   with the version that started them.
+
+The JS bridge uses the matching installation's `dist/nativeHost.mjs` over
+a private JSON Lines protocol. Source callbacks go through Rust's HTTP and
+cache policy. The planner closes the plugin process when it finishes building
+the proposal. Compiler checks read a proposed overlay in a separate process.
+The bridge has no operation to apply a Rust plan. The public JS API keeps its
+own TypeScript implementation for existing callers.
+
+## Verify the executable policy
+
+Install [Verus 0.2026.12.27.fb52791](https://github.com/verus-lang/verus/releases/tag/release/0.2026.12.27.fb52791)
+on PATH with Rust 1.100.1. The Linux CI workflow pins the download checksum.
+The regular Cargo build needs no Verus executable.
+
+```sh
+verus --crate-type=lib --edition=2024 native/policy/src/lib.rs
+cargo verus verify --locked -p regpick-policy --target-dir target/verus
+```
+
+The first command uses the release's precompiled standard library. The second
+also checks the locked `vstd` sources. Verus checks the functions compiled by
+Cargo. Their contracts cover classification, removal, member ownership,
+tracking evidence, path and journal decisions, recovery, approval and review
+gates. For text merges it checks that both kinds of edit scripts reconstruct
+their input, and that consuming two scripts agrees with the sequence
+specification, including rejection of invalid or overlapping edits.
+
+The proofs start from supplied evidence and line IDs. They do not establish
+the correctness of SHA-256, path resolution, parsers, alignment search, I/O,
+the compiler, plugin code or the operating system. Integration tests exercise
+these boundaries. In particular filesystem checks cannot make arbitrary
+outside writers participate in a project lock.
+
+## Check compatibility
+
+After building both implementations, run these checks from the repository root.
+
+```sh
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+cargo build --locked
+node --import tsx native/sync-assets.mjs
+node --test native/tests/parity.mjs
+```
+
+On POSIX, use Python 3.11+ for the terminal suite. The optional npm recovery
+test also needs the built JS CLI.
+
+```sh
+python3 native/tests/terminal.py -v
+REGPICK_TEST_NPM_RECOVERY=1 cargo test --locked --bin regpick recovery_cli
+```
+
+The comparison suite runs both processes on the same fixtures, parses public
+results with the installed schema and compares JSON, exit codes, plan IDs and
+cross-applied changes. Rust tests stop actual child processes at durable
+write boundaries. A separate npm upgrade scenario uses the bundled TypeScript
+entry point for the one operation interrupted by a Node filesystem preload.
+The remaining operations of that scenario run through the native package.
+
+Help, completions and starter templates are checked-in data. After changing
+their TypeScript sources run `node --import tsx native/sync-assets.mjs --write`
+and review the generated changes. See [performance and complexity](PERFORMANCE.md)
+for workload definitions, measurements and algorithmic costs.

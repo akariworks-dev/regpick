@@ -1,0 +1,205 @@
+# Performance and complexity
+
+The CLI builds one proposal per command. Costs depend on source bytes, the
+dependency graph, edits and the requested output. A count of components alone
+does not bound any of these. Lookup costs below assume average constant-time
+hash table operations on bounded keys. For long paths and identifiers include
+the bytes hashed or compared. Parsing, filesystem latency, the TypeScript
+compiler and arbitrary plugin or package commands have separate costs.
+
+## Where the work goes
+
+- **Dependency order.** An iterative depth-first traversal over V reachable
+  components and E edges takes O(V + E) time and O(V) extra space, plus any
+  reported issues. The graph itself takes O(V + E) space. A reusable traversal
+  avoids clearing a registry-sized array for every independent shadcn root.
+  Asking for many overlapping closures can still visit a shared dependency
+  more than once.
+- **Import validation.** Build a path index and reverse dependency lists.
+  Direct imports use membership queries. Group the remaining I imports by
+  their ordered candidate providers and run at most one reverse walk per
+  group. With F files, G groups and U unsatisfied imports, the bound is
+  O(F + V + E + I + (G + U)(V + E) + Σ Aᵢ log Aᵢ) time, where Aᵢ counts
+  components reported as affected by finding i. Space is O(F + V + E + I)
+  plus the reports. The shared-provider case needs one walk. Distinct groups
+  and large diagnostics can still be expensive. There is no all-pairs table.
+- **Tracked files.** Hashing B bytes takes O(B) time. Status uses a 32 KiB
+  read buffer per streaming hash, plus the state, path index and report.
+  Installation keeps input and proposed content for rechecking, review and
+  recovery. Immutable text and identical originals share storage. Eight
+  concurrent HTTP requests bound the work in flight. They do not bound the
+  size of the registry or the responses retained in the plan.
+- **Shared documents.** JSON pointer overlap checks use a trie over decoded
+  path segments. Insertion takes expected linear time and at most linear
+  space in their total length. Splicing K CSS or JSON edits into immutable
+  source takes O(K log K + B) time and O(K + B) space, where B includes
+  source and replacement bytes. Equal insertion positions keep their order.
+- **Package ranges.** At each intersection, compare the surviving intervals
+  with the next requirement's alternatives. For counts Sᵢ and Tᵢ, this costs
+  O(Σ Sᵢ Tᵢ) expected time. Deduplicate as intervals are generated. Peak
+  working space depends on the largest input and surviving result, including
+  prerelease constraints. Alternative-heavy ranges can cost much more than
+  exact versions.
+- **Approvals.** Canonical evidence uses JavaScript key ordering. For B
+  serialized bytes and object or selection sizes kᵢ, budget O(B + Σ kᵢ log kᵢ)
+  time. Stream the next state into the digest to avoid a second serialized
+  lockfile. Evidence, sort buffers and the rest of the proposal still take
+  space proportional to their size.
+- **Line merges.** Intern lines in expected O(B) time. Given N and M lines
+  and shortest insertion/deletion distance D, the Myers frontiers and
+  divide-and-conquer reconstruction take O((N + M)(D + 1)) comparisons and
+  O(N + M) auxiliary space. Pure insertion or deletion needs two linear
+  scans. Opposite extremal alignments identify the matches that are certain.
+  A merge requires agreement of all considered scripts. The conflict scan
+  walks the two ordered scripts and their touching pairs, plus replacement
+  comparisons. It stores positions and reported sites. A text merge allows
+  up to 1 MiB and 20,000 lines per input, 2,048 edits and a 500 ms search
+  budget per side. Ambiguity can suppress a line number. Exceeding the work
+  limit leaves the change for review.
+- **Publishing.** For F file operations and J bytes of journal and previous
+  lockfile, a quiet Linux batch with working change watches spends O(F + J)
+  on state guards. It hashes at both boundaries. Watch loss, file changes
+  and unsupported platforms require rechecking or stopping. Full hashing
+  before every mutation costs O(F × J) in the fallback. In addition, the
+  writer reads targets, stages changed bytes and retains backups on disk.
+  The project lock coordinates Regpick writers. Unrelated programs can still
+  race a filesystem operation.
+
+## Reproduce the measurements
+
+Build both implementations from the checkout. The comparisons use GNU
+`time` (set `REGPICK_TIME_BIN` to its absolute path if needed).
+
+```sh
+npm ci
+npm run build
+cargo build --locked --release
+for n in 1000 5000 10000
+do
+  node scripts/benchmark-registry.mjs --native target/release/regpick \
+    --local --transitive --size "$n" --runs 3 --json
+done
+node scripts/benchmark-registry.mjs --native target/release/regpick \
+  --local --workspace --size 100 --runs 3 --json
+node scripts/benchmark-registry.mjs --native target/release/regpick \
+  --latency 20 --size 80 --runs 3 --json
+node native/benchmark-merge.mjs
+```
+
+The tables below use medians of three fresh processes on a shared Linux
+x86-64 machine with Node 24.22.3 and Rust 1.100.1, Regpick 0.99.0. They
+include process startup. Peak RSS is GNU time's high-water mark, **not** the
+sum of all concurrent processes. Results depend on the machine, filesystem
+cache and scheduling. Use the same host to compare revisions.
+
+The registry harness alternates execution order, compares JSON and exit
+status, requires identical plan IDs for native comparisons and checks request
+counts. Each implementation uses its own HTTP cache. The warm-cache sample
+follows one cache fill, measured separately.
+
+### Local registry
+
+These timings include reading and producing the command's report. The shared
+import fixture links all but two items to item 1, which supplies item 0
+transitively. It isolates the impact of reusing reverse graph walks. It is
+not representative of all registries.
+
+| 10,000 components                    |  Rust ms |    npm ms | Rust MiB | npm MiB |
+| ------------------------------------ | -------: | --------: | -------: | ------: |
+| `--version`, independent of size     |     7.29 |    146.38 |     6.30 |   51.51 |
+| `list`                               |    95.19 |    307.49 |    30.00 |   83.73 |
+| `add --all --dry-run`                |   435.90 |  1,624.19 |   109.27 |  175.52 |
+| `update --check`                     | 1,192.37 |  2,341.33 |   104.25 |  272.06 |
+| `doctor`                             |   314.62 |  1,929.55 |    48.42 |  147.57 |
+| `validate`                           |   148.64 |  1,059.16 |    32.63 |  115.61 |
+| `validate`, shared transitive import |   123.01 | 10,964.82 |    37.13 |  286.77 |
+
+| Components | Rust shared import ms | npm shared import ms | Rust MiB | npm MiB |
+| ---------: | --------------------: | -------------------: | -------: | ------: |
+|      1,000 |                 18.75 |               349.87 |    12.05 |   81.55 |
+|      5,000 |                 77.00 |             2,985.16 |    22.77 |  153.75 |
+|     10,000 |                123.01 |            10,964.82 |    37.13 |  286.77 |
+
+### Near the merge limit
+
+The merge benchmark installs 19,999 lines with a portable base. It inserts a
+first line locally, replaces evenly spaced lines and changes the penultimate
+line upstream. The last case repeats 23 distinct lines before a unique tail.
+Times cover `update --dry-run --json --merge --no-install`.
+
+| Local replacements    | Rust ms | npm ms | Rust MiB | npm MiB | Rust result | npm result |
+| --------------------- | ------: | -----: | -------: | ------: | ----------- | ---------- |
+| 8                     |   15.93 | 261.12 |    11.41 |   63.80 | merge       | merge      |
+| 1,000                 |   47.10 | 766.64 |    11.44 |   86.83 | merge       | too_large  |
+| 1,000 with repetition |   67.19 | 941.75 |    10.97 |  101.29 | merge       | too_large  |
+
+The last two rows have **different results**. A time budget can expire in
+only one runtime or on a slower machine. Run the preview and apply with the
+same build. If the result changes, `--expect-plan` refuses the stale ID.
+The benchmark compares complete reports for the same outcome, checks refusal
+without changing the file or lockfile when the outcomes differ, applies the
+merged plan and checks every output byte. The previous Rust implementation
+(`9aaba4c`) stored a band of edit costs. A separate run of the 1,000-change
+unique-line case used about 50 MiB, now about 11 MiB.
+
+### Workspace and network
+
+The workspace uses 100 components in two catalogs, with a local edit to every
+tenth item. Checking a real TypeScript project still incurs compiler startup
+and analysis. A previous run on 0.98.0 measured 1,734 ms with the adapter
+and 1,629 ms in npm for the last row. Treat the ordering of that row as
+sensitive to the machine and load.
+
+| Nested workspace                |  Rust ms |   npm ms | Rust MiB | npm MiB |
+| ------------------------------- | -------: | -------: | -------: | ------: |
+| Status                          |    13.19 |   260.25 |     8.55 |   56.39 |
+| Merge                           |    15.19 |   274.34 |    11.02 |   60.44 |
+| Merge and 10 JS transforms      |   324.21 |   477.86 |    76.18 |   84.60 |
+| Merge, transforms and typecheck | 1,098.15 | 1,256.51 |   198.07 |  209.57 |
+
+The HTTP fixture uses a loopback server and 20 ms of added latency per
+request. Validation of 80 separate files made 81 requests in each runtime
+with a peak of eight in flight. Its median was 264 ms and 15 MiB in Rust,
+517 ms and 87 MiB in npm. The warm and offline samples made zero requests.
+Real network and registry limits can dominate this comparison.
+
+## Edit, test and package costs
+
+The crate boundary matters during development. For an isolated comparison
+on 0.98.0 use two scratch checkouts from this branch, `56cf6d5` before the
+split and `8526f6d` after it. Use a separate target directory per checkout,
+locally cached Cargo dependencies and an installed TypeScript toolchain.
+
+```sh
+# Before the split
+cargo test --locked --offline --bin regpick never_guess_a_repeated_line_or_process_binary_text
+# After the split
+cargo test --locked --offline -p regpick-merge --lib never_guess_a_repeated_line_or_process_binary_text
+# TypeScript
+SKIP_BUILD=1 node_modules/.bin/vitest run src/domain/__tests__/merge.test.ts -t 'withholds ambiguous locations'
+```
+
+For each command, measure a no-edit run, change the binary-input rejection
+from `unsupported` to `overlap` in the merge function, confirm failure, restore
+the line and confirm success. Repeat the triplet three times. The wall time
+includes starting the test runner. Each test covers the same regression
+within a different set of assertions.
+
+| Focused test                 | No edit (s) | Failing edit (s) | Fix (s) | Peak MiB on failure |
+| ---------------------------- | ----------: | ---------------: | ------: | ------------------: |
+| Rust CLI binary before split |       0.202 |            3.714 |   4.188 |               1,160 |
+| Rust merge crate             |       0.084 |            0.308 |   0.455 |                 152 |
+| TypeScript                   |       0.831 |            0.865 |   1.105 |                 130 |
+
+The first run with empty Rust targets took 107 s for the binary and 18 s for
+the merge crate. The installed TypeScript test started in 0.63 s. Those are
+single observations with dependencies available locally. The Rust targets
+occupied about 1.8 GiB and 131 MiB respectively. Changes spanning the full
+CLI still pay the larger compile and link costs.
+
+The stripped 0.99.0 Linux x86-64 executable is about 14.1 MiB. The private
+archive with SDK and notices is about 6.0 MiB compressed, versus about 389 KiB
+for the regular npm package. Measure with `npm run pack:native -- --test` and
+`npm pack --dry-run --ignore-scripts --json`. The native package needs a
+separate build and test per OS and architecture. These figures exclude
+installed npm dependencies and the project's compiler.

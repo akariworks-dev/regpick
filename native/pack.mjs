@@ -44,6 +44,7 @@ async function pack() {
     if (entry !== "bin") await cp(entry, join(stage, entry), { recursive: true });
   }
   await cp("native/README.md", join(stage, "README.md"));
+  await cp("native/PERFORMANCE.md", join(stage, "PERFORMANCE.md"));
   await cp("native/launcher.mjs", join(stage, "bin/regpick.js"));
   await cp(executable, join(stage, bin));
   await chmod(join(stage, bin), 0o755);
@@ -52,6 +53,7 @@ async function pack() {
     ...pkg,
     private: true,
     regpickNative: 1,
+    files: [...pkg.files, "PERFORMANCE.md"],
     os: [process.platform],
     cpu: [process.arch],
     bin: { regpick: bin },
@@ -70,6 +72,7 @@ async function pack() {
   for (const name of [
     bin,
     "bin/regpick.js",
+    "PERFORMANCE.md",
     "dist/nativeHost.mjs",
     "dist/licenses/regpick-native.txt",
   ]) {

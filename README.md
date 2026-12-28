@@ -140,6 +140,8 @@ and run the application tests before applying an update.
 
 [Build, test and release Regpick](https://github.com/akariworks-dev/regpick/blob/main/website/DEVELOPMENT.md) · [Report an issue](https://github.com/akariworks-dev/regpick/issues)
 
+For a private build from source, see the [Rust CLI and Verus checks](https://github.com/akariworks-dev/regpick/blob/main/native/README.md).
+
 ## License
 
 [MIT](https://opensource.org/licenses/MIT)
