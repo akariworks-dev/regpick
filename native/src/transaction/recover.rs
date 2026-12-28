@@ -1,5 +1,5 @@
 use super::guard::Batch;
-use super::journal::{self, Backup, Journal, invalid, physical};
+use super::journal::{self, Journal, invalid, physical};
 use crate::atomic;
 use crate::error::{Error, Result};
 use crate::hash::{self, digest};
@@ -7,7 +7,7 @@ use crate::json::unique;
 use crate::lock::ProjectLock;
 use crate::output;
 use crate::paths::{JOURNAL, LOCKFILE, file_hash, read_regular};
-use regpick_policy::{Digest, Recovery, Restore, recover, restore};
+use regpick_policy::{Digest, LockUndo, Recovery, Restore, Step, recover, restore};
 use std::path::Path;
 
 /// Commands bound to an existing approval must not change its inputs by
@@ -98,20 +98,20 @@ fn recover_pending(lock: &ProjectLock) -> Result<()> {
                 "Recovery stopped because the lockfile changed. Back it up and review the journal before retrying.",
             ));
         }
-        Recovery::RollbackFiles => "rollback_files",
-        Recovery::RollbackFull => "rollback_full",
+        Recovery::Rollback(_) if entry.last_completed_step == Step::Journal => "rollback_files",
+        Recovery::Rollback(_) => "rollback_full",
         Recovery::WarnPackages => "warn_deps_incomplete",
         Recovery::Cleanup => "cleanup_journal",
     };
     output::line!("Previous incomplete operation detected. Recovering ({name})...");
     let expected = match action {
-        Recovery::RollbackFiles | Recovery::RollbackFull => {
+        Recovery::Rollback(undo) => {
             if entry.has_external_files {
                 output::line!(
                     "Review files outside the project manually. Recovery leaves them in place."
                 );
             }
-            rollback(lock, &entry, revision, current).map_err(recovery_failure)?;
+            rollback(lock, &entry, revision, current, undo).map_err(recovery_failure)?;
             before
         }
         Recovery::WarnPackages => {
@@ -135,14 +135,13 @@ fn rollback(
     entry: &Journal,
     revision: Digest,
     current: Option<Digest>,
+    undo: LockUndo,
 ) -> Result<()> {
     let root = &lock.root;
     // Verify every backup and destination first. Only keep one file's bytes
     // resident and repeat the validation before restoring each target.
-    if current != entry.before()
-        && let Some(file) = entry.lock_backup()
-    {
-        checked_lock_backup(lock, entry, &file)?;
+    if undo == LockUndo::Replace {
+        checked_lock_backup(lock, entry)?;
     }
     let guard = Batch::start(lock, revision, current)?;
     for apply in [false, true] {
@@ -200,22 +199,24 @@ fn rollback(
     }
 
     // Only the fixed lockfile name can bypass state-path protection.
-    if current != entry.before() {
-        let path = root.join(LOCKFILE);
-        let verify = || journal::guard(lock, revision, current);
-        if let Some(file) = entry.lock_backup() {
-            let bytes = checked_lock_backup(lock, entry, &file)?;
-            atomic::publish(&path, &bytes, current, None, verify)?;
-        } else {
+    let path = root.join(LOCKFILE);
+    let verify = || journal::guard(lock, revision, current);
+    match undo {
+        LockUndo::Keep => Ok(()),
+        LockUndo::Replace => {
+            let bytes = checked_lock_backup(lock, entry)?;
+            atomic::publish(&path, &bytes, current, None, verify)
+        }
+        LockUndo::Remove => {
             verify()?;
             journal::discard_link(&path, &entry.id)?;
-            atomic::remove(&path, current.ok_or_else(invalid)?, None, verify)?;
+            atomic::remove(&path, current.ok_or_else(invalid)?, None, verify)
         }
     }
-    Ok(())
 }
 
-fn checked_lock_backup(lock: &ProjectLock, entry: &Journal, file: &Backup) -> Result<Vec<u8>> {
+fn checked_lock_backup(lock: &ProjectLock, entry: &Journal) -> Result<Vec<u8>> {
+    let file = entry.lock_backup().ok_or_else(invalid)?;
     let failed = |message: &str| Error::file(format!("Cannot verify lockfile backup: {message}"));
     let mut bytes = vec![];
     file.copy(lock, &entry.id, &mut bytes)

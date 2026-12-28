@@ -113,7 +113,22 @@ The first command uses the release's precompiled standard library. The second
 also checks the locked `vstd` sources. Verus checks the functions compiled by
 Cargo. Their contracts cover classification, removal, member ownership,
 tracking evidence, path and journal decisions, recovery, approval and review
-gates. For a dependency-ordered proposal, Verus checks that the selected
+gates.
+
+The [crash model](policy/src/transaction/crash.rs) uses the specifications
+of the same `next`, `recover` and `restore` functions as the writer. It
+represents each distinct journaled file by a digest or absence. For every
+finite sequence of admitted writes and interrupted retries, completing
+recovery restores the old state up to the lockfile marker and preserves the
+new state after it. Another recovery gives the same result. Publication of
+the lockfile and acknowledgement in the journal are separate steps. A
+package install without a completion marker requires a warning. An observed
+third version of a file prevents that rollback write. The model assumes
+intact backups, correctly indexed files, atomic publication and no other
+writes for the convergence proof. The refusal rules are checked separately
+for outside edits. External destinations remain outside automatic recovery.
+
+For a dependency-ordered proposal, Verus checks that the selected
 set contains all feasible requests, excludes skipped components and keeps
 exactly the dependencies needed by those requests. Invalid edge offsets
 or forward references stop selection. This proof assumes the supplied
