@@ -1,12 +1,14 @@
 //! Canonical evidence shared with the npm v1 preview protocol. All paths
 //! are checkout-relative. The freshly generated timestamp is deliberately
 //! omitted, while the entire previous lockfile remains bound by its digest.
+use super::change::Change;
 use super::installation::Prepared;
 use super::request::Request;
 use crate::hash::hash;
 use crate::inputs::Inputs;
 use crate::paths::slashes;
-use crate::transaction::Mutation;
+use crate::state::State;
+use crate::transaction::{Mutation, Target};
 use serde::{Serialize, Serializer, ser::SerializeMap};
 use serde_json::{Map, Value, json};
 use std::cmp::Ordering;
@@ -95,61 +97,154 @@ fn ordered(values: &[String]) -> Vec<&str> {
     names
 }
 
-pub fn id(plan: &Prepared, request: &Request<'_>) -> String {
-    let session = &plan.session;
-    let args = request.args;
-    let root = &args.root;
-    let mut next = json!(plan.next);
-    next.as_object_mut().unwrap().swap_remove("lockfileVersion");
-    for record in next["components"].as_object_mut().unwrap().values_mut() {
-        record.as_object_mut().unwrap().swap_remove("installedAt");
+/// Keep the large arrays out of a second JSON tree. Each element lives
+/// only until its canonical bytes have entered the hash.
+struct Rows<'a, T, F>(&'a [T], F);
+impl<T, F: Fn(&T) -> Value> Serialize for Rows<'_, T, F> {
+    fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let mut seq = s.serialize_seq(Some(self.0.len()))?;
+        for entry in self.0 {
+            seq.serialize_element(&Canonical(&(self.1)(entry)))?;
+        }
+        seq.end()
     }
-    let targets = plan
-        .targets
-        .iter()
-        .map(|target| {
-            let kind = if matches!(target.mutation, Mutation::Write(_)) {
-                "write"
+}
+
+struct Components<'a>(&'a State);
+impl Serialize for Components<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        let mut entries: Vec<_> = self.0.components.iter().collect();
+        entries.sort_unstable_by(|(a, _), (b, _)| js_order(a, b));
+        let mut map = s.serialize_map(Some(entries.len()))?;
+        for (key, record) in entries {
+            let mut value = json!(record);
+            value
+                .as_object_mut()
+                .expect("component")
+                .swap_remove("installedAt");
+            map.serialize_entry(key, &Canonical(&value))?;
+        }
+        map.end()
+    }
+}
+
+struct Next<'a>(&'a State);
+impl Serialize for Next<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        let mut names = self.0.extra.keys().map(String::as_str).collect::<Vec<_>>();
+        names.push("components");
+        names.sort_unstable_by(|a, b| js_order(a, b));
+        let mut map = s.serialize_map(Some(names.len()))?;
+        for key in names {
+            if key == "components" {
+                map.serialize_entry(key, &Components(self.0))?;
             } else {
-                "check"
-            };
-            json!({"kind":kind,"resource":target.resource,"path":target.path,"before":{
-            "resolved":relative(root,&target.resolved),"hash":target.before.map(hex::encode)},
-            "after":target.after().map(hex::encode)})
+                map.serialize_entry(key, &Canonical(&self.0.extra[key]))?;
+            }
+        }
+        map.end()
+    }
+}
+
+fn target(root: &Path, target: &Target) -> Value {
+    let kind = if matches!(target.mutation, Mutation::Write(_)) {
+        "write"
+    } else {
+        "check"
+    };
+    json!({
+        "kind":kind,"resource":target.resource,"path":target.path,
+        "before":{"resolved":relative(root,&target.resolved),"hash":target.before.map(hex::encode)},
+        "after":target.after().map(hex::encode)
+    })
+}
+
+fn scope(change: &Change) -> Value {
+    let item = &change.item;
+    let sources = item
+        .files
+        .iter()
+        .map(|file| {
+            let mut meta = json!({"type":file.kind});
+            if let Some(path) = &file.path {
+                meta["path"] = json!(path);
+            }
+            if let Some(target) = &file.target {
+                meta["target"] = json!(target);
+            }
+            if let Some(url) = &file.url {
+                meta["url"] = json!(url);
+            }
+            if let Some(content) = &file.content {
+                meta["hash"] = hash(content.as_bytes()).into();
+            }
+            meta
         })
         .collect::<Vec<_>>();
-    let scope=session.changes.iter().map(|change|{
-        let item=&change.item;
-        let sources=item.files.iter().map(|file|{
-            let mut meta=json!({"type":file.kind});
-            if let Some(path)=&file.path {meta["path"]=json!(path);}
-            if let Some(target)=&file.target {meta["target"]=json!(target);}
-            if let Some(url)=&file.url {meta["url"]=json!(url);}
-            if let Some(content)=&file.content {meta["hash"]=hash(content.as_bytes()).into();}
-            meta
-        }).collect::<Vec<_>>();
-        let files=change.files.iter().map(|file|{
-            let mut meta=json!({"path":file.path,"action":file.action(),"incoming":hex::encode(file.incoming)});
-            if let Some(issue)=file.issue{meta["issue"]=issue.name().into();}
-            meta
-        }).collect::<Vec<_>>();
-        json!({"source":change.source,"item":{"name":item.name,"version":item.version,"type":item.kind,
-            "description":item.description,"title":item.title,"adapter":item.origin.adapter,"origin":item.origin.source,
-            "files":sources},"changed":change.changed,"detached":change.detached,"files":files})
+    let files=change.files.iter().map(|file|{
+        let mut meta=json!({"path":file.path,"action":file.action(),"incoming":hex::encode(file.incoming)});
+        if let Some(issue)=file.issue{meta["issue"]=issue.name().into();}
+        meta
     }).collect::<Vec<_>>();
-    let mut options = json!({"merge":request.merge(),"overwrite":args.has("overwrite"),"portable":args.has("portable"),
-        "registry":request.registry(),"components":ordered(&request.names),"exclude":ordered(&request.exclude)});
-    if args.has("no-install") {
-        options["noInstall"] = true.into();
+    json!({"source":change.source,"item":{"name":item.name,"version":item.version,"type":item.kind,
+        "description":item.description,"title":item.title,"adapter":item.origin.adapter,"origin":item.origin.source,
+        "files":sources},"changed":change.changed,"detached":change.detached,"files":files})
+}
+
+struct Evidence<'a> {
+    plan: &'a Prepared,
+    request: &'a Request<'a>,
+}
+
+impl Serialize for Evidence<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        let plan = self.plan;
+        let session = &plan.session;
+        let request = self.request;
+        let args = request.args;
+        let root = &args.root;
+        let mut options = json!({"merge":request.merge(),"overwrite":args.has("overwrite"),"portable":args.has("portable"),
+            "registry":request.registry(),"components":ordered(&request.names),"exclude":ordered(&request.exclude)});
+        if args.has("no-install") {
+            options["noInstall"] = true.into();
+        }
+        let mut project = json!(session.config);
+        project
+            .as_object_mut()
+            .expect("config")
+            .swap_remove("$schema");
+        let mut decisions = session.decisions.clone();
+        decisions.sort_unstable_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+
+        // Top-level keys are in canonical UTF-16 order. Dynamic object
+        // keys are sorted by Canonical, Next and Components respectively.
+        let mut map = s.serialize_map(Some(15))?;
+        map.serialize_entry(
+            "allowOutside",
+            &session.config.install.allow_outside_project,
+        )?;
+        map.serialize_entry("command", request.kind.name())?;
+        map.serialize_entry("decisions", &Canonical(&Value::Array(decisions)))?;
+        map.serialize_entry("execution", &Canonical(&json!(plan.execution)))?;
+        map.serialize_entry("format", "regpick.operation.v1")?;
+        map.serialize_entry("inputs", &Canonical(&inputs(&session.inputs, root)))?;
+        map.serialize_entry("next", &Next(&plan.next))?;
+        map.serialize_entry("options", &Canonical(&options))?;
+        map.serialize_entry("packages", &Canonical(&json!(plan.resolution.packages)))?;
+        map.serialize_entry("previous", &session.previous.hash.map(hex::encode))?;
+        map.serialize_entry("project", &Canonical(&project))?;
+        map.serialize_entry("saveBase", &request.save_base)?;
+        map.serialize_entry("scope", &Rows(&session.changes, scope))?;
+        map.serialize_entry(
+            "targets",
+            &Rows(&plan.targets, |t: &Target| target(root, t)),
+        )?;
+        map.serialize_entry("warnings", &Canonical(&json!(plan.resolution.warnings)))?;
+        map.end()
     }
-    let mut project = json!(session.config);
-    project.as_object_mut().unwrap().swap_remove("$schema");
-    let mut decisions = session.decisions.clone();
-    decisions.sort_unstable_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
-    let evidence = json!({"format":"regpick.operation.v1","command":request.kind.name(),
-        "previous":session.previous.hash.map(hex::encode),"next":next,"inputs":inputs(&session.inputs,root),
-        "targets":targets,"execution":plan.execution,"saveBase":request.save_base,"allowOutside":session.config.install.allow_outside_project,
-        "decisions":decisions,"options":options,"project":project,"scope":scope,
-        "packages":plan.resolution.packages,"warnings":plan.resolution.warnings});
-    crate::hash::json(&Canonical(&evidence))
+}
+
+pub fn id(plan: &Prepared, request: &Request<'_>) -> String {
+    crate::hash::json(&Evidence { plan, request })
 }

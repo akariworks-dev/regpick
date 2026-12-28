@@ -21,6 +21,7 @@ const { values } = parseArgs({
     "max-regression": { type: "string" },
     "max-rss-regression": { type: "string" },
     compare: { type: "string" },
+    native: { type: "string" },
     size: { type: "string", default: "1000" },
     runs: { type: "string", default: "3" },
     latency: { type: "string", default: "20" },
@@ -34,7 +35,10 @@ assert.ok(Number.isSafeInteger(runs) && runs > 0, "Expected a positive --runs");
 assert.ok(Number.isSafeInteger(latency) && latency >= 0, "Expected non-negative --latency");
 
 assert.ok(!values.pnpm || values.workspace, "--pnpm requires --workspace");
-const baseline = values.compare && path.resolve(values.compare);
+const npmEntry = path.resolve("bin/regpick.js");
+const native = values.native && path.resolve(values.native);
+assert.ok(!native || !values.compare, "Use --native or --compare, not both");
+const baseline = native ? npmEntry : values.compare && path.resolve(values.compare);
 assert.ok(!baseline || values.local, "Use --compare with --local for identical project snapshots");
 const limits = new Map();
 for (const [option, metric] of [
@@ -56,7 +60,7 @@ for (const [option, metric] of [
 const rows = [];
 const regressions = [];
 const preload = fileURLToPath(new URL("./benchmark-rss.cjs", import.meta.url));
-const bin = path.resolve("bin/regpick.js");
+const bin = native || npmEntry;
 const root = await mkdtemp(path.join(tmpdir(), "regpick-bench-"));
 const empty = path.join(root, "empty");
 const installed = path.join(root, "installed");
@@ -102,8 +106,14 @@ async function measure(label, cwd, args, expected, { repetitions = runs, verify 
   const previous = samples();
   requests = 0;
   async function sample(entry, timings) {
+    // For a native comparison use GNU time on both processes. This avoids
+    // including the JS harness in the native sample or instrumenting the CLI.
+    const launcher = native ? (process.env.REGPICK_TIME_BIN ?? "time") : process.execPath;
+    const prefix = native
+      ? ["-q", "-f", "REGPICK_MAX_RSS=%M", ...(entry === native ? [] : [process.execPath])]
+      : ["--require", preload];
     const start = performance.now();
-    const result = await execa(process.execPath, ["--require", preload, entry, ...args, "--json"], {
+    const result = await execa(launcher, [...prefix, entry, ...args, "--json"], {
       cwd,
       env: { REGPICK_CACHE_DIR: path.join(root, "cache") },
       reject: false,
@@ -131,7 +141,7 @@ async function measure(label, cwd, args, expected, { repetitions = runs, verify 
       assert.match(output.planId, /^[0-9a-f]{64}$/, label);
       if (planIds.has(entry)) assert.equal(output.planId, planIds.get(entry), label);
       planIds.set(entry, output.planId);
-      output.planId = "<verified>";
+      if (!native) output.planId = "<verified>";
     }
     return output;
   }
@@ -240,6 +250,7 @@ try {
   if (values.json)
     console.log(
       JSON.stringify({
+        ...(native && { implementation: "rust", baseline: "npm" }),
         node: process.version,
         platform: process.platform,
         arch: process.arch,
