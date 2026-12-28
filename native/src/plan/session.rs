@@ -3,7 +3,7 @@
 use super::change::{Change, File, Materialized};
 use super::destination;
 use super::request::{Kind, Mode, Request};
-use crate::config::{Config, Overwrite};
+use crate::config::{Config, OverwritePolicy};
 use crate::error::{Error, Result};
 use crate::graph::Graph;
 use crate::imports::Aliases;
@@ -199,11 +199,11 @@ impl Planner<'_, '_> {
             )));
         }
         let policy = if args.has("overwrite") {
-            Overwrite::Overwrite
+            OverwritePolicy::Overwrite
         } else if request.kind == Kind::Add {
             self.config.install.overwrite_policy
         } else {
-            Overwrite::Prompt
+            OverwritePolicy::Prompt
         };
         let writes = destination::plan(root, self.config, items.iter().copied(), [])?;
         let prior_skips = installed
@@ -226,8 +226,8 @@ impl Planner<'_, '_> {
             }
             let before = dest.location.hash()?;
             if request.kind == Kind::Add
-                && policy != Overwrite::Overwrite
-                && ((before.is_some() && policy == Overwrite::Skip)
+                && policy != OverwritePolicy::Overwrite
+                && ((before.is_some() && policy == OverwritePolicy::Skip)
                     || (before.is_none() && ignored))
             {
                 self.inputs
@@ -277,7 +277,7 @@ impl Planner<'_, '_> {
                 &manifest.source,
                 prior.map(|key| &self.previous.components[key]),
                 request,
-                policy == Overwrite::Overwrite,
+                policy == OverwritePolicy::Overwrite,
             )?);
         }
         Ok(())
@@ -341,9 +341,20 @@ impl Planner<'_, '_> {
 
 impl Session {
     pub fn load(request: &Request<'_>) -> Result<Self> {
+        Self::with_history(request, None)
+    }
+
+    pub fn with_history(
+        request: &Request<'_>,
+        history: Option<&crate::history::Tree>,
+    ) -> Result<Self> {
         let root = &request.args.root;
         let mut inputs = Inputs::default();
-        let config = Config::load(root, &mut inputs)?;
+        let historical = history.map(Config::historical).transpose()?.flatten();
+        let mut config = Config::load(root, &mut inputs)?;
+        if let Some(resolve) = historical {
+            config.resolve = resolve;
+        }
         let previous = State::load(root)?;
         let mut changes = vec![];
         let mut skipped = vec![];
@@ -358,6 +369,7 @@ impl Session {
             changes: &mut changes,
             skipped: &mut skipped,
         };
+        planner.reader.history = history;
         let candidate = if let Some(source) = request.source {
             let manifest = planner.reader.manifest(config.source(source))?;
             let roots = choose(&manifest, request)?;

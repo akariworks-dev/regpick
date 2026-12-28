@@ -176,6 +176,7 @@ pub struct Reader<'a> {
     pub root: &'a Path,
     http: Http,
     pub inputs: Inputs,
+    pub history: Option<&'a crate::history::Tree>,
 }
 
 impl<'a> Reader<'a> {
@@ -183,16 +184,22 @@ impl<'a> Reader<'a> {
         Ok(Self {
             root: &args.root,
             inputs: Inputs::default(),
+            history: None,
             http: Http::new(&args.root, args.has("cache"), args.has("offline"))?,
         })
     }
 
     fn local(&mut self, file: &Path) -> Result<String> {
         let path = self.root.join(file).clean();
-        let data = self
-            .inputs
-            .read(&path)
-            .map_err(|_| error(format!("Failed to read file: {}", path.display())))?;
+        let data = if let Some(history) = self.history
+            && history.has(&path)
+        {
+            history.read(&path)?
+        } else {
+            self.inputs
+                .read(&path)
+                .map_err(|_| error(format!("Failed to read file: {}", path.display())))?
+        };
         String::from_utf8(data).map_err(|_| error("Expected valid UTF-8 text."))
     }
 
@@ -200,7 +207,10 @@ impl<'a> Reader<'a> {
         let location = manifest_location(source)?;
         let (adapter, content) = if local_source(source) {
             let is_dir = !source.ends_with(".json");
-            if is_dir && !self.inputs.probe(&self.root.join(&location).clean())? {
+            if is_dir
+                && !self.history.is_some_and(|tree| tree.has(&location))
+                && !self.inputs.probe(&self.root.join(&location).clean())?
+            {
                 let parent = directory(&location)
                     .to_str()
                     .filter(|s| !s.is_empty())
@@ -247,6 +257,11 @@ impl<'a> Reader<'a> {
         let Some(target) = reference(&value, &origin.source)? else {
             return Item::parse(value, origin.clone());
         };
+        if self.history.is_some() && local_source(&origin.source) && !local_source(&target) {
+            return Err(error(
+                "Historical local registries cannot supply remote references. Select the registry URL directly.",
+            ));
+        }
         let (mut entries, meta) = self.load(&target)?;
         if entries.len() != 1 || !entries[0]["files"].is_array() {
             return Err(error(format!(

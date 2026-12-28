@@ -76,7 +76,7 @@ impl Target {
         Ok(())
     }
 
-    fn verify(&self, root: &Path, after: bool) -> Result<()> {
+    pub(crate) fn verify(&self, root: &Path, after: bool) -> Result<()> {
         self.location(root)?;
         let phase = if after { "writing" } else { "planning" };
         atomic::require_hash(

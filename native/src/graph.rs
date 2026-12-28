@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn cycles_and_missing_edges_are_scoped_to_roots() {
-        let deps = vec!["b".into(), "missing".into(), "a".into()];
+        let deps = ["b".into(), "missing".into(), "a".into()];
         let graph = Graph::new([("a", &deps[..2]), ("b", &deps[2..]), ("ok", &[])]);
         let walk = graph.walk(["a", "ok"], &HashSet::new());
         assert_eq!(walk.missing, [("a", "missing")]);

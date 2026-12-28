@@ -46,13 +46,13 @@ pub struct Install {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub json_targets: Option<Vec<String>>,
     pub package_manager: String,
-    pub overwrite_policy: Overwrite,
+    pub overwrite_policy: OverwritePolicy,
     pub allow_outside_project: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Overwrite {
+pub enum OverwritePolicy {
     Prompt,
     Overwrite,
     Skip,
@@ -81,7 +81,7 @@ impl Default for Config {
                 css_targets: None,
                 json_targets: None,
                 package_manager: "auto".into(),
-                overwrite_policy: Overwrite::Prompt,
+                overwrite_policy: OverwritePolicy::Prompt,
                 allow_outside_project: false,
             },
             plugins: vec![],
@@ -207,6 +207,30 @@ fn parse(file: &Path, bytes: &[u8]) -> Result<Option<Value>> {
 }
 
 impl Config {
+    pub fn historical(tree: &crate::history::Tree) -> Result<Option<Resolve>> {
+        if tree.has("regpick.json") {
+            return Err(error(
+                "Unsupported historical regpick.json. Select a commit with regpick.config.json or use a compatible CLI.",
+            ));
+        }
+        let path = Path::new("regpick.config.json");
+        if !tree.has(path) {
+            return Ok(None);
+        }
+        let invalid = || {
+            error(
+                "Cannot read historical regpick.config.json. Check the JSON keys and settings in the selected commit.",
+            )
+        };
+        let bytes = tree.read(path).map_err(|_| invalid())?;
+        let mut layer = parse(path, &bytes)
+            .map_err(|_| invalid())?
+            .ok_or_else(invalid)?;
+        defaults(&mut layer, json!(Config::default()));
+        let config: Config = serde_json::from_value(layer).map_err(|_| invalid())?;
+        Ok(Some(config.resolve))
+    }
+
     pub fn load(root: &Path, inputs: &mut Inputs) -> Result<Self> {
         let files = discover(root)?;
         let mut settings = json!({});

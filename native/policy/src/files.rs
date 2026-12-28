@@ -31,11 +31,13 @@ pub fn classify(
     if !(add && overwrite) {
         match base {
             Base::Tracked(expected) => {
-                if let Some(old) = expected {
-                    if same(&old, &incoming) { return Action::Preserve; }
+                match expected {
+                    Some(old) if same(&old, &incoming) => return Action::Preserve,
+                    _ => {},
                 }
-                if let Some(bytes) = local {
-                    if same(&bytes, &incoming) { return Action::Sync; }
+                match local {
+                    Some(bytes) if same(&bytes, &incoming) => return Action::Sync,
+                    _ => {},
                 }
                 if !overwrite && !matches!(status(expected, local), Status::Clean) {
                     return Action::Conflict;

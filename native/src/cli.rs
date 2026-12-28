@@ -98,19 +98,29 @@ impl Args {
                     if !entries.is_empty() && name != "exclude" {
                         return Err(Error::validation(format!("Specify --{name} only once.")));
                     }
-                    let value = value
-                        .or_else(|| {
-                            tokens
-                                .next()
-                                .filter(|v| !v.starts_with('-'))
-                                .map(String::as_str)
-                        })
-                        .filter(|s| !s.trim().is_empty())
-                        .ok_or_else(|| {
-                            Error::validation(format!("Expected a value for --{name}."))
-                        })?;
+                    let value = match (value, tokens.as_slice().first()) {
+                        (Some(value), _) => value,
+                        (None, None) => {
+                            return Err(Error::validation(format!(
+                                "Option '--{name} <value>' argument missing"
+                            )));
+                        }
+                        (None, Some(next)) if next.starts_with('-') && next.len() > 1 => {
+                            return Err(Error::validation(format!(
+                                "Option '--{name}' argument is ambiguous.\nDid you forget to specify the option argument for '--{name}'?\nTo specify an option argument starting with a dash use '--{name}=-XYZ'."
+                            )));
+                        }
+                        (None, Some(_)) => tokens.next().expect("checked argument"),
+                    };
                     entries.push(value.into());
                 } else {
+                    if name != "help"
+                        && !OPTIONS
+                            .iter()
+                            .any(|(_, opts)| opts.split_ascii_whitespace().any(|o| o == name))
+                    {
+                        return Err(Error::validation(format!("Unknown option '--{name}'")));
+                    }
                     if value.is_some() {
                         return Err(Error::validation(format!(
                             "Option '--{name}' does not take an argument"
@@ -161,17 +171,41 @@ impl Args {
                     "Unknown command: {command}. Run regpick --help for usage."
                 ))
             })?;
-        for flag in args.flags.keys() {
+        if command == "review" && args.has("json") {
+            return Err(Error::validation(
+                "Use regpick review <projects.json> --candidate <release.json> --format json for the full readiness report. Omit --max-rows.",
+            ));
+        }
+        for (flag, values) in &args.flags {
             if flag != "cwd" && !allowed.split_whitespace().any(|key| key == flag) {
                 return Err(Error::validation(format!(
                     "Unsupported option --{flag} for {command}. Run regpick help {command}."
                 )));
+            }
+            if flag != "exclude" && values.iter().any(|v| v.trim().is_empty()) {
+                return Err(Error::validation(format!("Expected a value for --{flag}.")));
             }
         }
         if args.has("cache") && args.has("offline") {
             return Err(Error::validation(
                 "Choose --cache for online use or --offline for cached reads.",
             ));
+        }
+        if matches!(command, "pack" | "validate") {
+            let built = args.value("format") == Some("shadcn");
+            if args
+                .value("registry")
+                .is_some_and(|s| !built || !crate::selection::namespace(s))
+            {
+                return Err(Error::validation(
+                    "Use --registry @namespace with a built directory and --format shadcn.",
+                ));
+            }
+            if !args.component_names("select")?.is_empty() && !built {
+                return Err(Error::validation(
+                    "Use --select name[,name] with a built directory and --format shadcn.",
+                ));
+            }
         }
         if args.has("tsconfig") && !args.has("typecheck") {
             return Err(Error::validation(

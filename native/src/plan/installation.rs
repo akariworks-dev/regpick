@@ -219,7 +219,8 @@ impl Prepared {
         if args.has("no-install") {
             packages::validate_targets(root, &prepared.targets)?;
         }
-        if session.candidate.is_none()
+        if request.kind != Kind::Track
+            && session.candidate.is_none()
             && (request.kind == Kind::Update || request.mode == Mode::Apply)
         {
             prepared.execution = packages::prepare(

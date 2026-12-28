@@ -51,6 +51,7 @@ fn run(raw: &[String]) -> Result<Value> {
         "cache" => cli::cache(&args),
         "init" => config::init(&args),
         "add" | "update" | "conflicts" => plan::workflow::run(&args),
+        "track" => plan::track::run(&args),
         "remove" => cli::remove(&args),
         "status" | "doctor" => inspect::inspect(&args),
         command => Err(Error::validation(format!(
@@ -82,6 +83,7 @@ fn main() -> ExitCode {
                     }
                     _ if value["command"] == "validate" => registry::validate::render(&value),
                     _ if value["command"] == "list" => registry::render(&value),
+                    _ if value["command"] == "track" => plan::track::render(&value),
                     _ if value["command"] == "remove" => cli::render_remove(&value),
                     _ if value["command"] == "cache" => cli::render_cache(&value),
                     _ => inspect::render(&value),
@@ -93,6 +95,7 @@ fn main() -> ExitCode {
                     .any(|s| s == name || s.strip_prefix(name).is_some_and(|p| p.starts_with('=')))
             };
             match value["command"].as_str() {
+                Some("track") if value["status"] == "unverified" => ExitCode::FAILURE,
                 Some("doctor" | "validate") if value["status"] == "issues_found" => {
                     ExitCode::FAILURE
                 }

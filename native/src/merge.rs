@@ -210,9 +210,9 @@ fn stable(a: Lines<'_>, b: Lines<'_>, removed: usize, deadline: Instant) -> Opti
             };
             let cost = delete.min(insert).min(same);
             costs[col] = cost;
-            paths[i * width + col] = u8::from(cost == delete) * DROP
-                | u8::from(cost == insert) * INSERT
-                | u8::from(cost == same) * MATCH;
+            paths[i * width + col] = (u8::from(cost == delete) * DROP)
+                | (u8::from(cost == insert) * INSERT)
+                | (u8::from(cost == same) * MATCH);
         }
     }
     paths[a.len() * width + added] |= VISITED;

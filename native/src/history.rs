@@ -90,7 +90,7 @@ impl Batch {
         }
         let mut end = [0];
         self.reader.read_exact(&mut end)?;
-        if end != [b'\n'] {
+        if end != *b"\n" {
             return Err(invalid());
         }
         Ok(())
