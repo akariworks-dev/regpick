@@ -50,7 +50,12 @@ await run(
 await node("bin/regpick.js", "demo");
 
 if (full) {
-  await run("verus", ["--edition=2024", "--crate-type=lib", "native/policy/src/lib.rs"]);
+  await run("verus", [
+    "--no-cheating",
+    "--edition=2024",
+    "--crate-type=lib",
+    "native/policy/src/lib.rs",
+  ]);
   const binary = await executable("regpick", "build", "--bin", "regpick");
   const env = { REGPICK_NATIVE_BIN: binary };
   await run("python3", ["native/tests/terminal.py", "-v"], { env });

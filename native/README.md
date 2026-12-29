@@ -214,11 +214,13 @@ on PATH with Rust 1.100.1. The Linux CI workflow pins the download checksum.
 The regular Cargo build needs no Verus executable.
 
 ```sh
-verus --crate-type=lib --edition=2024 native/policy/src/lib.rs
+verus --no-cheating --crate-type=lib --edition=2024 native/policy/src/lib.rs
 cargo verus verify --locked -p regpick-policy --target-dir target/verus
 ```
 
-The first command uses the release's precompiled standard library. The second
+CI and `npm run check:release` use the first command. It uses the release's
+precompiled standard library and rejects `assume`, `admit`, `external_body`,
+`assume_specification` and options that skip checks. The second command
 also checks the locked `vstd` sources. Verus checks the functions compiled by
 Cargo. Their contracts cover classification, removal, member ownership,
 tracking evidence, path and journal decisions, recovery, approval and review
