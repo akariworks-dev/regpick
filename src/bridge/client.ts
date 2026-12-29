@@ -1,6 +1,14 @@
 import { capture, projectOptions, type ProjectContext } from "./context.js";
 import type { ConflictReview, Project, ProjectPlan, ProjectRequest } from "@/sdk/project.js";
-import type { RegpickFailure, RegpickClient, RegpickOptions } from "@/sdk/client.js";
+import type {
+  CandidateOptions,
+  CandidatePreview,
+  RegpickFailure,
+  RegpickClient,
+  RegpickOptions,
+  RegpickResponse,
+  UpdatePlanOptions,
+} from "@/sdk/client.js";
 import type { ReadCommand } from "./inputs.js";
 
 /** Create an isolated project reader. Loading a config never starts the CLI. */
@@ -8,7 +16,23 @@ export function createRegpick(options: RegpickOptions = {}): RegpickClient {
   return reader(projectOptions(options));
 }
 
+async function update<C extends "candidate" | "update">(
+  context: ProjectContext,
+  kind: C,
+  input: unknown,
+) {
+  const request = capture(input);
+  if ("error" in request) return request;
+  return (await import("./read.js")).readUpdatePreview(context, kind, request.data);
+}
+
 function reader(project: ProjectContext): RegpickClient {
+  function planUpdate(input: CandidateOptions): Promise<CandidatePreview | RegpickFailure>;
+  function planUpdate(input?: UpdatePlanOptions): Promise<RegpickResponse<"update">>;
+  function planUpdate(input: UpdatePlanOptions = {}) {
+    return update(project, "update", input);
+  }
+
   const read = async <C extends ReadCommand>(command: C, input?: unknown) => {
     const request = capture(input);
     if ("error" in request) return request;
@@ -22,11 +46,7 @@ function reader(project: ProjectContext): RegpickClient {
     doctor: (options = {}) => read("doctor", options),
     plan: (input) => read("add", input),
     planTracking: (input) => read("track", input),
-    planUpdate: async (input = {}) => {
-      const request = capture(input);
-      if ("error" in request) return request;
-      return (await import("./read.js")).readUpdatePreview(project, request.data);
-    },
+    planUpdate,
     planRemoval: (input) => read("remove", input),
   };
 }
@@ -58,10 +78,6 @@ export function openProject(options: RegpickOptions = {}): Project {
     plan: (request, display = {}) => read<typeof request.kind>("readPlan", { request, display }),
     resolve: (draft, answers, display = {}) =>
       read<typeof draft.replay.request.kind>("readPlan", { draft, answers, display }),
-    previewCandidate: async (input) => {
-      const request = capture(input);
-      if ("error" in request) return request;
-      return (await import("./read.js")).readUpdatePreview(context, request.data, true);
-    },
+    previewCandidate: (input) => update(context, "candidate", input),
   };
 }

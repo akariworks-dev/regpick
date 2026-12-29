@@ -192,6 +192,47 @@ fn project_and_physical_targets_must_have_lossless_json_paths() {
 }
 
 #[test]
+fn a_candidate_requires_tracked_components_even_when_the_lockfile_is_missing() {
+    use sha2::{Digest, Sha256};
+
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let session = Project::open(root, Network::Offline).unwrap();
+    let live = session
+        .query(Query::Update(UpdatePreview::default()))
+        .unwrap();
+    assert_eq!(live["reason"], "no_components");
+    let preview = || UpdatePreview {
+        registry: Some("lib.json".into()),
+        candidate: Some("next.json".into()),
+        ..Default::default()
+    };
+    for query in [Query::Update(preview()), Query::Candidate(preview())] {
+        let error = session.query(query).unwrap_err();
+        assert_eq!(error.code, ErrorCode::ValidationError);
+        assert!(error.message.contains("No installed components"));
+    }
+    assert!(fs::read_dir(root).unwrap().next().is_none());
+    let catalog = r#"[{"name":"a","files":[{"target":"a.ts","content":"one"}]}]"#;
+    fs::write(root.join("lib.json"), catalog).unwrap();
+    fs::write(root.join("next.json"), catalog).unwrap();
+    let reference = ready(session.plan(Add::new("lib.json", ["a"])).unwrap());
+    assert!(matches!(
+        session.apply(reference, WriteConsent::ProjectOnly).unwrap(),
+        ProjectReceipt::Applied {
+            packages: PackageOutcome::None,
+            ..
+        }
+    ));
+    let current = session.query(Query::Candidate(preview())).unwrap();
+    assert_eq!(current["reason"], "no_updates");
+    assert_eq!(current["candidateId"], hex::encode(Sha256::digest(catalog)));
+    assert_eq!(current["externalDependencies"], json!([]));
+    assert_eq!(current["scope"], json!({"registries": 1, "components": 1}));
+    assert!(current.get("planId").is_none());
+}
+
+#[test]
 fn malformed_declarative_requests_cannot_broaden_the_operation() {
     let project = tempfile::tempdir().unwrap();
     let session = Project::open(project.path(), Network::Offline).unwrap();

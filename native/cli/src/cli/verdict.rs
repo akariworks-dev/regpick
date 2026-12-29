@@ -18,8 +18,6 @@ impl Verdict {
         let issues = || report["issues"].as_array().map_or(0, Vec::len);
         match args.command {
             Command::Conflicts if args.check && report["total"] != 0 => Self::NeedsReview,
-            Command::Update if args.candidate.is_some() && report["reason"] == "no_components" =>
-                Self::Failed("The candidate could not be assessed without tracked components.".into()),
             Command::Add | Command::Update if report["typecheck"]["status"] == "failed" =>
                 Self::Failed("The proposed project has TypeScript errors.".into()),
             Command::Add | Command::Update if report["typecheck"]["status"] == "incomplete" =>

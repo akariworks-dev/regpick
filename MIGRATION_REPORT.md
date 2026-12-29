@@ -172,7 +172,10 @@ the existing schema and metadata subpaths. `createRegpick`, `openProject`,
 their JS entry points. `ProjectPlan<K>` now ties each state and view to its
 operation. `ProjectSelection` represents one choice or a group and
 `ProjectDecision` records one ordered answer. A draft can ask about files
-or shared members in a given round. All 13 synchronous review functions call Rust.
+or shared members in a given round. Candidate checks use the same registry
+selection as live updates. An empty project fails a candidate check in
+both interfaces. The [upgrade notes](MIGRATION.md#check-an-unpublished-registry)
+describe how to handle the response. All 13 synchronous review functions call Rust.
 `evaluateRelease`, `reviewTable` and `evaluateReadiness` now accept a named
 policy object. [Upgrade the collector](MIGRATION.md#upgrade-from-0991)
 before switching producers. Doctor evidence remains mandatory.

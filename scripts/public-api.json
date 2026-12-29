@@ -5,6 +5,7 @@
       "values": ["createRegpick", "defineConfig", "openProject"],
       "types": [
         "AddRequest",
+        "CandidatePreview",
         "ConflictReport",
         "ConflictReview",
         "DoctorOptions",

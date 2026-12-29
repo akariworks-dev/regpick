@@ -323,12 +323,18 @@ it("distinguishes an untracked candidate from an ordinary empty project", async 
   const registry = "registry.json";
   const candidate = "next.json";
   await write(candidate, await read(registry));
+  const result = await client.planUpdate({ registry, candidate });
+  expect(result).toMatchObject({
+    status: "error",
+    error: { code: "ValidationError", message: expect.stringContaining("No installed components") },
+  });
+  expect(await openProject({ cwd }).previewCandidate({ registry, candidate })).toEqual(result);
   const untracked = await compareResult(
     ["update", "--registry", registry, "--candidate", candidate, "--check"],
     1,
-    client.planUpdate({ registry, candidate }),
+    Promise.resolve(result),
   );
-  expect(untracked.stderr).toContain("without tracked components");
+  expect(untracked.stderr).toContain("No installed components");
   expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
 }, 15000);
 

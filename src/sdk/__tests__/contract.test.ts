@@ -1,5 +1,6 @@
 import { expect, expectTypeOf, it } from "vitest";
 import {
+  type CandidatePreview,
   defineConfig,
   type ConflictReport,
   type Project,
@@ -9,6 +10,7 @@ import {
   type ProjectSelection,
   type ProjectDraft,
   type RegpickClient,
+  type UpdatePlanOptions,
   type DoctorOptions,
   type ValidationOptions,
   type ProjectDisplayOptions,
@@ -20,6 +22,18 @@ import {
   type RegpickConfigInput,
 } from "@/config.js";
 import type { ResourceTestCase, testResources } from "@/plugin.js";
+
+it("requires a registry for a candidate and returns evidence without a plan ID", () => {
+  expectTypeOf<{ candidate: string }>().not.toExtend<UpdatePlanOptions>();
+  expectTypeOf<{ registry: string; candidate: string }>().toExtend<UpdatePlanOptions>();
+  expectTypeOf<{ registry: string }>().toExtend<UpdatePlanOptions>();
+  type Assessed = Exclude<Awaited<ReturnType<Project["previewCandidate"]>>, { status: "error" }>;
+  expectTypeOf<Assessed>().toEqualTypeOf<CandidatePreview>();
+  expectTypeOf<Assessed["candidateId"]>().toEqualTypeOf<string>();
+  expectTypeOf<Assessed["scope"]["components"]>().toEqualTypeOf<number>();
+  expectTypeOf<Assessed["externalDependencies"]["length"]>().toEqualTypeOf<number>();
+  expectTypeOf<Assessed>().not.toHaveProperty("planId");
+});
 
 it("keeps all engine kinds represented in the shared conflict report", () => {
   expectTypeOf<ResourceKind>().toEqualTypeOf<

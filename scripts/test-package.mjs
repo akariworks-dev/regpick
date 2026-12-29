@@ -534,11 +534,21 @@ async function installPackage() {
     // @ts-expect-error Tracking never permits overwriting working files.
     reader.plan({kind:"track",...input,overwrite:true});
     const candidate = await reader.previewCandidate({candidate:"r.json", registry:"@demo"});
+    if(candidate.status!=="error"){
+      const evidence:import("regpick").CandidatePreview=candidate;
+      const digest:string=evidence.candidateId;
+      const checked:number=evidence.scope.components;
+      const external:number=evidence.externalDependencies.length;
+      // @ts-expect-error Even a successful candidate preview carries no approval ID.
+      candidate.planId;
+    }
     // @ts-expect-error A candidate preview is never a writable reference.
     writer.apply(candidate,{project:true,packages:"allow"});
     // @ts-expect-error Candidates have a separate preview method.
     reader.plan({kind:"update",candidate:"r.json"});
     const client = createRegpick({ cwd: process.cwd(), signal: new AbortController().signal });
+    // @ts-expect-error A candidate must select a registry.
+    client.planUpdate({candidate:"r.json"});
     const plan: RegpickResponse<"add"> = await client.plan({ registry: "ui", components: ["button"] as const });
     if (plan.status === "error") {
       const code: string = plan.error.code;
@@ -553,6 +563,11 @@ async function installPackage() {
     }
     const {reviewTable,summarizeUpdate,summarizeProject,summarizeCandidate} = await import("regpick/review");
     const preview=await client.planUpdate({registry:"@demo",candidate:"release.json"});
+    if(preview.status!=="error"){
+      const assessed:import("regpick").CandidatePreview=preview;
+      // @ts-expect-error The same candidate contract applies to both readers.
+      preview.planId;
+    }
     const {reviewProvenance, summarizeProvenance, comparePluginVersions, pluginId} = await import("regpick/review");
     for (const component of reviewProvenance(preview) ?? [])
       for (const plugin of component.plugins) pluginId(plugin.name);

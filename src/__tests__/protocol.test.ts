@@ -240,6 +240,41 @@ it("does not expose malformed views, question IDs or plan references as typed re
     expect(() => decode(value)).toThrow("Invalid Regpick worker response.");
 });
 
+it("binds candidate evidence to a candidate query, without an approval ID", () => {
+  const decode = (command: "update" | "candidate", value: unknown) =>
+    projectReply(encoded({ version: 1, value }), {
+      method: "query",
+      input: {
+        command,
+        options: command === "candidate" ? { registry: "r", candidate: "next.json" } : {},
+      },
+    });
+  const live = {
+    schemaVersion: 1,
+    command: "update",
+    status: "up_to_date",
+    reason: "no_updates",
+    components: [],
+    scope: { registries: 1, components: 1 },
+    skipped: [],
+    packages: { dependencies: [], devDependencies: [] },
+    warnings: [],
+  };
+  const candidate = { ...live, candidateId: planId, externalDependencies: [] };
+  expect(decode("update", live)).toEqual(live);
+  expect(decode("candidate", candidate)).toEqual(candidate);
+  expect(() => decode("update", candidate)).toThrow("Invalid Regpick worker response.");
+  for (const invalid of [
+    live,
+    { ...candidate, candidateId: undefined },
+    { ...candidate, externalDependencies: undefined },
+    { ...candidate, scope: undefined },
+    { ...candidate, planId },
+    { ...candidate, reason: "no_components" },
+  ])
+    expect(() => decode("candidate", invalid)).toThrow("Invalid Regpick worker response.");
+});
+
 it("rejects preview-only evidence and impossible states in writable plans", () => {
   const request = { kind: "update" } as const;
   const decode = (value: unknown) =>

@@ -175,8 +175,23 @@ export function projectReply(bytes: Uint8Array, request: ProjectCall, offline = 
     } else if (offline || request.consent.packages !== "allow") throw invalid();
     return v;
   } else if (request.method === "query") {
-    const command = request.input.command === "candidate" ? "update" : request.input.command;
-    if (report(v) && "command" in v && v.command === command) return v;
+    const command = request.input.command;
+    if (!report(v) || !("command" in v)) throw invalid();
+    if (v.command === "update") {
+      if (command === "candidate") {
+        if (
+          !v.candidateId ||
+          !v.externalDependencies ||
+          !v.scope ||
+          v.planId ||
+          v.reason === "no_components"
+        )
+          throw invalid();
+        return v;
+      }
+      if (v.candidateId || v.externalDependencies) throw invalid();
+    }
+    if (v.command === command) return v;
   } else if (request.method === "conflicts") {
     if (conflicts(v) && (!v.draft || sameReplay(v.draft.replay, { request: request.input })))
       return v;

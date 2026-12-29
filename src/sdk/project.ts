@@ -1,5 +1,7 @@
 import type { PreviewFile, ResourceConflict } from "./results.generated.js";
 import type {
+  CandidateOptions,
+  CandidatePreview,
   PlanOptions,
   TrackingPlanOptions,
   RemovalPlanOptions,
@@ -163,9 +165,7 @@ export interface Project extends Pick<RegpickClient, "status" | "doctor" | "list
     answers: readonly ProjectSelection[],
     display?: ProjectDisplayOptions,
   ): Promise<ProjectPlan<K>>;
-  previewCandidate(
-    input: UpdatePlanOptions & { readonly candidate: string; readonly registry: string },
-  ): Promise<RegpickResponse<"update">>;
+  previewCandidate(input: CandidateOptions): Promise<CandidatePreview | RegpickFailure>;
 }
 
 export type WriteConsent = { readonly project: true; readonly packages: "allow" | "deny" };

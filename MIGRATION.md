@@ -56,6 +56,21 @@ Rust callers now match `&draft.questions` on `DraftQuestions::Files` or
 `draft.documents` field is gone in Rust. The SDK keeps the v1 JSON shape,
 including an empty `questions` list when `documents` is present.
 
+### Check an unpublished registry
+
+Supply `registry` whenever you pass `candidate` to `planUpdate` or
+`previewCandidate`. Previously an empty project returned `up_to_date`
+with `reason: "no_components"` and the CLI exited 1. The native CLI and
+SDK now return `status: "error"` with `error.code: "ValidationError"`
+when the selected registry has no installed components. The CLI still
+exits 1. An unfiltered update without a candidate keeps `no_components`.
+
+`openProject().previewCandidate` returns a failure or a `CandidatePreview`.
+After handling `status === "error"` you can read `candidateId`, `scope`
+and `externalDependencies` directly. Compare the ID with the trusted
+artifact and check compiler results when requested. A candidate has no
+`planId`. Review a new plan against the installed registry before writing.
+
 ### Review a release
 
 Pass one policy object to `regpick/review`. Collect the target digest and

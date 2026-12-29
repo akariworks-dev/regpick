@@ -2,6 +2,7 @@ import type { PluginConfig, RegpickPlugin } from "./sdk/index.js";
 export type { RegpickPlugin, PluginConfig, PackageManagerPlugin } from "./sdk/index.js";
 export type { RegpickResult } from "./sdk/results.generated.js";
 export type {
+  CandidatePreview,
   DoctorOptions,
   ValidationOptions,
   PlanOptions,

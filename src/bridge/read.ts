@@ -2,7 +2,7 @@ import { decode, install, planInput, previewRequest } from "@/bridge/contract.js
 import type { ProjectContext } from "@/bridge/context.js";
 import { add, inspection, name, parse, removal, tracking, validation } from "./inputs.js";
 import type { ReadCommand } from "./inputs.js";
-import type { RegpickResponse } from "@/sdk/client.js";
+import type { CandidatePreview, RegpickResponse } from "@/sdk/client.js";
 import type { ConflictReview, ProjectPlan } from "@/sdk/project.js";
 import { request } from "./transport.js";
 
@@ -59,14 +59,16 @@ export function readConflicts(context: ProjectContext, input: unknown) {
   }));
 }
 
-export function readUpdatePreview(
+type Updates = { update: RegpickResponse<"update">; candidate: CandidatePreview };
+
+export function readUpdatePreview<C extends keyof Updates>(
   context: ProjectContext,
+  kind: C,
   input: unknown,
-  candidateRequired = false,
 ) {
-  return request<RegpickResponse<"update">>(context, () => {
+  return request<Updates[C]>(context, () => {
     const options = decode(previewRequest, input);
-    const command = candidateRequired ? "candidate" : "update";
+    const command = options.candidate === undefined ? kind : "candidate";
     return { method: "query", input: { command, options } };
   });
 }

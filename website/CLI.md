@@ -425,9 +425,10 @@ be checked. Preview JSON includes the number of components and registries
 compared in `scope`. Run `doctor` separately to verify local project health. Add `--json` to distinguish `updates_available` from `error` in scripts.
 JSON output also works with `list`, `validate`, `status`, `doctor` and installation previews.
 Validate the output with the [v1 result schema](../regpick.result.schema.json) or the [result reader](#read-cli-json).
-Read stdout on exit 1 too. A failed or incomplete typecheck and a candidate
-preview with `reason` set to `no_components` both exit 1. See the
-[exit code table](src/content/docs/COMMANDS_STORIES.md#read-json-in-scripts).
+Read stdout on exit 1 too. A failed or incomplete typecheck exits 1.
+When no components are installed from the requested registry, a candidate
+preview exits 1 with `ValidationError`. The [0.99.1 exit code table](src/content/docs/COMMANDS_STORIES.md#read-json-in-scripts)
+documents the earlier `no_components` result.
 Run `update` in a terminal to compare conflicting files and choose which edits
 to keep. Unattended updates stop on conflicts unless you pass `--overwrite`.
 See the [command guide](src/content/docs/COMMANDS_STORIES.md).
@@ -515,8 +516,10 @@ version (`null` if absent) and `revision` locally. A reached external dependency
 kept by `--exclude` has status `retained` with no revision. An empty array
 means the selected graph reached no external items.
 
-This check cannot approve installation. Once published, preview the tracked
-registry again for an actionable `planId`.
+In the native SDK, `openProject().previewCandidate({ registry, candidate })`
+returns a failure or a `CandidatePreview` with a digest, scope and external
+dependencies. This check cannot approve installation. Once published,
+preview the tracked registry again for an actionable `planId`.
 
 ### Review updates in CI
 
