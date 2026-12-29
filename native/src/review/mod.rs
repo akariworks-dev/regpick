@@ -33,7 +33,7 @@ pub use release::{
     Comparison as RevisionComparison, External as RevisionProblems, Report as ReleaseReport,
     Row as ReleaseRow, evaluate_release,
 };
-pub use roster::{ReleasePolicy, ReviewProject};
+pub use roster::{ReadinessPolicy, ReleasePolicy, ReviewProject};
 
 use crate::error::{Error, Result};
 pub(crate) use collection::run;
@@ -43,16 +43,13 @@ use std::num::NonZeroUsize;
 /// cannot grant permission to apply a plan.
 pub fn evaluate_readiness(
     rows: Vec<ReviewProject>,
-    candidate: impl Into<String>,
-    approval: Option<RevisionApproval>,
+    policy: ReadinessPolicy,
 ) -> Result<ReadinessEvaluation> {
-    let id = candidate.into();
-    let roster = roster::Roster::readiness(rows, id, approval)?;
-    let id = roster.candidate.as_deref().expect("required for readiness");
+    let projects = roster::readiness(rows, &policy)?;
     Ok(assess::assess(
-        &roster.projects,
-        id,
-        roster.approval.as_ref(),
+        &projects,
+        &policy.candidate,
+        policy.approval.as_ref(),
     ))
 }
 

@@ -169,7 +169,10 @@ outputs and exit behavior. The public exports include `regpick`,
 `regpick/write`, `regpick/plugin`, `regpick/review`, `regpick/result` and
 the existing schema and metadata subpaths. `createRegpick`, `openProject`,
 `openWriter`, planning, conflict review, resolution and application retain
-their JS API. All 13 synchronous review functions call Rust. The added
+their JS entry points. All 13 synchronous review functions call Rust.
+`evaluateRelease`, `reviewTable` and `evaluateReadiness` now accept a named
+policy object. [Upgrade the collector](MIGRATION.md#upgrade-from-0991)
+before switching producers. Doctor evidence remains mandatory. The added
 `getMergeLimit(question)` reads optional diagnostics without changing the
 v1 `FileQuestion` declaration.
 
@@ -181,7 +184,7 @@ on the read path. `Project::apply` takes a reference and a named `WriteConsent`.
 The wire envelope belongs to the CLI. Rust hosts match `error::ErrorCode`
 and use `ReviewDecision` to cancel an interactive proposal explicitly.
 Release collectors supply a roster of `ReviewProject` values and a typed
-`ReleasePolicy` or candidate with an optional `RevisionApproval`. The
+`ReleasePolicy` or `ReadinessPolicy` with an optional `RevisionApproval`. The
 returned reports have checked Markdown methods. The renderer rechecks
 decisions, totals, profile-scoped differences and retained revisions.
 It can only bound the number of matching shared revisions after redaction.

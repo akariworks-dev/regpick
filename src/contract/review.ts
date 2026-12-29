@@ -63,10 +63,10 @@ const release = S.Struct({
   health: S.optionalKey(health),
   scope,
   ok: S.Boolean,
-  approval: S.optionalKey(S.mutable(S.Array(finding))),
-  external: S.optionalKey(S.Struct({ count, problems: S.mutable(S.Array(revision)) })),
+  approval: S.optionalKey(S.Array(finding)),
+  external: S.optionalKey(S.Struct({ count, problems: S.Array(revision) })),
 });
-const ids = S.mutable(S.Array(sha256));
+const ids = S.Array(sha256);
 const blocker = S.Literals([
   "candidate",
   "doctor",
@@ -86,7 +86,7 @@ const readiness = S.Struct({
   ...checks,
   doctor,
   decision: S.Literals(["current", "ready", "blocked", "incomplete"]),
-  blockers: S.mutable(S.Array(blocker)),
+  blockers: S.Array(blocker),
   differentPluginIds: ids,
   pluginCount: S.NullOr(count),
 });
@@ -113,15 +113,14 @@ export const reviewOutputs = {
   pluginId: sha256,
   comparePluginVersions: S.Struct({
     ok: S.Boolean,
-    incomplete: S.mutable(S.Array(count)),
+    incomplete: S.Array(count),
     differentPluginIds: ids,
   }),
   evaluateRelease: S.Struct({
     ...assessment,
     candidate: S.optionalKey(sha256),
-    requireDoctor: S.Literal(true),
     passed: count,
-    rows: S.mutable(S.Array(release)),
+    rows: S.Array(release),
   }),
   evaluateReadiness: S.Struct({
     ...totals,
@@ -129,7 +128,7 @@ export const reviewOutputs = {
     ready: count,
     blocked: count,
     incomplete: count,
-    rows: S.mutable(S.Array(readiness)),
+    rows: S.Array(readiness),
   }),
   renderMarkdown: text,
   renderReadinessMarkdown: text,

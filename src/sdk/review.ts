@@ -16,11 +16,11 @@ export type RevisionApproval = {
 };
 export type RevisionFinding =
   | {
-      code: "missing_approval" | "wrong_profile" | "not_checked";
+      readonly code: "missing_approval" | "wrong_profile" | "not_checked";
     }
   | {
-      code: "changed" | "missing" | "unexpected" | "retained";
-      id: string;
+      readonly code: "changed" | "missing" | "unexpected" | "retained";
+      readonly id: string;
     };
 type Outcome =
   | "current"
@@ -33,10 +33,7 @@ type Outcome =
   | "failed"
   | "not_checked"
   | "wrong_candidate";
-export type ReviewSummary = {
-  readonly version: 1;
-  readonly outcome: Outcome;
-  readonly candidateId: string | null;
+type ReviewCounts = {
   readonly components: number;
   readonly writes: number;
   readonly merges: number;
@@ -45,6 +42,11 @@ export type ReviewSummary = {
   readonly detached: number;
   readonly packages: number;
   readonly warnings: number;
+};
+export type ReviewSummary = ReviewCounts & {
+  readonly version: 1;
+  readonly outcome: Outcome;
+  readonly candidateId: string | null;
 };
 export type ProjectSummary = Omit<ReviewSummary, "version"> & {
   readonly version: 2;
@@ -68,71 +70,52 @@ export type ReviewProject = {
   readonly profile?: string;
   readonly summary?: unknown;
 };
+/**
+ * Doctor evidence is mandatory. A target or approval also requires revision evidence.
+ * Omit unused properties. Explicit null and undefined values are invalid.
+ */
 export type ReleasePolicy = {
-  /** Retained for existing callers. A successful release always requires doctor evidence. */
-  readonly requireDoctor?: boolean;
+  readonly candidate?: string;
   readonly requireExternalRevisions?: boolean;
   readonly approval?: RevisionApproval;
 };
-export type ReleaseReport = {
-  external?:
-    | {
-        shared: number;
-        different: number;
-        retained: number;
-      }
-    | undefined;
-  differentExternalIds?: string[] | undefined;
-  ok: boolean;
-  candidate: string | undefined;
-  requireDoctor: boolean;
-  rows: {
-    project: string;
-    owner: string;
-    profile: string | undefined;
-    status: Outcome;
-    reviewed: boolean;
-    legacy: boolean;
-    health:
-      | {
-          status: "untracked" | "failed" | "not_checked" | "ok" | "issues_found";
-          issues: number;
-          warnings: number;
-        }
-      | undefined;
-    scope:
-      | {
-          components: number;
-          registries: number;
-        }
-      | undefined;
-    ok: boolean;
-    approval: RevisionFinding[] | undefined;
-    external:
-      | {
-          count: number;
-          problems: {
-            id: string;
-            revision: string | null;
-          }[];
-        }
-      | undefined;
-    counts: {
-      components: number;
-      writes: number;
-      merges: number;
-      conflicts: number;
-      missingBases: number;
-      detached: number;
-      packages: number;
-      warnings: number;
-    };
-  }[];
-  passed: number;
-  total: number;
-  assessed: number;
-  current: number;
-  passedDoctor: number;
+/** Readiness always evaluates a specific candidate with revision evidence. */
+export type ReadinessPolicy = {
+  readonly candidate: string;
+  readonly approval?: RevisionApproval;
+};
+type Assessment = {
+  readonly ok: boolean;
+  readonly total: number;
+  readonly assessed: number;
+  readonly current: number;
+  readonly passedDoctor: number;
+  readonly external?: {
+    readonly shared: number;
+    readonly different: number;
+    readonly retained: number;
+  };
+  readonly differentExternalIds?: readonly string[];
+};
+export type ReviewTable = Assessment & { readonly markdown: string };
+export type ReleaseRow = {
+  readonly project: string;
+  readonly owner: string;
+  readonly profile?: string;
+  readonly status: Outcome;
+  readonly reviewed: boolean;
+  readonly legacy: boolean;
+  readonly health?: ProjectSummary["doctor"];
+  readonly scope?: NonNullable<ProjectSummary["scope"]>;
+  readonly ok: boolean;
+  readonly approval?: readonly RevisionFinding[];
+  readonly external?: { readonly count: number; readonly problems: readonly SharedRevision[] };
+  readonly counts: ReviewCounts;
+};
+export type ReleaseReport = Assessment & {
+  readonly candidate?: string;
+  readonly rows: readonly ReleaseRow[];
+  readonly passed: number;
 };
 export type ProvenanceSummary = {
   readonly version: 1;
@@ -165,24 +148,24 @@ export type ReadinessDecision = "current" | "ready" | "blocked" | "incomplete";
 export type ReadinessRow = {
   readonly project: string;
   readonly owner: string;
-  readonly profile: string | undefined;
+  readonly profile?: string;
   readonly status: CandidateSummary["outcome"];
   readonly decision: ReadinessDecision;
-  readonly blockers: ReadinessBlocker[];
-  readonly counts: ReleaseReport["rows"][number]["counts"];
+  readonly blockers: readonly ReadinessBlocker[];
+  readonly counts: ReviewCounts;
   readonly bases: ReadinessSummary["bases"];
   readonly typecheck: ReadinessSummary["typecheck"];
   readonly doctor: CandidateSummary["doctor"]["status"];
-  readonly differentPluginIds: string[];
+  readonly differentPluginIds: readonly string[];
   readonly pluginCount: number | null;
 };
 export type ReadinessEvaluation = {
-  ok: boolean;
-  candidate: string;
-  total: number;
-  current: number;
-  ready: number;
-  blocked: number;
-  incomplete: number;
-  rows: ReadinessRow[];
+  readonly ok: boolean;
+  readonly candidate: string;
+  readonly total: number;
+  readonly current: number;
+  readonly ready: number;
+  readonly blocked: number;
+  readonly incomplete: number;
+  readonly rows: readonly ReadinessRow[];
 };

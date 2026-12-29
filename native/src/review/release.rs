@@ -23,44 +23,46 @@ pub struct External {
     pub problems: Vec<Revision>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-pub struct Row {
-    pub project: String,
-    pub owner: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub profile: Option<String>,
-    pub status: Outcome,
-    pub reviewed: bool,
-    pub legacy: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub health: Option<Health>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scope: Option<Scope>,
-    pub ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub approval: Option<Vec<Finding>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub external: Option<External>,
-    pub counts: Counts,
+crate::json::record! {
+    #[derive(Debug, Serialize)]
+    pub struct Row {
+        pub project: String,
+        pub owner: String,
+        #[serde(default, deserialize_with = "crate::json::present", skip_serializing_if = "Option::is_none")]
+        pub profile: Option<String>,
+        pub status: Outcome,
+        pub reviewed: bool,
+        pub legacy: bool,
+        #[serde(default, deserialize_with = "crate::json::present", skip_serializing_if = "Option::is_none")]
+        pub health: Option<Health>,
+        #[serde(default, deserialize_with = "crate::json::present", skip_serializing_if = "Option::is_none")]
+        pub scope: Option<Scope>,
+        pub ok: bool,
+        #[serde(default, deserialize_with = "crate::json::present", skip_serializing_if = "Option::is_none")]
+        pub approval: Option<Vec<Finding>>,
+        #[serde(default, deserialize_with = "crate::json::present", skip_serializing_if = "Option::is_none")]
+        pub external: Option<External>,
+        pub counts: Counts,
+    }
 }
 
-#[derive(Debug, Deserialize, Serialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct Report {
-    pub ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub candidate: Option<String>,
-    pub require_doctor: bool,
-    pub rows: Vec<Row>,
-    pub passed: usize,
-    pub total: usize,
-    pub assessed: usize,
-    pub current: usize,
-    pub passed_doctor: usize,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub external: Option<Comparison>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub different_external_ids: Option<Vec<String>>,
+crate::json::record! {
+    #[derive(Debug, Serialize, Default)]
+    pub struct Report {
+        pub ok: bool,
+        #[serde(default, deserialize_with = "crate::json::present", skip_serializing_if = "Option::is_none")]
+        pub candidate: Option<String>,
+        pub rows: Vec<Row>,
+        pub passed: usize,
+        pub total: usize,
+        pub assessed: usize,
+        pub current: usize,
+        pub passed_doctor: usize,
+        #[serde(default, deserialize_with = "crate::json::present", skip_serializing_if = "Option::is_none")]
+        pub external: Option<Comparison>,
+        #[serde(default, deserialize_with = "crate::json::present", skip_serializing_if = "Option::is_none")]
+        pub different_external_ids: Option<Vec<String>>,
+    }
 }
 
 impl Comparison {
@@ -133,8 +135,7 @@ impl Report {
 
     pub(super) fn consistent(&self) -> bool {
         let approved = self.rows.first().is_some_and(|row| row.approval.is_some());
-        if !self.require_doctor
-            || self.rows.len() != self.total
+        if self.rows.len() != self.total
             || (approved && self.candidate.is_none())
             || (self.candidate.is_some() && self.external.is_none())
         {
@@ -226,7 +227,6 @@ pub fn evaluate_release(rows: Vec<ReviewProject>, policy: ReleasePolicy) -> Resu
     }
     let mut report = Report {
         candidate: roster.candidate,
-        require_doctor: true,
         rows: Vec::with_capacity(roster.projects.len()),
         ..Report::default()
     };

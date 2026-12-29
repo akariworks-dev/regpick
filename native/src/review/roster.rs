@@ -5,22 +5,24 @@ use super::assess::Project;
 use super::model::{Candidate, Summary};
 use crate::error::{Error, Result};
 use crate::hash;
-use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashSet;
 
 use crate::json::{name, present};
 
-/// Trusted membership and labels plus one untrusted, versioned observation.
-/// A missing or malformed summary keeps its place in the report.
-#[derive(Debug, Deserialize)]
-pub struct ReviewProject {
-    pub project: String,
-    pub owner: String,
-    #[serde(default, deserialize_with = "present")]
-    pub profile: Option<String>,
-    #[serde(default)]
-    pub summary: Value,
+crate::json::record! {
+    input
+    /// Trusted membership and labels plus one untrusted, versioned observation.
+    /// A missing or malformed summary keeps its place in the report.
+    #[derive(Debug)]
+    pub struct ReviewProject {
+        pub project: String,
+        pub owner: String,
+        #[serde(default, deserialize_with = "present")]
+        pub profile: Option<String>,
+        #[serde(default)]
+        pub summary: Value,
+    }
 }
 
 impl ReviewProject {
@@ -30,6 +32,15 @@ impl ReviewProject {
             owner: owner.into(),
             profile: None,
             summary,
+        }
+    }
+
+    fn observe(self, decode: impl FnOnce(Value) -> Option<Summary>) -> Project {
+        Project {
+            project: self.project,
+            owner: self.owner,
+            profile: self.profile,
+            summary: decode(self.summary).unwrap_or_default(),
         }
     }
 }
@@ -43,6 +54,22 @@ pub struct ReleasePolicy {
     pub approval: Option<Approval>,
 }
 
+/// Readiness always evaluates a specific candidate with revision evidence.
+#[derive(Debug)]
+pub struct ReadinessPolicy {
+    pub candidate: String,
+    pub approval: Option<Approval>,
+}
+
+impl ReadinessPolicy {
+    pub fn new(candidate: impl Into<String>) -> Self {
+        Self {
+            candidate: candidate.into(),
+            approval: None,
+        }
+    }
+}
+
 pub(super) struct Roster {
     pub projects: Vec<Project>,
     pub approval: Option<Approval>,
@@ -51,78 +78,71 @@ pub(super) struct Roster {
     pub ambiguous: bool,
 }
 
+// A readiness target is mandatory. Only release comparisons may infer
+// a target from the observations, after checking the trusted roster.
+pub(super) fn readiness(
+    rows: Vec<ReviewProject>,
+    policy: &ReadinessPolicy,
+) -> Result<Vec<Project>> {
+    validate(&rows, Some(&policy.candidate), policy.approval.as_ref())?;
+    Ok(rows
+        .into_iter()
+        .map(|row| row.observe(Summary::decode))
+        .collect())
+}
+
+fn validate(
+    rows: &[ReviewProject],
+    expected: Option<&str>,
+    approval: Option<&Approval>,
+) -> Result<()> {
+    if expected.is_some_and(|id| hash::parse(id).is_none()) {
+        return Err(Error::validation("Invalid expected candidate SHA-256."));
+    }
+    if let (Some(approval), Some(expected)) = (approval, expected)
+        && approval.candidate != expected
+    {
+        return Err(Error::validation(
+            "Revision approval belongs to another candidate.",
+        ));
+    }
+    // Validate the trusted roster before interpreting any observations.
+    let mut names = HashSet::with_capacity(rows.len());
+    for row in rows {
+        if !row.profile.as_deref().is_none_or(name) {
+            return Err(Error::validation("Expected a non-empty profile name."));
+        }
+        if !name(&row.project) || !names.insert(row.project.as_str()) {
+            return Err(Error::validation(
+                "Every expected project needs a unique name.",
+            ));
+        }
+    }
+    if let Some(approval) = approval {
+        approval.check_roster(&names)?;
+    }
+    Ok(())
+}
+
 impl Roster {
     pub fn release(rows: Vec<ReviewProject>, policy: ReleasePolicy) -> Result<Self> {
-        Self::build(rows, policy, |value| {
-            Candidate::legacy(value).map(|candidate| Summary {
-                candidate,
-                ..Summary::default()
-            })
-        })
-    }
-
-    pub fn readiness(
-        rows: Vec<ReviewProject>,
-        id: String,
-        approval: Option<Approval>,
-    ) -> Result<Self> {
-        let policy = ReleasePolicy {
-            candidate: Some(id),
-            require_external_revisions: true,
-            approval,
-        };
-        Self::build(rows, policy, Summary::decode)
-    }
-
-    fn build(
-        rows: Vec<ReviewProject>,
-        policy: ReleasePolicy,
-        decode: impl Fn(Value) -> Option<Summary>,
-    ) -> Result<Self> {
         let ReleasePolicy {
             candidate: expected,
             approval,
             require_external_revisions,
         } = policy;
-        if expected
-            .as_deref()
-            .is_some_and(|id| hash::parse(id).is_none())
-        {
-            return Err(Error::validation("Invalid expected candidate SHA-256."));
-        }
-        if let (Some(approval), Some(expected)) = (&approval, &expected)
-            && approval.candidate != *expected
-        {
-            return Err(Error::validation(
-                "Revision approval belongs to another candidate.",
-            ));
-        }
-        // Validate the trusted roster before interpreting any observations.
-        let mut names = HashSet::with_capacity(rows.len());
-        for row in &rows {
-            if !row.profile.as_deref().is_none_or(name) {
-                return Err(Error::validation("Expected a non-empty profile name."));
-            }
-            if !name(&row.project) || !names.insert(row.project.as_str()) {
-                return Err(Error::validation(
-                    "Every expected project needs a unique name.",
-                ));
-            }
-        }
-        if let Some(approval) = &approval {
-            approval.check_roster(&names)?;
-        }
+        validate(&rows, expected.as_deref(), approval.as_ref())?;
         let mut projects = Vec::with_capacity(rows.len());
         let mut external = require_external_revisions;
         for row in rows {
-            let summary = decode(row.summary).unwrap_or_default();
-            external |= summary.candidate.version == 3;
-            projects.push(Project {
-                project: row.project,
-                owner: row.owner,
-                profile: row.profile,
-                summary,
+            let project = row.observe(|value| {
+                Candidate::legacy(value).map(|candidate| Summary {
+                    candidate,
+                    ..Summary::default()
+                })
             });
+            external |= project.summary.candidate.version == 3;
+            projects.push(project);
         }
         // An explicit target always wins. Otherwise only the first observed
         // digest and the existence of a disagreement matter.

@@ -5,6 +5,45 @@ This log records the migration on `codex/rust-verus`. The
 and remaining release blockers. No merge, registry publication or 1.0
 release is part of this PR.
 
+## Upgrade from 0.99.1
+
+The Rust line starts at 0.100. Keep the CLI, platform package, SDK and CI
+collector on the same build. The [examples](examples/ci/README.md) in this
+branch use the new calls. The [0.99.1 examples](https://github.com/akariworks-dev/regpick/tree/v0.99.1/examples/ci)
+remain available for the published TypeScript release.
+
+### Review a release
+
+Pass one policy object to `regpick/review`. Collect the target digest and
+approval from trusted inputs. Keep each expected project in the roster
+even if its summary is missing. For example, migrate this collector.
+
+```diff
+-const report = evaluateRelease(roster, digest, { approval, requireDoctor: true })
++const report = evaluateRelease(roster, { candidate: digest, approval })
+-const table = reviewTable(roster, undefined, { requireExternalRevisions: true })
++const table = reviewTable(roster, { requireExternalRevisions: true })
+-const checks = evaluateReadiness(readinessRoster, digest)
++const checks = evaluateReadiness(readinessRoster, { candidate: digest })
+```
+
+- A passing doctor check is mandatory. Remove `requireDoctor` and use
+  `report.passedDoctor` to count passing checks. A third argument or an
+  unknown policy field is an error. Omit unused properties, including
+  `candidate` and `approval`. Passing `null` or `undefined` for a field is invalid.
+- Release comparisons can infer the candidate. A specified target or approval
+  requires revision evidence. Readiness always requires an explicit candidate.
+  In Rust pass `ReleasePolicy` or `ReadinessPolicy::new(digest)` respectively.
+- Existing v1–v3 release summaries and v4 readiness summaries retain their
+  meanings. Recompute final reports from the roster and summaries. Old
+  computed reports include the removed flag. Optional evidence is now absent
+  when unavailable, including after a JSON round trip.
+
+The [migration check](scripts/test-compatibility.mjs) compiles a consumer of
+stored inputs against five pinned npm archives. It also checks the config
+and registry schemas. The [current API snapshot](scripts/public-api.json)
+tracks the exported names and schema hashes for the new build.
+
 ## Baseline audit
 
 The audit compares `47df0fa` with main `eac575e` (0.99.1). Main is an ancestor.

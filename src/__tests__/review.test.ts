@@ -47,7 +47,7 @@ it("keeps missing projects in the roster and rejects ambiguous review targets", 
   expect(result).toMatchObject({ total: 2, assessed: 1, ok: false });
   expect(result.markdown).toContain("Not assessed");
   expect(() => reviewTable([row, row])).toThrow(/unique/);
-  expect(() => reviewTable([row], "invalid")).toThrow(/SHA-256/);
+  expect(() => reviewTable([row], { candidate: "invalid" })).toThrow(/SHA-256/);
 });
 
 it("drops source, registry credentials, diffs, package specs and arbitrary error text", () => {
@@ -107,10 +107,9 @@ const complete = { ...row, summary: summarizeProject(current, healthy) };
 it("keeps v1 informative but requires doctor evidence for release decisions", () => {
   expect(reviewTable([complete])).toMatchObject({ ok: true, current: 1, passedDoctor: 1 });
   expect(row.summary.outcome).toBe("current");
-  const oldReport = evaluateRelease([row], undefined, { requireDoctor: false });
+  const oldReport = evaluateRelease([row]);
   expect(oldReport).toMatchObject({
     ok: false,
-    requireDoctor: true,
     assessed: 0,
     rows: [{ legacy: true, status: "not_checked" }],
   });
@@ -222,14 +221,14 @@ it("compares the revisions of shared dependencies even when both projects are cu
     outcome: "current",
     externalDependencies: [{ id: external().id, revision }],
   });
-  expect(reviewTable([first, second], digest)).toMatchObject({
+  expect(reviewTable([first, second], { candidate: digest })).toMatchObject({
     ok: true,
     current: 2,
     passedDoctor: 2,
     external: { shared: 1, different: 0, retained: 0 },
   });
   const third = candidateRow("portal", candidateResult([external(undefined, "4".repeat(64))]));
-  const report = reviewTable([first, second, third], digest);
+  const report = reviewTable([first, second, third], { candidate: digest });
   expect(report).toMatchObject({
     ok: false,
     assessed: 3,
@@ -262,7 +261,7 @@ it("checks overlaps rather than requiring identical selections or comparing diff
     "wrong",
     candidateResult([external(undefined, "f".repeat(64), other)], other),
   );
-  const mixed = evaluateRelease([store, wrong], digest);
+  const mixed = evaluateRelease([store, wrong], { candidate: digest });
   expect(mixed).toMatchObject({
     ok: false,
     assessed: 1,
@@ -272,7 +271,7 @@ it("checks overlaps rather than requiring identical selections or comparing diff
   expect(mixed.rows[1].status).toBe("wrong_candidate");
   expect(renderMarkdown(mixed)).not.toContain("f".repeat(12));
   const self = candidateRow("native", candidateResult([]));
-  expect(reviewTable([self], digest)).toMatchObject({
+  expect(reviewTable([self], { candidate: digest })).toMatchObject({
     ok: true,
     external: { shared: 0, different: 0, retained: 0 },
   });
@@ -295,24 +294,21 @@ it("marks a reached exclusion as unverified, independently of local health", () 
 
 it("rejects incomplete or inconsistent candidate exports and mixtures with older artifacts", () => {
   const version2 = { ...row, summary: summarizeProject(candidateResult(), healthy) };
-  for (const target of [undefined, digest]) {
-    const policy = { requireDoctor: false, requireExternalRevisions: false };
-    const report = evaluateRelease([version2], target, policy);
+  for (const policy of [{}, { candidate: digest, requireExternalRevisions: false }]) {
+    const report = evaluateRelease([version2], policy);
     expect(report).toMatchObject({
       ok: false,
       assessed: 0,
       current: 0,
       rows: [{ legacy: true, status: "not_checked" }],
     });
-    expect(reviewTable([version2], target, policy).markdown).toContain(
-      "Export a v3 candidate summary",
-    );
-    expect(reviewTable([candidateRow("next", candidateResult([]))], target, policy).ok).toBe(true);
+    expect(reviewTable([version2], policy).markdown).toContain("Export a v3 candidate summary");
+    expect(reviewTable([candidateRow("next", candidateResult([]))], policy).ok).toBe(true);
   }
-  const old = reviewTable([version2], digest, { requireExternalRevisions: true });
+  const old = reviewTable([version2], { candidate: digest, requireExternalRevisions: true });
   expect(old.ok).toBe(false);
   expect(old.markdown).toContain("Export a v3 candidate summary");
-  expect(reviewTable([version2, candidateRow("next")], digest)).toMatchObject({
+  expect(reviewTable([version2, candidateRow("next")], { candidate: digest })).toMatchObject({
     ok: false,
     assessed: 1,
   });
@@ -339,7 +335,7 @@ it("rejects incomplete or inconsistent candidate exports and mixtures with older
     const summary = summarizeCandidate(raw, healthy);
     expect(summary.outcome).toBe("not_checked");
     expect(JSON.stringify(summary)).not.toContain("private");
-    expect(reviewTable([{ ...row, summary }], digest).ok).toBe(false);
+    expect(reviewTable([{ ...row, summary }], { candidate: digest }).ok).toBe(false);
   }
   const ok = candidateRow("current").summary;
   for (const entry of [
@@ -353,7 +349,8 @@ it("rejects incomplete or inconsistent candidate exports and mixtures with older
     { ...ok, externalDependencies: [{ id: external().id, revision: "private-token" }] },
     { ...ok, doctor: { status: "ok", issues: 1, warnings: 0 } },
   ]) {
-    const result = reviewTable([{ ...row, summary: entry }], digest, {
+    const result = reviewTable([{ ...row, summary: entry }], {
+      candidate: digest,
       requireExternalRevisions: true,
     });
     expect(result.ok).toBe(false);
@@ -398,21 +395,22 @@ it("checks one current consumer against independently approved revisions for thi
   const project = { ...candidateRow("store"), profile: "main/stable" };
   const entry = { id: external().id, revision };
   const policy = {
+    candidate: digest,
     approval: {
       candidateId: digest,
       projects: [{ project: "store", profile: "main/stable", entries: [entry] }],
     },
   };
-  const approved = evaluateRelease([project], digest, policy);
+  const approved = evaluateRelease([project], policy);
   expect(approved).toMatchObject({ ok: true, rows: [{ ok: true, approval: [] }] });
   expect(renderMarkdown(JSON.parse(JSON.stringify(approved)))).toEqual(
-    reviewTable([project], digest, policy).markdown,
+    reviewTable([project], policy).markdown,
   );
   const updated = {
     ...candidateRow("store", candidateResult([external(undefined, "5".repeat(64))])),
     profile: "main/stable",
   };
-  const changed = evaluateRelease([updated], digest, policy);
+  const changed = evaluateRelease([updated], policy);
   expect(changed).toMatchObject({
     ok: false,
     current: 1,
@@ -421,14 +419,19 @@ it("checks one current consumer against independently approved revisions for thi
   });
   expect(renderMarkdown(changed)).toContain("changed");
   expect(
-    evaluateRelease([{ ...project, profile: "main/canary" }], digest, policy).rows[0].approval,
+    evaluateRelease([{ ...project, profile: "main/canary" }], policy).rows[0].approval,
   ).toEqual([{ code: "wrong_profile" }]);
-  expect(evaluateRelease([{ ...project, summary: undefined }], digest, policy).ok).toBe(false);
+  expect(evaluateRelease([{ ...project, summary: undefined }], policy).ok).toBe(false);
   expect(
-    evaluateRelease([project], digest, { approval: { candidateId: digest, projects: [] } }).ok,
+    evaluateRelease([project], {
+      candidate: digest,
+      approval: { candidateId: digest, projects: [] },
+    }).ok,
   ).toBe(false);
-  expect(() => evaluateRelease([project], "b".repeat(64), policy)).toThrow(/candidate/);
-  expect(() => evaluateRelease([], digest, policy)).toThrow(/roster/);
+  expect(() => evaluateRelease([project], { ...policy, candidate: "b".repeat(64) })).toThrow(
+    /candidate/,
+  );
+  expect(() => evaluateRelease([], policy)).toThrow(/roster/);
 });
 
 it("checks the exact expected subset, rejects duplicate or malformed approvals and ignores private extra fields", () => {
@@ -436,7 +439,8 @@ it("checks the exact expected subset, rejects duplicate or malformed approvals a
   const app = candidateRow("store");
   const kept = candidateRow("store", candidateResult([external(undefined, null)]));
   const check = (entries: { id: string; revision: string }[], row = app) =>
-    evaluateRelease([row], digest, {
+    evaluateRelease([row], {
+      candidate: digest,
       approval: { candidateId: digest, projects: [{ project: "store", entries }] },
     });
   const result = check([missing]);
@@ -469,13 +473,13 @@ it("compares only within trusted roster profiles, ignoring group names from summ
     ...candidateRow("docs", candidateResult([external(undefined, "7".repeat(64))])),
     profile: "b",
   };
-  expect(evaluateRelease([a, b], digest)).toMatchObject({
+  expect(evaluateRelease([a, b], { candidate: digest })).toMatchObject({
     ok: true,
     external: { shared: 0, different: 0 },
   });
   const report = evaluateRelease(
     [a, { ...b, profile: "a", summary: { ...b.summary, profile: "b" } }],
-    digest,
+    { candidate: digest },
   );
   expect(report).toMatchObject({ ok: false, external: { shared: 1, different: 1 } });
   expect(renderMarkdown(report)).toContain("Compare external revisions");
@@ -534,22 +538,47 @@ it("rejects release totals and approvals that disagree with the roster", () => {
     expect(() => renderMarkdown(changed)).toThrow(/Invalid release report/);
 });
 
+it("omits unavailable evidence and rejects positional policies before dropping a requirement", () => {
+  const report = evaluateRelease([row]);
+  expect(report).not.toHaveProperty("candidate");
+  expect(report).not.toHaveProperty("requireDoctor");
+  expect(report.rows[0]).not.toHaveProperty("health");
+  expect(report.rows[0]).not.toHaveProperty("profile");
+  expect(report).toStrictEqual(JSON.parse(JSON.stringify(report)));
+  for (const evaluate of [evaluateRelease, reviewTable]) {
+    // @ts-expect-error The old call must fail even when no candidate was provided.
+    expect(() => evaluate([complete], undefined, { requireExternalRevisions: true })).toThrow(
+      /policy/,
+    );
+    // @ts-expect-error A former positional candidate cannot be mistaken for an empty policy.
+    expect(() => evaluate([complete], digest)).toThrow(/policy/);
+    const hidden = Object.defineProperty({}, "requireExternalRevisions", { value: true });
+    expect(() => evaluate([complete], hidden)).toThrow(/policy/);
+    const policy = { requireExternalRevisions: true, toJSON: () => ({}) };
+    expect(() => evaluate([complete], policy)).toThrow(/Invalid/);
+  }
+});
+
 it("never treats a malformed release policy as the default policy", () => {
   expect(evaluateRelease([complete]).ok).toBe(true);
-  expect(evaluateRelease([complete], undefined, { requireExternalRevisions: true }).ok).toBe(false);
+  expect(evaluateRelease([complete], { requireExternalRevisions: true }).ok).toBe(false);
   for (const policy of [
     null,
     [],
     { requireExternalRevisions: "true" },
     { requireExternalRevisions: null },
-    { requireDoctor: 1 },
+    { candidate: null },
+    { candidate: undefined },
+    { requireDoctor: true },
+    { requireDoctor: false },
+    { requireDoctor: undefined },
     { requireExternalRevision: true },
     { approval: null },
   ]) {
     // @ts-expect-error Invalid inputs from JavaScript or a decoded CI configuration.
-    expect(() => evaluateRelease([complete], undefined, policy)).toThrow(/Invalid/);
+    expect(() => evaluateRelease([complete], policy)).toThrow(/Invalid/);
     // @ts-expect-error The same options feed the one-step Markdown API.
-    expect(() => reviewTable([complete], undefined, policy)).toThrow(/Invalid/);
+    expect(() => reviewTable([complete], policy)).toThrow(/Invalid/);
   }
 });
 

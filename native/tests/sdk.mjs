@@ -960,6 +960,19 @@ test("review v1 compares evidence without trusting extra fields, selecting flags
     { version: 2, request: { method: "summarizeUpdate", input: update } },
     { version: 1, request: { method: "apply" } },
     { version: 1, request: { method: "summarizeUpdate", input: update, cwd } },
+    {
+      version: 1,
+      request: { method: "evaluateRelease", roster: [], candidate: null, options: {} },
+    },
+    {
+      version: 1,
+      request: { method: "reviewTable", roster: [], policy: { requireDoctor: false } },
+    },
+    {
+      version: 1,
+      request: { method: "evaluateRelease", roster: [], policy: { requireDoctor: true } },
+    },
+    { version: 1, request: { method: "evaluateReadiness", roster: [], policy: {} } },
   ]) {
     const response = spawnSync(native, ["--regpick-review-v1"], {
       cwd,
@@ -971,7 +984,7 @@ test("review v1 compares evidence without trusting extra fields, selecting flags
   }
 });
 
-test("release and readiness return the same fields, approvals, statuses and Markdown as the npm SDK", () => {
+test("release and readiness return the same decisions, approvals, statuses and Markdown as the npm SDK", () => {
   assert.deepEqual(Object.keys(nativeReview), Object.keys(npmReview));
   const id = "a".repeat(64),
     shared = "b".repeat(64),
@@ -1036,18 +1049,22 @@ test("release and readiness return the same fields, approvals, statuses and Mark
     ],
   ]) {
     const expected = npmReview.evaluateRelease(roster, target, options);
-    const actual = nativeReview.evaluateRelease(roster, target, options);
-    assert.deepEqual(actual, expected);
+    const policy = target === undefined ? options : { candidate: target, ...options };
+    const actual = nativeReview.evaluateRelease(roster, policy);
+    // The Rust SDK drops the constant flag and omits unavailable fields.
+    const { requireDoctor, ...record } = expected;
+    assert.equal(requireDoctor, true);
+    assert.deepEqual(actual, JSON.parse(JSON.stringify(record)));
     assert.equal(nativeReview.renderMarkdown(actual), npmReview.renderMarkdown(expected));
     assert.deepEqual(
-      nativeReview.reviewTable(roster, target, options),
+      nativeReview.reviewTable(roster, policy),
       npmReview.reviewTable(roster, target, options),
     );
   }
   const roster = [row("one", fourth(revision)), row("two", fourth(other)), row("no-data")];
   const expected = npmReview.evaluateReadiness(roster, id, { approval });
-  const actual = nativeReview.evaluateReadiness(roster, id, { approval });
-  assert.deepEqual(actual, expected);
+  const actual = nativeReview.evaluateReadiness(roster, { candidate: id, approval });
+  assert.deepEqual(actual, JSON.parse(JSON.stringify(expected)));
   for (const options of [{}, { maxRows: 1 }]) {
     assert.equal(
       nativeReview.renderReadinessMarkdown(actual, options),

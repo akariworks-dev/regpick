@@ -273,7 +273,7 @@ it("distinguishes upstream file changes under an identical version, preserving c
     summary: summarizeCandidate(preview, doctor),
   }));
   expect(summaries.map((row) => row.summary.outcome)).toEqual(["current", "conflict"]);
-  const report = reviewTable(summaries, before.candidateId);
+  const report = reviewTable(summaries, { candidate: before.candidateId });
   expect(report).toMatchObject({ ok: false, external: { shared: 2, different: 1, retained: 0 } });
   expect(report.markdown).toContain(next.id.slice(0, 12));
   expect(JSON.stringify([summaries, report])).not.toMatch(

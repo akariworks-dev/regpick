@@ -154,7 +154,7 @@ try {
     join(root, "roster.json"),
     rows.map(({ project, owner, artifact }) => ({ project, owner, artifact })),
   );
-  const report = reviewTable(rows, digest);
+  const report = reviewTable(rows, { candidate: digest });
   assert.equal(report.assessed, 10);
   assert.equal(report.current, 5);
   assert.equal(report.passedDoctor, 6);

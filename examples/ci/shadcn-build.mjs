@@ -132,8 +132,7 @@ function compare(store, dashboard, id) {
       { project: "Store", owner: "Commerce", summary: store },
       { project: "Dashboard", owner: "Platform", summary: dashboard },
     ],
-    id,
-    { requireExternalRevisions: true },
+    { candidate: id },
   );
 }
 try {

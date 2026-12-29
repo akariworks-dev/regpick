@@ -41,35 +41,38 @@ enum Decision {
     Incomplete,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Row {
-    pub project: String,
-    pub owner: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub profile: Option<String>,
-    pub status: Outcome,
-    #[serde(with = "Decision")]
-    pub decision: Readiness,
-    pub blockers: Vec<Blocker>,
-    pub counts: Counts,
-    pub bases: Bases,
-    pub typecheck: Types,
-    pub doctor: Doctor,
-    pub different_plugin_ids: Vec<String>,
-    pub plugin_count: Option<usize>,
+crate::json::record! {
+    #[derive(Debug, Serialize)]
+    pub struct Row {
+        pub project: String,
+        pub owner: String,
+        #[serde(default, deserialize_with = "crate::json::present", skip_serializing_if = "Option::is_none")]
+        pub profile: Option<String>,
+        pub status: Outcome,
+        #[serde(with = "Decision")]
+        pub decision: Readiness,
+        pub blockers: Vec<Blocker>,
+        pub counts: Counts,
+        pub bases: Bases,
+        pub typecheck: Types,
+        pub doctor: Doctor,
+        pub different_plugin_ids: Vec<String>,
+        pub plugin_count: Option<usize>,
+    }
 }
 
-#[derive(Debug, Serialize, Deserialize, Default)]
-pub struct Report {
-    pub ok: bool,
-    pub candidate: String,
-    pub total: usize,
-    pub current: usize,
-    pub ready: usize,
-    pub blocked: usize,
-    pub incomplete: usize,
-    pub rows: Vec<Row>,
+crate::json::record! {
+    #[derive(Debug, Serialize, Default)]
+    pub struct Report {
+        pub ok: bool,
+        pub candidate: String,
+        pub total: usize,
+        pub current: usize,
+        pub ready: usize,
+        pub blocked: usize,
+        pub incomplete: usize,
+        pub rows: Vec<Row>,
+    }
 }
 
 impl Report {

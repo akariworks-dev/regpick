@@ -100,12 +100,15 @@
         "ReadinessBlocker",
         "ReadinessDecision",
         "ReadinessEvaluation",
+        "ReadinessPolicy",
         "ReadinessRow",
         "ReadinessSummary",
         "ReleasePolicy",
         "ReleaseReport",
+        "ReleaseRow",
         "ReviewProject",
         "ReviewSummary",
+        "ReviewTable",
         "RevisionApproval",
         "RevisionFinding"
       ]

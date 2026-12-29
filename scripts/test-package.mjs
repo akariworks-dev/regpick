@@ -356,23 +356,23 @@ async function installPackage() {
     for(const partial of [summarizeUpdate(result),summarizeProject(result,health)]) {
       const row={project:"app",owner:"UI",summary:partial};
       assert.equal(evaluateRelease([row]).ok,false);
-      assert.equal(reviewTable([row],result.candidateId).assessed,0);
+      assert.equal(reviewTable([row],{candidate:result.candidateId}).assessed,0);
     }
     assert.equal(summary.version,3);
     assert.doesNotMatch(JSON.stringify(summary),/@shared|1\\.2\\.0|mark/);
-    const report=reviewTable([{project:"app",owner:"UI",summary}],result.candidateId,{requireExternalRevisions:true});
+    const report=reviewTable([{project:"app",owner:"UI",summary}],{candidate:result.candidateId});
     assert.equal(report.ok,true);
     assert.equal(report.external.different,0);
     const plan = await client.planUpdate({registry:"@demo",candidate:"release.json",explain:true,typecheck:true});
     const details = summarizeReadiness(plan,await client.doctor({bases:true}));
     assert.equal(details.version,4);
     assert.equal(details.typecheck,"no_changes");
-    const readiness = evaluateReadiness([{project:"app",owner:"UI",summary:details}],result.candidateId);
+    const readiness = evaluateReadiness([{project:"app",owner:"UI",summary:details}],{candidate:result.candidateId});
     assert.match(renderReadinessMarkdown(readiness),/app/);
     assert.equal(readiness.ok,false);
     assert.deepEqual(readiness.rows[0].blockers,["bases"]);
     const roster = [{project:"app",owner:"UI",summary}];
-    assert.equal(renderMarkdown(evaluateRelease(roster,result.candidateId)),report.markdown);
+    assert.equal(renderMarkdown(evaluateRelease(roster,{candidate:result.candidateId})),report.markdown);
   `,
   );
   await writeJson(path.join(consumer, "projects.json"), [
@@ -543,13 +543,13 @@ async function installPackage() {
     const {summarizeReadiness} = await import("regpick/review");
     const detail:import("regpick/review").ReadinessSummary = summarizeReadiness(preview, inspection);
     const {evaluateReadiness,renderReadinessMarkdown} = await import("regpick/review");
-    const evaluation:import("regpick/review").ReadinessEvaluation=evaluateReadiness([{project:"web",owner:"Web",summary:detail}],"a".repeat(64));
+    const evaluation:import("regpick/review").ReadinessEvaluation=evaluateReadiness([{project:"web",owner:"Web",summary:detail}],{candidate:"a".repeat(64)});
     const entry: import("regpick/review").ReadinessRow = evaluation.rows[0];
     const decision: import("regpick/review").ReadinessDecision = entry.decision;
     const blockers: readonly import("regpick/review").ReadinessBlocker[] = evaluation.rows[0].blockers;
     const markdown: string = renderReadinessMarkdown(evaluation,{maxRows:10});
     const safe:import("regpick/review").CandidateSummary=summarizeCandidate(preview,await client.doctor());
-    const comparison=reviewTable([{project:"web",owner:"Team",summary:safe}],undefined,{requireExternalRevisions:true});
+    const comparison=reviewTable([{project:"web",owner:"Team",summary:safe}],{requireExternalRevisions:true});
     const count: number|undefined = comparison.external?.different;
     const differences: readonly string[]|undefined = comparison.differentExternalIds;
     if (preview.status !== "error") for (const dep of preview.externalDependencies ?? []) {
@@ -565,7 +565,14 @@ async function installPackage() {
       ref.name;
     }
     const summary: import("regpick/review").ProjectSummary = summarizeProject(await client.planUpdate(), await client.doctor());
-    reviewTable([{project:"app",owner:"UI",summary}], undefined, {requireDoctor:true});
+    const roster = [{project:"app",owner:"UI",summary}];
+    const table: import("regpick/review").ReviewTable = reviewTable(roster);
+    // @ts-expect-error Doctor evidence is mandatory, with no switch.
+    reviewTable(roster, {requireDoctor:false});
+    // @ts-expect-error Approval requirements must travel with the candidate.
+    reviewTable(roster, undefined, {requireExternalRevisions:true});
+    // @ts-expect-error Readiness cannot infer its target.
+    evaluateReadiness(roster, {});
     reviewTable([{project:"app",owner:"UI",summary:summarizeUpdate(await client.planUpdate({registry:"@acme",candidate:"candidate.json"}))}]);
     const validation=await client.validate("card.json",{format:"shadcn"});
     if (validation.status !== "error") console.log(validation.schema);

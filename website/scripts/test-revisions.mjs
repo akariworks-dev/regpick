@@ -100,8 +100,7 @@ export async function compareExamples({ cli, root }) {
         { project: "Store", owner: "UI", summary: store },
         { project: "Dashboard", owner: "UI", summary: dashboard },
       ],
-      store.candidateId,
-      { requireExternalRevisions: true },
+      { candidate: store.candidateId },
     );
     assert.equal(report.ok, mode === "same");
     assert.deepEqual(report.external, {

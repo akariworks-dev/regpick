@@ -92,7 +92,8 @@ const project = (project: string, summary: unknown, profile?: string) => ({
 });
 const summary = summarizeReadiness(preview(), doctor);
 const web = project("web", summary);
-const report = (value: unknown) => evaluateReadiness([project("app", value)], digest);
+const report = (value: unknown) =>
+  evaluateReadiness([project("app", value)], { candidate: digest });
 
 function unchanged(version: string | null = null) {
   const plan = preview();
@@ -239,10 +240,9 @@ it("distinguishes checked updates, clean merges and current consumers without ex
     doctor,
   );
   const merged = summarizeReadiness(preview("merge"), doctor);
-  const result = evaluateReadiness(
-    [web, project("docs", current), project("mobile", merged)],
-    digest,
-  );
+  const result = evaluateReadiness([web, project("docs", current), project("mobile", merged)], {
+    candidate: digest,
+  });
   expect(result).toMatchObject({
     ok: true,
     total: 3,
@@ -253,7 +253,7 @@ it("distinguishes checked updates, clean merges and current consumers without ex
   });
   expect(result.rows.map((r) => r.status)).toEqual(["ready", "current", "merge"]);
   expect(JSON.stringify([summary, current, result])).not.toMatch(/private-|cccccccccccc/);
-  expect(reviewTable([web], digest).ok).toBe(false);
+  expect(reviewTable([web], { candidate: digest }).ok).toBe(false);
   expect(report(summarizeCandidate(preview(), doctor)).ok).toBe(false);
 });
 
@@ -274,7 +274,9 @@ it("retains conflicts alongside incomplete checks and sanitizes compiler diagnos
     },
     doctor,
   );
-  const result = evaluateReadiness([project("one", conflicts), project("two", failed)], digest);
+  const result = evaluateReadiness([project("one", conflicts), project("two", failed)], {
+    candidate: digest,
+  });
   expect(result).toMatchObject({
     ok: false,
     blocked: 2,
@@ -323,21 +325,31 @@ it("rejects absent and contradictory evidence including local-only bases", () =>
       summarizeReadiness(preview(), { ...doctor, mergeBases: { ...mergeBases, ready: false } }),
     ),
   ).toMatchObject({ ok: false, blocked: 1, rows: [{ blockers: ["bases"] }] });
-  expect(evaluateReadiness([], digest).ok).toBe(false);
-  expect(() => evaluateReadiness([web, web], digest)).toThrow(/unique/);
-  expect(() => evaluateReadiness([web], "invalid")).toThrow(/SHA-256/);
+  expect(evaluateReadiness([], { candidate: digest }).ok).toBe(false);
+  // @ts-expect-error A readiness policy needs a candidate.
+  expect(() => evaluateReadiness([web], {})).toThrow(/candidate SHA-256/);
+  // @ts-expect-error Never drop approval requirements from an old positional call.
+  expect(() => evaluateReadiness([web], digest, { approval: {} })).toThrow(/policy/);
+  expect(() =>
+    // @ts-expect-error Revision evidence is always required for readiness.
+    evaluateReadiness([web], { candidate: digest, requireExternalRevisions: false }),
+  ).toThrow(/Invalid/);
+  expect(() => evaluateReadiness([web, web], { candidate: digest })).toThrow(/unique/);
+  expect(() => evaluateReadiness([web], { candidate: "invalid" })).toThrow(/SHA-256/);
 });
 
 it("isolates plugin revisions by trusted profile and ignores evidence from another release", () => {
   const newer = summarizeReadiness(preview("replace", "2"), doctor);
   const changed = project("store", newer);
-  const conflict = evaluateReadiness([web, changed], digest);
+  const conflict = evaluateReadiness([web, changed], { candidate: digest });
   expect(conflict).toMatchObject({ ok: false, blocked: 2 });
   for (const entry of conflict.rows)
     expect(entry.differentPluginIds).toEqual([pluginId("private-plugin")]);
-  expect(evaluateReadiness([web, { ...changed, profile: "next" }], digest).ok).toBe(true);
+  expect(evaluateReadiness([web, { ...changed, profile: "next" }], { candidate: digest }).ok).toBe(
+    true,
+  );
   const wrong = { ...newer, candidate: { ...newer.candidate, candidateId: "b".repeat(64) } };
-  expect(evaluateReadiness([web, project("other", wrong)], digest)).toMatchObject({
+  expect(evaluateReadiness([web, project("other", wrong)], { candidate: digest })).toMatchObject({
     ready: 1,
     incomplete: 1,
   });
@@ -349,7 +361,8 @@ it("respects revision approvals, untrusted extra fields and markdown boundaries"
     secret: "private-extra",
     profile: "private-profile",
   });
-  const result = evaluateReadiness([dirty], digest, {
+  const result = evaluateReadiness([dirty], {
+    candidate: digest,
     approval: { candidateId: digest, projects: [] },
   });
   expect(result.rows[0].blockers).toContain("approval");
@@ -378,7 +391,9 @@ it("reports local health problems, unavailable checks and external drift indepen
         externalDependencies: [{ id: "b".repeat(64), revision: revision.repeat(64) }],
       },
     });
-  const drift = evaluateReadiness([consumer("one", "1"), consumer("two", "2"), web], digest);
+  const drift = evaluateReadiness([consumer("one", "1"), consumer("two", "2"), web], {
+    candidate: digest,
+  });
   expect(drift).toMatchObject({
     blocked: 2,
     ready: 1,
@@ -389,13 +404,13 @@ it("reports local health problems, unavailable checks and external drift indepen
 
 it("keeps the v4 decision independent of formatting", () => {
   const options = { approval: { candidateId: digest, projects: [] } };
-  const evaluation = evaluateReadiness([web], digest, options);
+  const evaluation = evaluateReadiness([web], { ...options, candidate: digest });
   expect(evaluation).not.toHaveProperty("markdown");
   expect(evaluation.rows[0].blockers).toEqual(["approval"]);
   const markdown = renderReadinessMarkdown(evaluation);
   expect(renderReadinessMarkdown(JSON.parse(JSON.stringify(evaluation)))).toBe(markdown);
   expect(renderReadinessMarkdown(evaluation, { maxRows: 1 })).toBe(markdown);
-  expect(evaluateReadiness([], digest)).toMatchObject({ ok: false, total: 0 });
+  expect(evaluateReadiness([], { candidate: digest })).toMatchObject({ ok: false, total: 0 });
 });
 
 it("limits only the rendered rows, prioritizing missing results and blockers in roster order", () => {
@@ -405,7 +420,7 @@ it("limits only the rendered rows, prioritizing missing results and blockers in 
     project("mobile", { ...summary, bases: "not_ready" }),
     project("last", summary),
   ];
-  const evaluation = evaluateReadiness(roster, digest);
+  const evaluation = evaluateReadiness(roster, { candidate: digest });
   const original = JSON.stringify(evaluation);
   const markdown = renderReadinessMarkdown(evaluation, { maxRows: 2 });
   expect(markdown).toContain("Showing 2 of 4");
@@ -433,7 +448,7 @@ it("rejects malformed or contradictory nested evidence before indexing shared re
       candidate,
       provenance: { version: 1, plugins: [{ id: pluginId("private-plugin"), revision: digest }] },
     });
-    expect(evaluateReadiness([web, other], digest)).toMatchObject({
+    expect(evaluateReadiness([web, other], { candidate: digest })).toMatchObject({
       ready: 1,
       incomplete: 1,
       blocked: 0,
@@ -444,7 +459,7 @@ it("rejects malformed or contradictory nested evidence before indexing shared re
 it("reports shared plugin drift across the entire roster even when only one row is displayed", () => {
   const roster = Array.from({ length: 1000 }, (_, i) => project(String(i), summary));
   roster.push(project("last", summarizeReadiness(preview("replace", "2"), doctor)));
-  const report = evaluateReadiness(roster, digest);
+  const report = evaluateReadiness(roster, { candidate: digest });
   expect(report).toMatchObject({ ok: false, total: 1001, blocked: 1001 });
   expect(renderReadinessMarkdown(report, { maxRows: 1 })).toContain("Align shared plugin versions");
   expect(report.rows[1000].blockers).toEqual(["drift"]);
@@ -689,7 +704,7 @@ it("counts writes and unresolved files independently of the compiler outcome in 
 });
 
 it("rejects readiness headlines and row decisions that disagree with the checks", () => {
-  const report = evaluateReadiness([{ project: "app", owner: "Team" }], digest);
+  const report = evaluateReadiness([{ project: "app", owner: "Team" }], { candidate: digest });
   expect(report).toMatchObject({ ok: false, incomplete: 1 });
   const ready = { ...report, ready: 1, incomplete: 0, ok: true };
   for (const changed of [
@@ -702,10 +717,15 @@ it("rejects readiness headlines and row decisions that disagree with the checks"
 });
 
 it("does not silently ignore malformed readiness or rendering options", () => {
-  const evaluation = evaluateReadiness([web], digest);
-  for (const options of [null, [], { aproval: {} }, { approval: null }]) {
+  const evaluation = evaluateReadiness([web], { candidate: digest });
+  for (const policy of [
+    null,
+    [],
+    { candidate: digest, aproval: {} },
+    { candidate: digest, approval: null },
+  ]) {
     // @ts-expect-error The policy can come from an untyped CI configuration.
-    expect(() => evaluateReadiness([web], digest, options)).toThrow(/Invalid/);
+    expect(() => evaluateReadiness([web], policy)).toThrow(/Invalid/);
   }
   for (const options of [null, [], { maxrows: 1 }, { maxRows: null }]) {
     // @ts-expect-error The only accepted display option is a positive maxRows.
@@ -714,7 +734,7 @@ it("does not silently ignore malformed readiness or rendering options", () => {
 });
 
 it("does not present conflicting files or an empty change as ready for review", () => {
-  const evaluation = evaluateReadiness([web], digest);
+  const evaluation = evaluateReadiness([web], { candidate: digest });
   expect(evaluation.ready).toBe(1);
   const [row] = evaluation.rows;
   for (const counts of [

@@ -12,63 +12,19 @@ pub const CHANNEL: &str = "--regpick-review-v1";
 #[derive(Deserialize)]
 #[serde(tag = "method", rename_all = "camelCase", deny_unknown_fields)]
 enum Request {
-    RenderMarkdown {
-        report: Value,
-    },
-    ReviewTable {
-        roster: Vec<Value>,
-        candidate: Value,
-        options: Value,
-    },
-    EvaluateRelease {
-        roster: Vec<Value>,
-        candidate: Value,
-        options: Value,
-    },
-    EvaluateReadiness {
-        roster: Vec<Value>,
-        candidate: Value,
-        options: Value,
-    },
-    RenderReadinessMarkdown {
-        report: Value,
-        options: Value,
-    },
-    SummarizeUpdate {
-        input: Value,
-    },
-    SummarizeProject {
-        input: Value,
-        doctor: Value,
-    },
-    SummarizeCandidate {
-        input: Value,
-        doctor: Value,
-    },
-    SummarizeReadiness {
-        input: Value,
-        doctor: Value,
-    },
-    SummarizeProvenance {
-        input: Value,
-    },
-    ReviewProvenance {
-        input: Value,
-    },
-    PluginId {
-        name: String,
-    },
-    ComparePluginVersions {
-        reports: Vec<Value>,
-    },
-}
-
-fn expected(candidate: Value) -> Result<Option<String>> {
-    match candidate {
-        Value::Null => Ok(None),
-        Value::String(id) => Ok(Some(id)),
-        _ => Err(Error::validation("Invalid expected candidate SHA-256.")),
-    }
+    RenderMarkdown { report: Value },
+    ReviewTable { roster: Vec<Value>, policy: Value },
+    EvaluateRelease { roster: Vec<Value>, policy: Value },
+    EvaluateReadiness { roster: Vec<Value>, policy: Value },
+    RenderReadinessMarkdown { report: Value, options: Value },
+    SummarizeUpdate { input: Value },
+    SummarizeProject { input: Value, doctor: Value },
+    SummarizeCandidate { input: Value, doctor: Value },
+    SummarizeReadiness { input: Value, doctor: Value },
+    SummarizeProvenance { input: Value },
+    ReviewProvenance { input: Value },
+    PluginId { name: String },
+    ComparePluginVersions { reports: Vec<Value> },
 }
 
 fn projects(rows: Vec<Value>) -> Result<Vec<review::ReviewProject>> {
@@ -88,6 +44,10 @@ fn invalid_options() -> Error {
 fn options(raw: Value, allowed: &[&str]) -> Result<Map<String, Value>> {
     match raw {
         Value::Object(map) if map.keys().all(|key| allowed.contains(&key.as_str())) => Ok(map),
+        Value::Object(_) => Err(Error::validation(format!(
+            "Invalid review options. Expected only {}.",
+            allowed.join(", ")
+        ))),
         _ => Err(invalid_options()),
     }
 }
@@ -99,21 +59,23 @@ fn approval(mut options: Map<String, Value>) -> Result<Option<review::RevisionAp
         .transpose()
 }
 
-fn release(roster: Vec<Value>, candidate: Value, raw: Value) -> Result<review::ReleaseReport> {
-    let candidate = expected(candidate)?;
-    let options = options(
-        raw,
-        &["approval", "requireExternalRevisions", "requireDoctor"],
-    )?;
-    let flag = |name| match options.get(name) {
-        Some(value) => value.as_bool().ok_or_else(invalid_options),
-        None => Ok(false),
-    };
-    // This compatibility flag cannot turn off the required doctor check.
-    flag("requireDoctor")?;
+fn candidate(options: &mut Map<String, Value>) -> Result<Option<String>> {
+    match options.remove("candidate") {
+        None => Ok(None),
+        Some(Value::String(id)) => Ok(Some(id)),
+        _ => Err(Error::validation("Invalid expected candidate SHA-256.")),
+    }
+}
+
+fn release(roster: Vec<Value>, raw: Value) -> Result<review::ReleaseReport> {
+    let mut options = options(raw, &["approval", "requireExternalRevisions", "candidate"])?;
     let policy = review::ReleasePolicy {
-        candidate,
-        require_external_revisions: flag("requireExternalRevisions")?,
+        candidate: candidate(&mut options)?,
+        require_external_revisions: match options.remove("requireExternalRevisions") {
+            Some(Value::Bool(flag)) => flag,
+            None => false,
+            _ => return Err(invalid_options()),
+        },
         approval: approval(options)?,
     };
     review::evaluate_release(projects(roster)?, policy)
@@ -148,30 +110,20 @@ fn limit(raw: Value) -> Result<Option<NonZeroUsize>> {
 fn execute(request: Request) -> Result<Value> {
     use Request::*;
     Ok(match request {
-        EvaluateRelease {
-            roster,
-            candidate,
-            options,
-        } => json!(release(roster, candidate, options)?),
+        EvaluateRelease { roster, policy } => json!(release(roster, policy)?),
         RenderMarkdown { report } => serde_json::from_value::<review::ReleaseReport>(report)
             .map_err(|_| Error::validation("Invalid release report."))?
             .markdown()?
             .into(),
-        ReviewTable {
-            roster,
-            candidate,
-            options,
-        } => table(release(roster, candidate, options)?)?,
-        EvaluateReadiness {
-            roster,
-            candidate,
-            options,
-        } => {
-            let Value::String(id) = candidate else {
-                return Err(Error::validation("Expected a candidate SHA-256."));
+        ReviewTable { roster, policy } => table(release(roster, policy)?)?,
+        EvaluateReadiness { roster, policy } => {
+            let mut options = options(policy, &["candidate", "approval"])?;
+            let policy = review::ReadinessPolicy {
+                candidate: candidate(&mut options)?
+                    .ok_or_else(|| Error::validation("Expected a candidate SHA-256."))?,
+                approval: approval(options)?,
             };
-            let policy = approval(self::options(options, &["approval"])?)?;
-            json!(review::evaluate_readiness(projects(roster)?, id, policy)?)
+            json!(review::evaluate_readiness(projects(roster)?, policy)?)
         }
         RenderReadinessMarkdown { report, options } => {
             let limit = limit(options)?;

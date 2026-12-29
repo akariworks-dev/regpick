@@ -39,6 +39,8 @@ and backups before retrying.
 The CLI and JS SDK in this checkout share one Rust engine. The
 0.99.1 release uses the earlier TypeScript engine. To test a native
 build locally, follow the [build instructions](native/README.md).
+See [upgrading from 0.99.1](MIGRATION.md#upgrade-from-0991) for the
+breaking SDK changes before switching CI and project scripts.
 The native npm distribution uses a matching optional package for Linux
 x64 or arm64 (glibc and OpenSSL 3), macOS x64 or arm64, or Windows x64.
 Keep optional dependencies enabled. An installed package needs no Rust

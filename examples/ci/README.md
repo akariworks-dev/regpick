@@ -1,7 +1,9 @@
 # Review a registry update in CI
 
-Use Regpick 0.38.0 or later with these scripts. Pin the same version
-in every project and the collector. Commit the package manager's lockfile.
+These scripts target the Rust SDK in this checkout. For npm 0.99.1 use the
+[matching examples](https://github.com/akariworks-dev/regpick/tree/v0.99.1/examples/ci)
+or [migrate your collector](../../MIGRATION.md#upgrade-from-0991).
+Pin the same version in every project and the collector. Commit the package manager's lockfile.
 To try the demo in a Regpick checkout on Node 24, run the following.
 
 ```bash
@@ -53,7 +55,7 @@ and raw errors. Never share the raw CLI JSON as a summary.
 
 ## Compare candidate readiness
 
-With Regpick 0.49.0 or later, test the same inline candidate in each trusted consumer.
+Test the same inline candidate in each trusted consumer.
 Use one checkout for both calls. The compiler option runs the installed
 TypeScript. Choose a single application config without project references.
 The preview can use a project-relative config path instead of `true`.
@@ -100,7 +102,7 @@ export function checkConsumers(artifacts, expectedCandidate) {
   const result = evaluateReadiness([
     { project: "Store", owner: "Commerce", summary: artifacts.get("Store") },
     { project: "Docs", owner: "Design", summary: artifacts.get("Docs") },
-  ], expectedCandidate);
+  ], { candidate: expectedCandidate });
   console.log(renderReadinessMarkdown(result));
   if (!result.ok) process.exitCode = 1;
   return result.rows;
@@ -133,8 +135,8 @@ deletes the temporary projects.
 
 ### Limit the CI table
 
-Use Regpick 0.50.0 or later with `evaluateReadiness` and the matching
-`review.mjs` example. The exporter still produces a version 4 summary.
+Use `evaluateReadiness` with the matching `review.mjs` example.
+The exporter produces a version 4 summary.
 Provide the SHA-256 of the original candidate bytes from the trusted producer
 as `CANDIDATE_ID` in both jobs. Keep the two raw results in the consumer.
 
@@ -168,7 +170,7 @@ To produce both outputs from the same evaluation in a trusted collector:
 import { evaluateReadiness, renderReadinessMarkdown } from "regpick/review";
 
 export function checkReadiness(roster, expectedCandidate) {
-  const evaluation = evaluateReadiness(roster, expectedCandidate);
+  const evaluation = evaluateReadiness(roster, { candidate: expectedCandidate });
   console.log(renderReadinessMarkdown(evaluation, { maxRows: 20 }));
   if (!evaluation.ok) process.exitCode = 1;
   return JSON.stringify(evaluation);
@@ -452,7 +454,7 @@ import { reviewTable, summarizeCandidate } from "regpick/review"
 const summary = summarizeCandidate(updateResult, doctorResult)
 
 // In the collector, rows contain { project, owner, summary }
-const report = reviewTable(rows, expectedCandidate, { requireExternalRevisions: true })
+const report = reviewTable(rows, { candidate: expectedCandidate })
 console.log(report.markdown)
 process.exitCode = report.ok ? 0 : 1
 ```

@@ -2,9 +2,10 @@
 //! sufficient for a readiness decision but carries no write authority.
 use regpick_core::review::{
     CandidateSummary, DoctorStatus, Outcome, PluginComparison, ProjectSummary, ReadinessBlocker,
-    ReadinessSummary, ReleasePolicy, ReviewProject, RevisionApproval, RevisionFinding,
-    UpdateSummary, compare_plugin_versions, evaluate_readiness, evaluate_release,
-    summarize_candidate, summarize_project, summarize_readiness, summarize_update,
+    ReadinessEvaluation, ReadinessPolicy, ReadinessSummary, ReleasePolicy, ReleaseReport,
+    ReviewProject, RevisionApproval, RevisionFinding, UpdateSummary, compare_plugin_versions,
+    evaluate_readiness, evaluate_release, summarize_candidate, summarize_project,
+    summarize_readiness, summarize_update,
 };
 use serde_json::{Value, json};
 
@@ -108,8 +109,14 @@ fn approval_binds_roster_profile_and_each_exact_revision() {
             },
         )
         .unwrap();
-        let readiness =
-            evaluate_readiness(vec![project(readiness(artifact))], digest(1), approval()).unwrap();
+        let readiness = evaluate_readiness(
+            vec![project(readiness(artifact))],
+            ReadinessPolicy {
+                candidate: digest(1),
+                approval: approval(),
+            },
+        )
+        .unwrap();
         assert_eq!(release.ok, finding.is_none());
         assert_eq!(readiness.ok, finding.is_none());
         assert_eq!(
@@ -156,9 +163,51 @@ fn the_renderer_cannot_be_tricked_into_echoing_malformed_digests() {
     let mut report = evaluate_release(vec![project], ReleasePolicy::default()).unwrap();
     report.candidate = Some("secret".into());
     assert!(report.markdown().is_err());
-    let mut report = evaluate_readiness(vec![], digest(4), None).unwrap();
+    let mut report = evaluate_readiness(vec![], ReadinessPolicy::new(digest(4))).unwrap();
     report.candidate = "secret".into();
     assert!(report.markdown(None).is_err());
+}
+
+#[test]
+fn saved_reports_and_roster_entries_require_named_fields() {
+    let release = evaluate_release(vec![], ReleasePolicy::default()).unwrap();
+    let readiness = evaluate_readiness(vec![], ReadinessPolicy::new(digest(1))).unwrap();
+    let mut previous = json!(release);
+    previous["requireDoctor"] = json!(true);
+    assert!(serde_json::from_value::<ReleaseReport>(previous).is_err());
+    assert!(
+        serde_json::from_value::<ReleaseReport>(json!([
+            false,
+            null,
+            [],
+            0,
+            0,
+            0,
+            0,
+            0,
+            null,
+            null
+        ]))
+        .is_err()
+    );
+    assert!(
+        serde_json::from_value::<ReadinessEvaluation>(json!([false, digest(1), 0, 0, 0, 0, 0, []]))
+            .is_err()
+    );
+    assert!(serde_json::from_value::<ReviewProject>(json!(["app", "team"])).is_err());
+    assert!(
+        serde_json::from_value::<ReviewProject>(json!({
+            "project":"app", "owner":"team", "profiel":"canary"
+        }))
+        .is_err()
+    );
+    let released: ReleaseReport = serde_json::from_value(json!(release)).unwrap();
+    assert_eq!(released.markdown().unwrap(), release.markdown().unwrap());
+    let restored: ReadinessEvaluation = serde_json::from_value(json!(readiness)).unwrap();
+    assert_eq!(
+        restored.markdown(None).unwrap(),
+        readiness.markdown(None).unwrap()
+    );
 }
 
 #[test]
@@ -184,8 +233,7 @@ fn positional_arrays_and_object_tags_are_not_named_json_evidence() {
         assert!(!report.ok, "{field}");
         let report = evaluate_readiness(
             vec![row("web", "main", readiness(malformed))],
-            digest(1),
-            None,
+            ReadinessPolicy::new(digest(1)),
         )
         .unwrap();
         assert_eq!(report.incomplete, 1, "{field}");
@@ -212,7 +260,11 @@ fn positional_arrays_and_object_tags_are_not_named_json_evidence() {
                 .unwrap()
                 .extend(invalid.as_object().unwrap().clone());
         }
-        let report = evaluate_readiness(vec![row("web", "main", raw)], digest(1), None).unwrap();
+        let report = evaluate_readiness(
+            vec![row("web", "main", raw)],
+            ReadinessPolicy::new(digest(1)),
+        )
+        .unwrap();
         assert_eq!(report.incomplete, 1);
     }
     for invalid in [

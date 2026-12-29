@@ -13,6 +13,9 @@ export type {
   ReviewProject,
   ReleasePolicy,
   ReleaseReport,
+  ReleaseRow,
+  ReviewTable,
+  ReadinessPolicy,
   ProvenanceSummary,
   ReadinessSummary,
   ReadinessBlocker,
@@ -22,16 +25,10 @@ export type {
 } from "./sdk/review.js";
 
 type Provenance = readonly ComponentOrigin[] | undefined;
-type PluginComparison = { ok: boolean; incomplete: number[]; differentPluginIds: string[] };
-type ReviewTable = {
-  external?: Public.ReleaseReport["external"];
-  differentExternalIds?: string[];
-  ok: boolean;
-  assessed: number;
-  current: number;
-  passedDoctor: number;
-  total: number;
-  markdown: string;
+type PluginComparison = {
+  readonly ok: boolean;
+  readonly incomplete: readonly number[];
+  readonly differentPluginIds: readonly string[];
 };
 
 // Unknown evidence must not turn into a different, valid report via a
@@ -104,44 +101,35 @@ export function comparePluginVersions(reports: readonly unknown[]): PluginCompar
   return review("comparePluginVersions", { reports: Array.from(reports, evidence) });
 }
 
+// A third positional argument could carry approval requirements. Never
+// silently discard it, even when the previous candidate argument was omitted.
+function assessment(roster: readonly Public.ReviewProject[], policy: object, arity: number) {
+  if (
+    arity > 2 ||
+    !policy ||
+    typeof policy !== "object" ||
+    (Object.getPrototypeOf(policy) !== Object.prototype &&
+      Object.getPrototypeOf(policy) !== null) ||
+    Reflect.ownKeys(policy).length !== Object.keys(policy).length
+  )
+    throw new TypeError(
+      "Invalid review policy. Pass (roster, { candidate, approval }) using plain data.",
+    );
+  return { roster: rows(roster), policy: evidence(policy) };
+}
+
 export function evaluateRelease(
   roster: readonly Public.ReviewProject[],
-  candidate?: string,
-  options: Public.ReleasePolicy = {},
+  policy: Public.ReleasePolicy = {},
 ): Public.ReleaseReport {
-  if (candidate !== undefined && typeof candidate !== "string")
-    throw new Error("Invalid expected candidate SHA-256.");
-  const report = review("evaluateRelease", {
-    roster: rows(roster),
-    candidate: candidate ?? null,
-    options,
-  });
-  // JSON omits optional fields. Preserve their original JS own-property shape.
-  return {
-    ...report,
-    candidate: report.candidate,
-    rows: report.rows.map((row) => ({
-      ...row,
-      profile: row.profile,
-      health: row.health,
-      scope: row.scope,
-      approval: row.approval,
-      external: row.external,
-    })),
-  };
+  return review("evaluateRelease", assessment(roster, policy, arguments.length));
 }
 
 export function evaluateReadiness(
   roster: readonly Public.ReviewProject[],
-  candidate: string,
-  options: { readonly approval?: Public.RevisionApproval } = {},
+  policy: Public.ReadinessPolicy,
 ): Public.ReadinessEvaluation {
-  const report = review("evaluateReadiness", {
-    roster: rows(roster),
-    candidate: candidate ?? null,
-    options,
-  });
-  return { ...report, rows: report.rows.map((row) => ({ ...row, profile: row.profile })) };
+  return review("evaluateReadiness", assessment(roster, policy, arguments.length));
 }
 
 export function renderReadinessMarkdown(
@@ -157,10 +145,7 @@ export function renderMarkdown(report: Public.ReleaseReport): string {
 
 export function reviewTable(
   roster: readonly Public.ReviewProject[],
-  candidate?: string,
-  options: Public.ReleasePolicy = {},
-): ReviewTable {
-  if (candidate !== undefined && typeof candidate !== "string")
-    throw new Error("Invalid expected candidate SHA-256.");
-  return review("reviewTable", { roster: rows(roster), candidate: candidate ?? null, options });
+  policy: Public.ReleasePolicy = {},
+): Public.ReviewTable {
+  return review("reviewTable", assessment(roster, policy, arguments.length));
 }
