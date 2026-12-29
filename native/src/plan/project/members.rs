@@ -15,31 +15,43 @@ pub(super) struct Members {
     pub answers: Answers,
 }
 
+enum Key {
+    Member(usize),
+    Skip(usize, usize),
+}
+
 struct Pending {
     entries: Vec<Option<Question>>,
-    ids: HashMap<String, usize>,
-    owners: HashMap<String, (usize, usize)>,
+    ids: HashMap<String, Key>,
 }
 
 impl Pending {
-    fn new(questions: Vec<Question>) -> Self {
+    fn new(questions: Vec<Question>) -> Result<Self> {
+        // A decision names either a question or one owner of a question.
+        // Never allow one ID to confer both capabilities.
         let mut ids = HashMap::with_capacity(questions.len());
-        let mut owners = HashMap::new();
+        let mut insert = |id: &str, key: Key| -> Result<()> {
+            if ids.insert(id.to_owned(), key).is_some() {
+                return Err(Error::validation("Ambiguous document conflicts."));
+            }
+            Ok(())
+        };
         for (i, q) in questions.iter().enumerate() {
-            ids.insert(q.id.clone(), i);
+            insert(&q.id, Key::Member(i))?;
             for (j, owner) in q.owners.iter().enumerate() {
-                owners.insert(owner.id.clone(), (i, j));
+                insert(&owner.id, Key::Skip(i, j))?;
             }
         }
-        Self {
+        Ok(Self {
             entries: questions.into_iter().map(Some).collect(),
             ids,
-            owners,
-        }
+        })
     }
 
     fn owner(&self, id: &str) -> Option<&str> {
-        let &(i, j) = self.owners.get(id)?;
+        let &Key::Skip(i, j) = self.ids.get(id)? else {
+            return None;
+        };
         Some(&self.entries[i].as_ref()?.owners[j].owner)
     }
 }
@@ -53,7 +65,7 @@ enum Applied {
 impl Members {
     pub fn load(&mut self, root: &Path, session: &Session) -> Result<()> {
         if self.questions.is_none() {
-            self.questions = Some(Pending::new(Prepared::questions(root, session)?));
+            self.questions = Some(Pending::new(Prepared::questions(root, session)?)?);
         }
         Ok(())
     }
@@ -80,7 +92,7 @@ impl Members {
             self.questions = None;
             self.answers.clear();
         } else {
-            let Some(&i) = pending.ids.get(id) else {
+            let Some(&Key::Member(i)) = pending.ids.get(id) else {
                 return Ok(Applied::Unknown);
             };
             let Some(q) = pending.entries[i].as_ref() else {
@@ -135,5 +147,21 @@ impl Members {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ambiguous_document_ids_never_select_a_winner() {
+        let question = || Question {
+            id: "shared".into(),
+            conflict: serde_json::Value::Null,
+            allow_local: true,
+            allow_registry: true,
+            owners: Vec::new(),
+        };
+        assert!(Pending::new(vec![question(), question()]).is_err());
     }
 }

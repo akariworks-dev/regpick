@@ -57,7 +57,7 @@ impl Files {
         if self.active.as_ref().is_some_and(|a| !a.contains(i)) {
             return Ok(false);
         }
-        if self.resolutions.decide(kind, session, (i, j), choice) {
+        if self.resolutions.decide(kind, session, (i, j), choice)? {
             if self.active.is_none() {
                 self.active = Some(Active::new(&session.changes)?);
             }

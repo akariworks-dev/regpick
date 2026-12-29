@@ -6,7 +6,7 @@ use super::request::{Kind, Request};
 use super::session::Session;
 use crate::error::{Error, Result};
 use crate::interaction::FileSelection;
-use regpick_policy::{Action, Base};
+use regpick_policy::{Base, FileChoice, resolve_file};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -57,31 +57,37 @@ impl Resolutions {
         session: &mut Session,
         (i, j): Question,
         choice: Answer,
-    ) -> bool {
+    ) -> Result<bool> {
         let change = &mut session.changes[i];
-        let f = &mut change.files[j];
-        let id = f.conflict_id(kind, &change.source, &change.item.name);
+        let count = self.0.get(&change.key).map_or(0, |local| local.count);
+        let total = change.files.len();
+        let file = &mut change.files[j];
+        let answer = match choice {
+            Answer::Local => FileChoice::Local,
+            Answer::Registry => FileChoice::Registry,
+            Answer::SkipComponent => FileChoice::Skip,
+        };
+        let resolution = resolve_file(
+            answer,
+            file.conflict(),
+            change.previous,
+            file.base == Base::Untracked,
+            file.before.is_some(),
+            count,
+            total,
+        )
+        .ok_or_else(|| Error::validation("The file conflict is no longer active."))?;
+        let id = file.conflict_id(kind, &change.source, &change.item.name);
         session.decisions.push(Decision { id, choice });
-        match choice {
-            Answer::SkipComponent => true,
-            Answer::Local => {
-                f.action = Action::Preserve;
-                let local = self.0.entry(change.key.clone()).or_default();
-                if f.base == Base::Untracked {
-                    local.untracked.insert(f.path.clone());
-                }
-                local.count += 1;
-                !change.previous && local.count == change.files.len()
-            }
-            Answer::Registry => {
-                f.action = if f.before.is_some() {
-                    Action::Replace
-                } else {
-                    Action::Create
-                };
-                false
+        file.action = resolution.action;
+        if resolution.declined != count {
+            let local = self.0.entry(change.key.clone()).or_default();
+            local.count = resolution.declined;
+            if resolution.detach {
+                local.untracked.insert(file.path.clone());
             }
         }
+        Ok(resolution.skip)
     }
 
     /// Returns true if the indices of other pending questions may have changed.
@@ -94,7 +100,7 @@ impl Resolutions {
     ) -> Result<bool> {
         let mut skipped = HashSet::new();
         for (i, j) in selected {
-            if self.decide(request.kind, session, (i, j), choice) {
+            if self.decide(request.kind, session, (i, j), choice)? {
                 skipped.insert(session.changes[i].key.clone());
             }
         }

@@ -93,8 +93,11 @@ impl Decision<'_, '_> {
                 owner: owner.to_owned(),
             })
             .collect();
-        let allow_local = !self.member.disagreement;
-        let allow_registry = allow_local && !self.structured() && !self.local.missing_parent;
+        let (allow_local, allow_registry) = regpick_policy::member_permissions(
+            self.member.disagreement,
+            self.structured(),
+            self.local.missing_parent,
+        );
         Question {
             id,
             conflict: self.conflict(),
