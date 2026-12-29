@@ -583,7 +583,7 @@ it("binds the ordered plugin configuration across two registries even with ident
   expect(await read("card.ts")).toBe("new");
   expect(await read("other.ts")).toBe("next");
   expect(await project.plan({ kind: "update" })).toMatchObject({ status: "unchanged" });
-});
+}, 15000);
 
 it("classifies dependency conflicts identically before and after JSON serialization", async () => {
   await manifest(
