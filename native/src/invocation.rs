@@ -99,7 +99,7 @@ pub struct Invocation {
     pub from: Option<String>,
     pub expect_plan: Option<String>,
     pub tsconfig: Option<String>,
-    pub max_rows: Option<String>,
+    pub max_rows: Option<std::num::NonZeroUsize>,
 }
 
 impl Invocation {
@@ -131,7 +131,7 @@ impl Invocation {
         Ok(())
     }
 
-    pub fn checkout(
+    pub(crate) fn checkout(
         root: &std::path::Path,
         registry: &str,
         candidate: &std::path::Path,

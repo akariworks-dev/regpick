@@ -427,6 +427,12 @@ needed for this choice. Keep synchronous public functions synchronous.
   object and subsequent field removal. The CLI and SDK share the same v4
   producer. A standalone Rust test checks all four projections and the
   plugin comparison contract.
+- File-based review returns a typed evaluation. The CLI validates output
+  flags before running checkouts and streams the JSON report directly.
+  CLI rosters now follow the SDK whitespace rules. Previously a leading
+  U+FEFF in a project or profile could produce JSON rejected by the SDK
+  renderer. Candidate inference keeps a single observed digest and stops
+  comparing when it finds a disagreement.
 
 ## Test ownership and release evidence
 

@@ -168,8 +168,10 @@ dependency on the terminal library or signal handlers.
 Use the [command adapter](src/commands.rs) only when implementing command
 interactions. Construct a `commands::Invocation` with a canonical
 `project_root` and call `commands::run` for reports. Creation, settings and
-review have separate result types. The adapter rejects conflicting command
-and writer intent before recovery. `Project` callers never need an invocation.
+review have separate result types. `commands::review` returns the complete
+`ReadinessEvaluation`. The CLI handles `--format`, `--max-rows` and the
+exit status for `--check`. The adapter rejects conflicting command and
+writer intent before recovery. `Project` callers never need an invocation.
 
 An [interactive host](src/interaction.rs) receives a borrowed proposal.
 Use `ReviewContext::diff` to request a checked diff. A guided review returns

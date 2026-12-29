@@ -97,12 +97,26 @@ impl Roster {
                 "Revision approval belongs to another candidate.",
             ));
         }
-        let mut projects = Vec::with_capacity(rows.len());
-        for row in rows {
+        // Validate the trusted roster before interpreting any observations.
+        let mut names = HashSet::with_capacity(rows.len());
+        for row in &rows {
             if !row.profile.as_deref().is_none_or(name) {
                 return Err(Error::validation("Expected a non-empty profile name."));
             }
+            if !name(&row.project) || !names.insert(row.project.as_str()) {
+                return Err(Error::validation(
+                    "Every expected project needs a unique name.",
+                ));
+            }
+        }
+        if let Some(approval) = &approval {
+            approval.check_roster(&names)?;
+        }
+        let mut projects = Vec::with_capacity(rows.len());
+        let mut external = require_external_revisions;
+        for row in rows {
             let summary = decode(row.summary).unwrap_or_default();
+            external |= summary.candidate.version == 3;
             projects.push(Project {
                 project: row.project,
                 owner: row.owner,
@@ -110,35 +124,22 @@ impl Roster {
                 summary,
             });
         }
-        let mut names = HashSet::with_capacity(projects.len());
-        let mut ids = HashSet::new();
-        let mut external = require_external_revisions;
-        for project in &projects {
-            if !name(&project.project) || !names.insert(project.project.as_str()) {
-                return Err(Error::validation(
-                    "Every expected project needs a unique name.",
-                ));
-            }
-            let summary = &project.summary.candidate;
-            if let Some(id) = &summary.candidate_id {
-                ids.insert(id.as_str());
-            }
-            external |= summary.version == 3;
-        }
-        if let Some(approval) = &approval {
-            approval.check_roster(&names)?;
-        }
-        let candidate = expected
-            .or_else(|| approval.as_ref().map(|a| a.candidate.clone()))
-            .or_else(|| {
-                if ids.len() == 1 {
-                    ids.iter().next().map(|id| (*id).to_owned())
-                } else {
-                    None
+        // An explicit target always wins. Otherwise only the first observed
+        // digest and the existence of a disagreement matter.
+        let mut candidate = expected.or_else(|| approval.as_ref().map(|a| a.candidate.clone()));
+        let mut ambiguous = false;
+        if candidate.is_none() {
+            let mut observed = projects
+                .iter()
+                .filter_map(|p| p.summary.candidate.candidate_id.as_ref());
+            if let Some(first) = observed.next() {
+                ambiguous = observed.any(|id| id != first);
+                if !ambiguous {
+                    candidate = Some(first.clone());
                 }
-            });
-        let ambiguous = candidate.is_none() && ids.len() > 1;
-        external |= candidate.is_some() || !ids.is_empty();
+            }
+        }
+        external |= candidate.is_some() || ambiguous;
         Ok(Self {
             projects,
             approval,

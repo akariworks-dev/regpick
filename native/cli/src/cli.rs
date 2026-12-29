@@ -5,6 +5,7 @@ pub use regpick_core::commands::{Command, Invocation};
 pub mod verdict;
 use crate::error::{Error, Result};
 use indexmap::IndexMap;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 // Subcommands can further restrict these options before configuration runs.
@@ -207,6 +208,37 @@ impl Parsed {
     }
 }
 
+// Reject display errors before starting a checkout or executing its config.
+fn review_limit(args: &Parsed) -> Result<Option<NonZeroUsize>> {
+    if args.command != Command::Review {
+        return Ok(None);
+    }
+    let json = match args.value("format") {
+        None | Some("markdown") => false,
+        Some("json") => true,
+        _ => {
+            return Err(Error::validation(
+                "Use regpick review projects.json --candidate release.json [--format markdown|json].",
+            ));
+        }
+    };
+    args.value("max-rows")
+        .map(|text| {
+            text.parse::<NonZeroUsize>()
+                .ok()
+                .filter(|n| {
+                    !json
+                        && !text.starts_with('0')
+                        && text.bytes().all(|b| b.is_ascii_digit())
+                        && (n.get() as u64) < (1 << 53)
+                })
+                .ok_or_else(|| {
+                    Error::validation("Use --max-rows with a positive integer for Markdown only.")
+                })
+        })
+        .transpose()
+}
+
 pub fn parse(raw: &[String]) -> Result<Invocation> {
     let args = Parsed::parse(raw)?;
     let names = |key| {
@@ -249,7 +281,7 @@ pub fn parse(raw: &[String]) -> Result<Invocation> {
         from: args.value("from").map(str::to_owned),
         expect_plan: args.value("expect-plan").map(str::to_owned),
         tsconfig: args.value("tsconfig").map(str::to_owned),
-        max_rows: args.value("max-rows").map(str::to_owned),
+        max_rows: review_limit(&args)?,
         command: args.command,
         root: args.root,
         words: args.words,

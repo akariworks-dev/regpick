@@ -65,3 +65,37 @@ fn a_different_command_or_plan_scope_cannot_select_a_writer() {
     assert!(commands::run(&args).is_err());
     assert!(tmp.path().read_dir().unwrap().next().is_none());
 }
+
+#[test]
+fn roster_collection_returns_a_typed_report_and_keeps_missing_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = regpick_core::project_root(dir.path()).unwrap();
+    let args = Invocation {
+        root: root.clone(),
+        command: Command::Review,
+        words: vec!["projects.json".into()],
+        candidate: Some("release.json".into()),
+        offline: true,
+        ..Default::default()
+    };
+    fs::write(
+        root.join("release.json"),
+        r#"{"name":"web","files":[{"path":"a.ts","target":"a.ts","content":"ok"}]}"#,
+    )
+    .unwrap();
+    let projects = root.join("projects.json");
+    for name in ["web", "\u{feff}web"] {
+        let roster = serde_json::json!([{"project":name,"owner":"ui","artifact":"missing.json"}]);
+        fs::write(&projects, roster.to_string()).unwrap();
+        let result = commands::review(&args);
+        if name == "web" {
+            let report = result.unwrap();
+            assert!(!report.ok);
+            assert_eq!(report.incomplete, 1);
+            assert_eq!(report.rows[0].project, "web");
+            assert!(report.markdown(None).unwrap().contains("1 incomplete"));
+        } else {
+            assert_eq!(result.unwrap_err().code, ErrorCode::ValidationError);
+        }
+    }
+}

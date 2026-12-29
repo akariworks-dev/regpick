@@ -48,8 +48,9 @@ pub fn create(args: &Invocation, kind: &str, name: &str) -> Result<()> {
     crate::create::run(args, kind, name)
 }
 
-/// Evaluate a release candidate across projects.
-pub fn review(args: &Invocation) -> Result<(String, bool)> {
+/// Collect a release candidate's evidence. The caller chooses how to render
+/// the report and whether a failed evaluation affects its exit status.
+pub fn review(args: &Invocation) -> Result<crate::review::ReadinessEvaluation> {
     args.validate()?;
     if args.command != Command::Review {
         return Err(Error::validation("Expected a review command."));

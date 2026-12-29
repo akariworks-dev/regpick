@@ -94,6 +94,8 @@ it.each([
   [[app, app], /Duplicate project at row 2/],
   [[{ ...app, artifact: "job.json" }], /Invalid project at row 1/],
   [[{ ...missing, typo: true }], /Invalid project at row 1/],
+  [[{ ...missing, project: "\ufeffOther" }], /Invalid project at row 1/],
+  [[{ ...missing, profile: "main\ufeff" }], /Invalid project at row 1/],
 ])("rejects an invalid roster %j", async (rows, reason) => {
   await roster(rows);
   await expect(project.command(...args)).rejects.toMatchObject({

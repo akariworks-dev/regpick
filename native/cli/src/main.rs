@@ -21,6 +21,7 @@ use std::process::ExitCode;
 
 enum Output {
     Command(Value),
+    ReviewJson(regpick_core::review::ReadinessEvaluation),
     Text(String),
 }
 
@@ -75,15 +76,18 @@ fn run(raw: &[String]) -> Result<Outcome> {
                 .map(Outcome::text);
         }
         Command::Review => {
-            let (text, ok) = commands::review(&args)?;
-            return Ok(Outcome {
-                output: Output::Text(text),
-                verdict: if args.check && !ok {
-                    Verdict::NeedsReview
-                } else {
-                    Verdict::Success
-                },
-            });
+            let report = commands::review(&args)?;
+            let verdict = if args.check && !report.ok {
+                Verdict::NeedsReview
+            } else {
+                Verdict::Success
+            };
+            let output = if args.format.as_deref() == Some("json") {
+                Output::ReviewJson(report)
+            } else {
+                Output::Text(report.markdown(args.max_rows)?)
+            };
+            return Ok(Outcome { output, verdict });
         }
         _ => commands::run(&args)?,
     };
@@ -175,6 +179,7 @@ fn dispatch(raw: Vec<std::ffi::OsString>) -> ExitCode {
     let status = match runtime::check().and(result) {
         Ok(Outcome { output, verdict }) => {
             match output {
+                Output::ReviewJson(report) => output::json(&report),
                 Output::Command(value) if json => output::json(&value),
                 Output::Command(value) => render(&value),
                 Output::Text(text) => output::text(format_args!("{text}")),
@@ -207,7 +212,7 @@ fn command_result() {
     let args: Vec<String> = serde_json::from_reader(std::io::stdin().lock()).unwrap();
     let result = match run(&args).map(|result| result.output) {
         Ok(Output::Command(value)) => json!({ "result": value }),
-        Ok(Output::Text(_)) => json!({}),
+        Ok(Output::Text(_) | Output::ReviewJson(_)) => json!({}),
         Err(error) => json!({ "error": error }),
     };
     serde_json::to_writer(std::fs::File::create_new(reply).unwrap(), &result).unwrap();
