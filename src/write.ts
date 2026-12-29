@@ -10,13 +10,9 @@ export function openWriter(options: RegpickOptions = {}): Writer {
   const context = projectOptions(options);
   return {
     apply: (referenceInput, consentInput) =>
-      request<ProjectReceipt>(
-        context,
-        () => ({
-          reference: decode(reference, structuredClone(referenceInput)),
-          consent: decode(consentSchema, structuredClone(consentInput)),
-        }),
-        "write",
-      ),
+      request<ProjectReceipt>(context, () => ({
+        reference: decode(reference, structuredClone(referenceInput)),
+        consent: decode(consentSchema, structuredClone(consentInput)),
+      })),
   };
 }

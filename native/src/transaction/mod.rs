@@ -246,8 +246,9 @@ impl Transition<'_> {
                 }
                 Step::Packages => {
                     for command in self.packages {
-                        journal::guard(lock, revision, published)?;
-                        command.run(root, io)?;
+                        journal::guard(lock, revision, published)
+                            .and_then(|_| command.run(root, io))
+                            .map_err(|error| error.during_packages(&command.command))?;
                     }
                 }
                 Step::Journal => return Err(invalid()),

@@ -68,6 +68,42 @@ test("the SDK preserves literal flags and commas and captures inputs before yiel
   }
 });
 
+async function exchange(channel, input) {
+  // Keep the request pipe open until the worker exits. EOF is an abort,
+  // which must not race the semantic validation we are testing.
+  const worker = spawn(native, ["--regpick-project-" + channel + "-v1"], { timeout: 5000 });
+  const chunks = [];
+  worker.stdout.on("data", (chunk) => chunks.push(chunk));
+  worker.stdin.write(JSON.stringify(input) + "\n");
+  const [code] = await once(worker, "close");
+  assert.equal(code, 0);
+  const reply = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  assert.equal(reply.version, 1);
+  return reply;
+}
+
+test("a missing or unknown SDK envelope version cannot authorize a write", async (t) => {
+  const { cwd, write } = project(t);
+  write("lib.json", [{ name: "a", files: [{ target: "a.ts", content: "x" }] }]);
+  const input = { kind: "add", registry: "lib.json", components: ["a"] };
+  const query = { method: "plan", input: { request: input, display: {} } };
+  const projectRequest = { cwd, offline: true };
+  const reply = await exchange("read", { version: 1, ...projectRequest, request: query });
+  assert.equal(reply.value?.status, "ready", JSON.stringify(reply));
+  const writeRequest = { reference: reply.value.ref, consent: { project: true, packages: "deny" } };
+  for (const [channel, request] of [
+    ["read", query],
+    ["write", writeRequest],
+  ]) {
+    for (const version of [undefined, 0, 2, "1"]) {
+      const failure = await exchange(channel, { version, ...projectRequest, request });
+      assert.equal(failure.error?.code, "ValidationError", JSON.stringify(failure));
+      assert.equal(failure.value, undefined);
+    }
+  }
+  assert.deepEqual(await readdir(cwd), ["lib.json"]);
+});
+
 test("data on the reader pipe cannot request a mutation", async (t) => {
   const { cwd, write } = project(t);
   write("lib.json", [{ name: "a", files: [{ target: "a.ts", content: "a" }] }]);
@@ -94,15 +130,7 @@ test("data on the reader pipe cannot request a mutation", async (t) => {
       { command: "candidate", options: { registry: "lib.json" } },
     ].map((input) => ({ method: "query", input })),
   ]) {
-    // Keep the request pipe open until the worker exits. EOF is an abort,
-    // which must not race the semantic validation we are testing.
-    const worker = spawn(native, ["--regpick-project-read-v1"], { timeout: 5000 });
-    const chunks = [];
-    worker.stdout.on("data", (chunk) => chunks.push(chunk));
-    worker.stdin.write(JSON.stringify({ cwd, offline: true, request }) + "\n");
-    const [code] = await once(worker, "close");
-    assert.equal(code, 0);
-    const reply = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const reply = await exchange("read", { version: 1, cwd, offline: true, request });
     assert.equal(reply.error?.code, "ValidationError", JSON.stringify(request));
   }
   assert.deepEqual(await readdir(cwd), ["lib.json"]);
@@ -531,6 +559,42 @@ test(
     });
     assert.deepEqual(await apply(), { status: "stale" });
     assert.equal(await readFile(join(cwd, "calls"), "utf8"), "x");
+  },
+);
+
+test(
+  "cancelling an active manager reports committed files and requires recovery before retry",
+  { timeout: 15000 },
+  async (t) => {
+    const { cwd, write } = project(t);
+    const controller = new AbortController();
+    const url = await fixtureServer(t, () => controller.abort());
+    write("lib.json", [
+      { name: "a", files: [{ target: "a.ts", content: "x" }], dependencies: ["dep"] },
+    ]);
+    write(
+      "regpick.config.mjs",
+      `export default {plugins:[{type:"package-manager",apiVersion:1,version:"1",name:"local",
+        detect:()=>true,buildInstallCommands:()=>[{command:process.execPath,args:["manager.cjs"]}]}]}`,
+    );
+    write("manager.cjs", `require("node:http").get(${JSON.stringify(url)})`);
+    const ready = await sdk
+      .openProject({ cwd })
+      .plan({ kind: "add", registry: "lib.json", components: ["a"] });
+    assert.equal(ready.status, "ready");
+    const consent = { project: true, packages: "allow" };
+    const receipt = await nativeWriter({ cwd, signal: controller.signal }).apply(
+      ready.ref,
+      consent,
+    );
+    assert.equal(await readFile(join(cwd, "a.ts"), "utf8"), "x");
+    assert.ok((await readdir(cwd)).includes("regpick.lock.json"));
+    assert.deepEqual(await nativeWriter({ cwd }).apply(ready.ref, consent), {
+      status: "recovery_required",
+    });
+    assert.equal(receipt.status, "packages_failed", JSON.stringify(receipt));
+    assert.equal(receipt.planId, ready.ref.planId);
+    assert.equal(receipt.error.code, "UserCancelled");
   },
 );
 

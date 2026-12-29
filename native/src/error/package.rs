@@ -14,17 +14,32 @@ pub(super) struct PackageFailure {
 }
 
 impl Error {
-    pub fn package_command(command: &str, outcome: io::Result<ExitStatus>) -> Self {
-        let mut failure = Self::new("InstallError", format!("Failed to execute {command}"));
-        failure.guidance = Guidance::Package(Box::new(PackageFailure {
+    fn with_command(mut self, command: &str, reason: String) -> Self {
+        self.guidance = Guidance::Package(Box::new(PackageFailure {
             command: crate::error::field(command),
-            reason: match outcome {
-                Err(error) => io_reason(error).into(),
-                Ok(status) => exit_reason(status),
-            },
+            reason,
             unlock_warning: None,
         }));
-        failure
+        self
+    }
+
+    pub fn package_command(command: &str, outcome: io::Result<ExitStatus>) -> Self {
+        let reason = match outcome {
+            Err(error) => io_reason(error).into(),
+            Ok(status) => exit_reason(status),
+        };
+        Self::new("InstallError", format!("Failed to execute {command}"))
+            .with_command(command, reason)
+    }
+
+    /// The files and lockfile are already committed when this step runs.
+    /// Preserve the underlying cancellation while reporting partial success.
+    pub(crate) fn during_packages(self, command: &str) -> Self {
+        if self.code == "UserCancelled" {
+            self.with_command(command, " (interrupted).".into())
+        } else {
+            self
+        }
     }
 }
 

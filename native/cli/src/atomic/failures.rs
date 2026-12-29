@@ -243,7 +243,7 @@ fn interrupted_sdk_update(npm: bool) {
         writeln!(
             pipe,
             "{}",
-            json!({"cwd":root,"offline":true,"request":submission})
+            json!({"version":1,"cwd":root,"offline":true,"request":submission})
         )
         .unwrap();
         let exit = child.wait_with_output().unwrap();

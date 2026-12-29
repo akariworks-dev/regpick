@@ -16,10 +16,37 @@ use std::process::ExitCode;
 
 pub const READER: &str = "--regpick-project-read-v1";
 pub const WRITER: &str = "--regpick-project-write-v1";
+const VERSION: u8 = 1;
+
+#[derive(Serialize)]
+struct Reply<T> {
+    version: u8,
+    #[serde(flatten)]
+    outcome: Outcome<T>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Outcome<T> {
+    Value(T),
+    Error(Error),
+}
+
+fn respond<T: Serialize>(result: Result<T>) -> ExitCode {
+    output::json(&Reply {
+        version: VERSION,
+        outcome: match result {
+            Ok(value) => Outcome::Value(value),
+            Err(error) => Outcome::Error(error),
+        },
+    });
+    output::finish(ExitCode::SUCCESS)
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Envelope<T> {
+    version: u8,
     cwd: PathBuf,
     offline: bool,
     request: T,
@@ -64,7 +91,7 @@ fn receive<T: DeserializeOwned>() -> Result<Envelope<T>> {
         return Err(invalid());
     }
     let message: Envelope<T> = serde_json::from_slice(&line).map_err(|_| invalid())?;
-    if !message.cwd.is_absolute() {
+    if message.version != VERSION || !message.cwd.is_absolute() {
         return Err(invalid());
     }
     // A disconnected parent withdraws permission to continue the operation.
@@ -98,11 +125,7 @@ fn serve<T: DeserializeOwned, R: Serialize>(
                 .with_extensions(Extensions::new(crate::host::start));
             run(&project, m.request)
         });
-    match result {
-        Ok(reply) => output::json(&reply),
-        Err(error) => output::json(&error.report()),
-    }
-    output::finish(ExitCode::SUCCESS)
+    respond(result)
 }
 
 /// Pure calls carry no project context or authority, and terminate at EOF.
@@ -119,15 +142,10 @@ fn pure<T: DeserializeOwned>(execute: fn(T) -> Result<Value>) -> ExitCode {
             return Err(invalid());
         }
         let input: Input<T> = serde_json::from_reader(io::stdin().lock()).map_err(|_| invalid())?;
-        if input.version != 1 {
+        if input.version != VERSION {
             return Err(invalid());
         }
         execute(input.request)
     };
-    let reply = match input() {
-        Ok(value) => serde_json::json!({"version":1,"value":value}),
-        Err(error) => serde_json::json!({"version":1,"error":error}),
-    };
-    output::json(&reply);
-    output::finish(ExitCode::SUCCESS)
+    respond(input())
 }
