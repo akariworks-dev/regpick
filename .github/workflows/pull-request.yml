@@ -41,14 +41,17 @@ jobs:
           fi
           test -x /bin/bash && test -x /bin/zsh
       - run: npm ci
-      - name: Prepare the Rust test writer and isolated migration reference
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal
-          npm run test:reference
+      - run: rustup toolchain install 1.100.1 --profile minimal
       - name: Type check, lint and build
         run: npm run build
-      - name: Run unit and end-to-end tests against the build
-        run: npm test
+      - name: Test adapters without a previous Regpick release
+        run: |
+          npm test -- --exclude 'src/__tests__/e2e/**'
+          test ! -e verification/legacy/node_modules
+        env:
+          SKIP_BUILD: "1"
+      - name: Run end-to-end tests including interrupted upgrades
+        run: npm run test:integration
         env:
           SKIP_BUILD: "1"
       - name: Verify the multi-project candidate report

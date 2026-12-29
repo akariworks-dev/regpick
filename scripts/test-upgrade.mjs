@@ -1,12 +1,11 @@
-// A v5 application created with the published 0.97.0 CLI, the resource-plugin
-// example and a portable button. Only the installed candidate runs in this test.
+// Exercise the installed candidate on a v5 application created with 0.97.0.
+// Use the pinned 0.99.1 writer only to leave a real interrupted operation.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { execa } from "execa";
-import { bin as writer } from "../verification/legacy/index.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const base = (value) => ".regpick/bases/" + hash(value);
@@ -102,6 +101,7 @@ export async function testUpgrade(consumer) {
     syncBuiltinESMExports();
   `,
   );
+  const { bin: writer } = await import("../verification/legacy/index.mjs");
   const interrupted = await execa(
     process.execPath,
     ["--import", pathToFileURL(stop).href, writer, ...approved],
