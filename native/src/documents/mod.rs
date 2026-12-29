@@ -1,6 +1,7 @@
 //! One immutable snapshot and at most one checked write per document.
 //! The readers supply evidence. Verified policy determines which edits
 //! are authorized. Inspection and conflict reports never enter a writer.
+pub(crate) mod claims;
 mod css;
 mod decision;
 mod edit;

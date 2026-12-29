@@ -7,6 +7,7 @@ export async function buildSdk(root) {
   await build({
     config: false,
     entry: {
+      pluginTests: resolve("native/sdk/pluginTests.ts"),
       review: resolve("native/sdk/review.ts"),
       config: resolve("native/sdk/config.ts"),
       write: resolve("native/sdk/write.ts"),

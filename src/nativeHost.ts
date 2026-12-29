@@ -1,7 +1,7 @@
 // Private adapter for the Rust executable. Only the trusted project compiler
 // and executable JavaScript extensions require Node. No CLI parser, planner,
 // approval or writer runs here. Source bytes travel over pipes.
-import { data, describe } from "./configuration/descriptor.js";
+import { data, describe, sourceText } from "./configuration/descriptor.js";
 import { createInterface } from "node:readline";
 import type { ProposedSource } from "./adapters/typescriptFiles.js";
 import type { RegpickPlugin } from "./sdk/index.js";
@@ -141,13 +141,10 @@ async function source(slot: number, locator: string, offline: boolean) {
     for (const settle of pending.values()) settle(null);
     pending.clear();
   }
-  if (typeof result === "string") return result;
-  if (!(result instanceof Uint8Array))
-    throw new Failure("RegistryError", prefix + " must return text or bytes.");
   try {
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(result);
-  } catch {
-    throw new Failure("RegistryError", prefix + " must return a valid UTF-8 JSON manifest.");
+    return sourceText(result, plugin.name);
+  } catch (error) {
+    throw new Failure("RegistryError", (error as Error).message);
   }
 }
 
@@ -185,9 +182,8 @@ async function execute(request: Request) {
           "Resource definition " + plugin.name + " failed for " + location + ". Check its value.",
         );
       }
-      const { decodeResourceClaims } = await import("./registry/resources.js");
       try {
-        return decodeResourceClaims(claims);
+        return data(claims);
       } catch {
         throw new Failure(
           "RegistryError",

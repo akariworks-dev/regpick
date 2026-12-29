@@ -45,6 +45,7 @@ pub use plan::project::{
     Decision, Operation, PackageConsent, PackageOutcome, Plan, ProjectDraft, ProjectPlan,
     ProjectReceipt, ProjectReference, Replay, Selection, Write, WriteConsent,
 };
+pub use plugins::fixtures as plugin_fixtures;
 pub use transaction::PackageCommand;
 
 /// Command-level operations. No module here interprets shell arguments.

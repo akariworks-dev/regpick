@@ -1,8 +1,7 @@
 //! Keep the public synchronous API. The pure review worker has neither a
 //! project path nor a write channel. A malformed response is never success.
-import { spawnSync } from "node:child_process";
+import { call } from "./sync.js";
 import type * as Public from "../../src/review.js";
-import { executable } from "./binary.js";
 
 // Unknown evidence must not turn into a different, valid report via a
 // toJSON hook, omitted undefined fields or NaN becoming null. Copy only
@@ -48,28 +47,7 @@ function rows(roster: readonly Public.ReviewProject[]) {
 }
 
 function review<T>(request: object): T {
-  const result = spawnSync(executable, ["--regpick-review-v1"], {
-    input: JSON.stringify({ version: 1, request }),
-    encoding: "utf8",
-    maxBuffer: 128 * 1024 * 1024,
-    windowsHide: true,
-  });
-  if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error("The Regpick review worker failed.");
-  const response: unknown = JSON.parse(result.stdout);
-  if (response && typeof response === "object" && "version" in response && response.version === 1) {
-    if (
-      "error" in response &&
-      response.error &&
-      typeof response.error === "object" &&
-      "message" in response.error &&
-      typeof response.error.message === "string"
-    ) {
-      throw new Error(response.error.message);
-    }
-    if ("value" in response && !("error" in response)) return response.value as T;
-  }
-  throw new Error("Invalid Regpick review response.");
+  return call("review", request);
 }
 
 export function summarizeUpdate(input: unknown): Public.ReviewSummary {

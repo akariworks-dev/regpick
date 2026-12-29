@@ -1,6 +1,7 @@
 //! One isolated SDK request per process. The parent writes a single JSON
 //! line, keeps the pipe open and closes it to cancel (including on Windows).
 //! Only the final result goes to stdout. No user arguments enter the CLI.
+pub mod plugin;
 pub mod review;
 use crate::error::{Error, Result};
 use crate::{output, runtime};
@@ -101,5 +102,32 @@ fn serve<T: DeserializeOwned, R: Serialize>(
         Ok(reply) => output::json(&reply),
         Err(error) => output::json(&error.report()),
     }
+    output::finish(ExitCode::SUCCESS)
+}
+
+/// Pure calls carry no project context or authority, and terminate at EOF.
+fn pure<T: DeserializeOwned>(execute: fn(T) -> Result<Value>) -> ExitCode {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Input<T> {
+        version: u8,
+        request: T,
+    }
+    let invalid = || Error::validation("Expected a complete v1 data request on a pipe.");
+    let input = || {
+        if io::stdin().is_terminal() {
+            return Err(invalid());
+        }
+        let input: Input<T> = serde_json::from_reader(io::stdin().lock()).map_err(|_| invalid())?;
+        if input.version != 1 {
+            return Err(invalid());
+        }
+        execute(input.request)
+    };
+    let reply = match input() {
+        Ok(value) => serde_json::json!({"version":1,"value":value}),
+        Err(error) => serde_json::json!({"version":1,"error":error}),
+    };
+    output::json(&reply);
     output::finish(ExitCode::SUCCESS)
 }

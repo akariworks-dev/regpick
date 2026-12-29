@@ -84,7 +84,7 @@ impl Member<'_> {
         keys.sort_unstable_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
         keys
     }
-    fn check(&mut self, path: &str, field: Field<'_>, review: Review<'_>) -> Result<()> {
+    pub(super) fn check(&mut self, path: &str, field: Field<'_>, review: Review<'_>) -> Result<()> {
         let mut prior = HashSet::new();
         let mut proposed = HashSet::new();
         for (old, claims) in [(true, &self.previous), (false, &self.proposed)] {

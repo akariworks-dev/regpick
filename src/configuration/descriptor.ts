@@ -36,3 +36,14 @@ export function data(value: unknown, depth = 0, active = new WeakSet<object>()):
   active.delete(value);
   return result;
 }
+
+export function sourceText(value: unknown, name: string): string {
+  const prefix = "Source plugin " + name;
+  if (typeof value === "string") return value;
+  if (!(value instanceof Uint8Array)) throw new Error(prefix + " must return text or bytes.");
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(value);
+  } catch {
+    throw new Error(prefix + " must return a valid UTF-8 JSON manifest.");
+  }
+}

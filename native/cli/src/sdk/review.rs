@@ -1,21 +1,12 @@
 //! Pure synchronous review calls have no project context, host or write
 //! authority. EOF completes one message, unlike the cancellable project pipe.
 use crate::error::{Error, Result};
-use crate::output;
 use regpick_core::review;
 use serde::Deserialize;
-use serde_json::{Value, json};
-use std::io::{self, IsTerminal};
+use serde_json::Value;
 use std::process::ExitCode;
 
 pub const CHANNEL: &str = "--regpick-review-v1";
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Envelope {
-    version: u8,
-    request: Request,
-}
 
 #[derive(Deserialize)]
 #[serde(tag = "method", rename_all = "camelCase", deny_unknown_fields)]
@@ -79,17 +70,9 @@ fn expected(candidate: Value) -> Result<Option<String>> {
     }
 }
 
-fn execute() -> Result<Value> {
-    let invalid = || Error::validation("Expected a complete v1 review request on a pipe.");
-    if io::stdin().is_terminal() {
-        return Err(invalid());
-    }
-    let envelope: Envelope = serde_json::from_reader(io::stdin().lock()).map_err(|_| invalid())?;
-    if envelope.version != 1 {
-        return Err(invalid());
-    }
+fn execute(request: Request) -> Result<Value> {
     use Request::*;
-    Ok(match envelope.request {
+    Ok(match request {
         EvaluateRelease {
             roster,
             candidate,
@@ -126,10 +109,5 @@ fn execute() -> Result<Value> {
 }
 
 pub fn run() -> ExitCode {
-    let reply = match execute() {
-        Ok(value) => json!({"version":1,"value":value}),
-        Err(error) => json!({"version":1,"error":error}),
-    };
-    output::json(&reply);
-    output::finish(ExitCode::SUCCESS)
+    super::pure(execute)
 }

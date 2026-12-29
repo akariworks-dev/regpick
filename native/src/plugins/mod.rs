@@ -1,6 +1,7 @@
 //! Executable extensions live in a single per-command Node process. Only
 //! Rust reads module bytes, records their identity and owns project writes.
 mod definition;
+pub mod fixtures;
 mod manager;
 mod registry;
 mod transform;

@@ -70,6 +70,7 @@ try {
   );
   await writeFile(join(work, "src/write.ts"), 'export {openWriter} from "../dist/sdk/write.mjs";');
   await writeFile(join(work, "src/review.ts"), 'export * from "../dist/sdk/review.mjs";');
+  await writeFile(join(work, "src/pluginTests.ts"), 'export * from "../dist/sdk/pluginTests.mjs";');
   const cli = join(work, "dist/index.mjs");
   await rename(cli, join(work, "dist/npm-cli.mjs"));
   await copyFile(join(import.meta.dirname, "upstream-entry.mjs"), cli);
