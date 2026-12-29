@@ -1,13 +1,40 @@
-// Run after npm run build. Optional first argument points to an earlier review.mjs.
+// Run after npm run build, or pass --installed for a paired comparison
+// against the pinned 0.99.1 SDK. A positional path selects an older review.mjs.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { resolve } from "node:path";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
-import { performance } from "node:perf_hooks";
+import { installedPair, median, runCount, trials } from "./benchmark-utils.mjs";
 
-const review = await import(
-  process.argv[2] ? pathToFileURL(resolve(process.argv[2])).href : "regpick/review"
+const { values, positionals } = parseArgs({
+  options: {
+    installed: { type: "string" },
+    runs: { type: "string", default: "9" },
+    size: { type: "string" },
+  },
+  allowPositionals: true,
+});
+assert.ok(positionals.length <= 1 && !(positionals.length && values.installed));
+const runs = runCount(values.runs);
+const sizes = values.size === undefined ? [100, 1000, 10000] : [Number(values.size)];
+assert.ok(
+  sizes.every((n) => Number.isSafeInteger(n) && n > 0),
+  "Expected a positive --size",
 );
+const pair = values.installed && installedPair(values.installed);
+const entry = pair
+  ? createRequire(join(pair.root, "package.json")).resolve("regpick/review")
+  : positionals[0];
+const review = await import(entry ? pathToFileURL(resolve(entry)).href : "regpick/review");
+const apis = [review];
+if (pair) apis.push((await import("../verification/legacy/index.mjs")).review);
+const evaluate = (api, roster) =>
+  api.evaluateReadiness(
+    roster,
+    api === review && !positionals.length ? { candidate: candidateId } : candidateId,
+  );
 const digest = (value) => createHash("sha256").update(String(value)).digest("hex");
 const candidateId = digest("candidate");
 const revisions = (n) =>
@@ -35,41 +62,42 @@ const summary = {
   provenance: { version: 1, plugins: revisions(4) },
 };
 
-function measure(run, verify = (result) => assert.ok(result.ok)) {
-  for (let n = 0; n < 3; n++) run();
-  const times = [];
-  for (let n = 0; n < 9; n++) {
+// Check semantic equivalence, including generated Markdown, before timing.
+// The old SDK can include undefined properties that disappear on the wire.
+function measure(run) {
+  const results = apis.map((api) => run(api));
+  if (results.length === 2)
+    assert.deepEqual(...results.map((value) => JSON.parse(JSON.stringify(value))));
+  const samples = apis.map(() => []);
+  for (const { entry: index } of trials([...apis.keys()], runs)) {
     const start = performance.now();
-    const result = run();
-    times.push(performance.now() - start);
-    verify(result);
+    const result = run(apis[index]);
+    samples[index].push(performance.now() - start);
+    assert.deepEqual(result, results[index]);
   }
-  return Number(times.sort((a, b) => a - b)[4].toFixed(2));
+  const metrics = samples.map((samplesMs) => ({ ms: median(samplesMs), samplesMs }));
+  return { ...metrics[0], baseline: metrics[1] };
 }
-for (const size of [100, 1000, 10000]) {
-  // Each project has its own JSON artifact. Parsing and disk IO are outside the timed region.
+for (const size of sizes) {
+  // Parsing stored summaries and disk IO are outside the timed interval.
   const roster = Array.from({ length: size }, (_, i) => ({
     project: "App " + i,
     owner: "Team " + (i % 20),
     profile: "Profile " + (i % 5),
     summary: structuredClone(summary),
   }));
-  const full = () => {
-    const result = review.evaluateReadiness(roster, { candidate: candidateId });
-    return { ...result, markdown: review.renderReadinessMarkdown(result) };
-  };
-  const { markdown, ...report } = full();
+  const report = evaluate(review, roster);
   assert.equal(report.ready, size);
-  const results = { size, fullMs: measure(full), markdownBytes: Buffer.byteLength(markdown) };
-  {
-    const evaluate = () => review.evaluateReadiness(roster, { candidate: candidateId });
-    assert.deepEqual(evaluate(), report);
-    results.evaluateMs = measure(evaluate);
-    results.limitedBytes = Buffer.byteLength(
-      review.renderReadinessMarkdown(report, { maxRows: 20 }),
-    );
-  }
-  console.log(JSON.stringify(results));
+  const full = measure((api) => api.renderReadinessMarkdown(evaluate(api, roster)));
+  console.log(
+    JSON.stringify({
+      size,
+      full,
+      evaluate: measure((api) => evaluate(api, roster)),
+      markdownBytes: Buffer.byteLength(review.renderReadinessMarkdown(report)),
+      limitedBytes: Buffer.byteLength(review.renderReadinessMarkdown(report, { maxRows: 20 })),
+    }),
+  );
 }
 
 // Measure local evidence collection separately from aggregating CI artifacts.
@@ -143,24 +171,14 @@ function localEvidence(size) {
       lockfile: "matches",
     },
   };
-  return () => review.summarizeReadiness(plan, doctor);
+  return (api) => api.summarizeReadiness(plan, doctor);
 }
 
-for (const size of [100, 1000, 10000]) {
+for (const size of sizes) {
   const collect = localEvidence(size);
-  const artifact = collect();
+  const artifact = collect(review);
   assert.equal(artifact.candidate.writes, size);
   assert.equal(artifact.provenance.plugins.length, 1);
-  assert.equal(
-    review.evaluateReadiness([{ project: "app", owner: "team", summary: artifact }], {
-      candidate: candidateId,
-    }).ready,
-    1,
-  );
-  console.log(
-    JSON.stringify({
-      components: size,
-      collectMs: measure(collect, (result) => assert.deepEqual(result, artifact)),
-    }),
-  );
+  assert.equal(evaluate(review, [{ project: "app", owner: "team", summary: artifact }]).ready, 1);
+  console.log(JSON.stringify({ components: size, collect: measure(collect) }));
 }
