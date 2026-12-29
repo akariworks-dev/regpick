@@ -55,15 +55,67 @@ export function currentTarget() {
   return selectTarget(process.platform, process.arch, libc);
 }
 
-export function sha256(file: string) {
+type Target = (typeof targets)[number];
+const blockSize = 64 * 1024;
+
+// Verify the declared machine type independently of the manifest and hash.
+// This checks the headers of our single-architecture builds. The loader
+// still determines whether the executable and its dependencies can run.
+export function matchesArchitecture(bytes: Buffer, target: Target) {
+  if (bytes.length < 64) return false;
+  const { os, cpu } = target;
+  if (os === "linux") {
+    // ELF64, little-endian, ET_EXEC or position-independent ET_DYN.
+    const type = bytes.readUInt16LE(16);
+    return (
+      bytes.readUInt32BE(0) === 0x7f454c46 &&
+      bytes[4] === 2 &&
+      bytes[5] === 1 &&
+      (type === 2 || type === 3) &&
+      bytes.readUInt16LE(18) === (cpu === "arm64" ? 183 : 62)
+    );
+  }
+  if (os === "darwin") {
+    // A thin 64-bit Mach-O executable.
+    return (
+      bytes.readUInt32LE(0) === 0xfeedfacf &&
+      bytes.readUInt32LE(12) === 2 &&
+      bytes.readUInt32LE(4) === (cpu === "arm64" ? 0x0100000c : 0x01000007)
+    );
+  }
+  if (os === "win32" && cpu === "x64" && bytes.readUInt16LE(0) === 0x5a4d) {
+    // The DOS stub points to the PE signature and COFF machine field.
+    const pe = bytes.readUInt32LE(0x3c);
+    return (
+      pe >= 64 &&
+      pe + 26 <= Math.min(bytes.length, blockSize) &&
+      bytes.readUInt32LE(pe) === 0x4550 &&
+      bytes.readUInt16LE(pe + 4) === 0x8664 &&
+      bytes.readUInt16LE(pe + 24) === 0x20b
+    );
+  }
+  return false;
+}
+
+export function sha256(file: string, target?: Target) {
   const hash = createHash("sha256");
-  const buffer = Buffer.allocUnsafe(64 * 1024);
+  const buffer = Buffer.allocUnsafe(blockSize);
   const fd = openSync(file, "r");
   try {
+    let used = 0;
     for (;;) {
-      const n = readSync(fd, buffer);
+      const n = readSync(fd, buffer, used, buffer.length - used, null);
+      used += n;
+      if (n && used < buffer.length) continue;
+      const chunk = buffer.subarray(0, used);
+      if (target) {
+        if (!matchesArchitecture(chunk, target))
+          throw new Error("Incorrect executable architecture for " + target.triple);
+        target = undefined;
+      }
+      hash.update(chunk);
       if (!n) return hash.digest("hex");
-      hash.update(buffer.subarray(0, n));
+      used = 0;
     }
   } finally {
     closeSync(fd);
@@ -118,7 +170,7 @@ export function engine() {
     if (!stat.isFile()) throw invalid();
     accessSync(file, constants.X_OK);
     if (!verified || verified.file !== file || !sameFile(verified.stat, stat)) {
-      verified = { file, stat, digest: sha256(file) };
+      verified = { file, stat, digest: sha256(file, target) };
     }
     if (verified.digest !== binary.sha256) throw invalid();
   } catch {

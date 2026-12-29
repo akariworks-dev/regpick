@@ -242,6 +242,12 @@ needed for this choice. Keep synchronous public functions synchronous.
   The TypeScript write sample compiled against the candidate installation.
   All three MPL 2.0 crate source archives matched the locked checksums.
 
+- A correctly checksummed Linux x64 package labelled as arm64 initially
+  passed the archive gate. The same fixture now fails. Staging, the
+  launcher and aggregation check the executable header. The five format
+  samples matched only their intended OS and architecture. The installed
+  CLI and SDK refused a damaged file even with a matching digest.
+
 ## Test ownership and release evidence
 
 - Rust tests own algorithms, properties, protocol invariants, real file

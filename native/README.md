@@ -65,7 +65,8 @@ table](../src/platform.ts). Linux distribution builds target Ubuntu 22.04
 musl and Windows ARM64 would each need a separate native build, resolver
 entry and installation and recovery tests on that target. Unsupported targets
 or missing binaries fail with diagnostics. The launcher checks package name,
-version, protocol, OS, CPU, libc and executable hash. These checks detect
+version, protocol, OS, CPU, libc, executable hash and the machine type in
+the ELF, Mach-O or PE header. These checks detect
 mismatches and damage. They rely on npm integrity and the package source
 for authenticity. A local attacker who can replace the launcher or both
 binary and metadata is outside this guarantee.

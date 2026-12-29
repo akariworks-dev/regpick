@@ -7,6 +7,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { execa } from "execa";
 import { target } from "../native/distribution.mjs";
+import { sha256 } from "../src/platform.ts";
 
 export async function testEngine(consumer, cli) {
   const pkg = join(consumer, "node_modules", target.name);
@@ -70,7 +71,11 @@ export async function testEngine(consumer, cli) {
   try {
     await writeFile(file, "damaged", { mode: 0o755 });
     await check(/incompatible/);
+    // Even a matched digest must not let a non-native payload reach spawn.
+    await writeFile(manifest, JSON.stringify({ ...JSON.parse(metadata), sha256: sha256(file) }));
+    await check(/incompatible/);
   } finally {
+    await writeFile(manifest, metadata);
     await rename(file + ".original", file);
   }
   console.log("Verified CLI and SDK refusal for missing, mismatched and corrupt native packages.");

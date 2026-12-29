@@ -221,7 +221,9 @@ local trial. See [installation](native/README.md#install-or-test-a-build).
 | macOS x64 and arm64 | Both jobs must pass for the same archive set. Confirmation is pending. |
 
 The launcher checks the package version, protocol, OS, CPU, libc and
-executable digest. These checks detect damage and mismatches. Authenticity
+executable digest. Both the launcher and release gate compare the machine
+type in the ELF, Mach-O or PE header with the advertised target. A matching
+checksum alone cannot detect an x64 executable labelled as ARM64. Authenticity
 still depends on the package source and npm integrity. An attacker able to
 rewrite both metadata and executable is outside that protection. Each
 native package includes its project license, third-party notices and

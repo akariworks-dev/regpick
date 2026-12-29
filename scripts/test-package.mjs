@@ -186,7 +186,7 @@ async function installPackage() {
   assert.equal(native.version, expected.version);
   assert.equal(native.private, pkg.private);
   if (preview) assert.equal(native.gitHead, pkg.gitHead);
-  assert.equal(native.sha256, sha256(file));
+  assert.equal(native.sha256, sha256(file, target));
   const notices = await readFile(path.join(engine, "THIRD_PARTY_NOTICES.txt"), "utf8");
   assert.match(notices, /^reqwest \S+ \(/m);
   assert.match(

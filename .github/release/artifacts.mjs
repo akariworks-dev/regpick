@@ -7,7 +7,7 @@ import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { filename, platformManifest, publicPackage } from "../../native/manifest.mjs";
-import { sha256, targets } from "../../src/platform.ts";
+import { matchesArchitecture, sha256, targets } from "../../src/platform.ts";
 
 export function expectedFiles(version) {
   return [...targets.map((t) => t.name), "regpick"].map((name) => ({
@@ -65,9 +65,9 @@ export function inspect(dir, pkg, target) {
           "https://static.crates.io/crates/" + name + "/" + name + "-" + version + ".crate",
         ),
       );
-    const hash = createHash("sha256")
-      .update(bytes("bin/" + target.bin))
-      .digest("hex");
+    const executable = bytes("bin/" + target.bin);
+    assert.ok(matchesArchitecture(executable, target), "Wrong executable architecture for " + name);
+    const hash = createHash("sha256").update(executable).digest("hex");
     assert.deepEqual(metadata, platformManifest(pkg, target, hash));
   } else {
     assert.deepEqual(metadata, pkg);

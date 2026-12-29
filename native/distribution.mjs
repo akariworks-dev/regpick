@@ -36,7 +36,6 @@ export async function platformPackage(
   { local = false, manifest: rootPackage = pkg } = {},
 ) {
   const { bin } = target;
-  assert.equal((await execa(executable, ["--version"])).stdout, rootPackage.version);
   const destination = join(root, "bin", bin);
   const metadata = join(root, "package.json");
   await directory(root);
@@ -52,7 +51,8 @@ export async function platformPackage(
     const description = join(temp, "package.json");
     await copyFile(executable, staged);
     await chmod(staged, 0o755);
-    const manifest = platformManifest(rootPackage, target, sha256(staged));
+    const manifest = platformManifest(rootPackage, target, sha256(staged, target));
+    assert.equal((await execa(staged, ["--version"])).stdout, rootPackage.version);
     if (local) manifest.private = true;
     await writeFile(description, JSON.stringify(manifest, null, 2) + "\n");
     await rename(staged, destination);
