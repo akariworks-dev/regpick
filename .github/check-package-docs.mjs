@@ -1,3 +1,4 @@
+import { publicPackage } from '../native/manifest.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -57,7 +58,7 @@ function readme(file, required) {
 
 function manifest(dir, name, homepage) {
   const file = path.join(dir, 'package.json')
-  const pkg = json(file)
+  const pkg = dir ? json(file) : publicPackage()
   assert.equal(pkg.name, name, file)
   assert.equal(pkg.license, 'MIT', file)
   assert.equal(pkg.homepage, homepage, file)

@@ -22,10 +22,16 @@ export type {
 
 type Provenance = readonly ComponentOrigin[] | undefined;
 type PluginComparison = { ok: boolean; incomplete: number[]; differentPluginIds: string[] };
-type ReviewTable = Pick<
-  Public.ReleaseReport,
-  "external" | "differentExternalIds" | "ok" | "assessed" | "current" | "passedDoctor" | "total"
-> & { markdown: string };
+type ReviewTable = {
+  external?: Public.ReleaseReport["external"];
+  differentExternalIds?: string[];
+  ok: boolean;
+  assessed: number;
+  current: number;
+  passedDoctor: number;
+  total: number;
+  markdown: string;
+};
 
 // Unknown evidence must not turn into a different, valid report via a
 // toJSON hook, omitted undefined fields or NaN becoming null. Copy only

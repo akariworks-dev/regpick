@@ -108,7 +108,7 @@ async function failInstall(cwd, packageManager, args, stage) {
     env.REGPICK_TEST_INTERRUPT = stage;
     // Observe the child from the CLI during a transfer. For Node managers
     // the other two interruptions happen inside the manager itself.
-    if (stage === "fetch" && writer !== bin) {
+    if (stage === "fetch") {
       // Only the disposable project sees this PATH. Use the actual installed
       // Rust CLI for both the interrupted operation and subsequent recovery.
       const dir = await mkdtemp(join(tmp, "manager-"));
@@ -119,8 +119,7 @@ async function failInstall(cwd, packageManager, args, stage) {
         { mode: 0o700 },
       );
       env.PATH = dir + delimiter + process.env.PATH;
-    } else if (stage === "fetch") command.unshift("--import", managerPreload);
-    else env.NODE_OPTIONS = "--import=" + managerPreload;
+    } else env.NODE_OPTIONS = "--import=" + managerPreload;
   }
   const { stderr } = run(cwd, command, 1, env);
   const start = stderr.indexOf("[InstallError] Failed to execute " + packageManager);

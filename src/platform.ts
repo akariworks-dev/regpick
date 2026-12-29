@@ -103,7 +103,9 @@ export function engine() {
     if (
       pkg.name !== "regpick" ||
       pkg.regpickNative !== 1 ||
-      pkg.optionalDependencies?.[target.name] !== pkg.version ||
+      (pkg.private === true
+        ? binary.private !== true
+        : pkg.optionalDependencies?.[target.name] !== pkg.version) ||
       binary.name !== target.name ||
       binary.version !== pkg.version ||
       binary.regpickNative !== 1 ||

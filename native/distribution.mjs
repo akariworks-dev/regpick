@@ -1,17 +1,16 @@
 // Build tooling only. Installed users never need Cargo, npm lifecycle
 // scripts, a download server or a writable cache to run the engine.
 import assert from "node:assert/strict";
-import { copyFile, chmod, lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, chmod, lstat, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { execa } from "execa";
-import { currentTarget, targets, sha256 } from "../src/platform.ts";
+import { currentTarget, sha256 } from "../src/platform.ts";
+
+import { publicPackage } from "./manifest.mjs";
+export { dependencies } from "./manifest.mjs";
 
 export const target = currentTarget();
-export const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
-
-export function dependencies(version) {
-  return Object.fromEntries(targets.map(({ name }) => [name, version]));
-}
+export const pkg = publicPackage();
 
 export function filename(name, version) {
   return name.replace(/^@/, "").replace("/", "-") + "-" + version + ".tgz";
@@ -20,7 +19,6 @@ export function filename(name, version) {
 export async function platformPackage(root, executable, { local = false } = {}) {
   const { name, os, cpu, libc, bin } = target;
   assert.equal((await execa(executable, ["--version"])).stdout, pkg.version);
-  assert.deepEqual(pkg.optionalDependencies, dependencies(pkg.version));
   const destination = join(root, "bin", bin);
   await mkdir(join(root, "bin"), { recursive: true });
   for (const file of [root, join(root, "bin"), destination, join(root, "package.json")]) {

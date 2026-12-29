@@ -74,7 +74,7 @@ a temporary consumer project, check its public types and run it with npm.
 The test checks the entire npm installation, including transitive dependencies.
 Keep the bundle allowlist in `tsdown.config.ts` in sync with the libraries
 shipped in `dist`. The build copies their licenses and generates both shadcn
-validators from the vendored schemas in `src/integrations/shadcn/schema`.
+validators from the vendored schemas in `native/assets/shadcn`.
 For each JavaScript entry point, the test compares runtime exports against the
 values declared by TypeScript. Missing and unexpected names both fail the test.
 Run `npm run --silent audit:api` after building to check names, export kinds and schema hashes against the [alpha snapshot](../scripts/public-api.json).
@@ -595,10 +595,12 @@ release plan without publishing. It cannot verify the npm trust relationship.
 
 ## Schemas and documentation
 
-Run `npm run schema:generate` after changing the [configuration](../src/domain/configModel.ts),
-[registry](../src/domain/registryModel.ts) or [result](../src/domain/models/results.ts)
-models. Tests check the published schemas against the models, examples, packed
-manifests and actual CLI responses.
+Edit the [configuration](../regpick.config.schema.json) and
+[registry](../regpick.registry.schema.json) schemas directly. Their tests
+compare example inputs with the Rust loader and validator. After changing
+the [result contract](../src/contract/results.ts), run `npm run schema:generate`
+to update the public JSON schema and SDK result declarations. Tests check
+them against packed manifests and actual CLI responses.
 
 The documentation site uses Astro 7 and has a separate lockfile. Use Node.js 24 for this workflow.
 Run `npm ci --prefix website` and `npm run docs:dev` from the repository root.

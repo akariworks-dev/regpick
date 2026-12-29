@@ -1,9 +1,7 @@
-import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { selectTarget, targets } from "../platform.js";
 
-it("ships an exact dependency for every native target", () => {
-  const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+it("selects a distinct package and binary for every native target", () => {
   expect(targets.map(({ triple }) => triple).sort()).toEqual([
     "aarch64-apple-darwin",
     "aarch64-unknown-linux-gnu",
@@ -11,9 +9,7 @@ it("ships an exact dependency for every native target", () => {
     "x86_64-pc-windows-msvc",
     "x86_64-unknown-linux-gnu",
   ]);
-  expect(pkg.optionalDependencies).toEqual(
-    Object.fromEntries(targets.map((t) => [t.name, pkg.version])),
-  );
+  expect(new Set(targets.map((t) => t.name)).size).toBe(targets.length);
   for (const t of targets) {
     expect(selectTarget(t.os, t.cpu, t.libc)).toBe(t);
     expect(t.bin).toBe(t.os === "win32" ? "regpick.exe" : "regpick");

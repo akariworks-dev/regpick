@@ -71,7 +71,15 @@ async function pack() {
     "LICENSE",
     "THIRD_PARTY_NOTICES.txt",
   ]);
-  const root = await archive(process.cwd(), pkg.name, [
+  const npm = join(temp, "regpick");
+  await mkdir(npm);
+  for (const entry of [...pkg.files, "README.md", "LICENSE"]) {
+    await cp(entry, join(npm, entry), { recursive: true });
+  }
+  await writeFile(join(npm, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
+  const root = await archive(npm, pkg.name, [
+    "LICENSE",
+    "README.md",
     "bin/regpick.js",
     "dist/index.mjs",
     "dist/config.mjs",

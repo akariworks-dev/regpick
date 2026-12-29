@@ -25,6 +25,7 @@ import { nextCandidate } from "./next.mjs";
 import { testExports } from "./test-exports.mjs";
 import { testConsumers } from "./test-consumers.mjs";
 import { testCompatibility } from "./test-compatibility.mjs";
+import { testEngine } from "./test-engine.mjs";
 import { testNativeTypes } from "./test-native-types.mjs";
 import { testUpgrade } from "./test-upgrade.mjs";
 
@@ -168,6 +169,8 @@ async function installPackage() {
     version: expected.version,
   });
   assert.equal(pkg.regpickNative, 1);
+  assert.notEqual(pkg.private, true);
+  assert.equal(pkg.scripts, undefined);
   assert.deepEqual(pkg.optionalDependencies, dependencies(expected.version));
   const engine = path.join(consumer, "node_modules", target.name);
   const native = await readJson(path.join(engine, "package.json"));
@@ -1006,7 +1009,7 @@ async function testPortableRegistry() {
   assert.equal(report.components[0].mergeBases.files.length, 2);
 }
 
-// Both operations load the optional parser chunk from the installed tarball.
+// Both operations exercise the native parser from the installed platform tarball.
 async function testPackedImports() {
   const cwd = path.join(temp, "imports");
   const cli = (...args) => execa(bin, args, { cwd, timeout: 30000 });
@@ -1102,6 +1105,7 @@ async function testExamples(label, sources) {
 
 try {
   const npmCandidate = await installPackage();
+  await testEngine(consumer, bin);
   if (values.compatibility) await testCompatibility(consumer);
   if (values["native-types"]) await testNativeTypes(consumer);
   await testConsumers(consumer, bin);
