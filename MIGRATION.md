@@ -415,6 +415,10 @@ needed for this choice. Keep synchronous public functions synchronous.
   option preserves registry order in O(n + k) time for k picks. This
   replaces two update vectors plus a hash set. All 24 terminal cases
   and the independent interactive-host tests passed.
+- All 13 review calls and four plugin fixture methods select their reply
+  schema from their method tag. The data channel no longer casts an
+  unchecked value to the requested result. Rebuilding the public CLI
+  schema and generated TypeScript declarations produced no change.
 
 ## Test ownership and release evidence
 

@@ -110,6 +110,14 @@ const externalDependency = S.Union([
   S.Struct({ name: text, id: sha256, status: S.Literal("retained") }),
 ]).annotate({ identifier: "ExternalDependency" });
 
+export const jsonTarget = S.Struct({ kind: S.Literal("json-property"), path: text, pointer: text });
+export const cssTarget = S.Struct({
+  kind: S.Literal("css-variable"),
+  path: text,
+  selector: cssSelector,
+  name: text,
+});
+
 const pluginIdentity = { name: S.NonEmptyString, version: S.NonEmptyString };
 const pluginUse = S.Union([
   S.Struct({ ...pluginIdentity, type: S.Literal("source"), apiVersion: S.Literal(1) }),
@@ -124,13 +132,10 @@ const pluginUse = S.Union([
     ...pluginIdentity,
     type: S.Literal("resource"),
     apiVersion: S.Literal(2),
-    target: S.Union([
-      S.Struct({ kind: S.Literal("json-property"), path: text, pointer: text }),
-      S.Struct({ kind: S.Literal("css-variable"), path: text, selector: cssSelector, name: text }),
-    ]),
+    target: S.Union([jsonTarget, cssTarget]),
   }),
 ]).annotate({ identifier: "PluginUse" });
-const origin = S.Struct({
+export const origin = S.Struct({
   component: text,
   source: text,
   adapter: text,

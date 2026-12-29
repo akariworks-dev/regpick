@@ -12,7 +12,10 @@ import type {
   SourcePlugin,
   SourceFixture,
 } from "@/sdk/extensions.js";
-import { call } from "./bridge/sync.js";
+import { dataChannel } from "./bridge/sync.js";
+import { pluginOutputs } from "./contract/plugin.js";
+
+const check = dataChannel("plugin", pluginOutputs);
 
 type Extension = FileTransform | ResourceDefinition | SourcePlugin;
 
@@ -28,7 +31,7 @@ async function repeat<T>(
   } catch {
     payload = null;
   }
-  call("plugin", { method: "prepare", kind, plugin: describe(plugin, 0), input: payload });
+  check("prepare", { kind, plugin: describe(plugin, 0), input: payload });
   // Each response is a copy. Subsequent plugin calls may mutate the original.
   const first = await run();
   if (!isDeepStrictEqual(first, await run()))
@@ -36,14 +39,13 @@ async function repeat<T>(
   return first;
 }
 
-export function checkResource(plugin: ResourceDefinition, input: ResourceInput) {
+export function checkResource(
+  plugin: ResourceDefinition,
+  input: ResourceInput,
+): Promise<readonly ResourceClaim[]> {
   return repeat("resource", plugin, input, async () => {
     const claims = await plugin.resolve(Object.freeze({ ...input }));
-    return call<readonly ResourceClaim[]>("plugin", {
-      method: "resource",
-      component: input.component,
-      claims: data(claims),
-    });
+    return check("resource", { component: input.component, claims: data(claims) });
   });
 }
 
@@ -77,12 +79,7 @@ export async function checkSource(plugin: SourcePlugin, fixture: SourceFixture) 
     } finally {
       controller.abort();
     }
-    return call<{ names: readonly string[]; id: string }>("plugin", {
-      method: "source",
-      name: plugin.name,
-      locator,
-      text: sourceText(source, plugin.name),
-    });
+    return check("source", { name: plugin.name, locator, text: sourceText(source, plugin.name) });
   });
   return result.names;
 }
@@ -112,7 +109,7 @@ export async function checkResources(cases: readonly ResourceTestCase[]) {
       );
     }
   }
-  const issues = call<string[]>("plugin", { method: "resources", cases: results });
+  const issues = check("resources", { cases: results });
   for (const message of issues) errors.push(new Error(message));
   if (errors.length)
     throw new AggregateError(errors, errors.map((error) => error.message).join("\n"));

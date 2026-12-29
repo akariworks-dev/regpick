@@ -269,8 +269,10 @@ must match their command and the public CLI result schema. A returned
 replay request must match the complete operation, including the registry,
 selection and flags. The SDK also validates references, question IDs,
 document and file answers, package execution data and conflict report
-shapes. It waits for the worker to exit. It never interprets terminal
-prose or retries a write.
+shapes. The data channels select an output schema for each method. A
+successful envelope alone cannot establish that the value is a report
+or a list of claims. The SDK waits for the worker to exit. It never
+interprets terminal prose or retries a write.
 
 A `ProjectReference` contains `version`, `request`, `answers` and `planId`.
 Preserve the complete object after resolving a draft. The ID alone cannot

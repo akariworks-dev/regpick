@@ -100,6 +100,12 @@ operations directly. `UpdatePreview` keeps candidate and compiler options
 on the read path. `Project::apply` takes a reference and a named `WriteConsent`.
 The wire envelope belongs to the CLI. Rust hosts match `error::ErrorCode`
 and use `ReviewDecision` to cancel an interactive proposal explicitly.
+Release collectors supply a roster of `ReviewProject` values and a typed
+`ReleasePolicy` or candidate with an optional `RevisionApproval`. The
+returned reports have checked Markdown methods. The renderer rechecks
+decisions, totals, profile-scoped differences and retained revisions.
+It can only bound the number of matching shared revisions after redaction.
+Consistency does not identify the producer of a report.
 
 1. The private v1 envelope and public `schemaVersion: 1` are independent.
    The SDK snapshots project inputs. It reports a generic `ValidationError`
@@ -107,7 +113,9 @@ and use `ReviewDecision` to cancel an interactive proposal explicitly.
    project data on stdin. The SDK rejects malformed
    UTF-8, duplicate keys, wrong versions, mismatched command views, invalid
    references, altered replay requests and contradictory receipts. A receipt
-   with a plan ID must match the submitted ID. The SDK never parses terminal text.
+   with a plan ID must match the submitted ID. Each synchronous method
+   also has a [review](src/contract/review.ts) or [plugin](src/contract/plugin.ts)
+   result schema. The SDK never parses terminal text.
    The CLI result schema and generated public result types share one source.
    Config and registry schemas are checked against the Rust implementation.
 2. `Project::plan` returns a preview or a draft. The caller resumes a draft

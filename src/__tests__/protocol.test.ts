@@ -3,6 +3,9 @@ import { createRegpick, openProject } from "../config.js";
 import { openWriter } from "../write.js";
 import { decodeReply } from "../bridge/reply.js";
 import { projectReply } from "../bridge/projectReply.js";
+import { dataReply } from "../bridge/sync.js";
+import { reviewOutputs } from "../contract/review.js";
+import { pluginOutputs } from "../contract/plugin.js";
 
 const encoded = (value: unknown) => Buffer.from(JSON.stringify(value));
 const planId = "a".repeat(64);
@@ -11,6 +14,34 @@ const reference = { version: 1, request: input, answers: [], planId } as const;
 const consent = { project: true, packages: "allow" } as const;
 const plan = { method: "plan", input: { request: input } } as const;
 const query = { method: "query", input: { command: "list", options: {} } } as const;
+
+it("checks synchronous results against the requested method before exposing them", () => {
+  const ok = (value: unknown) => encoded({ version: 1, value });
+  const source = { names: ["a"], id: planId };
+  const property = { kind: "json-property", path: "x.json", pointer: "/a", value: null };
+  expect(dataReply(ok(source), pluginOutputs.source)).toEqual(source);
+  expect(dataReply(ok([property]), pluginOutputs.resource)).toEqual([property]);
+  expect(dataReply(ok(null), pluginOutputs.prepare)).toBeNull();
+  expect(dataReply(ok(null), reviewOutputs.summarizeProvenance)).toBeNull();
+  expect(dataReply(ok(planId), reviewOutputs.pluginId)).toBe(planId);
+  for (const decode of [
+    () => dataReply(ok({ ok: true }), reviewOutputs.evaluateRelease),
+    () => dataReply(ok({ ok: true, rows: [] }), reviewOutputs.evaluateReadiness),
+    () => dataReply(ok({ version: 3 }), reviewOutputs.summarizeReadiness),
+    () =>
+      dataReply(
+        ok({ version: 1, plugins: [{ id: planId, revision: null }] }),
+        reviewOutputs.summarizeProvenance,
+      ),
+    () => dataReply(ok(null), reviewOutputs.renderMarkdown),
+    () => dataReply(ok("private"), reviewOutputs.pluginId),
+    () => dataReply(ok(source), pluginOutputs.prepare),
+    () => dataReply(ok({ ...source, extra: "private" }), pluginOutputs.source),
+    () => dataReply(ok([{ ...property, value: ["private"] }]), pluginOutputs.resource),
+    () => dataReply(ok([property]), pluginOutputs.resources),
+  ])
+    expect(decode).toThrow("Invalid Regpick worker response.");
+});
 
 it("rejects uncloneable data without leaking accessors, function source or thrown values", async () => {
   const client = createRegpick({ offline: true });

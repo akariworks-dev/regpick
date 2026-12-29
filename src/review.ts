@@ -1,6 +1,7 @@
 //! Keep the public synchronous API. The pure review worker has neither a
 //! project path nor a write channel. A malformed response is never success.
-import { call } from "./bridge/sync.js";
+import { dataChannel } from "./bridge/sync.js";
+import { reviewOutputs } from "./contract/review.js";
 import type { ComponentOrigin } from "./sdk/results.generated.js";
 import type * as Public from "./sdk/review.js";
 export type {
@@ -76,43 +77,31 @@ function rows(roster: readonly Public.ReviewProject[]) {
   }));
 }
 
-function review<T>(request: object): T {
-  return call("review", request);
-}
+const review = dataChannel("review", reviewOutputs);
 
 export function summarizeUpdate(input: unknown): Public.ReviewSummary {
-  return review({ method: "summarizeUpdate", input: evidence(input) });
+  return review("summarizeUpdate", { input: evidence(input) });
 }
 export function summarizeProject(input: unknown, doctor: unknown): Public.ProjectSummary {
-  return review({ method: "summarizeProject", input: evidence(input), doctor: evidence(doctor) });
+  return review("summarizeProject", { input: evidence(input), doctor: evidence(doctor) });
 }
 export function summarizeCandidate(input: unknown, doctor: unknown): Public.CandidateSummary {
-  return review({ method: "summarizeCandidate", input: evidence(input), doctor: evidence(doctor) });
+  return review("summarizeCandidate", { input: evidence(input), doctor: evidence(doctor) });
 }
 export function summarizeReadiness(input: unknown, doctor: unknown): Public.ReadinessSummary {
-  return review({ method: "summarizeReadiness", input: evidence(input), doctor: evidence(doctor) });
+  return review("summarizeReadiness", { input: evidence(input), doctor: evidence(doctor) });
 }
 export function reviewProvenance(input: unknown): Provenance {
-  return (
-    review<Provenance | null>({
-      method: "reviewProvenance",
-      input: evidence(input),
-    }) ?? undefined
-  );
+  return review("reviewProvenance", { input: evidence(input) }) ?? undefined;
 }
 export function summarizeProvenance(input: unknown): Public.ProvenanceSummary | undefined {
-  return (
-    review<Public.ProvenanceSummary | null>({
-      method: "summarizeProvenance",
-      input: evidence(input),
-    }) ?? undefined
-  );
+  return review("summarizeProvenance", { input: evidence(input) }) ?? undefined;
 }
 export function pluginId(name: string): string {
-  return review({ method: "pluginId", name });
+  return review("pluginId", { name });
 }
 export function comparePluginVersions(reports: readonly unknown[]): PluginComparison {
-  return review({ method: "comparePluginVersions", reports: Array.from(reports, evidence) });
+  return review("comparePluginVersions", { reports: Array.from(reports, evidence) });
 }
 
 export function evaluateRelease(
@@ -122,8 +111,7 @@ export function evaluateRelease(
 ): Public.ReleaseReport {
   if (candidate !== undefined && typeof candidate !== "string")
     throw new Error("Invalid expected candidate SHA-256.");
-  const report = review<Public.ReleaseReport>({
-    method: "evaluateRelease",
+  const report = review("evaluateRelease", {
     roster: rows(roster),
     candidate: candidate ?? null,
     options,
@@ -148,8 +136,7 @@ export function evaluateReadiness(
   candidate: string,
   options: { readonly approval?: Public.RevisionApproval } = {},
 ): Public.ReadinessEvaluation {
-  const report = review<Public.ReadinessEvaluation>({
-    method: "evaluateReadiness",
+  const report = review("evaluateReadiness", {
     roster: rows(roster),
     candidate: candidate ?? null,
     options,
@@ -161,11 +148,11 @@ export function renderReadinessMarkdown(
   report: Public.ReadinessEvaluation,
   options: { readonly maxRows?: number } = {},
 ): string {
-  return review({ method: "renderReadinessMarkdown", report, options });
+  return review("renderReadinessMarkdown", { report, options });
 }
 
 export function renderMarkdown(report: Public.ReleaseReport): string {
-  return review({ method: "renderMarkdown", report });
+  return review("renderMarkdown", { report });
 }
 
 export function reviewTable(
@@ -175,10 +162,5 @@ export function reviewTable(
 ): ReviewTable {
   if (candidate !== undefined && typeof candidate !== "string")
     throw new Error("Invalid expected candidate SHA-256.");
-  return review({
-    method: "reviewTable",
-    roster: rows(roster),
-    candidate: candidate ?? null,
-    options,
-  });
+  return review("reviewTable", { roster: rows(roster), candidate: candidate ?? null, options });
 }
