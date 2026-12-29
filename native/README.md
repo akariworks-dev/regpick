@@ -46,11 +46,13 @@ npm run pack:preview
 `target/native/<host>/<digest>/`. The universal package contains the launcher,
 SDK, JS host, types, schemas and license notices. Its platform dependency
 contains `bin/regpick` (`bin/regpick.exe` on Windows) and its own notices.
-`pack:preview` stages the same pair under `dist-preview` with a shared private
-version derived from the commit. Neither command modifies release metadata.
+`pack:preview` stages a private pair under `dist-preview`. Its version names
+the OS, CPU and commit. The JS package requests only the accompanying
+native build. Neither command modifies release metadata.
 
-To try the build before publication, pass **both** local tarball paths to
-`npm install --ignore-scripts` in a test project. The filenames for Linux
+For a reproducible local install use `pack:preview`. Pass **both** tarball
+paths together to `npm install --ignore-scripts` in a fresh test project.
+Keep both files in place for `npm ci`. The filenames for Linux
 x64 are `regpick-VERSION.tgz` and
 `artur-wojtowicz-regpick-linux-x64-gnu-VERSION.tgz`. Keep the matching
 `.sha256` files. To replay the consumer suite, supply only the universal
@@ -61,9 +63,12 @@ Both `--test` and `test:package` prepare the isolated comparison release
 when the interrupted upgrade checks need it. Building or installing the
 candidate alone requires no earlier version.
 
-The staged manifest requests Linux x64 and arm64 with glibc, macOS x64 and
+The public manifest requests Linux x64 and arm64 with glibc, macOS x64 and
 arm64 and Windows x64 through `optionalDependencies`. See the [target
-table](../src/platform.ts). Linux distribution builds target Ubuntu 22.04
+table](../src/platform.ts). Until every native package is available, a
+local install of the public pair can leave an incomplete npm lockfile.
+The aggregate test serves all six reviewed packages to exercise `npm ci`.
+Linux distribution builds target Ubuntu 22.04
 (glibc 2.35 and OpenSSL 3). Local builds can require newer system libraries.
 musl and Windows ARM64 would each need a separate native build, resolver
 entry and installation and recovery tests on that target. Unsupported targets

@@ -609,8 +609,11 @@ The normal release workflow continues to verify `latest`. Keep private
 
 To share a test build, run `npm run pack:preview` on a clean commit. The
 script rebuilds the launcher and native executable and writes two private
-versioned tarballs with SHA-256 checksums under `dist-preview/`. Keep
-the matching platform archive alongside the universal archive. Supply a different output directory with
+versioned tarballs with SHA-256 checksums under `dist-preview/`. The private
+version includes the OS, CPU and commit. The adapter requests only the
+matching platform package. Install both local tarballs together in a fresh
+consumer with `npm install --ignore-scripts` and keep them at the same
+paths for `npm ci`. Use a separate output directory per build with
 `npm run pack:preview -- ./artifacts`. It leaves the checkout version and Git
 tags unchanged. On POSIX, the script normalizes permissions in the temporary
 copy so the installation umask for bundled licenses does not change the digest.
@@ -618,6 +621,13 @@ It refuses to replace a different archive for the same commit in the output
 directory. Check the actual archive with
 `npm run test:package -- --archive ./dist-preview/regpick-VERSION.tgz`,
 using the generated filename.
+
+The public build declares all five native targets. Testing just the public
+JS archive or a single public pair before publication can produce a lock
+with missing targets. npm 11.19 can accept the install and then refuse
+`npm ci`. The combined CI test serves all six archives through a local
+registry. It checks each locked version and integrity field and reinstalls
+with optional dependencies disabled and enabled using the same lockfile.
 
 To run the website walkthroughs with the same private archive, build the
 website and pass an absolute path to the archive. This tests the getting

@@ -355,8 +355,15 @@ The checkout is private. [Staging](native/pack.mjs) produces one universal
 npm package and one native package per OS, CPU and, on Linux, libc. The
 root requests exact versions through `optionalDependencies`. npm users
 need Node 24 or newer. No local Rust compiler, build script, runtime
-download or PATH lookup is required. Use both archives for an unpublished
-local trial. See [installation](native/README.md#install-or-test-a-build).
+download or PATH lookup is required. For an unpublished trial use both
+archives from [`pack:preview`](native/README.md#install-or-test-a-build).
+Its version includes the host OS, CPU and commit. The private manifest
+requests only the native package built for that host. Installing a partial
+public set before publication can leave a lockfile that npm 11.19 accepts
+during install but rejects on `npm ci`. The [registry test](scripts/platform-registry.mjs)
+uses all available tarballs. With a complete set it checks every locked
+platform version and integrity field, verifies refusal without optional
+dependencies, and reinstalls the engine from the unchanged lockfile.
 
 | Target | Build and test evidence |
 | --- | --- |

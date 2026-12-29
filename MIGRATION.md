@@ -505,6 +505,14 @@ needed for this choice. Keep synchronous public functions synchronous.
   Regeneration, the public API check and the export inventory showed no
   change. The universal archive matched its previous bytes.
 
+- A local install of an earlier private pair succeeded, but npm 11.19.1
+  rejected its lock on `npm ci` because four advertised native builds did
+  not exist. The [private manifest](https://github.com/akariworks-dev/regpick/commit/aa0ebe8a0c8e03683d49fc5251726e890612f7f6)
+  now names only the supplied target. The public matrix stays at five
+  targets. With all six CI tarballs the local registry tests locked every
+  version and digest, omitted the optional engine, then installed it again
+  using the same lockfile on npm 11.3.0 and 11.19.1.
+
 ## Test ownership and release evidence
 
 - Rust tests own algorithms, properties, protocol invariants, real file
