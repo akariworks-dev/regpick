@@ -219,6 +219,7 @@ fn interrupted_sdk_update(npm: bool) {
         let plan = project
             .plan(serde_json::from_value(input).unwrap())
             .unwrap();
+        let plan = json!(plan);
         assert_eq!(plan["status"], "ready", "{plan}");
         let submission =
             json!({"reference":plan["ref"],"consent":{"project":true,"packages":"deny"}});
@@ -248,7 +249,10 @@ fn interrupted_sdk_update(npm: bool) {
         let retry = project
             .apply(serde_json::from_value(submission).unwrap())
             .unwrap();
-        assert_eq!(retry, json!({"status":"recovery_required"}));
+        assert!(matches!(
+            retry,
+            regpick_core::ProjectReceipt::RecoveryRequired
+        ));
         assert_eq!(fs::read(root.join(JOURNAL)).unwrap(), journal);
         execute(&root, "finish", "recover", npm);
         let committed = step == "commit_lockfile";

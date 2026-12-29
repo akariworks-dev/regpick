@@ -4,7 +4,7 @@
 use super::{Command, Invocation};
 use crate::error::{Error, Result};
 use crate::extensions::Extensions;
-use crate::plan::project::{self, Operation, Plan, Write};
+use crate::plan::project::{self, Operation, Plan, ProjectPlan, ProjectReceipt, Write};
 use crate::{inspect, plan, registry};
 use serde::Deserialize;
 use serde_json::Value;
@@ -161,7 +161,7 @@ impl Project {
         }
     }
 
-    pub fn plan(&self, plan: Plan) -> Result<Value> {
+    pub fn plan(&self, plan: Plan) -> Result<ProjectPlan> {
         crate::runtime::check()?;
         project::read(self, plan)
     }
@@ -171,64 +171,8 @@ impl Project {
         project::conflicts(self, operation)
     }
 
-    pub fn apply(&self, submission: Write) -> Result<Value> {
+    pub fn apply(&self, submission: Write) -> Result<ProjectReceipt> {
         crate::runtime::check()?;
         project::write(self, submission)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    use std::fs;
-
-    #[test]
-    fn native_plan_and_write_need_no_host_or_argument_parser() {
-        let project = tempfile::tempdir().unwrap();
-        let root = project.path();
-        let session = Project::open(root, true).unwrap();
-        let add = || {
-            serde_json::from_value(json!({
-            "request": {"kind":"add","registry":"lib.json","components":["--yes","a,b"],"portable":true},
-            "display":{}
-        })).unwrap()
-        };
-        let registry= ["--yes","a,b"].map(|name| json!({"name":name,"files":[{"target":format!("{name}.ts"),"content":"original"}]}));
-        fs::write(
-            root.join("lib.json"),
-            serde_json::to_vec(&registry).unwrap(),
-        )
-        .unwrap();
-        let plan = session.plan(add()).unwrap();
-        assert_eq!(plan["status"], "ready");
-        assert!(!root.join("--yes.ts").exists());
-        let apply = || {
-            session
-                .apply(
-                    serde_json::from_value(json!({
-                        "reference":plan["ref"], "consent":{"project":true,"packages":"deny"}
-                    }))
-                    .unwrap(),
-                )
-                .unwrap()
-        };
-        assert_eq!(apply()["status"], "applied");
-        assert_eq!(
-            fs::read_to_string(root.join("--yes.ts")).unwrap(),
-            "original"
-        );
-        fs::write(root.join("a,b.ts"), "edit").unwrap();
-        assert_eq!(apply()["status"], "stale");
-        assert_eq!(fs::read_to_string(root.join("a,b.ts")).unwrap(), "edit");
-
-        fs::write(
-            root.join("regpick.config.mjs"),
-            "export default { install: {} };",
-        )
-        .unwrap();
-        let error = session.plan(add()).unwrap_err();
-        assert_eq!(error.code, "ConfigError");
-        assert!(error.message.contains("extension host"));
     }
 }

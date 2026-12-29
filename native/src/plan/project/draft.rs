@@ -3,7 +3,7 @@
 use super::super::approval::{self, Canonical};
 use super::super::request::{Kind, Request};
 use super::super::session::Session;
-use super::contract::Operation;
+use super::contract::{Operation, ProjectDraft, ProjectPlan, Replay};
 use crate::documents::Question;
 use crate::hash;
 use serde_json::{Value, json};
@@ -55,13 +55,16 @@ impl Draft {
         session: &Session,
         questions: Vec<Value>,
         documents: &[&Question],
-    ) -> Value {
-        let mut draft = json!({"status":"needs_decision","draftId":self.id(session,documents),
-            "replay":{"version":1,"request":operation,"answers":session.decisions}});
-        if !documents.is_empty() {
-            draft["documents"] = json!(documents);
-        }
-        draft["questions"] = Value::Array(questions);
-        draft
+    ) -> ProjectPlan {
+        ProjectPlan::NeedsDecision(ProjectDraft {
+            draft_id: self.id(session, documents),
+            replay: Replay {
+                version: 1,
+                request: operation.clone(),
+                answers: session.decisions.clone(),
+            },
+            questions,
+            documents: documents.iter().map(|q| json!(q)).collect(),
+        })
     }
 }

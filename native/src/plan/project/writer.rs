@@ -1,7 +1,7 @@
 //! Reconstruct the entire operation under the project lock. Only this
 //! entry point can create an Approval. A reference never carries executable
 //! targets, plugin values, manager commands or the right to run them.
-use super::contract::{Decision, Operation, Plan};
+use super::{Evaluation, Plan, ProjectReference};
 use crate::error::{Error, Result};
 use crate::hash;
 use crate::invocation::project::Project;
@@ -10,43 +10,60 @@ use crate::packages::Execution;
 use crate::paths::{JOURNAL, metadata};
 use crate::transaction::PackageIo;
 use regpick_policy::{Digest, WriteAction, reviewed_write};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Write {
-    reference: Reference,
-    consent: Consent,
+    pub reference: ProjectReference,
+    pub consent: WriteConsent,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Reference {
-    version: u8,
-    request: Operation,
-    answers: Vec<Decision>,
-    plan_id: String,
-}
-
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, Copy)]
 #[serde(deny_unknown_fields)]
-struct Consent {
-    project: bool,
-    packages: Packages,
+pub struct WriteConsent {
+    pub project: bool,
+    pub packages: PackageConsent,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
-enum Packages {
+pub enum PackageConsent {
     Allow,
     Deny,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PackageOutcome {
+    None,
+    Deferred,
+    Installed,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "status",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum ProjectReceipt {
+    Applied {
+        plan_id: String,
+        packages: PackageOutcome,
+    },
+    Stale,
+    RecoveryRequired,
+    PackagesFailed {
+        plan_id: String,
+        error: Error,
+    },
 }
 
 pub(super) struct Approval<'a> {
     lock: &'a ProjectLock,
     expected: Digest,
-    consent: Consent,
+    consent: WriteConsent,
 }
 
 impl Approval<'_> {
@@ -55,16 +72,16 @@ impl Approval<'_> {
         id: Option<Digest>,
         execution: &Execution,
         apply: impl FnOnce(&ProjectLock, Option<PackageIo>) -> Result<()>,
-    ) -> Result<Value> {
+    ) -> Result<Evaluation> {
         let action = reviewed_write(
             self.expected,
             id,
             self.consent.project,
             matches!(execution, Execution::Install { .. }),
-            matches!(self.consent.packages, Packages::Allow),
+            matches!(self.consent.packages, PackageConsent::Allow),
         );
         let permission = match action {
-            WriteAction::Stale => return Ok(super::stale()),
+            WriteAction::Stale => return Ok(Evaluation::Stale),
             WriteAction::Denied => {
                 return Err(Error::validation(
                     "Package installation was not approved. Nothing was applied.",
@@ -76,15 +93,18 @@ impl Approval<'_> {
         self.lock.idle()?;
         apply(self.lock, permission)?;
         let packages = match execution {
-            Execution::None => "none",
-            Execution::Offline => "deferred",
-            Execution::Install { .. } => "installed",
+            Execution::None => PackageOutcome::None,
+            Execution::Offline => PackageOutcome::Deferred,
+            Execution::Install { .. } => PackageOutcome::Installed,
         };
-        Ok(json!({"status":"applied","planId":hex::encode(self.expected),"packages":packages}))
+        Ok(Evaluation::Written(ProjectReceipt::Applied {
+            plan_id: hex::encode(self.expected),
+            packages,
+        }))
     }
 }
 
-pub(crate) fn write(project: &Project, submission: Write) -> Result<Value> {
+pub(crate) fn write(project: &Project, submission: Write) -> Result<ProjectReceipt> {
     let Write { reference, consent } = submission;
     let invalid = || Error::validation("Invalid project request, answers or consent.");
     let expected = hash::parse(&reference.plan_id).ok_or_else(invalid)?;
@@ -97,6 +117,7 @@ pub(crate) fn write(project: &Project, submission: Write) -> Result<Value> {
         resume: None,
         display: Default::default(),
     };
+    plan.validate()?;
     let root = &project.root;
     let lock = ProjectLock::acquire(root)?;
     let result = (|| {
@@ -104,19 +125,24 @@ pub(crate) fn write(project: &Project, submission: Write) -> Result<Value> {
         // Never recover as a side effect of a reviewed SDK write, even if
         // the journal is unreadable or comes from an older CLI.
         if metadata(&root.join(JOURNAL))?.is_some() {
-            return Ok(json!({"status":"recovery_required"}));
+            return Ok(ProjectReceipt::RecoveryRequired);
         }
         let approval = Approval {
             lock: &lock,
             expected,
             consent,
         };
-        super::evaluate(project, plan, Some(&approval))
+        match super::evaluate(project, plan, Some(&approval))? {
+            Evaluation::Stale => Ok(ProjectReceipt::Stale),
+            Evaluation::Written(receipt) => Ok(receipt),
+            Evaluation::Preview(_) => Err(Error::validation("The operation still needs review.")),
+        }
     })();
     match lock.finish(result) {
-        Err(error) if error.is_package_failure() => Ok(json!({
-            "status":"packages_failed","planId":reference.plan_id,"error":error
-        })),
+        Err(error) if error.is_package_failure() => Ok(ProjectReceipt::PackagesFailed {
+            plan_id: reference.plan_id,
+            error,
+        }),
         outcome => outcome,
     }
 }

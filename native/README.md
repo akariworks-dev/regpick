@@ -83,7 +83,12 @@ and the user interface. The binary and the SDK worker share one library.
 
 `Project::open` accepts a directory and an offline flag. Its read paths
 are `query`, `conflicts` and `plan`. Applying a reviewed reference requires
-a separate `apply` call and explicit consent. Callers can supply a host for
+a separate `apply` call and explicit consent. `ProjectPlan::NeedsDecision`
+provides a draft to resume. A `ProjectPlan::Ready` includes a complete
+`ProjectReference`, a view and package execution information. Supply the
+reference and a `WriteConsent` to obtain a `ProjectReceipt`. The
+[public API test](tests/public_core.rs) runs this sequence with a local
+registry and no Node process. Callers can supply a host for
 executable configuration via `with_extensions`. Without one, the core
 rejects operations that require JS. Interactive commands pass an optional
 `Interaction` implementation. The planner validates its answers. The core

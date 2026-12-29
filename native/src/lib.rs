@@ -38,8 +38,14 @@ mod transaction;
 pub use hash::hash;
 pub use http::Http;
 pub use invocation::project::{Project, Query};
+pub use packages::Execution;
 pub use paths::{LOCKFILE, canonical};
-pub use plan::project::{Operation, Plan, Write};
+pub use plan::conflicts::Answer;
+pub use plan::project::{
+    Decision, Operation, PackageConsent, PackageOutcome, Plan, ProjectDraft, ProjectPlan,
+    ProjectReceipt, ProjectReference, Replay, Selection, Write, WriteConsent,
+};
+pub use transaction::PackageCommand;
 
 /// Command-level operations. No module here interprets shell arguments.
 pub mod commands {

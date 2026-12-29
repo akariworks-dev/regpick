@@ -6,7 +6,7 @@ use crate::{output, runtime};
 use regpick_core::extensions::Extensions;
 use regpick_core::invocation::project::{Project, Query};
 use regpick_core::{Operation, Plan};
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::io::{self, BufRead, IsTerminal, Read as _};
 use std::path::PathBuf;
@@ -36,11 +36,18 @@ enum Request {
     Conflicts(Operation),
 }
 
-fn execute(project: &Project, request: Request) -> Result<Value> {
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ReadResult {
+    Plan(regpick_core::ProjectPlan),
+    Report(Value),
+}
+
+fn execute(project: &Project, request: Request) -> Result<ReadResult> {
     match request {
-        Request::Plan(plan) => project.plan(plan),
-        Request::Conflicts(op) => project.conflicts(op),
-        Request::Query(query) => project.query(query),
+        Request::Plan(plan) => project.plan(plan).map(ReadResult::Plan),
+        Request::Conflicts(op) => project.conflicts(op).map(ReadResult::Report),
+        Request::Query(query) => project.query(query).map(ReadResult::Report),
     }
 }
 
@@ -79,7 +86,9 @@ pub fn write() -> ExitCode {
     serve(Project::apply)
 }
 
-fn serve<T: DeserializeOwned>(run: impl FnOnce(&Project, T) -> Result<Value>) -> ExitCode {
+fn serve<T: DeserializeOwned, R: Serialize>(
+    run: impl FnOnce(&Project, T) -> Result<R>,
+) -> ExitCode {
     let result = crate::install_signals()
         .and_then(|_| receive())
         .and_then(|m| {
@@ -87,7 +96,9 @@ fn serve<T: DeserializeOwned>(run: impl FnOnce(&Project, T) -> Result<Value>) ->
                 .with_extensions(Extensions::new(crate::host::start));
             run(&project, m.request)
         });
-    let reply = result.unwrap_or_else(|e| e.report());
-    output::json(&reply);
+    match result {
+        Ok(reply) => output::json(&reply),
+        Err(error) => output::json(&error.report()),
+    }
     output::finish(ExitCode::SUCCESS)
 }

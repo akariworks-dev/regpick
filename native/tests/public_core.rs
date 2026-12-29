@@ -1,0 +1,161 @@
+//! Exercise exactly what an external Rust caller can access. No argument
+//! parser, terminal, process protocol, JS host or fault hooks.
+use regpick_core::{
+    Answer, Decision, Execution, Operation, PackageConsent, PackageOutcome, Plan, Project,
+    ProjectPlan, ProjectReceipt, ProjectReference, Selection, Write, WriteConsent,
+    runtime::Cancellation,
+};
+use serde_json::json;
+use std::fs;
+
+fn add() -> Plan {
+    Plan::new(Operation::Add {
+        registry: "lib.json".into(),
+        components: vec!["--yes".into(), "a,b".into()],
+        portable: Some(true),
+        overwrite: None,
+        save_base: None,
+        review_documents: None,
+    })
+}
+
+fn approved(reference: ProjectReference) -> Write {
+    Write {
+        reference,
+        consent: WriteConsent {
+            project: true,
+            packages: PackageConsent::Deny,
+        },
+    }
+}
+
+fn ready(result: ProjectPlan) -> ProjectReference {
+    let ProjectPlan::Ready {
+        reference,
+        execution: Execution::None,
+        ..
+    } = result
+    else {
+        panic!("expected an executable project plan without packages: {result:?}");
+    };
+    reference
+}
+
+#[test]
+fn native_plan_and_write_need_no_host_or_argument_parser() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let session = Project::open(root, true).unwrap();
+    let registry = |content: &str| {
+        let entries = ["--yes", "a,b"].map(
+            |name| json!({"name":name,"files":[{"target":format!("{name}.ts"),"content":content}]}),
+        );
+        fs::write(root.join("lib.json"), serde_json::to_vec(&entries).unwrap()).unwrap();
+    };
+    registry("original");
+    let reference = ready(session.plan(add()).unwrap());
+    assert!(!root.join("--yes.ts").exists());
+    let signal = Cancellation::default();
+    signal.cancel();
+    assert_eq!(
+        signal
+            .scope(|| session.apply(approved(reference.clone())))
+            .unwrap_err()
+            .code,
+        "UserCancelled"
+    );
+    assert!(!root.join("--yes.ts").exists());
+
+    assert!(matches!(
+        session.apply(approved(reference.clone())).unwrap(),
+        ProjectReceipt::Applied {
+            packages: PackageOutcome::None,
+            ..
+        }
+    ));
+    assert_eq!(
+        fs::read_to_string(root.join("--yes.ts")).unwrap(),
+        "original"
+    );
+    let path = root.join("a,b.ts");
+    fs::write(&path, "edit").unwrap();
+    assert!(matches!(
+        session.apply(approved(reference)).unwrap(),
+        ProjectReceipt::Stale
+    ));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "edit");
+
+    registry("new version");
+    let update = Plan::new(Operation::Update {
+        registry: None,
+        components: None,
+        exclude: None,
+        merge: Some(true),
+        portable: Some(true),
+        overwrite: None,
+        save_base: None,
+        review_documents: None,
+    });
+    let ProjectPlan::NeedsDecision(draft) = session.plan(update).unwrap() else {
+        panic!("expected conflict")
+    };
+    let id = draft.questions[0]["id"].as_str().unwrap().to_owned();
+    let resolved = draft
+        .resume(vec![Selection::Single(Decision {
+            id,
+            choice: Answer::Local,
+        })])
+        .unwrap();
+    let reference = ready(session.plan(resolved).unwrap());
+    assert_eq!(reference.answers.len(), 1);
+    let mut altered = reference.clone();
+    altered.answers[0].choice = Answer::Registry;
+    assert!(matches!(
+        session.apply(approved(altered)).unwrap(),
+        ProjectReceipt::Stale
+    ));
+    assert!(matches!(
+        session.apply(approved(reference)).unwrap(),
+        ProjectReceipt::Applied { .. }
+    ));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "edit");
+    assert_eq!(
+        fs::read_to_string(root.join("--yes.ts")).unwrap(),
+        "new version"
+    );
+
+    fs::write(
+        root.join("regpick.config.mjs"),
+        "export default { install: {} };",
+    )
+    .unwrap();
+    let error = session.plan(add()).unwrap_err();
+    assert_eq!(error.code, "ConfigError");
+    assert!(error.message.contains("extension host"));
+}
+
+#[test]
+fn malformed_declarative_requests_cannot_broaden_the_operation() {
+    let project = tempfile::tempdir().unwrap();
+    let session = Project::open(project.path(), true).unwrap();
+    for request in [
+        json!({"kind":"update","components":[]}),
+        json!({"kind":"remove","components":[""]}),
+        json!({"kind":"track","registry":" local","components":["x"]}),
+        json!({"kind":"add","registry":"local","components":["x "]}),
+    ] {
+        let operation = serde_json::from_value(request).unwrap();
+        assert_eq!(
+            session.plan(Plan::new(operation)).unwrap_err().code,
+            "ValidationError"
+        );
+    }
+    for request in [
+        json!({"kind":"update","components":null}),
+        json!({"kind":"update","merge":null}),
+        json!({"kind":"update","commands":[]}),
+    ] {
+        assert!(serde_json::from_value::<Operation>(request).is_err());
+    }
+    assert!(fs::read_dir(project.path()).unwrap().next().is_none());
+}

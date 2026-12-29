@@ -99,7 +99,11 @@ needed for this choice. Keep synchronous public functions synchronous.
   argument parser. The library rejects executable config without a host.
   The workspace tests (including recovery across engines), 18 terminal
   tests and 13 SDK tests passed. CI checks the normal core dependency tree
-  for terminal libraries, signal handlers and the CLI.
+  for terminal libraries, signal handlers and the CLI. After the split,
+  774 interoperability and 83 direct comparison cases passed. The external
+  library test now drives typed decisions, references and receipts. It
+  checks pre-cancellation, stale answers, rejection of malformed inputs
+  and a complete conflict resolution through the public Rust API.
 
 ## Test ownership and release evidence
 

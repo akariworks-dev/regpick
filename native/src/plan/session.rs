@@ -29,7 +29,7 @@ pub struct Session {
     pub candidate: Option<String>,
     pub external: Vec<serde_json::Value>,
     pub layout: Option<shadcn::Layout>,
-    pub decisions: Vec<serde_json::Value>,
+    pub decisions: Vec<super::project::Decision>,
 }
 
 type Installed<'a> = HashMap<&'a str, &'a str>;

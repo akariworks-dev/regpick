@@ -6,7 +6,6 @@ use super::super::session::Session;
 use super::contract::{Decision, Selection};
 use crate::documents::{Answers, Question, Resolution};
 use crate::error::{Error, Result};
-use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -95,7 +94,10 @@ impl Members {
             pending.entries[i] = None;
             self.answers.insert(id.into(), resolution);
         }
-        session.decisions.push(json!({"id":id,"choice":choice}));
+        session.decisions.push(Decision {
+            id: id.to_owned(),
+            choice,
+        });
         Ok(Applied::Yes)
     }
 

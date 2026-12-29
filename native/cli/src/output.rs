@@ -1,7 +1,7 @@
 //! Stdout belongs to the downstream consumer. A closed pipe must not
 //! unwind the writer or mask the result of a command. Keep the first
 //! output error until all project locks and child processes are released.
-use serde_json::Value;
+use serde::Serialize;
 use std::fmt;
 use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
@@ -25,7 +25,7 @@ pub fn diagnostic(message: fmt::Arguments<'_>) {
     let _ = writeln!(io::stderr().lock(), "{message}");
 }
 
-pub fn json(value: &Value) {
+pub fn json(value: &impl Serialize) {
     write(|out| {
         let mut writer = BufWriter::new(out);
         serde_json::to_writer(&mut writer, value)?;

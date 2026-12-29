@@ -256,8 +256,8 @@ impl Serialize for Evidence<'_> {
             options["noInstall"] = true.into();
         }
         let project = project(session);
-        let mut decisions = session.decisions.clone();
-        decisions.sort_unstable_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+        let mut decisions: Vec<_> = session.decisions.iter().collect();
+        decisions.sort_unstable_by(|a, b| a.id.cmp(&b.id));
 
         // Top-level keys are in canonical UTF-16 order. Dynamic object
         // keys are sorted by Canonical, Next and Components respectively.
@@ -267,7 +267,7 @@ impl Serialize for Evidence<'_> {
             &session.config.install.allow_outside_project,
         )?;
         map.serialize_entry("command", request.kind.name())?;
-        map.serialize_entry("decisions", &Canonical(&Value::Array(decisions)))?;
+        map.serialize_entry("decisions", &decisions)?;
         map.serialize_entry("execution", &Canonical(&json!(plan.execution)))?;
         map.serialize_entry("format", "regpick.operation.v1")?;
         map.serialize_entry("inputs", &Canonical(&inputs(&session.inputs, root)))?;

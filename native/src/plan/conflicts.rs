@@ -1,18 +1,18 @@
 //! Resolve file questions against the current proposal. A change to the set
 //! of components invalidates all pending indices. Process a bulk choice in
 //! full before rebuilding that set, even when many components disappear.
+use super::project::Decision;
 use super::request::{Kind, Request};
 use super::session::Session;
 use crate::error::{Error, Result};
 use crate::interaction::FileSelection;
 use regpick_policy::{Action, Base};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 pub type Question = (usize, usize);
 
-#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Answer {
     Local,
@@ -61,7 +61,7 @@ impl Resolutions {
         let change = &mut session.changes[i];
         let f = &mut change.files[j];
         let id = f.conflict_id(kind, &change.source, &change.item.name);
-        session.decisions.push(json!({"id":id,"choice":choice}));
+        session.decisions.push(Decision { id, choice });
         match choice {
             Answer::SkipComponent => true,
             Answer::Local => {

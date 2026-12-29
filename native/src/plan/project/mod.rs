@@ -5,19 +5,6 @@ mod draft;
 mod files;
 mod members;
 mod writer;
-use members::Members;
-use writer::Approval;
-pub use writer::Write;
-pub(crate) use writer::write;
-
-fn inactive() -> Error {
-    Error::validation("Unknown, duplicate or inactive conflict answer.")
-}
-
-fn stale() -> Value {
-    json!({"status":"stale"})
-}
-
 use super::installation::Prepared;
 use super::preview;
 use super::request::{Mode, Request};
@@ -26,10 +13,27 @@ use super::{approval, remove::RemovalPlan, track};
 use crate::error::{Error, Result};
 use crate::invocation::Invocation;
 use crate::invocation::project::Project;
-pub use contract::{Operation, Plan};
+use crate::packages::Execution;
+pub use contract::{
+    Decision, Operation, Plan, ProjectDraft, ProjectPlan, ProjectReference, Replay, Selection,
+};
 use draft::Draft;
 use files::Files;
+use members::Members;
 use serde_json::{Value, json};
+use writer::Approval;
+pub(crate) use writer::write;
+pub use writer::{PackageConsent, PackageOutcome, ProjectReceipt, Write, WriteConsent};
+
+fn inactive() -> Error {
+    Error::validation("Unknown, duplicate or inactive conflict answer.")
+}
+
+enum Evaluation {
+    Preview(ProjectPlan),
+    Written(ProjectReceipt),
+    Stale,
+}
 
 fn installation<'a>(args: &'a Invocation, op: &Operation) -> Result<Request<'a>> {
     let mut request = Request::parse(args)?;
@@ -40,6 +44,7 @@ fn installation<'a>(args: &'a Invocation, op: &Operation) -> Result<Request<'a>>
 }
 
 pub(crate) fn conflicts(project: &Project, op: Operation) -> Result<Value> {
+    op.validate()?;
     if matches!(op, Operation::Track { .. } | Operation::Remove { .. }) {
         return Err(Error::validation("Expected add or update."));
     }
@@ -65,7 +70,7 @@ pub(crate) fn conflicts(project: &Project, op: Operation) -> Result<Value> {
             vec![]
         };
         if !remaining.is_empty() || !members.is_empty() {
-            report["draft"] = draft.response(&op, &plan.session, remaining, &members);
+            report["draft"] = json!(draft.response(&op, &plan.session, remaining, &members));
         }
     }
     Ok(report)
@@ -73,9 +78,9 @@ pub(crate) fn conflicts(project: &Project, op: Operation) -> Result<Value> {
 
 fn metadata_plan(
     args: &Invocation,
-    op: &Operation,
+    op: Operation,
     writer: Option<&Approval<'_>>,
-) -> Result<Value> {
+) -> Result<Evaluation> {
     let (id, view) = if matches!(op, Operation::Track { .. }) {
         let request = Request::parse(args)?;
         let mut evidence = approval::Tracking::default();
@@ -84,16 +89,15 @@ fn metadata_plan(
         })?;
         let Some(verified) = ready else {
             if writer.is_some() {
-                return Ok(stale());
+                return Ok(Evaluation::Stale);
             }
-            let status = if report["status"] == "unverified" {
-                "blocked"
+            return Ok(Evaluation::Preview(if report["status"] == "unverified" {
+                ProjectPlan::Blocked { view: report }
             } else {
-                "unchanged"
-            };
-            return Ok(json!({"status":status,"view":report}));
+                ProjectPlan::Unchanged { view: report }
+            }));
         };
-        let id = evidence.id(&args.root, op, &report, &verified);
+        let id = evidence.id(&args.root, &op, &report, &verified);
         if let Some(writer) = writer {
             return writer.commit(Some(id), &crate::packages::Execution::None, |lock, _| {
                 verified.commit(lock)
@@ -102,7 +106,7 @@ fn metadata_plan(
         (id, report)
     } else {
         let plan = RemovalPlan::prepare(args, &super::remove::selection(args)?)?;
-        let id = approval::removal(&args.root, op, &plan);
+        let id = approval::removal(&args.root, &op, &plan);
         if let Some(writer) = writer {
             return writer.commit(Some(id), &crate::packages::Execution::None, |lock, _| {
                 plan.commit(lock)
@@ -110,17 +114,28 @@ fn metadata_plan(
         }
         (id, plan.report())
     };
-    let mut result = json!({"status":"ready","execution":{"kind":"none","commands":[]},
-        "ref":{"version":1,"request":op,"answers":[],"planId":hex::encode(id)}});
-    result["view"] = view;
-    Ok(result)
+    Ok(Evaluation::Preview(ProjectPlan::Ready {
+        reference: ProjectReference {
+            version: 1,
+            request: op,
+            answers: vec![],
+            plan_id: hex::encode(id),
+        },
+        execution: Execution::None,
+        view,
+    }))
 }
 
-pub(crate) fn read(project: &Project, plan: Plan) -> Result<Value> {
-    evaluate(project, plan, None)
+pub(crate) fn read(project: &Project, plan: Plan) -> Result<ProjectPlan> {
+    plan.validate()?;
+    match evaluate(project, plan, None)? {
+        Evaluation::Preview(plan) => Ok(plan),
+        Evaluation::Stale => Ok(ProjectPlan::Stale),
+        Evaluation::Written(_) => unreachable!("a reader cannot supply a writer capability"),
+    }
 }
 
-fn evaluate(project: &Project, input: Plan, writer: Option<&Approval<'_>>) -> Result<Value> {
+fn evaluate(project: &Project, input: Plan, writer: Option<&Approval<'_>>) -> Result<Evaluation> {
     let op = &input.request;
     let args = op.query(&input.display).arguments(project);
     if matches!(op, Operation::Track { .. } | Operation::Remove { .. }) {
@@ -129,7 +144,7 @@ fn evaluate(project: &Project, input: Plan, writer: Option<&Approval<'_>>) -> Re
                 "Tracking and removal cannot accept file answers.",
             ));
         }
-        return metadata_plan(&args, op, writer);
+        return metadata_plan(&args, input.request, writer);
     }
     let mut request = installation(&args, op)?;
     if writer.is_some() {
@@ -153,11 +168,11 @@ fn evaluate(project: &Project, input: Plan, writer: Option<&Approval<'_>>) -> Re
     }
     if !files.empty() {
         if writer.is_some() || !prior.is_empty() {
-            return Ok(stale());
+            return Ok(Evaluation::Stale);
         }
         if let Some(input) = resume.take() {
             if draft.as_mut().expect("file draft").id(&session, &[]) != input.draft_id {
-                return Ok(stale());
+                return Ok(Evaluation::Stale);
             }
             for selection in &input.answers {
                 if !files.answer(&mut session, request.kind, selection)? {
@@ -169,21 +184,24 @@ fn evaluate(project: &Project, input: Plan, writer: Option<&Approval<'_>>) -> Re
     files.finish(&mut session)?;
     let remaining = files::remaining(&request, &session)?;
     if !remaining.is_empty() {
-        return Ok(draft
-            .expect("file draft")
-            .response(op, &session, remaining, &[]));
+        return Ok(Evaluation::Preview(draft.expect("file draft").response(
+            op,
+            &session,
+            remaining,
+            &[],
+        )));
     }
     let mut members = Members::default();
     if documents {
         if !members.restore(&args.root, &mut session, prior)? {
-            return Ok(stale());
+            return Ok(Evaluation::Stale);
         }
         if let Some(input) = resume {
             let Some(draft) = draft.as_mut() else {
-                return Ok(stale());
+                return Ok(Evaluation::Stale);
             };
             if draft.id(&session, &members.remaining()) != input.draft_id {
-                return Ok(stale());
+                return Ok(Evaluation::Stale);
             }
             for selection in &input.answers {
                 members.answer(&mut session, selection)?;
@@ -193,14 +211,16 @@ fn evaluate(project: &Project, input: Plan, writer: Option<&Approval<'_>>) -> Re
         let pending = members.remaining();
         if !pending.is_empty() {
             if writer.is_some() {
-                return Ok(stale());
+                return Ok(Evaluation::Stale);
             }
-            return Ok(draft
-                .expect("document draft")
-                .response(op, &session, vec![], &pending));
+            return Ok(Evaluation::Preview(
+                draft
+                    .expect("document draft")
+                    .response(op, &session, vec![], &pending),
+            ));
         }
     } else if !prior.is_empty() || resume.is_some() {
-        return Ok(stale());
+        return Ok(Evaluation::Stale);
     }
     drop(draft);
     let plan = Prepared::reviewed(session, &request, &members.answers)?;
@@ -211,10 +231,16 @@ fn evaluate(project: &Project, input: Plan, writer: Option<&Approval<'_>>) -> Re
     }
     let view = preview::preview(&request, &plan)?;
     let Some(id) = plan.id else {
-        return Ok(json!({"status":"unchanged","view":view}));
+        return Ok(Evaluation::Preview(ProjectPlan::Unchanged { view }));
     };
-    let mut result = json!({"status":"ready","execution":plan.execution,
-        "ref":{"version":1,"request":op,"answers":plan.session.decisions,"planId":hex::encode(id)}});
-    result["view"] = view;
-    Ok(result)
+    Ok(Evaluation::Preview(ProjectPlan::Ready {
+        reference: ProjectReference {
+            version: 1,
+            request: input.request,
+            answers: plan.session.decisions,
+            plan_id: hex::encode(id),
+        },
+        execution: plan.execution,
+        view,
+    }))
 }

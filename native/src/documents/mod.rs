@@ -14,6 +14,7 @@ pub(crate) use json::Editor as JsonEditor;
 use crate::error::{Error, Result};
 use crate::hash::digest;
 use crate::layout::Layout;
+use crate::plan::{conflicts::Answer as Choice, project::Decision as Recorded};
 use crate::state::State;
 use crate::transaction::{Mutation, Target};
 pub use decision::Answer;
@@ -22,7 +23,7 @@ use edit::Observation;
 pub use index::{Review, Scope};
 use model::Field;
 use regpick_policy::MemberAction;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::path::Path;
 
 enum Editor<'a> {
@@ -57,7 +58,7 @@ impl Editor<'_> {
 pub struct Documents {
     pub changes: Vec<Value>,
     pub questions: Vec<Question>,
-    pub decisions: Vec<Value>,
+    pub decisions: Vec<Recorded>,
     pub skip: Option<String>,
     ownership: Vec<Management>,
 }
@@ -148,11 +149,18 @@ impl Documents {
                         }
                         Review::Interactive(ui) => match question.ask(scope, ui, &id)? {
                             Answer::Choose(answer) => {
-                                result.decisions.push(json!({"id":id,"choice":answer}));
+                                let choice = match answer {
+                                    Resolution::Local => Choice::Local,
+                                    Resolution::Registry => Choice::Registry,
+                                };
+                                result.decisions.push(Recorded { id, choice });
                                 decision = question.resolve(answer);
                             }
                             Answer::Skip(key) => {
-                                result.decisions.push(json!({"id":question::skip_id(&id,&key),"choice":"skip-component"}));
+                                result.decisions.push(Recorded {
+                                    id: question::skip_id(&id, &key),
+                                    choice: Choice::SkipComponent,
+                                });
                                 result.skip = Some(key);
                                 return Ok(result);
                             }
