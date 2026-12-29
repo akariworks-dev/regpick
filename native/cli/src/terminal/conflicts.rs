@@ -2,11 +2,11 @@
 //! its pending set before resolving any conflict.
 use crate::cli::field;
 use crate::error::Result;
-use crate::interaction::{FileAnswer as Answer, FileIndex as Question, FileSelection};
-use crate::plan::change::{Change, File};
-use crate::plan::preview;
-use crate::plan::request::{Kind, Request};
 use crate::{output, prompt};
+use regpick_core::interaction::file_diff;
+use regpick_core::interaction::{Change, File};
+use regpick_core::interaction::{FileAnswer as Answer, FileIndex as Question, FileSelection};
+use regpick_core::interaction::{Kind, Request};
 use std::collections::{HashSet, VecDeque};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -202,7 +202,7 @@ fn review_group(
 }
 
 pub(crate) fn show_diff(request: &Request<'_>, file: &File) -> Result<()> {
-    let patch = preview::file_diff(&request.args.root, file)?;
+    let patch = file_diff(&request.args.root, file)?;
     crate::terminal::plan::diff(file, patch.as_deref());
     Ok(())
 }

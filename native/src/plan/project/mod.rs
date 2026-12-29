@@ -6,8 +6,9 @@ mod files;
 mod members;
 mod writer;
 use members::Members;
-pub(crate) use writer::Approval;
-pub(crate) use writer::{Write, write};
+use writer::Approval;
+pub use writer::Write;
+pub(crate) use writer::write;
 
 fn inactive() -> Error {
     Error::validation("Unknown, duplicate or inactive conflict answer.")
@@ -25,7 +26,7 @@ use super::{approval, remove::RemovalPlan, track};
 use crate::error::{Error, Result};
 use crate::invocation::Invocation;
 use crate::invocation::project::Project;
-pub(crate) use contract::{Operation, Plan};
+pub use contract::{Operation, Plan};
 use draft::Draft;
 use files::Files;
 use serde_json::{Value, json};
@@ -115,11 +116,11 @@ fn metadata_plan(
     Ok(result)
 }
 
-pub(crate) fn evaluate(
-    project: &Project,
-    input: Plan,
-    writer: Option<&Approval<'_>>,
-) -> Result<Value> {
+pub(crate) fn read(project: &Project, plan: Plan) -> Result<Value> {
+    evaluate(project, plan, None)
+}
+
+fn evaluate(project: &Project, input: Plan, writer: Option<&Approval<'_>>) -> Result<Value> {
     let op = &input.request;
     let args = op.query(&input.display).arguments(project);
     if matches!(op, Operation::Track { .. } | Operation::Remove { .. }) {

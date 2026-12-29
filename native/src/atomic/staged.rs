@@ -37,7 +37,7 @@ impl Staged {
         mode: Publication,
         check: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
-        #[cfg(test)]
+        #[cfg(feature = "test-support")]
         super::failures::fail_if(path, super::failures::Fault::StorageFull)?;
         self.file().sync_all()?;
         check()?;
@@ -47,7 +47,7 @@ impl Staged {
                 path.display()
             )));
         }
-        #[cfg(test)]
+        #[cfg(feature = "test-support")]
         super::failures::fail_if(path, super::failures::Fault::DenyPublication)?;
         let temp = self.0.take().expect("unpublished file");
         let result = match mode {

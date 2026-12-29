@@ -1,5 +1,5 @@
 use crate::cli::field;
-use crate::config::settings::Settings;
+use regpick_core::commands::Settings;
 use std::fmt::Write;
 use std::path::PathBuf;
 

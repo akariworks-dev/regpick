@@ -7,8 +7,8 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 
-#[cfg(test)]
-mod failures;
+#[cfg(feature = "test-support")]
+use crate::testing as failures;
 mod staged;
 pub use staged::{Publication, Staged};
 
@@ -80,12 +80,12 @@ pub fn sync_directory(path: &Path) -> Result<()> {
 }
 
 fn sync_parent(path: &Path) -> Result<()> {
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     failures::fail_if(path, failures::Fault::DirectoryFull)?;
     if let Some(parent) = path.parent() {
         sync_directory(parent)?;
     }
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     failures::published(path);
     Ok(())
 }
@@ -173,7 +173,7 @@ pub fn publish_from(
         Publication::Create
     };
     temp.publish(path, publication, || {
-        #[cfg(test)]
+        #[cfg(feature = "test-support")]
         failures::staged(path);
         check()?;
         verify()?;

@@ -1,5 +1,5 @@
 [workspace]
-members = ["native", "native/merge", "native/policy"]
+members = ["native", "native/cli", "native/merge", "native/policy"]
 resolver = "3"
 
 [workspace.package]

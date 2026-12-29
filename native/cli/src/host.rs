@@ -1,10 +1,10 @@
 //! The JavaScript boundary is a private Node entry point from the same
 //! installation. Never search the consumer project for this executable code.
 use crate::error::{Error, Result};
-use crate::extensions::ExtensionHost;
-use crate::http::Http;
 use crate::runtime;
 use futures_util::{StreamExt, stream::FuturesUnordered};
+use regpick_core::Http;
+use regpick_core::extensions::ExtensionHost;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -98,7 +98,7 @@ fn adapter(exe: &Path) -> Option<PathBuf> {
         }
         root
     } else {
-        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?;
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.parent()?;
         let target = checkout.join(option_env!("CARGO_TARGET_DIR").unwrap_or("target"));
         if !exe.starts_with(target.canonicalize().ok()?) {
             return None;

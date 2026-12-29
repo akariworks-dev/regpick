@@ -10,21 +10,21 @@ pub mod track;
 pub mod typecheck;
 pub mod validate;
 
-use crate::cli::field;
-use crate::packages::Packages;
-use crate::plan::change::Change;
 mod conflicts;
-use crate::interaction::{DocumentAnswer, DocumentReview, FileIndex, FileSelection};
-use crate::plan::installation::Prepared;
-use crate::plan::request::{Kind, Request};
+
+use crate::cli::field;
+use crate::error::Result;
+use crate::{output, prompt};
 use conflicts::show_diff;
+use regpick_core::interaction::{
+    Change, Confirm, DocumentAnswer, DocumentReview, FileIndex, FileSelection, Interaction, Kind,
+    Notice, Packages, Prepared, Request,
+};
 use std::collections::VecDeque;
+
 fn required(packages: &Packages) -> String {
     packages.all().map(field).collect::<Vec<_>>().join(", ")
 }
-use crate::error::Result;
-use crate::interaction::{Confirm, Interaction, Notice};
-use crate::{output, prompt};
 
 #[derive(Debug)]
 pub struct Terminal;
@@ -186,7 +186,9 @@ impl Interaction for Terminal {
             for file in updates.iter().flat_map(|c| &c.files) {
                 merges += usize::from(file.merged.is_some());
                 conflicts += usize::from(file.conflict());
-                missing += usize::from(file.issue == Some(crate::merge::Issue::MissingBase));
+                missing += usize::from(
+                    file.issue == Some(regpick_core::interaction::MergeIssue::MissingBase),
+                );
             }
             output::line!(
                 "Available updates for {} component(s). {merges} automatic merge(s), {conflicts} file conflict(s).",

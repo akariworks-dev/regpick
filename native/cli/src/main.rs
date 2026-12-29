@@ -1,71 +1,23 @@
 #![forbid(unsafe_code)]
-mod atomic;
-mod bases;
-mod cache;
 mod cli;
-mod config;
-mod create;
 mod demo;
-mod documents;
-mod error;
-mod extensions;
-mod graph;
-mod hash;
-mod history;
 mod host;
-mod http;
-mod imports;
-mod inputs;
-mod inspect;
-mod interaction;
-mod invocation;
-mod json;
-mod layout;
-mod lock;
-mod merge;
 mod output;
-mod pack;
-mod packages;
-mod paths;
-mod plan;
-mod plugins;
-mod prefix;
 mod prompt;
-mod registry;
-mod review;
-mod runtime;
 mod sdk;
-mod selection;
 mod start;
-mod state;
 mod terminal;
-mod transaction;
+#[cfg(test)]
+mod atomic {
+    pub mod failures;
+}
+
+use regpick_core::{commands, error, runtime, version};
 
 use cli::{Command, field, verdict::Verdict};
 use error::Result;
 use serde_json::{Value, json};
 use std::process::ExitCode;
-
-// The CLI and SDK follow the same release. A PR is tested on its merge
-// with main, which can include a newer npm release than the branch tip.
-#[derive(serde::Deserialize)]
-struct Package<'a> {
-    version: &'a str,
-    #[serde(borrow)]
-    engines: Engines<'a>,
-}
-#[derive(serde::Deserialize)]
-struct Engines<'a> {
-    node: &'a str,
-}
-
-fn package() -> Package<'static> {
-    serde_json::from_str(include_str!("../../package.json")).expect("project package metadata")
-}
-
-fn version() -> &'static str {
-    package().version
-}
 
 enum Output {
     Command(Value),
@@ -115,24 +67,24 @@ fn run(raw: &[String]) -> Result<Outcome> {
             json!({"schemaVersion":1,"status":"help","usage":cli::help::usage(&args)?})
         }
         Command::Completion => return cli::help::completion(&args).map(Outcome::text),
-        Command::Validate => registry::validate::validate(&args)?,
-        Command::List => registry::list(&args)?,
-        Command::Pack => pack::pack(&args)?,
-        Command::Cache => cache::run(&args)?,
-        Command::Init => config::init(&args)?,
+        Command::Validate => commands::validate(&args)?,
+        Command::List => commands::list(&args)?,
+        Command::Pack => commands::pack(&args)?,
+        Command::Cache => commands::cache(&args)?,
+        Command::Init => commands::init(&args)?,
         Command::Create => return terminal::create::run(&args).map(Outcome::text),
         Command::Demo => return demo::run().map(Outcome::text),
         Command::Config | Command::Registry => {
-            return config::settings::run(&args)
+            return commands::settings(&args)
                 .map(terminal::settings::render)
                 .map(Outcome::text);
         }
-        Command::Add | Command::Update | Command::Conflicts => plan::workflow::run(&args)?,
-        Command::Track => plan::track::run(&args)?,
-        Command::Remove => plan::remove::run(&args)?,
-        Command::Status | Command::Doctor => inspect::inspect(&args)?,
+        Command::Add | Command::Update | Command::Conflicts => commands::install(&args)?,
+        Command::Track => commands::track(&args)?,
+        Command::Remove => commands::remove(&args)?,
+        Command::Status | Command::Doctor => commands::inspect(&args)?,
         Command::Review => {
-            let (text, ok) = review::run(&args)?;
+            let (text, ok) = commands::review(&args)?;
             return Ok(Outcome {
                 output: Output::Text(text),
                 verdict: if args.check && !ok {
@@ -177,6 +129,11 @@ fn render(value: &Value) {
     }
 }
 
+fn install_signals() -> Result<()> {
+    ctrlc::set_handler(runtime::interrupt)
+        .map_err(|_| error::Error::file("Could not install the cancellation handler."))
+}
+
 fn main() -> ExitCode {
     dispatch(std::env::args_os().skip(1).collect())
 }
@@ -198,7 +155,7 @@ fn dispatch(raw: Vec<std::ffi::OsString>) -> ExitCode {
         })
         .collect::<Result<Vec<_>>>()
         .and_then(|args| {
-            runtime::install()?;
+            install_signals()?;
             run(&args)
         });
     let status = match runtime::check().and(result) {

@@ -1,6 +1,6 @@
 use crate::error::{Error, Result};
-use crate::invocation::Invocation;
 use crate::prompt;
+use regpick_core::invocation::Invocation;
 
 fn choose(args: &Invocation, guided: bool) -> Result<(&str, String)> {
     let invalid = || {
@@ -66,7 +66,7 @@ fn choose(args: &Invocation, guided: bool) -> Result<(&str, String)> {
 
 pub fn run(args: &Invocation) -> Result<String> {
     let (kind, name) = choose(args, args.guided && !args.approved)?;
-    crate::create::run(args, kind, &name)?;
+    regpick_core::commands::create(args, kind, &name)?;
     if args.preview {
         return Ok("Preview only. No files written.\n".into());
     }

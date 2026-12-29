@@ -1784,13 +1784,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
-name = "regpick"
+name = "regpick-cli"
+version = "0.99.1"
+dependencies = [
+ "cliclack",
+ "ctrlc",
+ "futures-util",
+ "hex",
+ "indexmap",
+ "regex",
+ "regpick-core",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "regpick-core"
 version = "0.99.1"
 dependencies = [
  "chrono",
- "cliclack",
  "cssparser",
- "ctrlc",
  "dunce",
  "futures-util",
  "hex",

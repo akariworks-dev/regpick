@@ -1,15 +1,15 @@
 //! Terminal-only presentation. File positions come from the alignment
 //! used by the planner. Suggestions and diffs are never writer inputs.
 use crate::cli::{count, field};
-use crate::hash::hash;
-use crate::merge::Issue;
 use crate::output;
-use crate::plan::change::File;
-use crate::plan::installation::Prepared;
-use crate::plan::request::{Kind, Request};
 use crate::prompt;
-use crate::selection::{SHADCN, qualified};
 use indexmap::IndexSet;
+use regpick_core::commands::{SHADCN, qualified};
+use regpick_core::hash;
+use regpick_core::interaction::File;
+use regpick_core::interaction::MergeIssue as Issue;
+use regpick_core::interaction::Prepared;
+use regpick_core::interaction::{Kind, Request};
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -141,8 +141,8 @@ fn summary(plan: &Prepared) -> Option<String> {
         blocked += 1;
         missing += usize::from(f.issue == Some(Issue::MissingBase));
         guidance.insert(match f.issue {
-            Some(Issue::Text(regpick_merge::Conflict::Overlap)) if plan.session.candidate.is_some()=>"This candidate is read-only. Review these edits with the registry author.",
-            Some(Issue::Text(regpick_merge::Conflict::Overlap))=>"Run regpick update in a terminal to keep the local file, accept the registry file, skip the component or cancel. You can also edit the file and preview again.",
+            Some(Issue::Text(regpick_core::interaction::Conflict::Overlap)) if plan.session.candidate.is_some()=>"This candidate is read-only. Review these edits with the registry author.",
+            Some(Issue::Text(regpick_core::interaction::Conflict::Overlap))=>"Run regpick update in a terminal to keep the local file, accept the registry file, skip the component or cancel. You can also edit the file and preview again.",
             Some(issue)=>issue.guidance(),
             None=>"Review both versions with --diff. For updates, try --merge --diff to check for independent edits.",
         });

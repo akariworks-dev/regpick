@@ -1,7 +1,7 @@
 use crate::output;
 mod command;
 pub mod help;
-pub use crate::invocation::{Command, Invocation};
+pub use regpick_core::invocation::{Command, Invocation};
 pub mod verdict;
 use crate::error::{Error, Result};
 use indexmap::IndexMap;
@@ -171,7 +171,7 @@ impl Parsed {
             let built = args.value("format") == Some("shadcn");
             if args
                 .value("registry")
-                .is_some_and(|s| !built || !crate::selection::namespace(s))
+                .is_some_and(|s| !built || !regpick_core::commands::namespace(s))
             {
                 return Err(Error::validation(
                     "Use --registry @namespace with a built directory and --format shadcn.",
@@ -202,7 +202,7 @@ impl Parsed {
                 "Use --cwd to select an existing parent directory.",
             ));
         }
-        args.root = crate::paths::canonical(&directory)?;
+        args.root = regpick_core::canonical(&directory)?;
         if !args.root.is_dir() {
             return Err(Error::validation("Expected a project directory."));
         }
@@ -222,7 +222,7 @@ pub fn parse(raw: &[String]) -> Result<Invocation> {
     Ok(Invocation {
         select: names("select")?,
         exclude: names("exclude")?,
-        extensions: crate::extensions::Extensions::new(crate::host::start),
+        extensions: regpick_core::extensions::Extensions::new(crate::host::start),
         interface: Some(std::sync::Arc::new(crate::terminal::Terminal)),
         interactive: crate::prompt::interactive(),
         guided: crate::prompt::guided(),

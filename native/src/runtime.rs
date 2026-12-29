@@ -12,11 +12,6 @@ static IO: LazyLock<std::io::Result<Runtime>> =
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 static WAKE: Notify = Notify::const_new();
 
-pub fn install() -> Result<()> {
-    ctrlc::set_handler(interrupt)
-        .map_err(|_| Error::file("Could not install the cancellation handler."))
-}
-
 pub fn interrupt() {
     INTERRUPTED.store(true, Ordering::Release);
     // There is a single synchronous waiter on the CLI thread. A permit

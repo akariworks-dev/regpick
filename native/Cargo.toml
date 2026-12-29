@@ -1,11 +1,14 @@
 [package]
-name = "regpick"
+name = "regpick-core"
 version = "0.99.1"
 description = "Install source files from registries, track local edits and review upstream updates"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+
+[features]
+test-support = []
 
 [dependencies]
 regpick-merge = { path = "merge" }
@@ -25,7 +28,6 @@ tempfile = "3"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls-no-alpn", "system-proxy", "gzip"] }
 tokio = { version = "1", features = ["rt", "macros", "process", "io-util", "sync", "time"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-ctrlc = { version = "3", features = ["termination"] }
 uuid = { version = "1", features = ["v4"] }
 hex = "0.4"
 indexmap = { version = "2", features = ["serde"] }
@@ -35,7 +37,6 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.11"
 url = "2"
-cliclack = "0.5.8"
 cssparser = "0.38.0"
 ryu-js = "1"
 jsonc-parser = { version = "0.35.0", features = ["serde"] }
@@ -49,4 +50,4 @@ winsafe = { version = "0.0.29", features = ["kernel"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32", default-features = false, features = ["event", "signal"] }
-rustix = { version = "1", features = ["fs", "process", "system", "termios"] }
+rustix = { version = "1", features = ["fs", "process", "system"] }

@@ -1,15 +1,15 @@
 //! Selection yields only a preview. A live track recomputes its evidence
 //! under the writer lock and asks separately before saving originals.
 use crate::error::{Error, Result};
-use crate::invocation::Invocation;
-use crate::plan::track;
 use crate::prompt;
-use crate::registry::shadcn;
+use regpick_core::commands;
+use regpick_core::invocation::Invocation;
+
 use serde_json::Value;
 
 pub fn choose_ui() -> Result<Vec<String>> {
     let args = crate::cli::parse(&["track".into()])?;
-    let found = shadcn::discover(&args).map_err(|e| {
+    let found = commands::discover(&args).map_err(|e| {
         Error::validation(format!(
             "Cannot discover shadcn files. Check the UI alias or enter a registry manually. {}",
             e.message
@@ -67,7 +67,7 @@ pub fn guide(mut args: Invocation) -> Result<Option<Invocation>> {
         return Err(Error::validation("Expected a tracking preview."));
     }
     loop {
-        let report = track::run(&args)?;
+        let report = commands::track(&args)?;
         crate::terminal::track::render(&report);
         if report["status"] == "already_tracked" {
             return Ok(None);
@@ -97,7 +97,7 @@ pub fn guide(mut args: Invocation) -> Result<Option<Invocation>> {
                 "Resolve the blocked files before tracking. Nothing was saved.",
             ));
         }
-        let commits = crate::history::candidates(&args.root, paths).unwrap_or_default();
+        let commits = regpick_core::commands::candidates(&args.root, paths).unwrap_or_default();
         let mut options = vec![("stop", "Stop without tracking", "")];
         options.extend(
             commits

@@ -54,7 +54,7 @@ needed for this choice. Keep synchronous public functions synchronous.
 3. [x] Make merge decisions reproducible. Exercise exact work boundaries, size,
    complexity and emergency cases, replay a large fixture and reject incomplete
    approvals without weakening `--expect-plan`. Depends on 1.
-4. [ ] Split out Rust Core. Compile and drive it without the terminal or machine
+4. [x] Split out Rust Core. Compile and drive it without the terminal or machine
    transport. Keep business decisions out of argument parsing, prompts and the
    JS host. Enforce dependency direction. Depends on 2 and 3.
 5. [ ] Move remaining review, readiness, plugin and SDK decisions into the
@@ -93,6 +93,13 @@ needed for this choice. Keep synchronous public functions synchronous.
   or lockfile. Unit tests cover the last allowed cell and a simulated
   watchdog on the first row, second side and final publication. Verus
   checked the reservation arithmetic and the alignment contracts.
+
+- Stage 4 builds `regpick-core` independently. Its 46 unit tests include
+  a project opened, planned and written without a terminal, JS runtime or
+  argument parser. The library rejects executable config without a host.
+  The workspace tests (including recovery across engines), 18 terminal
+  tests and 13 SDK tests passed. CI checks the normal core dependency tree
+  for terminal libraries, signal handlers and the CLI.
 
 ## Test ownership and release evidence
 

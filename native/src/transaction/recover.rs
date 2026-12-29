@@ -67,7 +67,7 @@ impl Pending {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn begin(root: &Path, reviewed: bool) -> Result<ProjectLock> {
     let policy = if reviewed {
         Pending::Reject

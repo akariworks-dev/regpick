@@ -1,6 +1,9 @@
 //! Stop a child after a real, durable publication. This module and its call
 //! site only exist in the test binary. No timers or racing file watches.
-use crate::paths::{JOURNAL, LOCKFILE, WRITER};
+use regpick_core::{
+    LOCKFILE,
+    testing::{JOURNAL, WRITER},
+};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::fs;
@@ -25,7 +28,11 @@ pub(super) fn staged(path: &Path) {
 
 mod interrupt;
 mod storage;
-pub(super) use interrupt::{Fault, fail_if, published};
+const HOOKS: regpick_core::testing::Hooks = regpick_core::testing::Hooks {
+    staged,
+    published: interrupt::published,
+    fail_if: interrupt::fail_if,
+};
 
 const CASE: &str = "REGPICK_NATIVE_CRASH_TEST";
 const NAME: &str = "atomic::failures::recovery_cli";
@@ -51,7 +58,7 @@ fn request(step: &str, operation: &str) -> String {
 fn execute(project: &Path, step: &str, operation: &str, npm: bool) {
     let mut command = if npm {
         let mut cmd = Command::new("node");
-        cmd.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../bin/regpick.js"))
+        cmd.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/regpick.js"))
             .args(["init", "--yes"]);
         cmd
     } else {
@@ -109,7 +116,7 @@ fn fixture(tmp: &Path, remove: bool) -> (PathBuf, String) {
     if remove {
         components["pair"] = json!({
             "name":"pair","source":"registry.json","installedAt":"before",
-            "files":[{"path":"replace.ts","hash":crate::hash::hash("human")}],
+            "files":[{"path":"replace.ts","hash":regpick_core::hash("human")}],
         });
     }
     let previous =
@@ -153,7 +160,7 @@ fn recovery_cli() {
                 continue;
             }
             let dir = tempfile::tempdir().unwrap();
-            let tmp = crate::paths::canonical(dir.path()).unwrap();
+            let tmp = regpick_core::canonical(dir.path()).unwrap();
             let (root, previous) = fixture(&tmp, remove);
             execute(&root, step, op, false);
             assert!(root.join(JOURNAL).is_file() && root.join(WRITER).is_dir());
@@ -168,7 +175,10 @@ fn recovery_cli() {
                     if committed { "registry" } else { "human" }
                 );
                 #[cfg(unix)]
-                assert_eq!(super::mode(&fs::metadata(&file).unwrap()), 0o751);
+                assert_eq!(
+                    fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+                    0o751
+                );
             }
             assert_eq!(root.join("create.ts").exists(), committed && !remove);
             if !committed {
@@ -189,7 +199,7 @@ fn recovery_cli() {
 /// Drive the same private pipe as the JS SDK and exit between durable
 /// publications. A retry may detect the journal but cannot recover it.
 fn interrupted_sdk_update(npm: bool) {
-    use crate::invocation::project::Project;
+    use regpick_core::invocation::project::Project;
     use std::io::Write;
     use std::process::Stdio;
 
@@ -202,7 +212,7 @@ fn interrupted_sdk_update(npm: bool) {
         "commit_lockfile",
     ] {
         let dir = tempfile::tempdir().unwrap();
-        let tmp = crate::paths::canonical(dir.path()).unwrap();
+        let tmp = regpick_core::canonical(dir.path()).unwrap();
         let (root, previous) = fixture(&tmp, true);
         let input = json!({"request":{"kind":"update"},"display":{}});
         let project = Project::open(&root, true).unwrap();
@@ -250,10 +260,7 @@ fn interrupted_sdk_update(npm: bool) {
         let restored = fs::read_to_string(root.join(LOCKFILE)).unwrap();
         assert_eq!(restored == previous, !committed);
         // A second admission has no further recovery work to perform.
-        crate::transaction::begin(&root, false)
-            .unwrap()
-            .finish(Ok(()))
-            .unwrap();
+        regpick_core::testing::recover(&root).unwrap();
         assert_eq!(fs::read_to_string(root.join(LOCKFILE)).unwrap(), restored);
         assert!(!root.join(JOURNAL).exists() && !root.join(WRITER).exists());
     }
@@ -264,7 +271,7 @@ fn interrupted_sdk_update(npm: bool) {
 fn late_lockfile_edit(npm: bool) {
     for (operation, existed) in [("add", false), ("add", true), ("remove", true)] {
         let dir = tempfile::tempdir().unwrap();
-        let tmp = crate::paths::canonical(dir.path()).unwrap();
+        let tmp = regpick_core::canonical(dir.path()).unwrap();
         let (root, _) = fixture(&tmp, operation == "remove");
         let lockfile = root.join(LOCKFILE);
         if !existed {
@@ -276,8 +283,8 @@ fn late_lockfile_edit(npm: bool) {
         assert_eq!(journal["lastCompletedStep"], "commit_lockfile");
         let edited = fs::read(&lockfile).unwrap();
         let committed = edited.strip_suffix(b"\n").unwrap();
-        assert_eq!(crate::hash::hash(committed), journal["lockfileAfterHash"]);
-        assert!(crate::transaction::begin(&root, false).is_err());
+        assert_eq!(regpick_core::hash(committed), journal["lockfileAfterHash"]);
+        assert!(regpick_core::testing::recover(&root).is_err());
         assert_eq!(fs::read(root.join(JOURNAL)).unwrap(), pending);
         assert_eq!(fs::read(&lockfile).unwrap(), edited);
         assert!(!root.join(WRITER).exists());
@@ -304,7 +311,7 @@ fn first_install(recover_with_npm: bool) {
     const BUTTON: &str = "export const Button = () => <button>Save</button>;\n";
     const CSS: &str = ":root {\r\n  --spacing: 6px;\r\n}\r\n";
     const JSON: &str = "{\"theme\":{\"spacing\": 6.00}}\r\n";
-    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/resource-plugin");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/resource-plugin");
     let mut registry: Value =
         serde_json::from_slice(&fs::read(example.join("registry.json")).unwrap()).unwrap();
     let target = "src/button.tsx";
@@ -319,7 +326,7 @@ fn first_install(recover_with_npm: bool) {
         ("commit_lockfile", "commit_lockfile"),
     ] {
         let temp = tempfile::tempdir().unwrap();
-        let tmp = crate::paths::canonical(temp.path()).unwrap();
+        let tmp = regpick_core::canonical(temp.path()).unwrap();
         let root = tmp.join("first install");
         fs::create_dir(&root).unwrap();
         for file in ["regpick.config.json", "radius.mjs"] {
@@ -359,8 +366,8 @@ fn first_install(recover_with_npm: bool) {
         execute(&root, "finish", "recover", recover_with_npm);
         assert!(!root.join(JOURNAL).exists() && !root.join(WRITER).exists());
         assert_eq!(backups(), 0);
-        let hash = crate::hash::hash(BUTTON);
-        let original = root.join(crate::paths::BASES).join(&hash);
+        let hash = regpick_core::hash(BUTTON);
+        let original = root.join(regpick_core::testing::BASES).join(&hash);
         assert_eq!(fs::read_to_string(original).unwrap(), BUTTON);
         if completed != "commit_lockfile" {
             assert!(!root.join(target).exists() && !lockfile.exists());
@@ -398,7 +405,7 @@ fn run_with_edit(root: &Path, operation: &str, edit: Edit) -> crate::error::Erro
         "--yes".into(),
     ]);
     EDIT.set(Some(edit));
-    let err = crate::run(&args)
+    let err = regpick_core::testing::with_hooks(HOOKS, || crate::run(&args))
         .err()
         .expect("drift must prevent publication");
     assert!(EDIT.take().is_none(), "missed publication: {err}");
@@ -409,11 +416,11 @@ fn run_with_edit(root: &Path, operation: &str, edit: Edit) -> crate::error::Erro
 #[test]
 fn portable_originals_are_rechecked_when_the_lockfile_is_staged() {
     fn original(root: &Path) -> PathBuf {
-        root.join(crate::paths::BASES)
-            .join(crate::hash::hash("registry"))
+        root.join(regpick_core::testing::BASES)
+            .join(regpick_core::hash("registry"))
     }
     let dir = tempfile::tempdir().unwrap();
-    let (root, previous) = fixture(&crate::paths::canonical(dir.path()).unwrap(), false);
+    let (root, previous) = fixture(&regpick_core::canonical(dir.path()).unwrap(), false);
     let add = "add registry.json pair --overwrite --portable";
     let err = run_with_edit(&root, add, |p| fs::remove_file(original(p)).unwrap());
     assert!(
@@ -422,7 +429,7 @@ fn portable_originals_are_rechecked_when_the_lockfile_is_staged() {
     );
     assert_eq!(fs::read_to_string(root.join(LOCKFILE)).unwrap(), previous);
     assert!(root.join(JOURNAL).is_file());
-    drop(crate::transaction::begin(&root, false).unwrap());
+    regpick_core::testing::recover(&root).unwrap();
     assert_eq!(
         fs::read_to_string(root.join("replace.ts")).unwrap(),
         "human"
@@ -441,7 +448,7 @@ fn portable_originals_are_rechecked_when_the_lockfile_is_staged() {
 #[test]
 fn never_claim_or_rollback_a_late_editor_save() {
     let dir = tempfile::tempdir().unwrap();
-    let (root, previous) = fixture(&crate::paths::canonical(dir.path()).unwrap(), false);
+    let (root, previous) = fixture(&regpick_core::canonical(dir.path()).unwrap(), false);
     let err = run_with_edit(&root, "add registry.json pair --overwrite", |p| {
         fs::write(p.join("create.ts"), "editor").unwrap()
     });
@@ -450,7 +457,7 @@ fn never_claim_or_rollback_a_late_editor_save() {
         "{err}"
     );
     assert_eq!(fs::read_to_string(root.join(LOCKFILE)).unwrap(), previous);
-    assert!(crate::transaction::begin(&root, false).is_err());
+    assert!(regpick_core::testing::recover(&root).is_err());
     assert_eq!(
         fs::read_to_string(root.join("replace.ts")).unwrap(),
         "registry"
@@ -480,7 +487,7 @@ fn signals_and_replaced_ownership_stop_apply_and_rollback_at_the_next_boundary()
             for recovering in [false, true] {
                 let dir = tempfile::tempdir().unwrap();
                 let (root, original) = fixture(
-                    &crate::paths::canonical(dir.path()).unwrap(),
+                    &regpick_core::canonical(dir.path()).unwrap(),
                     operation == "remove",
                 );
                 if recovering {

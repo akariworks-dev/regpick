@@ -1,12 +1,17 @@
 //! The planner chooses which evidence needs presentation or approval.
 //! An adapter sees only borrowed observations. It cannot change a plan,
 //! replace a target or return an executable command.
+pub use crate::documents::Resolution;
 use crate::error::{Error, Result};
 use crate::invocation::Invocation;
-use crate::packages::Packages;
-use crate::plan::change::Change;
-use crate::plan::installation::Prepared;
-use crate::plan::request::{Kind, Request};
+pub use crate::merge::Issue as MergeIssue;
+pub use crate::packages::Issue as PackageIssue;
+pub use crate::packages::Packages;
+pub use crate::plan::change::{Change, File};
+pub use crate::plan::installation::Prepared;
+pub use crate::plan::preview::file_diff;
+pub use crate::plan::request::{Kind, Request};
+pub use regpick_merge::{Blocker, Conflict, LineChange, Review, Span};
 use serde_json::Value;
 use std::path::Path;
 

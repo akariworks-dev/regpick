@@ -3,8 +3,8 @@
 use super::validate::missing_dependency;
 use crate::cli::field;
 use crate::output;
-use crate::packages::Issue;
 use crate::prompt::label;
+use regpick_core::interaction::PackageIssue as Issue;
 use serde_json::Value;
 
 fn text(v: &Value, key: &str) -> String {

@@ -1,4 +1,4 @@
-use crate::invocation::Command;
+use regpick_core::invocation::Command;
 
 pub(super) fn options(command: Command) -> &'static [&'static str] {
     match command {

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-pub(crate) enum Operation {
+pub enum Operation {
     Track {
         registry: String,
         components: Vec<String>,
@@ -171,7 +171,7 @@ pub(super) struct Resume {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Plan {
+pub struct Plan {
     pub(super) request: Operation,
     #[serde(default)]
     pub(super) answers: Vec<Decision>,

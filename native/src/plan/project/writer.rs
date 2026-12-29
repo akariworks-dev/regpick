@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Write {
+pub struct Write {
     reference: Reference,
     consent: Consent,
 }
@@ -43,7 +43,7 @@ enum Packages {
     Deny,
 }
 
-pub(crate) struct Approval<'a> {
+pub(super) struct Approval<'a> {
     lock: &'a ProjectLock,
     expected: Digest,
     consent: Consent,

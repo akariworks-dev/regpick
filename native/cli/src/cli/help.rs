@@ -28,14 +28,14 @@ pub fn usage(args: &Invocation) -> Result<String> {
         _ => "",
     };
     let topics: HashMap<&str, Vec<String>> =
-        serde_json::from_str(include_str!("../../assets/help.json")).expect("built-in usage");
+        serde_json::from_str(include_str!("../../../assets/help.json")).expect("built-in usage");
     Ok(topics[topic].join("\n"))
 }
 
 pub fn completion(args: &Invocation) -> Result<String> {
     match args.words.as_slice() {
-        [shell] if shell == "bash" => Ok(include_str!("../../assets/regpick.bash").into()),
-        [shell] if shell == "zsh" => Ok(include_str!("../../assets/regpick.zsh").into()),
+        [shell] if shell == "bash" => Ok(include_str!("../../../assets/regpick.bash").into()),
+        [shell] if shell == "zsh" => Ok(include_str!("../../../assets/regpick.zsh").into()),
         _ => Err(Error::validation(
             "Use regpick completion bash or regpick completion zsh.",
         )),
@@ -92,7 +92,7 @@ mod tests {
                 ..Invocation::default()
             };
             let text = usage(&args).unwrap();
-            let shell = include_str!("../../assets/regpick.bash");
+            let shell = include_str!("../../../assets/regpick.bash");
             for flag in crate::cli::command::options(command) {
                 assert!(text.contains(&format!("--{flag}")), "{name} --{flag}");
                 assert!(shell.contains(&format!("--{flag}")));

@@ -1,7 +1,10 @@
 //! Test-only counterpart of src/__tests__/helpers/interrupt.ts. The same
 //! fixture can stop either writer at a completed publication. No CLI flag,
 //! environment variable or branch for this protocol exists in a normal build.
-use crate::paths::{JOURNAL, LOCKFILE, WRITER};
+use regpick_core::{
+    LOCKFILE,
+    testing::{JOURNAL, WRITER},
+};
 use serde::Deserialize;
 use serde_json::Value;
 use std::cell::RefCell;
@@ -57,13 +60,7 @@ enum BaseEdit {
     Corrupt,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum Fault {
-    StorageFull,
-    DenyPublication,
-    DirectoryFull,
-}
+use regpick_core::testing::Fault;
 
 /// Fail a single operation in a disposable writer, after real bytes have
 /// reached a temporary file. Backup names carry only a transaction digest.
@@ -95,7 +92,9 @@ pub(crate) fn fail_if(path: &Path, at: Fault) -> std::io::Result<()> {
 pub(super) fn child(raw: &str) -> ! {
     let Request { args, interrupt } = serde_json::from_str(raw).unwrap();
     STOP.set(interrupt);
-    let status = crate::dispatch(args.into_iter().map(Into::into).collect());
+    let status = regpick_core::testing::with_hooks(super::HOOKS, || {
+        crate::dispatch(args.into_iter().map(Into::into).collect())
+    });
     if let Some(missed) = STOP.take() {
         panic!("missed interruption at {}", missed.stop);
     }

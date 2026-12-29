@@ -2,9 +2,10 @@
 //! line, keeps the pipe open and closes it to cancel (including on Windows).
 //! Only the final result goes to stdout. No user arguments enter the CLI.
 use crate::error::{Error, Result};
-use crate::extensions::Extensions;
-use crate::invocation::project::{Project, Query};
-use crate::{output, plan, runtime};
+use crate::{output, runtime};
+use regpick_core::extensions::Extensions;
+use regpick_core::invocation::project::{Project, Query};
+use regpick_core::{Operation, Plan};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::io::{self, BufRead, IsTerminal, Read as _};
@@ -31,8 +32,8 @@ struct Envelope<T> {
 )]
 enum Request {
     Query(Query),
-    Plan(plan::project::Plan),
-    Conflicts(plan::project::Operation),
+    Plan(Plan),
+    Conflicts(Operation),
 }
 
 fn execute(project: &Project, request: Request) -> Result<Value> {
@@ -78,11 +79,13 @@ pub fn write() -> ExitCode {
 }
 
 fn serve<T: DeserializeOwned>(run: impl FnOnce(&Project, T) -> Result<Value>) -> ExitCode {
-    let result = runtime::install().and_then(|_| receive()).and_then(|m| {
-        let project =
-            Project::open(m.cwd, m.offline)?.with_extensions(Extensions::new(crate::host::start));
-        run(&project, m.request)
-    });
+    let result = crate::install_signals()
+        .and_then(|_| receive())
+        .and_then(|m| {
+            let project = Project::open(m.cwd, m.offline)?
+                .with_extensions(Extensions::new(crate::host::start));
+            run(&project, m.request)
+        });
     let reply = result.unwrap_or_else(|e| e.report());
     output::json(&reply);
     output::finish(ExitCode::SUCCESS)

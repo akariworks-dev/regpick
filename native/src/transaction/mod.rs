@@ -7,7 +7,7 @@ mod recover;
 
 pub use manager::{PackageCommand, PackageIo};
 pub use recover::Pending;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub use recover::begin;
 
 use crate::atomic;

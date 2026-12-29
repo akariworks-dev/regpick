@@ -59,7 +59,7 @@ pub(super) fn failed_publications(npm: bool) {
                 continue;
             }
             let dir = tempfile::tempdir().unwrap();
-            let tmp = crate::paths::canonical(dir.path()).unwrap();
+            let tmp = regpick_core::canonical(dir.path()).unwrap();
             let (root, previous) = fixture(&tmp, false);
             execute(&root, &format!("{fault}@{target}"), "add", false);
             no_staged_files(&root);
@@ -97,7 +97,7 @@ fn failed_restore_keeps_both_backups_and_the_journal_for_a_retry() {
     for fault in ["storageFull", "denyPublication", "directoryFull"] {
         for target in ["replace.ts", LOCKFILE] {
             let dir = tempfile::tempdir().unwrap();
-            let tmp = crate::paths::canonical(dir.path()).unwrap();
+            let tmp = regpick_core::canonical(dir.path()).unwrap();
             let (root, previous) = fixture(&tmp, false);
             execute(&root, LOCKFILE, "add", false);
             let pending = fs::read(root.join(JOURNAL)).unwrap();

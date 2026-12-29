@@ -1,10 +1,11 @@
 //! Exercise actual tracking, reviewed application, conflict detection and
 //! removal in one temporary project. Nothing is read from the user's app.
+use crate::cli;
 use crate::error::{Error, Result};
-use crate::invocation::Command;
 use crate::output;
-use crate::paths::LOCKFILE;
-use crate::{cli, inspect, plan};
+use regpick_core::LOCKFILE;
+use regpick_core::commands;
+use regpick_core::invocation::Command;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
@@ -44,10 +45,10 @@ fn step(root: &Path, words: &[&str]) -> Result<Value> {
     args.root = root.to_owned();
     args.isolated = true;
     let report = match args.command {
-        Command::Track => plan::track::run(&args)?,
-        Command::Update => plan::workflow::run(&args)?,
-        Command::Status => inspect::inspect(&args)?,
-        Command::Remove => plan::remove::run(&args)?,
+        Command::Track => commands::track(&args)?,
+        Command::Update => commands::install(&args)?,
+        Command::Status => commands::inspect(&args)?,
+        Command::Remove => commands::remove(&args)?,
         _ => return Err(Error::validation("Invalid demo step.")),
     };
     crate::render(&report);
@@ -173,7 +174,7 @@ fn walkthrough(root: &Path) -> Result<()> {
 pub fn run() -> Result<String> {
     let demo = tempfile::Builder::new().prefix("regpick-demo-").tempdir()?;
     output::line!("Offline demo in a temporary project. Only the demo approves its own writes.");
-    let result = walkthrough(&crate::paths::canonical(demo.path())?.join("app"));
+    let result = walkthrough(&regpick_core::canonical(demo.path())?.join("app"));
     demo.close()?;
     result?;
     Ok("Demo cleaned up. Try regpick track in an interactive terminal.\n".into())

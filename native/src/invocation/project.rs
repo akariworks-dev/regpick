@@ -158,7 +158,7 @@ impl Project {
     }
 
     pub fn plan(&self, plan: Plan) -> Result<Value> {
-        project::evaluate(self, plan, None)
+        project::read(self, plan)
     }
 
     pub fn conflicts(&self, operation: Operation) -> Result<Value> {

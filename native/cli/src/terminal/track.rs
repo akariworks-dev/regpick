@@ -68,8 +68,8 @@ pub fn render(result: &Value) {
         if let Some(bases) = c.get("existingBases") {
             super::inspect::bases(bases);
             let name = c["name"].as_str().unwrap_or_default();
-            let selection = if crate::selection::identifier(name)
-                || crate::selection::qualified(name).is_some()
+            let selection = if regpick_core::commands::identifier(name)
+                || regpick_core::commands::qualified(name).is_some()
             {
                 format!(" {name}")
             } else {

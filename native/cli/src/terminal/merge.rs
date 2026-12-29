@@ -1,5 +1,5 @@
 use crate::cli::count;
-use regpick_merge::{Blocker, LineChange, Review, Span};
+use regpick_core::interaction::{Blocker, LineChange, Review, Span};
 
 fn label(kind: Blocker) -> &'static str {
     match kind {

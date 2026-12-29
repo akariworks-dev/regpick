@@ -71,13 +71,23 @@ unavailable. The display has no effect on a plan ID.
 
 ## How a change reaches disk
 
-Three workspace crates separate decisions, text algorithms and system I/O.
+Four workspace crates separate project operations, text algorithms, policy
+and the user interface. The binary and the SDK worker share one library.
 
 | Crate            | Responsibility                                                                                                                     | Focused check                           |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
 | `regpick-policy` | Executable functions checked by Verus. Operates on digests, counts, flags and sequences of line IDs.                               | `cargo test --locked -p regpick-policy` |
 | `regpick-merge`  | Line interning, shortest scripts, conservative three-way merges and unified diffs. Depends on the policy and the standard library. | `cargo test --locked -p regpick-merge`  |
-| `regpick`        | CLI, registries, parsing, planning, project integration, output and writes.                                                        | `cargo test --locked --bin regpick`     |
+| `regpick-core` | Registry, shadcn, inspection, planning, conflicts, review, writes, transactions and recovery. | `cargo test --locked -p regpick-core` |
+| `regpick-cli` | The `regpick` binary. Parses CLI arguments, renders a terminal, hosts JS extensions and serves SDK requests. | `cargo test --locked -p regpick-cli` |
+
+`Project::open` accepts a directory and an offline flag. Its read paths
+are `query`, `conflicts` and `plan`. Applying a reviewed reference requires
+a separate `apply` call and explicit consent. Callers can supply a host for
+executable configuration via `with_extensions`. Without one, the core
+rejects operations that require JS. Interactive commands pass an optional
+`Interaction` implementation. The planner validates its answers. The core
+has no dependency on the terminal library or signal handlers.
 
 1. `cli` converts arguments to a command and checks its options. `start`
    and `prompt` use [cliclack](https://docs.rs/cliclack/0.5.8/cliclack/) for

@@ -1,6 +1,6 @@
 use crate::cli::field;
 use crate::output;
-use crate::packages;
+use regpick_core::interaction::PackageIssue;
 use serde_json::{Value, json};
 pub(crate) fn missing_dependency(name: &str, component: &str) -> String {
     let dep = if name.trim().is_empty() {
@@ -26,7 +26,7 @@ fn describe(issue: &Value) -> String {
             issue["index"]
         ),
         "missing_registry_dependency" => missing_dependency(value("dependency"), component),
-        "dependency_conflict" => packages::Issue::description(issue),
+        "dependency_conflict" => PackageIssue::description(issue),
         "invalid_package" => format!(
             "Invalid dependency specification in {component}: {}",
             issue["spec"]

@@ -1,9 +1,9 @@
 use crate::cli::field;
-use crate::documents::Resolution;
 use crate::error::Result;
-use crate::interaction::{DocumentAnswer as Answer, DocumentReview};
 use crate::output;
 use crate::prompt;
+use regpick_core::interaction::Resolution;
+use regpick_core::interaction::{DocumentAnswer as Answer, DocumentReview};
 use serde_json::Value;
 pub fn render<'a>(rows: impl IntoIterator<Item = &'a Value>, diff: bool) {
     for row in rows {

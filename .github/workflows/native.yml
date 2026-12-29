@@ -55,6 +55,12 @@ jobs:
         run: |
           cargo fmt --all --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked -p regpick-core
+          cargo tree --locked -p regpick-core --edges normal --prefix none > "$RUNNER_TEMP/core.txt"
+          if grep -E '^(regpick-cli|cliclack|ctrlc) ' "$RUNNER_TEMP/core.txt"; then
+            echo "regpick-core must build independently of the CLI"
+            exit 1
+          fi
           cargo test --locked --workspace
           cargo build --locked
       - name: Check interactive choices in a pseudo-terminal
