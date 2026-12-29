@@ -4,11 +4,10 @@ import { spawn } from "node:child_process";
 import { projectReply, type ProjectCall } from "./projectReply.js";
 import { engine } from "../platform.js";
 import type { ProjectContext } from "@/bridge/context.js";
-import { failureResult } from "@/bridge/result.js";
-import { toAppError, UserCancelled } from "@/core/errors.js";
+import { failureResult, RequestError } from "./result.js";
 import type { RegpickFailure } from "@/sdk/client.js";
 
-const cancelled = () => new UserCancelled({ message: "Operation cancelled." });
+const cancelled = () => new RequestError("UserCancelled", "Operation cancelled.");
 
 function exchange(
   request: ProjectCall,
@@ -74,6 +73,6 @@ export async function request<T>(
     const payload = JSON.stringify({ version: 1, cwd, offline, request });
     return (await exchange(request, payload, signal)) as T | RegpickFailure;
   } catch (error) {
-    return failureResult(toAppError(error));
+    return failureResult(error);
   }
 }

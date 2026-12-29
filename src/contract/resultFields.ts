@@ -1,5 +1,19 @@
 import { Schema as S } from "effect";
-import { appErrorKinds } from "../core/errors.js";
+
+// These names and their order are part of the v1 JSON schema. The JS
+// adapter validates Rust diagnostics without constructing domain errors.
+export const appErrorKinds = [
+  "ConfigError",
+  "RegistryError",
+  "InstallError",
+  "UserCancelled",
+  "ValidationError",
+  "RuntimeError",
+  "FileSystemError",
+  "JsonError",
+  "NetworkError",
+  "PluginError",
+] as const;
 
 // Shared by the producer, the standalone reader and schema generation.
 export const schemaVersion = 1;
@@ -29,7 +43,7 @@ export const conflict = S.Struct({
   identifier: "DependencyConflict",
 });
 
-export const validationDetails = S.Union([
+const validationDetails = S.Union([
   S.Struct({ conflicts: S.Array(dependencyIssue) }),
   S.Struct({ unverifiedComponents: S.Array(componentId) }),
   S.Struct({

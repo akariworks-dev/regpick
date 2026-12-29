@@ -4,42 +4,39 @@ import type { RegpickResult } from "@/config.js";
 import type { CommandResult } from "@/contract/results.js";
 import { resultSchema, validResult } from "@/__tests__/helpers/jsonResult.js";
 import { failureResult } from "@/bridge/result.js";
-import {
-  ValidationError,
-  appError,
-  appErrorKinds,
-  toAppError,
-  type AppErrorKind,
-} from "@/core/errors.js";
+import { decodeReply } from "@/bridge/reply.js";
+import { appErrorKinds } from "../resultFields.js";
 import { createResultJsonSchema, createResultTypes } from "../resultSchema.js";
 
 it("publishes the schema generated from every result model and known error code", () => {
-  expectTypeOf<(typeof appErrorKinds)[number]>().toEqualTypeOf<AppErrorKind>();
   expect(resultSchema).toEqual(createResultJsonSchema());
 });
 
-it("constructs and recognizes each published error without losing its cause", () => {
-  const cause = new Error("original");
-  for (const kind of appErrorKinds) {
-    const error = appError(kind, "diagnostic", cause);
-    expect(error._tag).toBe(kind);
-    expect(error.message).toBe("diagnostic");
-    expect(error.cause).toBe(cause);
-    expect(toAppError(error)).toBe(error);
+const diagnostic = (error: unknown) =>
+  decodeReply(Buffer.from(JSON.stringify({ version: 1, error })));
+
+it("accepts known Rust error codes only in validated replies", () => {
+  for (const code of appErrorKinds) {
+    const error = { code, message: "diagnostic" };
+    expect(diagnostic(error)).toEqual({ error });
+    expect(() => diagnostic({ ...error, cause: "private" })).toThrow();
+    expect(failureResult({ _tag: code, message: "private" }).error.code).toBe("RuntimeError");
   }
-  for (const tag of ["constructor", "__proto__", "toString"]) {
-    const unexpected = { _tag: tag, message: "unexpected" };
-    const error = toAppError(unexpected);
-    expect(error._tag).toBe("RuntimeError");
-    expect(error.cause).toBe(unexpected);
+  for (const code of ["constructor", "__proto__", "toString"]) {
+    expect(() => diagnostic({ code, message: "unexpected" })).toThrow();
   }
+  const cause = new Error("private");
+  expect(failureResult(new Error("worker failed", { cause })).error).toStrictEqual({
+    code: "RuntimeError",
+    message: "worker failed",
+  });
 });
 
 it("keeps the public result types in sync without exposing Effect", async () => {
   type Success = Extract<RegpickResult, { command: string }>;
   type Failure = Extract<RegpickResult, { status: "error" }>;
   expectTypeOf<CommandResult & { schemaVersion: 1 }>().toExtend<Success>();
-  expectTypeOf<Failure["error"]["code"]>().toEqualTypeOf<AppErrorKind>();
+  expectTypeOf<Failure["error"]["code"]>().toEqualTypeOf<(typeof appErrorKinds)[number]>();
   const types = readFileSync("src/sdk/results.generated.ts", "utf8");
   expect(types).toBe(await createResultTypes());
   expect(types).not.toContain("import ");
@@ -105,17 +102,15 @@ it("limits errors to recognized codes and structured details", () => {
   expect(validResult(error({ details: { conflicts: ["react"] } }))).toBe(false);
 });
 
-it("only exposes schema fields from validation details", () => {
+it("rejects unexpected validation detail fields at the SDK boundary", () => {
   const dependent = { name: "card", source: null, dependency: "button" };
-  const failure = (dependents: unknown[]) =>
-    failureResult(
-      new ValidationError({
-        message: "In use",
-        details: { dependents },
-      }),
-    );
-  expect(failure([{ ...dependent, extra: "private" }]).error.details).toStrictEqual({
-    dependents: [dependent],
+  const error = (dependents: unknown[]) => ({
+    code: "ValidationError",
+    message: "In use",
+    details: { dependents },
   });
-  expect(failure([1]).error).not.toHaveProperty("details");
+  const expected = error([dependent]);
+  expect(diagnostic(expected)).toStrictEqual({ error: expected });
+  expect(() => diagnostic(error([{ ...dependent, extra: "private" }]))).toThrow();
+  expect(() => diagnostic(error([1]))).toThrow();
 });

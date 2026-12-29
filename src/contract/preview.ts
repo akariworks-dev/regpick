@@ -98,7 +98,7 @@ export const add = S.Struct({
   status: S.Literal("preview"),
   ...preview,
 });
-export const updateScope = S.Struct({ components: count, registries: count });
+const updateScope = S.Struct({ components: count, registries: count });
 const externalDependency = S.Union([
   S.Struct({
     name: text,
@@ -130,7 +130,7 @@ const pluginUse = S.Union([
     ]),
   }),
 ]).annotate({ identifier: "PluginUse" });
-export const origin = S.Struct({
+const origin = S.Struct({
   component: text,
   source: text,
   adapter: text,

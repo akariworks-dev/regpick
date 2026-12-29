@@ -1,5 +1,5 @@
 import { Result, Schema as S } from "effect";
-import { ValidationError } from "@/core/errors.js";
+import { RequestError } from "./result.js";
 import { sha256 } from "@/core/digest.js";
 
 const name = S.NonEmptyString.check(S.isTrimmed());
@@ -52,7 +52,11 @@ const remove = S.Struct({
 });
 export const install = S.Union([add, update]);
 const request = S.Union([install, track, remove]);
-export const replay = S.Struct({ version: S.Literal(1), request: install, answers: S.Array(answer) });
+export const replay = S.Struct({
+  version: S.Literal(1),
+  request: install,
+  answers: S.Array(answer),
+});
 export const consentSchema = S.Struct({
   project: S.Literal(true),
   packages: S.Literals(["allow", "deny"]),
@@ -80,6 +84,6 @@ export const planInput = S.Union([
 export function decode<A, I>(schema: S.Codec<A, I>, value: unknown) {
   const result = S.decodeUnknownResult(schema, { onExcessProperty: "error" })(value);
   if (Result.isFailure(result))
-    throw new ValidationError({ message: "Invalid project request, answers or consent." });
+    throw new RequestError("ValidationError", "Invalid project request, answers or consent.");
   return result.success;
 }
