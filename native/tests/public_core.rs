@@ -120,15 +120,47 @@ fn native_plan_and_write_need_no_host_or_argument_parser() {
 }
 
 #[test]
+#[cfg(any(unix, windows))]
+fn malformed_project_names_are_rejected_before_filesystem_lookup() {
+    #[cfg(unix)]
+    let name = {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+        OsStr::from_bytes(b"ui-\xff")
+    };
+    #[cfg(windows)]
+    let name = {
+        use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+        OsString::from_wide(&[0xd800])
+    };
+    let dir = tempfile::tempdir().unwrap();
+    // The replacement character is itself legal. Lossy conversion would
+    // silently select this different, existing project.
+    let other = dir.path().join(name.to_string_lossy().as_ref());
+    fs::create_dir(&other).unwrap();
+    Project::open(&other, Network::Offline).unwrap();
+    let Err(error) = Project::open(dir.path().join(name), Network::Offline) else {
+        panic!("accepted a non-Unicode project name");
+    };
+    assert_eq!(error.code, ErrorCode::ValidationError);
+    assert!(error.message.contains("UTF-8"));
+}
+
+#[test]
 #[cfg(unix)]
 fn project_and_physical_targets_must_have_lossless_json_paths() {
+    use rustix::io::Errno;
     use std::ffi::OsStr;
     use std::os::unix::{ffi::OsStrExt, fs::symlink};
 
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let invalid = root.join(OsStr::from_bytes(b"ui-\xff"));
-    fs::create_dir(&invalid).unwrap();
+    // APFS rejects this directory entry. Check physical aliases wherever
+    // the filesystem supports such names, and surface all other errors.
+    if let Err(error) = fs::create_dir(&invalid) {
+        assert_eq!(Errno::from_io_error(&error), Some(Errno::ILSEQ), "{error}");
+        return;
+    }
     symlink(&invalid, root.join("ui")).unwrap();
     for path in [&invalid, &root.join("ui")] {
         let Err(error) = Project::open(path, Network::Offline) else {

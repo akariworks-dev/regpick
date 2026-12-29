@@ -35,7 +35,9 @@ pub(crate) fn utf8(path: &Path) -> Result<&str> {
 }
 
 /// Canonical directory shared by command adapters and embedded projects.
+/// Both the supplied name and the resolved path must be valid UTF-8.
 pub fn project_root(path: &Path) -> Result<PathBuf> {
+    utf8(path)?;
     let root = canonical(path)?;
     utf8(&root)?;
     if !root.is_dir() {
