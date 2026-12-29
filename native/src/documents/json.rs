@@ -376,4 +376,65 @@ mod tests {
         doc.change("/a/e", None).unwrap();
         assert_eq!(doc.render().unwrap(), r#"{"a":{}}"#);
     }
+
+    // Every run of adjacent removals, replacements and preserved members
+    // must produce valid JSON, including when a new member is appended.
+    #[test]
+    fn edit_combinations_preserve_other_members() {
+        let keys = ["first", "second", "third", "last"];
+        let before: serde_json::Map<_, _> = keys
+            .map(|k| (k.to_owned(), Value::from("original")))
+            .into_iter()
+            .collect();
+        let input = serde_json::to_string_pretty(&before).unwrap();
+        for mut pattern in 0..3_usize.pow(keys.len() as u32) {
+            let mut expected = before.clone();
+            let mut doc = Editor::parse("tokens.json", &input).unwrap();
+            for key in keys {
+                let pointer = format!("/{key}");
+                match pattern % 3 {
+                    1 => {
+                        doc.change(&pointer, None).unwrap();
+                        expected.remove(key);
+                    }
+                    2 => {
+                        doc.change(&pointer, Some("null".into())).unwrap();
+                        expected[key] = Value::Null;
+                    }
+                    _ => {}
+                }
+                pattern /= 3;
+            }
+            doc.change("/added", Some(r#""new""#.into())).unwrap();
+            expected.insert("added".to_owned(), Value::from("new"));
+            assert_eq!(
+                serde_json::from_str::<Value>(&doc.render().unwrap()).unwrap(),
+                Value::Object(expected)
+            );
+        }
+    }
+
+    #[test]
+    fn inserting_then_removing_restores_bom_trivia_and_numeric_spelling() {
+        for original in ["{}", "{ }", "{\r\n    }", "{\n  \"value\" : 1e+07\n}"] {
+            let before = format!(
+                "\u{feff}{{\r\n  \"outer\": {original},\r\n  \"untouched\":\"\\u0041\"\r\n}}\r\n"
+            );
+            let mut doc = Editor::parse("tokens.json", &before).unwrap();
+            for (p, value) in [
+                ("/outer/a", "true"),
+                ("/outer/b", "false"),
+                ("/extra", r#""hello""#),
+            ] {
+                doc.change(p, Some(value.to_string())).unwrap();
+            }
+            let added = doc.render().unwrap();
+            assert!(added.contains(r#""untouched":"\u0041""#));
+            let mut doc = Editor::parse("tokens.json", &added).unwrap();
+            for p in ["/outer/b", "/extra", "/outer/a"] {
+                doc.change(p, None).unwrap();
+            }
+            assert_eq!(doc.render().unwrap(), before);
+        }
+    }
 }
