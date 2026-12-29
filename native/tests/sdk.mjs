@@ -803,3 +803,92 @@ test("unknown review inputs cannot replace evidence through JSON hooks or lost f
   assert.equal(calls, 0);
   assert.equal(report.ok, false);
 });
+
+for (const portable of [false, true]) {
+  for (const toRust of [false, true]) {
+    const label =
+      (toRust ? "0.99.1 to Rust" : "Rust to 0.99.1") + (portable ? " portable" : " private");
+    test("round-trip v5 projects, approvals and originals from " + label, async (t) => {
+      const { cwd, write } = project(t);
+      const opts = { cwd, offline: true };
+      const engines = [npm, sdk].map((api, i) => ({
+        reader: api.openProject(opts),
+        writer: (i ? nativeWriter : npmWriter)(opts),
+      }));
+      const [old, next] = toRust ? engines : engines.reverse();
+      const registry = "ui.json";
+      const file = (name) => readFile(join(cwd, name), "utf8");
+      const lock = "regpick.lock.json";
+      const publish = (version, content) =>
+        write(registry, {
+          items: [
+            { name: "card", version, files: [{ target: "card.ts", content }] },
+            { name: "tab", files: [{ target: "tab.ts", content: "same\n" }] },
+          ],
+        });
+      const apply = async (engine, plan) => {
+        assert.equal(plan.status, "ready", JSON.stringify(plan));
+        const ref = JSON.parse(JSON.stringify(plan.ref));
+        assert.deepEqual(await engine.writer.apply(ref, deny), {
+          status: "applied",
+          planId: plan.ref.planId,
+          packages: "none",
+        });
+      };
+      publish("1.0.0", "one\ntwo\nthree\n");
+      await apply(
+        old,
+        await old.reader.plan({
+          kind: "add",
+          registry,
+          components: ["card"],
+          portable,
+          saveBase: true,
+        }),
+      );
+      write("tab.ts", "same\n");
+      await apply(
+        old,
+        await next.reader.plan({ kind: "track", registry, components: ["tab"], portable }),
+      );
+      const state = JSON.parse(await file(lock));
+      state.extension = { unknown: [null, 1, "preserve"] };
+      state.components.tab.extra = true;
+      write(lock, state);
+      const before = await file(lock);
+      const doctor = await next.reader.doctor({ bases: true });
+      assert.equal(doctor.status, "ok", JSON.stringify(doctor));
+      assert.deepEqual(doctor, await old.reader.doctor({ bases: true }));
+      assert.equal(await file(lock), before);
+
+      write("card.ts", "ONE\ntwo\nthree\n");
+      publish("2.0.0", "one\ntwo\nTHREE\n");
+      const update = { kind: "update", components: ["card"], merge: true, portable };
+      const merged = await old.reader.plan(update);
+      assert.deepEqual(merged, await next.reader.plan(update));
+      await apply(next, merged);
+      assert.equal(await file("card.ts"), "ONE\ntwo\nTHREE\n");
+      const saved = JSON.parse(await file(lock));
+      assert.deepEqual(saved.extension, state.extension);
+      assert.deepEqual(saved.components.tab, state.components.tab);
+      assert.deepEqual(await old.reader.status(), await next.reader.status());
+
+      publish("3.0.0", "new\ntwo\nTHREE\n");
+      const draft = await next.reader.plan(update);
+      assert.equal(draft.status, "needs_decision", JSON.stringify(draft));
+      const answer = { id: draft.questions[0].id, choice: portable ? "local" : "registry" };
+      const resolved = await old.reader.resolve(draft, [answer]);
+      assert.deepEqual(resolved, await next.reader.resolve(draft, [answer]));
+      await apply(next, resolved);
+      const content = (portable ? "ONE" : "new") + "\ntwo\nTHREE\n";
+      assert.equal(await file("card.ts"), content);
+      const remove = await next.reader.plan({ kind: "remove", components: ["card", "tab"] });
+      await apply(old, remove);
+      await assert.rejects(file("tab.ts"), { code: "ENOENT" });
+      if (portable) assert.equal(await file("card.ts"), content);
+      else await assert.rejects(file("card.ts"), { code: "ENOENT" });
+      assert.deepEqual(JSON.parse(await file(lock)).extension, state.extension);
+      assert.deepEqual(await old.reader.status(), await next.reader.status());
+    });
+  }
+}
