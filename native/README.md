@@ -5,8 +5,8 @@ npm launcher, CI and the public JavaScript SDK. The comparison suite
 installs the former TypeScript engine (0.99.1) only under `verification/legacy`.
 It checks v5 lockfiles, v1 CLI results, v4 review artifacts, approvals and
 interrupted operations in both directions. This branch is a release candidate
-for review. Upgrading an existing npm installation still requires a future
-publication by the package owner.
+for review. The npm registry still serves the TypeScript release. Use the
+private snapshot below to test the Rust engine before publication.
 
 ## Run from the checkout
 
@@ -62,6 +62,14 @@ registry to exercise npm's own selection with scripts disabled.
 Both `--test` and `test:package` prepare the isolated comparison release
 when the interrupted upgrade checks need it. Building or installing the
 candidate alone requires no earlier version.
+
+To try an upgrade, use a copy of the project and finish interrupted writes
+with the original version first. Keep `regpick.lock.json`, `.regpick` and
+the private originals. Install the two preview archives together. Check
+that `npx --offline regpick --version` matches the preview, then run
+`npx --offline regpick doctor --bases`. Installing Regpick can change
+`package.json` in the project or a parent directory. If a saved approval
+is stale, review a new preview before applying it.
 
 The public manifest requests Linux x64 and arm64 with glibc, macOS x64 and
 arm64 and Windows x64 through `optionalDependencies`. See the [target

@@ -329,11 +329,11 @@ needed for this choice. Keep synchronous public functions synchronous.
 
 - Stage 9 completed the local release checks in a fresh Linux x64 clone of
   [`7914ed8`](https://github.com/akariworks-dev/regpick/commit/7914ed8b7c6b4f0063e23ca9271bb5670efcf560).
-  The remaining changes are documentation. After clean root and website
-  installs, `npm run check`, `npm run test:dx` and `npm run check:release`
-  passed. The API and import audits passed. Regenerating the schemas and
-  types left the tree clean. The [report](MIGRATION_REPORT.md) records
-  the totals and the first complete platform run. See
+  After clean root and website installs, `npm run check`, `npm run test:dx`
+  and `npm run check:release` passed. The API and import audits passed.
+  Regenerating the schemas and types left the tree clean.
+  The [report](MIGRATION_REPORT.md) records
+  the current totals and platform results. See
   [PR 85](https://github.com/akariworks-dev/regpick/pull/85) for the
   checks on the latest revision. The
   [measurement plan](native/PERFORMANCE.md#measurement-plan-after-migration)
@@ -387,7 +387,8 @@ needed for this choice. Keep synchronous public functions synchronous.
 - Rust project callers choose a named network mode and a positive write
   grant. The SDK adapter checks both v1 consent fields before forwarding
   the reviewed reference. The policy checks stale, absent and insufficient
-  permission separately. Verus with `--no-cheating` verified 225 obligations.
+  permission separately. Verus with `--no-cheating` reported 225 verified
+  and zero errors.
 - The embedding API accepts `Add`, `Update`, `Track` and `Remove` directly.
   `UpdatePreview` holds query-only options. A separate Cargo consumer with
   no CLI dependency exercised all four operations, persisted the complete
@@ -504,7 +505,6 @@ needed for this choice. Keep synchronous public functions synchronous.
   modules in `src` are reachable from the eight bindings and host entries.
   Regeneration, the public API check and the export inventory showed no
   change. The universal archive matched its previous bytes.
-
 - A local install of an earlier private pair succeeded, but npm 11.19.1
   rejected its lock on `npm ci` because four advertised native builds did
   not exist. The [private manifest](https://github.com/akariworks-dev/regpick/commit/aa0ebe8a0c8e03683d49fc5251726e890612f7f6)
@@ -512,6 +512,32 @@ needed for this choice. Keep synchronous public functions synchronous.
   targets. With all six CI tarballs the local registry tests locked every
   version and digest, omitted the optional engine, then installed it again
   using the same lockfile on npm 11.3.0 and 11.19.1.
+- [Repeated document decisions](https://github.com/akariworks-dev/regpick/commit/fda9026cfbbb28152a9aeca72757d47cae2f5f69)
+  exposed an approval mismatch. Skipping another component reopened 32
+  JSON questions with their original IDs. Both SDKs returned the same 65
+  answers, but an unstable sort could reverse answers with equal IDs.
+  The original npm reference came back as `stale`. Stable sorting restored
+  that exact approval. Changing even a superseded answer still blocked
+  the write. A separate local run verified shared references and final
+  values across all five npm releases in both directions. The Rust writer
+  replayed 65 answers and each earlier writer replayed 97.
+- The [standalone Rust decoders](https://github.com/akariworks-dev/regpick/commit/bda1043004eae6837812671da0e52ebc333423c1)
+  used Serde's positional form when an embedder loaded an individual
+  operation. An empty array became an `Update` for the entire project.
+  A preview still required separate approval to write. The higher-level
+  SDK already refused an array. The Rust inputs now require named fields
+  at either entry point and accept only strings for an `Answer`.
+  A separate Cargo consumer passed 28 tests without CLI or prompt
+  dependencies. It checked 16 malformed inputs both as text and as
+  `serde_json::Value` and repeated the 5,000 four-project report cases.
+- The [implementation snapshot](https://github.com/akariworks-dev/regpick/commit/bda1043004eae6837812671da0e52ebc333423c1)
+  passed `npm run check`, `npm run test:dx` and `npm run check:release`
+  from a clean Linux x64 checkout with fresh root and website installs.
+  All 144 Cargo tests, 877 Vitest cases and 28 SDK and staging tests passed.
+  Both interactive shell tests ran locally. Verus reported 225 verified
+  and zero errors. The 24 bounded models caught all 165 negative controls.
+  The installed Linux pair matched the five-version compatibility
+  results, including the 60 interruptions and 120 recoveries.
 
 ## Test ownership and release evidence
 
