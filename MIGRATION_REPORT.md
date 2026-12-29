@@ -97,37 +97,37 @@ invoking user's operating system privileges.
 
 ## Where the lines went
 
-The [implementation snapshot](https://github.com/akariworks-dev/regpick/compare/eac575e459ee54d2b7532c31f32c245ad11b314c...bda1043004eae6837812671da0e52ebc333423c1)
-has 58,195 insertions and 30,811 deletions across 694 files. Switching
+The [implementation snapshot](https://github.com/akariworks-dev/regpick/compare/eac575e459ee54d2b7532c31f32c245ad11b314c...1e3668947ce16cba3cd9908cfa020987818edda9)
+has 59,544 insertions and 31,170 deletions across 709 files. Switching
 languages makes most of a replaced file show up on both sides of the diff.
-The net increase is 27,384 lines. About 41.9% of that increase is in the
+The net increase is 28,374 lines. About 40.8% of that increase is in the
 production source trees.
 
 | Area | Net lines |
 | --- | ---: |
-| Rust engine, CLI, merge and executable policy, less the reduction in production TS | +11,477 |
-| Tests, integration drivers and verification outside the policy tree | +5,205 |
+| Rust engine, CLI, merge and executable policy, less the reduction in production TS | +11,585 |
+| Tests, integration drivers and verification outside the policy tree | +5,771 |
 | Policy specifications, proofs, comments and layout | +3,572 |
 | Cargo and npm lockfiles | +2,946 |
 | Help, starter and completion assets and license notices | +1,991 |
-| Build scripts, CI, development tools and Cargo manifests | +1,254 |
-| Documentation | +939 |
+| Build scripts, CI, development tools and Cargo manifests | +1,265 |
+| Documentation | +1,244 |
 
 The old `src` tree contained 22,336 production TS lines. The snapshot
-has approximately 29,616 Rust lines and 4,197 TS lines. The combined
-33,813 is about 51.4% larger. This includes the standalone executable, process
+has approximately 29,649 Rust lines and 4,272 TS lines. The combined
+33,921 is about 51.9% larger. This includes the standalone executable, process
 adapters, public declarations, checked protocols and recovery logic.
 Language verbosity cannot be isolated from the added behavior.
 
 All 45 non-test modules in `src` are reachable from the bindings, launcher
-or integration helpers, including type-only and lazy imports. Of the 4,197
-lines, 1,053 declare SDK types (511 generated), 740 validate wire formats,
-662 adapt client requests and replies, and 637 integrate the TypeScript
-compiler. The remaining 1,105 cover public entries, platform selection,
+or integration helpers, including type-only and lazy imports. Of the 4,272
+lines, 1,076 declare SDK types (514 generated), 741 validate wire formats,
+740 adapt client requests and replies, and 637 integrate the TypeScript
+compiler. The remaining 1,078 cover public entries, platform selection,
 module loading, the extension host and test helpers for plugin authors.
 `npm run audit:foundations` reports the inventory.
 
-Counts use `git diff --numstat eac575e bda1043` with rename detection.
+Counts use `git diff --numstat eac575e 1e36689` with rename detection.
 The table reclassifies the 32 lines of the [schema generator](scripts/result-schema.ts)
 from the old CLI to build tooling. Lockfiles include the isolated npm
 reference. Test drivers include the registry fixture, package and website
@@ -169,7 +169,12 @@ outputs and exit behavior. The public exports include `regpick`,
 `regpick/write`, `regpick/plugin`, `regpick/review`, `regpick/result` and
 the existing schema and metadata subpaths. `createRegpick`, `openProject`,
 `openWriter`, planning, conflict review, resolution and application retain
-their JS entry points. `ProjectPlan<K>` now ties each state and view to its
+their JS entry points. All 25 JavaScript export names remain available
+across five import paths. The [API snapshot](scripts/public-api.json)
+contains 69 type exports, down from 71. Nine names were removed and
+seven added. The [migration table](MIGRATION.md#update-project-script-types)
+maps the removed names to their replacements.
+`ProjectPlan<K>` now ties each state and view to its
 operation. `ProjectSelection` represents one choice or a group and
 `ProjectDecision` records one ordered answer. A draft can ask about files
 or shared members in a given round. Candidate checks use the same registry
@@ -219,11 +224,15 @@ default that treated `[]` as a request to update all components. Use `{}`
 for a standalone `Update` or `{"kind":"update"}` for a tagged `Operation`.
 The [record decoder](native/src/json/record.rs) forwards fields directly
 to Serde and preserves duplicate-key detection. An external Cargo project
-passed 28 tests without the CLI, including 16 malformed records read from
-text and JSON values and 5,000 combinations of revision evidence across
-four projects. A local serialization test also round-tripped 3,005
-combinations of optional fields on the four operations, including explicit
-false values. All 23,666 substitutions of an explicit null were rejected.
+passed 34 tests without the CLI, including the candidate example from the
+embedding guide. It checked 16 malformed records as text and JSON values,
+5,000 combinations of revision evidence across four projects and 1,536
+sets of preview options through the direct decoder and both SDK tags.
+Serialization preserved all 3,005 combinations of optional fields tested
+on the four operations, including explicit false values. All 23,666
+substitutions of an explicit null were rejected. In a separate negative
+compilation check, Rust rejected a candidate without a registry, the
+former `Query::Candidate` and a candidate in a writable `Update`.
 
 Project roots must be representable as UTF-8 both as supplied and after
 resolving links. The engine returns `ValidationError` on an invalid name.
@@ -337,7 +346,7 @@ Tests exercise real interruptions. Power-loss and storage failures can exceed th
 
 ### What the tests cover
 
-A clean Linux x64 checkout of [`bda1043`](https://github.com/akariworks-dev/regpick/commit/bda1043004eae6837812671da0e52ebc333423c1)
+A clean Linux x64 checkout of [`1e36689`](https://github.com/akariworks-dev/regpick/commit/1e3668947ce16cba3cd9908cfa020987818edda9)
 passed the daily checks, all five `test:dx` scenarios and the full release
 suite. Rebuilding the schemas and types left the checkout clean. The [test plan](MIGRATION.md#test-ownership-and-release-evidence)
 splits ownership by layer. The 774 cases in the last transitional suite
@@ -345,13 +354,19 @@ overlap with the checks below. Counts across suites are not additive.
 
 | Check | Evidence on Linux x64 |
 | --- | --- |
-| Cargo | 144 passed in the workspace with npm recovery enabled. These include the Rust example, a negative compilation test, core without a terminal, public embedding, fault injection, real locks, streaming and property tests. The two ignored libtest drivers run explicitly from the command tests and models. |
-| Vitest | 877 passed across 57 files, including 198 fast checks. Both Bash and Zsh ran locally. Coverage includes public contracts, plugins, compiler integration and E2E behavior through the Rust entry points. |
-| Process and terminal | The 86 CLI tests, 28 SDK and staging tests, and 24 pseudo-terminal tests passed. Real subprocesses, exit codes, cancellation and redirected streams are exercised. |
+| Cargo | 147 passed in the workspace with npm recovery enabled. These include the Rust example, a negative compilation test, core without a terminal, public embedding, fault injection, real locks, streaming and property tests. The two ignored libtest drivers run explicitly from the command tests and models. |
+| Vitest | 885 passed across 57 files, including 206 fast checks. Both Bash and Zsh ran locally. Coverage includes public contracts, plugins, compiler integration and E2E behavior through the Rust entry points. |
+| Process and terminal | The 87 CLI tests, 31 SDK and staging tests, and 24 pseudo-terminal tests passed. Real subprocesses, exit codes, cancellation and redirected streams are exercised. |
 | [Bounded models](verification/models) | 24 models, 2,090 states and 294 action variants. All 165 negative controls were caught. Overlay and program coverage also ran with TypeScript 7.0.2. These are finite explorations with [Rust and process replay](verification/probes). |
 | Installation | Local, global and npx installs with scripts disabled, a standalone executable with empty PATH, and deliberate missing, corrupt and mismatched native artifacts. Project integration covered npm, pnpm, Yarn and Bun. |
 | Compatibility | The declaration and schema checks passed against 0.96.12, 0.97.0, 0.98.0, 0.99.0 and 0.99.1. A separate local run passed all 20 v5 project round trips across these releases, both directions and both original storage modes. The same five versions passed 60 interrupted writes with recovery in the other CLI and a second run to check idempotence. All 30 CLI and SDK review comparisons passed. Another 10 cases exercised repeated document decisions in both directions. |
 | Release and guides | Eight offline release tests and six package reporting fixtures. Installed starter projects, examples and the Git tracking walkthrough with shadcn 4.24.1. Chromium checked three isolated projects with historical and synthetic updates. The separate pilot exposed a lost accessible name despite a passing compile, and checked a repair. |
+
+A strict TypeScript consumer compiled both [migration examples](MIGRATION.md#upgrade-from-0991)
+against installed declarations on TypeScript 6.0.3 and 7.0.2. The check
+enabled `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`.
+It also confirmed that passing a candidate as a write reference, omitting
+write consent and using the old review calls are type errors.
 
 Reproduce the daily path with `npm ci` and `npm run check`. The [full
 suite](scripts/check.mjs) uses `npm run check:release` with the tools in
@@ -363,7 +378,12 @@ integration timeout because the five-second default could start teardown
 while a worker still used the project. The assertions and production limits
 are unchanged.
 
-The [cross-version checks](MIGRATION.md#evidence-by-stage) ran outside the
+In a local run at reduced scheduling priority alongside another build,
+two package-manager scenarios hit Vitest's default five-second timeout.
+The two files passed all 55 tests in a separate run. The complete release
+suite then passed with the original timeouts and assertions.
+
+The [cross-version checks](MIGRATION.md#verification-of-the-native-api) ran outside the
 normal CI matrix for four earlier releases. The interrupted writes used
 a local registry, one replacement, one new file and a v5 lockfile.
 They do not establish compatibility with arbitrary damaged journals
@@ -377,6 +397,13 @@ approval stale. Changing only that file back in a test copy restored the
 old preview. After a fresh review the merge retained a local edit and
 the registry change. Reinstalling the older CLI and SDK allowed them to
 resume the new draft, read the portable originals and keep the v5 state.
+
+A separate Git exercise used 0.99.1 and the Linux preview in both
+directions. In a fresh clone with its own cache, both CLIs verified the
+committed lockfile and original with `doctor --bases`. They agreed on the
+merge plan and one applied the other's approval. After committing that
+result and cloning again, both CLIs reported `up_to_date`. The file
+retained both edits and the working tree stayed clean.
 
 Two more local upgrades from 0.99.1 used `regpick.config.ts` with a file
 transform on TypeScript 6.0.3 and 7.0.2. The CLI and SDK agreed
@@ -439,13 +466,15 @@ dependencies, and reinstalls the engine from the unchanged lockfile.
 | Windows x64 | Candidate installation and Rust filesystem tests passed with MSVC on a GitHub runner. |
 | macOS x64 and arm64 | Installed packages and Rust filesystem tests passed on macOS 15 Intel and macOS 26 Apple Silicon. |
 
-The [platform run](https://github.com/akariworks-dev/regpick/actions/runs/52543980922)
-on `bda1043` used the same universal package on all five hosts. All six
-archives passed aggregation. A fresh Ubuntu 24.04 runner installed from
+The [platform run](https://github.com/akariworks-dev/regpick/actions/runs/52597039066)
+on `1e36689` used the same universal package on all five hosts. All six
+archives passed aggregation. GitHub cancelled three Apple Silicon jobs
+before a runner was available. A retry of that job on the same revision
+completed the platform checks. A fresh Ubuntu 24.04 runner installed from
 the combined set on Node 24.0.0 and verified `npm ci` with and without
 the native package using one unchanged lockfile. On both Node 24 and 26,
-198 fast tests passed without an installed reference and 679 E2E cases
-passed with the comparison writer available. [Rust and Verus](https://github.com/akariworks-dev/regpick/actions/runs/52543980828)
+206 fast tests passed without an installed reference and 679 E2E cases
+passed with the comparison writer available. [Rust and Verus](https://github.com/akariworks-dev/regpick/actions/runs/52597039201)
 also passed. See [PR 85](https://github.com/akariworks-dev/regpick/pull/85)
 for checks on the latest revision.
 
@@ -456,7 +485,7 @@ checksum alone cannot detect an x64 executable labelled as ARM64. Authenticity
 still depends on the package source and npm integrity. An attacker able to
 rewrite both metadata and executable is outside that protection. Each
 native package includes its project license, third-party notices and
-links to the versioned crate sources. For the six archives from `bda1043`,
+links to the versioned crate sources. For the six archives from `1e36689`,
 a local check matched the notices to each target's external Cargo packages.
 Each Linux target had 252 entries, each macOS target 250 and Windows 246.
 All 274 distinct cached source archives matched their SHA-256 values in

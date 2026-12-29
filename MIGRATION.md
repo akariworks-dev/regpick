@@ -13,6 +13,19 @@ collector on the same build. The [examples](examples/ci/README.md) in this
 branch use the new calls. The [0.99.1 examples](https://github.com/akariworks-dev/regpick/tree/v0.99.1/examples/ci)
 remain available for the published TypeScript release.
 
+1. Complete any interrupted write with the original version. Test on a
+   copy and keep `regpick.lock.json` v5, `.regpick` and the saved originals.
+2. Update strict [v1 readers](#handle-merge-conflicts) and
+   [review scripts](#review-a-release) before switching the producers.
+   Recompute reports from the saved summaries.
+3. [Install the matching archives](native/README.md#install-or-test-a-build)
+   together. Check `npx --offline regpick --version` and run
+   `npx --offline regpick doctor --bases`.
+4. Review `npx --offline regpick update --merge --check --json`. Pending
+   updates also exit 1, so inspect the result. A changed `package.json`
+   or merge diagnosis may invalidate a saved approval. Review the new
+   plan before authorizing a write.
+
 ### Update project script types
 
 `openProject` still returns a reader. Use `openWriter` with explicit
@@ -100,6 +113,12 @@ even if its summary is missing. For example, migrate this collector.
 -const checks = evaluateReadiness(readinessRoster, digest)
 +const checks = evaluateReadiness(readinessRoster, { candidate: digest })
 ```
+
+For TypeScript annotations, import the policy and result types from
+`regpick/review`. Use `ReleasePolicy` with `evaluateRelease` or `reviewTable`.
+The former returns a `ReleaseReport` with one `ReleaseRow` per project.
+The latter returns a `ReviewTable` with counts and Markdown. Use
+`ReadinessPolicy` with `evaluateReadiness` to get a `ReadinessEvaluation`.
 
 - A passing doctor check is mandatory. Remove `requireDoctor` and use
   `report.passedDoctor` to count passing checks. A third argument or an
@@ -684,6 +703,36 @@ needed for this choice. Keep synchronous public functions synchronous.
   and zero errors. The 24 bounded models caught all 165 negative controls.
   The installed Linux pair matched the five-version compatibility
   results, including the 60 interruptions and 120 recoveries.
+
+## Verification of the native API
+
+The [0.100 implementation](https://github.com/akariworks-dev/regpick/commit/1e3668947ce16cba3cd9908cfa020987818edda9)
+passed `npm run check` without a historical engine, `npm run test:dx`
+and `npm run check:release` on Linux x64. Schema generation left the
+checkout clean. The [report](MIGRATION_REPORT.md#what-the-tests-cover)
+lists the checks by layer and distinguishes local experiments from CI.
+
+- A separate Cargo application built the [candidate example](native/README.md#embedding-the-engine).
+  The previous Rust decoder accepted `candidate` with a registry but no
+  path and deferred rejection until execution. The new decoder rejects
+  incomplete pairs immediately. Both v1 tags produce the same preview
+  for a complete pair. The compiler rejects the candidate field on
+  writable updates.
+- The [five pinned archives](scripts/test-compatibility.mjs) were checked
+  against the installed Linux preview in both directions. The additional
+  local checks covered 20 v5 project round trips, 30 review comparisons,
+  10 repeated document decisions and 60 interrupted writes with recovery
+  twice per case. The tests compared decisions and Markdown after moving
+  to named review policies and dropping the constant `requireDoctor` flag.
+- In ten projects we installed the native package pair over an earlier
+  npm version and then restored the earlier version. A manifest change
+  correctly made a stored approval stale. The approved merge preserved
+  both edits. The previous SDK resumed the saved draft.
+- The [platform tests](https://github.com/akariworks-dev/regpick/actions/runs/52597039066)
+  installed the packages on both supported Linux and macOS architectures
+  and Windows x64. [Rust and Verus](https://github.com/akariworks-dev/regpick/actions/runs/52597039201)
+  checked the implementation, including the executable policy with
+  `--no-cheating`. These checks cover an unpublished build.
 
 ## Test ownership and release evidence
 
