@@ -17,7 +17,11 @@ export async function checked(file) {
 }
 
 async function unpack(file, name, version) {
-  const { stdout } = await execa("tar", ["-xOf", file, "package/package.json"]);
+  // GNU tar treats the drive letter of an absolute Windows path as
+  // a remote host. Only pass a local basename on every platform.
+  const { stdout } = await execa("tar", ["-xOzf", basename(file), "package/package.json"], {
+    cwd: dirname(file),
+  });
   const pkg = JSON.parse(stdout);
   assert.equal(pkg.name, name);
   if (version) assert.equal(pkg.version, version);

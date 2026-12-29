@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -8,6 +8,7 @@ import { execa } from "execa";
 import { inc } from "semver";
 import { executable } from "../verification/drivers.ts";
 import { dependencies, filename, pkg as source, target, platformPackage } from "./distribution.mjs";
+import { save, archive, rootArchive } from "./archives.mjs";
 import { notices } from "./notices.mjs";
 
 const { values } = parseArgs({
@@ -36,34 +37,6 @@ if (values.preview) {
 }
 const temp = await mkdtemp(join(tmpdir(), "regpick-native-"));
 
-async function save(file, content) {
-  try {
-    await writeFile(file, content, { flag: "wx" });
-  } catch (error) {
-    if (error.code !== "EEXIST" || !content.equals(await readFile(file))) throw error;
-  }
-}
-
-async function archive(cwd, name, required) {
-  const { stdout } = await execa(
-    "npm",
-    ["pack", "--json", "--ignore-scripts", "--pack-destination", temp],
-    { cwd },
-  );
-  const [packed] = JSON.parse(stdout);
-  assert.equal(packed.filename, filename(name, pkg.version));
-  for (const file of required) {
-    assert.ok(
-      packed.files.some((f) => f.path === file),
-      "Missing " + file,
-    );
-  }
-  assert.ok(!packed.files.some((f) => f.path.includes("node_modules/")));
-  const bytes = await readFile(join(temp, packed.filename));
-  const digest = createHash("sha256").update(bytes).digest("hex");
-  return { name: packed.filename, bytes, digest };
-}
-
 async function platformArchive() {
   const host = (await execa("rustc", ["-vV"])).stdout.match(/^host: (\S+)$/m)?.[1];
   assert.equal(
@@ -90,39 +63,12 @@ async function platformArchive() {
     join(stage, "THIRD_PARTY_NOTICES.txt"),
     shadcn + "\n\n" + (await notices(packages)),
   );
-  const platform = await archive(stage, target.name, [
+  const platform = await archive(temp, stage, target.name, pkg.version, [
     "bin/" + target.bin,
     "LICENSE",
     "THIRD_PARTY_NOTICES.txt",
   ]);
   return { platform, build };
-}
-
-async function rootArchive() {
-  const npm = join(temp, "regpick");
-  await mkdir(npm);
-  for (const entry of [...pkg.files, "README.md", "LICENSE"]) {
-    await cp(entry, join(npm, entry), { recursive: true });
-  }
-  await writeFile(join(npm, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
-  // npm records POSIX permission bits in the tarball. Avoid propagating a
-  // builder's umask into consumer files, including dependency notices.
-  for (const entry of await readdir(npm, { recursive: true, withFileTypes: true })) {
-    if (entry.isDirectory()) continue;
-    assert.ok(entry.isFile(), "Unexpected package link " + entry.name);
-    const file = join(entry.parentPath, entry.name);
-    if (process.platform !== "win32")
-      await chmod(file, file === join(npm, pkg.bin.regpick) ? 0o755 : 0o644);
-  }
-  return archive(npm, pkg.name, [
-    "LICENSE",
-    "README.md",
-    "bin/regpick.js",
-    "dist/index.mjs",
-    "dist/config.mjs",
-    "dist/write.mjs",
-    "dist/nativeHost.mjs",
-  ]);
 }
 
 async function pack() {
@@ -133,7 +79,7 @@ async function pack() {
     items.push(platform);
     dir ??= join(build, "native", target.triple);
   }
-  if (values.only !== "platform") items.push(await rootArchive());
+  if (values.only !== "platform") items.push(await rootArchive(temp, process.cwd(), pkg));
   if (!values.out) {
     const id = createHash("sha256")
       .update(items.map((item) => item.digest).join(""))
