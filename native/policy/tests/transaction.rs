@@ -1,6 +1,34 @@
 use regpick_policy::{LockUndo, Recovery, Restore, Step, next, recover, restore};
 
 #[test]
+fn only_an_exact_plan_and_sufficient_grant_allow_a_write() {
+    use regpick_policy::{WriteAction, WriteConsent, reviewed_write};
+
+    let id = [1; 32];
+    let files = Some(WriteConsent::ProjectOnly);
+    let all = Some(WriteConsent::ProjectAndPackages);
+    for needs_manager in [false, true] {
+        for grant in [None, files, all] {
+            for other in [None, Some([2; 32])] {
+                assert_eq!(
+                    reviewed_write(id, other, grant, needs_manager),
+                    WriteAction::Stale
+                );
+            }
+        }
+        let check = |grant| reviewed_write(id, Some(id), grant, needs_manager);
+        assert_eq!(check(None), WriteAction::Denied);
+        if needs_manager {
+            assert_eq!(check(files), WriteAction::Denied);
+            assert_eq!(check(all), WriteAction::WithPackages);
+        } else {
+            assert_eq!(check(files), WriteAction::ProjectOnly);
+            assert_eq!(check(all), WriteAction::ProjectOnly);
+        }
+    }
+}
+
+#[test]
 fn retry_after_lockfile_publication_has_one_exact_undo_action() {
     let published = [1; 32];
     let earlier = [2; 32];

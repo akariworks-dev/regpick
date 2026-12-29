@@ -14,14 +14,14 @@
 //! [`Project::apply`]. The engine rechecks both under the project lock.
 //!
 //! ```
-//! use regpick_core::{Execution, Operation, Plan, Project, ProjectPlan};
+//! use regpick_core::{Execution, Network, Operation, Plan, Project, ProjectPlan};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let dir = tempfile::tempdir()?;
 //! std::fs::write(dir.path().join("ui.json"), r#"[{
 //!     "name": "button", "files": [{"target": "button.ts", "content": "export {};"}]
 //! }]"#)?;
-//! let project = Project::open(dir.path(), true)?;
+//! let project = Project::open(dir.path(), Network::Offline)?;
 //! let plan = Plan::new(Operation::Add {
 //!     registry: "ui.json".into(),
 //!     components: vec!["button".into()],
@@ -87,13 +87,13 @@ mod transaction;
 
 pub use hash::hash;
 pub use http::Http;
-pub use invocation::project::{Project, Query, Typecheck, Update};
+pub use invocation::project::{Network, Project, Query, Typecheck, Update};
 pub use packages::Execution;
 pub use paths::{LOCKFILE, canonical, project_root};
 pub use plan::conflicts::Answer;
 pub use plan::project::{
-    Decision, Operation, PackageConsent, PackageOutcome, Plan, ProjectDraft, ProjectPlan,
-    ProjectReceipt, ProjectReference, Replay, Selection, Write, WriteConsent,
+    Decision, Operation, PackageOutcome, Plan, ProjectDraft, ProjectPlan, ProjectReceipt,
+    ProjectReference, Replay, Selection, WriteConsent,
 };
 pub use plugins::fixtures as plugin_fixtures;
 pub use transaction::PackageCommand;

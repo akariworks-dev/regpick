@@ -356,7 +356,7 @@ mod tests {
     use super::*;
     #[test]
     fn each_published_example_provides_its_own_direct_imports() {
-        use crate::{Project, Query};
+        use crate::{Network, Project, Query};
         for data in [
             include_str!("../../examples/simple-utils-registry/registry.json"),
             include_str!("../../examples/complex-ui-registry/registry.json"),
@@ -365,7 +365,7 @@ mod tests {
             let root = tempfile::tempdir().unwrap();
             fs::write(root.path().join("lib.json"), data).unwrap();
             let registry: Value = serde_json::from_str(data).unwrap();
-            let project = Project::open(root.path(), true).unwrap();
+            let project = Project::open(root.path(), Network::Offline).unwrap();
             for entry in registry["items"].as_array().unwrap() {
                 let name = entry["name"].as_str().unwrap();
                 // Another root in a combined install could hide missing packages.

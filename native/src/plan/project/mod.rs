@@ -23,7 +23,7 @@ use members::Members;
 use serde_json::{Value, json};
 use writer::Approval;
 pub(crate) use writer::write;
-pub use writer::{PackageConsent, PackageOutcome, ProjectReceipt, Write, WriteConsent};
+pub use writer::{PackageOutcome, ProjectReceipt, WriteConsent};
 
 fn inactive() -> Error {
     Error::validation("Unknown, duplicate or inactive conflict answer.")

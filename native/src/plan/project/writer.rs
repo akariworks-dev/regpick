@@ -9,31 +9,11 @@ use crate::lock::ProjectLock;
 use crate::packages::Execution;
 use crate::paths::{JOURNAL, metadata};
 use crate::transaction::PackageIo;
+pub use regpick_policy::WriteConsent;
 use regpick_policy::{Digest, WriteAction, reviewed_write};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Write {
-    pub reference: ProjectReference,
-    pub consent: WriteConsent,
-}
-
-#[derive(Deserialize, Clone, Copy)]
-#[serde(deny_unknown_fields)]
-pub struct WriteConsent {
-    pub project: bool,
-    pub packages: PackageConsent,
-}
-
-#[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "lowercase")]
-pub enum PackageConsent {
-    Allow,
-    Deny,
-}
-
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PackageOutcome {
     None,
@@ -41,6 +21,8 @@ pub enum PackageOutcome {
     Installed,
 }
 
+/// Only an applied write or a package failure committed the reviewed files.
+#[must_use = "check the receipt before retrying or reporting a write"]
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "status",
@@ -76,9 +58,8 @@ impl Approval<'_> {
         let action = reviewed_write(
             self.expected,
             id,
-            self.consent.project,
+            Some(self.consent),
             matches!(execution, Execution::Install { .. }),
-            matches!(self.consent.packages, PackageConsent::Allow),
         );
         let permission = match action {
             WriteAction::Stale => return Ok(Evaluation::Stale),
@@ -104,11 +85,14 @@ impl Approval<'_> {
     }
 }
 
-pub(crate) fn write(project: &Project, submission: Write) -> Result<ProjectReceipt> {
-    let Write { reference, consent } = submission;
+pub(crate) fn write(
+    project: &Project,
+    reference: ProjectReference,
+    consent: WriteConsent,
+) -> Result<ProjectReceipt> {
     let invalid = || Error::validation("Invalid project request, answers or consent.");
     let expected = hash::parse(&reference.plan_id).ok_or_else(invalid)?;
-    if reference.version != 1 || !consent.project {
+    if reference.version != 1 {
         return Err(invalid());
     }
     let plan = Plan {

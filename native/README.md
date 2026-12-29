@@ -111,14 +111,16 @@ and the user interface. The binary and the SDK worker share one library.
 | `regpick-core` | Registry, shadcn, inspection, planning, conflicts, review, writes, transactions and recovery. | `cargo test --locked -p regpick-core` |
 | `regpick-cli` | The `regpick` binary. Parses CLI arguments, renders a terminal, hosts JS extensions and serves SDK requests. | `cargo test --locked -p regpick-cli` |
 
-`Project::open` accepts a directory and an offline flag. Its read paths
-are `query`, `conflicts` and `plan`. Applying a reviewed reference requires
+`Project::open` takes a directory and `Network::Offline` or `Network::Online`.
+Read with `query`, `conflicts` and `plan`. Applying a reviewed reference requires
 a separate `apply` call and explicit consent. `ProjectPlan::NeedsDecision`
 provides a draft to resume. Its file and document [questions](src/questions.rs) expose
 stable IDs, file issues, available choices and redacted CSS or JSON metadata.
 Use `Selection` and `Decision` to answer them. A `ProjectPlan::Ready` includes a complete
 `ProjectReference`, a view and package execution information. Supply the
-reference and a `WriteConsent` to obtain a `ProjectReceipt`. The
+reference and `WriteConsent::ProjectOnly` or `WriteConsent::ProjectAndPackages`
+to `project.apply(reference, consent)`. Inspect the returned `ProjectReceipt`
+before reporting success or retrying. The
 [public API test](tests/public_core.rs) runs this sequence with a local
 registry and no Node process. Callers can supply a host for
 executable configuration via `with_extensions`. Without one, the core

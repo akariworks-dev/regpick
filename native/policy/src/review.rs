@@ -63,39 +63,47 @@ pub enum WriteAction {
     WithPackages,
 }
 
-/// SDK writers require a matching *ready* plan and explicit project
-/// consent. A refusal to install required packages blocks the entire
-/// transaction, including saving originals. Offline plans run no command.
+/// A reviewed write always requires a positive project grant. No variant
+/// grants permission to run a package manager independently of the files.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WriteConsent {
+    /// Refuse the entire change if it needs to run a package manager.
+    ProjectOnly,
+    /// Allow the installation described by the reviewed plan, if required.
+    ProjectAndPackages,
+}
+
+/// Compare with a fresh ready plan. A refusal to install required packages
+/// blocks the entire transaction. Offline plans run no command.
 pub fn reviewed_write(
     expected: Digest,
     ready: Option<Digest>,
-    project_consent: bool,
+    consent: Option<WriteConsent>,
     needs_install: bool,
-    package_consent: bool,
 ) -> (action: WriteAction)
     ensures
         (action == WriteAction::Stale) == (ready != Some(expected)),
-        (action == WriteAction::Denied) == (ready == Some(expected) && (!project_consent || (
-        needs_install && !package_consent))),
-        (action == WriteAction::ProjectOnly) == (ready == Some(expected) && project_consent
+        (action == WriteAction::Denied) == (ready == Some(expected) && (consent.is_none()
+            || (needs_install && consent != Some(WriteConsent::ProjectAndPackages)))),
+        (action == WriteAction::ProjectOnly) == (ready == Some(expected) && consent.is_some()
             && !needs_install),
-        (action == WriteAction::WithPackages) == (ready == Some(expected) && project_consent
-            && needs_install && package_consent),
+        (action == WriteAction::WithPackages) == (ready == Some(expected) && needs_install
+            && consent == Some(WriteConsent::ProjectAndPackages)),
         (action == WriteAction::ProjectOnly || action == WriteAction::WithPackages)
-            ==> ready.is_some() && ready == Some(expected) && project_consent && (needs_install
-            ==> package_consent),
+            ==> ready.is_some() && ready == Some(expected) && consent.is_some() && (needs_install
+            ==> consent == Some(WriteConsent::ProjectAndPackages)),
 {
     let Some(found) = ready else {
         return WriteAction::Stale;
     };
     if !same(&expected, &found) {
-        WriteAction::Stale
-    } else if !project_consent || (needs_install && !package_consent) {
-        WriteAction::Denied
-    } else if needs_install {
-        WriteAction::WithPackages
-    } else {
-        WriteAction::ProjectOnly
+        return WriteAction::Stale;
+    }
+    match consent {
+        None => WriteAction::Denied,
+        Some(WriteConsent::ProjectOnly) if needs_install => WriteAction::Denied,
+        Some(_) if needs_install => WriteAction::WithPackages,
+        Some(_) => WriteAction::ProjectOnly,
     }
 }
 

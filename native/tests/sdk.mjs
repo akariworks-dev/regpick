@@ -104,7 +104,7 @@ async function exchange(channel, input) {
   return reply;
 }
 
-test("a missing or unknown SDK envelope version cannot authorize a write", async (t) => {
+test("SDK writes require a known envelope version and an explicit, complete grant", async (t) => {
   const { cwd, write } = project(t);
   write("lib.json", [{ name: "a", files: [{ target: "a.ts", content: "x" }] }]);
   const input = { kind: "add", registry: "lib.json", components: ["a"] };
@@ -122,6 +122,20 @@ test("a missing or unknown SDK envelope version cannot authorize a write", async
       assert.equal(failure.error?.code, "ValidationError", JSON.stringify(failure));
       assert.equal(failure.value, undefined);
     }
+  }
+  for (const consent of [
+    { project: false, packages: "allow" },
+    { project: true },
+    { project: true, packages: "unknown" },
+    { project: true, packages: "deny", install: true },
+  ]) {
+    const failure = await exchange("write", {
+      version: 1,
+      ...projectRequest,
+      request: { ...writeRequest, consent },
+    });
+    assert.equal(failure.error?.code, "ValidationError", JSON.stringify(failure));
+    assert.equal(failure.value, undefined);
   }
   assert.deepEqual(await readdir(cwd), ["lib.json"]);
 });

@@ -2,8 +2,8 @@
 //! parser, terminal, process protocol, JS host or fault hooks.
 use regpick_core::error::ErrorCode;
 use regpick_core::{
-    Answer, Decision, Execution, Operation, PackageConsent, PackageOutcome, Plan, Project,
-    ProjectPlan, ProjectReceipt, ProjectReference, Query, Selection, Write, WriteConsent,
+    Answer, Decision, Execution, Network, Operation, PackageOutcome, Plan, Project, ProjectPlan,
+    ProjectReceipt, ProjectReference, Query, Selection, WriteConsent,
     questions::{Diff, Issue},
     runtime::Cancellation,
 };
@@ -19,16 +19,6 @@ fn add() -> Plan {
         save_base: None,
         review_documents: None,
     })
-}
-
-fn approved(reference: ProjectReference) -> Write {
-    Write {
-        reference,
-        consent: WriteConsent {
-            project: true,
-            packages: PackageConsent::Deny,
-        },
-    }
 }
 
 fn ready(result: ProjectPlan) -> ProjectReference {
@@ -47,7 +37,7 @@ fn ready(result: ProjectPlan) -> ProjectReference {
 fn native_plan_and_write_need_no_host_or_argument_parser() {
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
-    let session = Project::open(root, true).unwrap();
+    let session = Project::open(root, Network::Offline).unwrap();
     let registry = |content: &str| {
         let entries = ["--yes", "a,b"].map(
             |name| json!({"name":name,"files":[{"target":format!("{name}.ts"),"content":content}]}),
@@ -61,7 +51,7 @@ fn native_plan_and_write_need_no_host_or_argument_parser() {
     signal.cancel();
     assert_eq!(
         signal
-            .scope(|| session.apply(approved(reference.clone())))
+            .scope(|| session.apply(reference.clone(), WriteConsent::ProjectOnly))
             .unwrap_err()
             .code,
         ErrorCode::UserCancelled
@@ -69,7 +59,9 @@ fn native_plan_and_write_need_no_host_or_argument_parser() {
     assert!(!root.join("--yes.ts").exists());
 
     assert!(matches!(
-        session.apply(approved(reference.clone())).unwrap(),
+        session
+            .apply(reference.clone(), WriteConsent::ProjectOnly)
+            .unwrap(),
         ProjectReceipt::Applied {
             packages: PackageOutcome::None,
             ..
@@ -82,7 +74,7 @@ fn native_plan_and_write_need_no_host_or_argument_parser() {
     let path = root.join("a,b.ts");
     fs::write(&path, "edit").unwrap();
     assert!(matches!(
-        session.apply(approved(reference)).unwrap(),
+        session.apply(reference, WriteConsent::ProjectOnly).unwrap(),
         ProjectReceipt::Stale
     ));
     assert_eq!(fs::read_to_string(&path).unwrap(), "edit");
@@ -117,11 +109,11 @@ fn native_plan_and_write_need_no_host_or_argument_parser() {
     let mut altered = reference.clone();
     altered.answers[0].choice = Answer::Registry;
     assert!(matches!(
-        session.apply(approved(altered)).unwrap(),
+        session.apply(altered, WriteConsent::ProjectOnly).unwrap(),
         ProjectReceipt::Stale
     ));
     assert!(matches!(
-        session.apply(approved(reference)).unwrap(),
+        session.apply(reference, WriteConsent::ProjectOnly).unwrap(),
         ProjectReceipt::Applied { .. }
     ));
     assert_eq!(fs::read_to_string(&path).unwrap(), "edit");
@@ -152,13 +144,13 @@ fn project_and_physical_targets_must_have_lossless_json_paths() {
     fs::create_dir(&invalid).unwrap();
     symlink(&invalid, root.join("ui")).unwrap();
     for path in [&invalid, &root.join("ui")] {
-        let Err(error) = Project::open(path, true) else {
+        let Err(error) = Project::open(path, Network::Offline) else {
             panic!("accepted a non-UTF-8 physical root");
         };
         assert_eq!(error.code, ErrorCode::ValidationError);
     }
 
-    let project = Project::open(root, true).unwrap();
+    let project = Project::open(root, Network::Offline).unwrap();
     let file = invalid.join("button.ts");
     fs::write(&file, "local").unwrap();
     fs::write(
@@ -178,7 +170,7 @@ fn project_and_physical_targets_must_have_lossless_json_paths() {
 #[test]
 fn malformed_declarative_requests_cannot_broaden_the_operation() {
     let project = tempfile::tempdir().unwrap();
-    let session = Project::open(project.path(), true).unwrap();
+    let session = Project::open(project.path(), Network::Offline).unwrap();
     for request in [
         json!({"kind":"update","components":[]}),
         json!({"kind":"remove","components":[""]}),
@@ -205,7 +197,7 @@ fn malformed_declarative_requests_cannot_broaden_the_operation() {
 fn public_queries_reject_incomplete_selections_before_evaluating_config() {
     use regpick_core::Update;
     let project = tempfile::tempdir().unwrap();
-    let session = Project::open(project.path(), true).unwrap();
+    let session = Project::open(project.path(), Network::Offline).unwrap();
     for query in [
         Query::Update(Update {
             components: Some(vec![]),

@@ -372,6 +372,10 @@ needed for this choice. Keep synchronous public functions synchronous.
   the remaining questions. Embedded tests compare plan IDs for prefix,
   sparse and suffix groups. Drafts take ownership of the operation,
   prior answers and remaining document questions.
+- Rust project callers choose a named network mode and a positive write
+  grant. The SDK adapter checks both v1 consent fields before forwarding
+  the reviewed reference. The policy checks stale, absent and insufficient
+  permission separately. Verus with `--no-cheating` verified 225 obligations.
 
 ## Test ownership and release evidence
 

@@ -1,7 +1,7 @@
 //! Exercise the interactive command and project reader with identical evidence.
 //! Test choices are typed callbacks at the real host boundary.
 use regpick_core::{
-    Answer, Decision, LOCKFILE, Operation, Plan, Project, ProjectPlan, Selection,
+    Answer, Decision, LOCKFILE, Network, Operation, Plan, Project, ProjectPlan, Selection,
     commands::{self, Command, Invocation},
     error::{Error, ErrorCode, Result},
     interaction::{
@@ -134,7 +134,7 @@ fn guide(root: &Path, ui: Arc<Reviewer>) -> Error {
 }
 
 fn planned(root: &Path, group: &[usize; 2]) -> String {
-    let project = Project::open(root, true).unwrap();
+    let project = Project::open(root, Network::Offline).unwrap();
     let plan = Plan::new(Operation::Update {
         registry: None,
         components: None,

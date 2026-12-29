@@ -4,7 +4,9 @@
 use super::{Command, Invocation};
 use crate::error::{Error, Result};
 use crate::extensions::Extensions;
-use crate::plan::project::{self, Operation, Plan, ProjectPlan, ProjectReceipt, Write};
+use crate::plan::project::{
+    self, Operation, Plan, ProjectPlan, ProjectReceipt, ProjectReference, WriteConsent,
+};
 use crate::{inspect, plan, registry};
 use serde::Deserialize;
 use serde_json::Value;
@@ -120,7 +122,7 @@ impl Query {
             root: project.root.clone(),
             extensions: project.extensions,
             machine: true,
-            offline: project.offline,
+            offline: project.network == Network::Offline,
             ..Invocation::default()
         };
         let mut check = None;
@@ -242,6 +244,14 @@ impl Query {
     }
 }
 
+/// Access to engine-managed downloads and package installation. Supplied
+/// extensions run in their own host and are outside this restriction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Network {
+    Offline,
+    Online,
+}
+
 /// Reusable, synchronous API. Every operation observes the current files.
 /// Opening a project never runs extensions or writes project state.
 /// Call from a synchronous thread or a blocking worker such as Tokio's
@@ -249,23 +259,24 @@ impl Query {
 /// Use [`crate::runtime::Cancellation::scope`] to cancel one operation.
 pub struct Project {
     pub(crate) root: PathBuf,
-    offline: bool,
+    network: Network,
     extensions: Extensions,
 }
 
 impl Project {
     /// Resolve the root once. Offline mode restricts engine-managed
     /// network and package operations. It cannot sandbox a supplied host.
-    pub fn open(root: impl AsRef<std::path::Path>, offline: bool) -> Result<Self> {
+    pub fn open(root: impl AsRef<std::path::Path>, network: Network) -> Result<Self> {
         Ok(Self {
             root: crate::paths::project_root(root.as_ref())?,
-            offline,
+            network,
             extensions: Extensions::default(),
         })
     }
 
     /// Supply an adapter for executable project configuration or plugins.
     /// The caller is responsible for trust in that code.
+    #[must_use]
     pub fn with_extensions(mut self, extensions: Extensions) -> Self {
         self.extensions = extensions;
         self
@@ -302,8 +313,14 @@ impl Project {
     /// Rebuild the approved operation under an exclusive project lock.
     /// A pending journal requires separate recovery. A package failure
     /// can follow a successful file commit. Inspect the receipt before retrying.
-    pub fn apply(&self, submission: Write) -> Result<ProjectReceipt> {
+    /// [Project-only consent](WriteConsent::ProjectOnly) refuses the whole
+    /// operation if it requires a package command.
+    pub fn apply(
+        &self,
+        reference: ProjectReference,
+        consent: WriteConsent,
+    ) -> Result<ProjectReceipt> {
         crate::runtime::check()?;
-        project::write(self, submission)
+        project::write(self, reference, consent)
     }
 }

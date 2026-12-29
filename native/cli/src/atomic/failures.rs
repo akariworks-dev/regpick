@@ -203,7 +203,7 @@ fn recovery_cli() {
 /// Drive the same private pipe as the JS SDK and exit between durable
 /// publications. A retry may detect the journal but cannot recover it.
 fn interrupted_sdk_update(npm: bool) {
-    use regpick_core::Project;
+    use regpick_core::{Network, Project, ProjectPlan, WriteConsent};
     use std::io::Write;
     use std::process::Stdio;
 
@@ -219,14 +219,15 @@ fn interrupted_sdk_update(npm: bool) {
         let tmp = regpick_core::canonical(dir.path()).unwrap();
         let (root, previous) = fixture(&tmp, true);
         let input = json!({"request":{"kind":"update"},"display":{}});
-        let project = Project::open(&root, true).unwrap();
-        let plan = project
+        let project = Project::open(&root, Network::Offline).unwrap();
+        let ProjectPlan::Ready { reference, .. } = project
             .plan(serde_json::from_value(input).unwrap())
-            .unwrap();
-        let plan = json!(plan);
-        assert_eq!(plan["status"], "ready", "{plan}");
+            .unwrap()
+        else {
+            panic!("expected a ready update")
+        };
         let submission =
-            json!({"reference":plan["ref"],"consent":{"project":true,"packages":"deny"}});
+            json!({"reference":reference,"consent":{"project":true,"packages":"deny"}});
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", NAME, "--nocapture"])
             .current_dir(&root)
@@ -250,9 +251,7 @@ fn interrupted_sdk_update(npm: bool) {
         drop(pipe);
         assert_eq!(exit.status.code(), Some(86), "{step}: {exit:?}");
         let journal = fs::read(root.join(JOURNAL)).unwrap();
-        let retry = project
-            .apply(serde_json::from_value(submission).unwrap())
-            .unwrap();
+        let retry = project.apply(reference, WriteConsent::ProjectOnly).unwrap();
         assert!(matches!(
             retry,
             regpick_core::ProjectReceipt::RecoveryRequired

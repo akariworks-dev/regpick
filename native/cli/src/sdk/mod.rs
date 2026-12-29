@@ -6,7 +6,7 @@ pub mod review;
 use crate::error::{Error, Result};
 use crate::{output, runtime};
 use regpick_core::extensions::Extensions;
-use regpick_core::{Operation, Plan, Project, Query};
+use regpick_core::{Network, Operation, Plan, Project, ProjectReference, Query, WriteConsent};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::io::{self, BufRead, IsTerminal, Read as _};
@@ -110,8 +110,40 @@ pub fn read() -> ExitCode {
     serve(execute)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Write {
+    reference: ProjectReference,
+    consent: Consent,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Consent {
+    project: bool,
+    packages: Packages,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Packages {
+    Allow,
+    Deny,
+}
+
 pub fn write() -> ExitCode {
-    serve(Project::apply)
+    serve(|project, input: Write| {
+        if !input.consent.project {
+            return Err(Error::validation(
+                "Invalid project request, answers or consent.",
+            ));
+        }
+        let consent = match input.consent.packages {
+            Packages::Deny => WriteConsent::ProjectOnly,
+            Packages::Allow => WriteConsent::ProjectAndPackages,
+        };
+        project.apply(input.reference, consent)
+    })
 }
 
 fn serve<T: DeserializeOwned, R: Serialize>(
@@ -120,8 +152,13 @@ fn serve<T: DeserializeOwned, R: Serialize>(
     let result = crate::install_signals()
         .and_then(|_| receive())
         .and_then(|m| {
-            let project = Project::open(m.cwd, m.offline)?
-                .with_extensions(Extensions::new(crate::host::start));
+            let network = if m.offline {
+                Network::Offline
+            } else {
+                Network::Online
+            };
+            let project =
+                Project::open(m.cwd, network)?.with_extensions(Extensions::new(crate::host::start));
             run(&project, m.request)
         });
     respond(result)
