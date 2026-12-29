@@ -1,10 +1,12 @@
 # Regpick in Rust
 
-The native CLI implements the Regpick commands, including the guided terminal,
-registry authoring, shadcn, multi-project reviews and recovery. It shares the
-v5 lockfile, v1 CLI results, v4 review artifacts and update approval IDs with
-the TypeScript CLI. The public JavaScript SDK remains available. The normal
-npm release still uses the TypeScript entry point.
+Regpick has one Rust project engine. It serves the native terminal, the
+npm launcher, CI and the public JavaScript SDK. The comparison suite
+installs the former TypeScript engine (0.99.1) only under `verification/legacy`.
+It checks v5 lockfiles, v1 CLI results, v4 review artifacts, approvals and
+interrupted operations in both directions. This branch is a release candidate
+for review. Upgrading an existing npm installation still requires a future
+publication by the package owner.
 
 ## Run from the checkout
 
@@ -31,22 +33,49 @@ Treat executable configuration and plugins as project code, including during
 previews. A separate process protects the CLI protocol and its lock lifetime.
 It does not sandbox that code.
 
-## Install a private build
+## Install or test a build
 
 ```sh
 npm ci
 npm run pack:native -- --test
+# From a clean Git revision, create a private snapshot with a prerelease ID.
+npm run pack:preview
 ```
 
-The command prints the archive path and SHA-256, saves both under
-`target/native/<host>/<digest>/` and exercises the installed package in a
-temporary consumer. Install the printed file in another project with
-`npm install --ignore-scripts /absolute/path/to/regpick-<version>.tgz`.
-Build on the target OS and architecture. The archive is private, has no
-install hook and uses the SDK's version. It includes the executable, JS
-exports, schemas, adapter, dependency notices and a compatibility launcher
-for scripts that call `node bin/regpick.js`. The package manager's `regpick`
-link runs the Rust executable directly.
+`pack:native` prints a pair of tarballs with SHA-256 files under
+`target/native/<host>/<digest>/`. The universal package contains the launcher,
+SDK, JS host, types, schemas and license notices. Its platform dependency
+contains `bin/regpick` (`bin/regpick.exe` on Windows) and its own notices.
+`pack:preview` stages the same pair under `dist-preview` with a shared private
+version derived from the commit. Neither command modifies release metadata.
+
+To try the build before publication, pass **both** local tarball paths to
+`npm install --ignore-scripts` in a test project. The filenames for Linux
+x64 are `regpick-VERSION.tgz` and
+`artur-wojtowicz-regpick-linux-x64-gnu-VERSION.tgz`. Keep the matching
+`.sha256` files. To replay the consumer suite, supply only the universal
+archive to `npm run test:package -- --archive /absolute/path/to/regpick-VERSION.tgz`.
+The harness checks the adjacent platform archive and uses a private loopback
+registry to exercise npm's own selection with scripts disabled.
+
+The staged manifest requests Linux x64 and arm64 with glibc, macOS x64 and
+arm64 and Windows x64 through `optionalDependencies`. See the [target
+table](../src/platform.ts). Linux distribution builds target Ubuntu 22.04
+(glibc 2.35 and OpenSSL 3). Local builds can require newer system libraries.
+musl and Windows ARM64 would each need a separate native build, resolver
+entry and installation and recovery tests on that target. Unsupported targets
+or missing binaries fail with diagnostics. The launcher checks package name,
+version, protocol, OS, CPU, libc and executable hash. These checks detect
+mismatches and damage. They rely on npm integrity and the package source
+for authenticity. A local attacker who can replace the launcher or both
+binary and metadata is outside this guarantee.
+
+No runtime download, postinstall script, Cargo or compiler is required for
+an installed package. `npx regpick` and the global npm command start the
+small Node launcher. To run without Node, invoke the platform executable
+directly. A direct release executable cannot evaluate JS configuration,
+plugins or compiler checks. Use the npm entry point for those operations.
+See [release verification and promotion](../.github/release/README.md).
 
 ## Reproducible merge decisions
 
@@ -54,7 +83,7 @@ Each of the three texts is limited to 1 MiB and 20,000 lines. Each side
 allows up to 2,048 insertions and deletions combined. Substitution costs
 two. Exceeding these caps is a completed conflict. The v1 CLI result keeps
 `too_large` for compatibility with existing readers and approval IDs.
-Terminal diagnostics and the SDK question's optional `limit` distinguish
+Terminal diagnostics and the SDK's `getMergeLimit(question)` distinguish
 `size` from edit `complexity`.
 
 One comparison has 16,777,216 work units across both sides. A frontier
@@ -134,12 +163,49 @@ actions already taken by an external process.
    backups when a check fails. For real projects finish pending operations
    with the version that started them.
 
-The JS bridge uses the matching installation's `dist/nativeHost.mjs` over
-a private JSON Lines protocol. Source callbacks go through Rust's HTTP and
-cache policy. The planner closes the plugin process when it finishes building
-the proposal. Compiler checks read a proposed overlay in a separate process.
-The bridge has no operation to apply a Rust plan. The public JS API keeps its
-own TypeScript implementation for existing callers.
+## SDK and extension boundaries
+
+The SDK chooses a versioned child process over N-API. It can reuse the CLI
+artifact, isolate process failures and preserve cancellation and JS callbacks
+without a second native addon. Each call pays startup and JSON serialization
+costs. See the [decision record](../MIGRATION.md#sdk-boundary-decision).
+
+The npm launcher supplies its absolute package root and Node executable
+before dispatch. The Rust worker validates the matching host and never
+searches the project for an executable. The private SDK protocol uses v1
+envelopes on stdin and stdout. It has four separate entry points.
+
+| Channel | Operation | Authority |
+| --- | --- | --- |
+| `--regpick-project-read-v1` | `query`, `conflicts`, `plan` and resuming a draft | No project writer |
+| `--regpick-project-write-v1` | `apply` with a reference and consent | One recomputed operation |
+| `--regpick-review-v1` | Summaries, comparisons, checks and formatting | Data only |
+| `--regpick-plugin-v1` | Test fixture and callback result checks | Data only |
+
+A project request carries `version`, `cwd`, `offline` and `request` as one
+line. The SDK keeps the pipe open and closes it to signal cancellation.
+A data-only call carries `version` and `request` and ends at EOF. Replies
+have a version and exactly one of `value` and `error`. Public APIs keep their
+own result shapes. The adapter rejects malformed UTF-8, duplicate keys,
+wrong versions and receipts for a different plan. It waits for the worker
+to exit. It never interprets terminal prose or retries a write.
+
+A `ProjectReference` contains `version`, `request`, `answers` and `planId`.
+Preserve the complete object after resolving a draft. The ID alone cannot
+recreate manual choices. `WriteConsent` explicitly authorizes project writes
+and allows or denies dependency installation separately. No partial project
+write is authorized by a refusal of required package access. A stale input
+requires a new preview. A pending journal produces `recovery_required`.
+After publication, a failed or cancelled package command can return
+`packages_failed` with the original ID. Inspect the files, package state
+and journal before retrying. Loss of the process or its final response can
+leave the outcome unknown. Check the project before any repeat operation.
+
+Executable modules run in a separate JS host using `dist/nativeHost.mjs`
+and private JSON Lines. The supplied HTTP callback uses Rust's cache policy.
+The project compiler checks an overlay. This host has no command to apply
+a plan. A plugin still runs with the invoking user's OS privileges and can
+use its own network or filesystem APIs. Trust the project before loading it.
 
 ## Verify the executable policy
 
@@ -204,6 +270,14 @@ overlapping edits. For distinct sides the final decision requires every
 pairing to succeed and return identical line IDs. An empty set of
 alternatives fails closed. Identical texts pass through unchanged.
 
+The same production functions check that a reviewed write needs a current
+digest and all required permissions, that local and registry answers have
+distinct effects and that consuming a work budget cannot revive an exhausted
+search. The three-way decision also has identity cases when either side is
+unchanged. Approval and readiness checks consume parsed facts supplied by
+the core. The byte encoding of a reference and its digest are covered by
+compatibility tests.
+
 The proofs start from supplied evidence and line IDs. They do not establish
 the correctness of SHA-256, path resolution, parsers, patch rendering, I/O,
 the compiler, plugin code or the operating system. Integration tests exercise
@@ -212,56 +286,39 @@ outside writers participate in a project lock.
 
 ## Check compatibility
 
-After building both implementations, run these checks from the repository root.
+Run `npm run check` for everyday edits and `npm run check:release` for the
+host suite. See the [development guide](../website/DEVELOPMENT.md) for
+prerequisites. To exercise individual boundaries after `npm ci`, use
 
 ```sh
-cargo fmt --all --check
-cargo clippy --locked --workspace --all-targets -- -D warnings
+npm run test:reference
+npm run build
 cargo test --locked --workspace
-cargo build --locked
-node --import tsx native/sync-assets.mjs
 node --test native/tests/parity.mjs
-node native/tests/upstream.mjs
-```
-
-On POSIX, use Python 3.11+ for the terminal suite. The cross-runtime recovery
-test runs on all three platforms after building the JS CLI. It interrupts
-Rust after each first-install publication, including shared JSON and CSS
-writes, and exercises recovery with each CLI.
-
-```sh
+node --test native/tests/sdk.mjs
 python3 native/tests/terminal.py -v
 REGPICK_TEST_NPM_RECOVERY=1 cargo test --locked --bin regpick recovery_cli
+npm run verify:formal
 ```
 
-The comparison suite runs both processes on the same fixtures, parses public
-results with the installed schema and compares JSON, exit codes, plan IDs and
-cross-applied changes. Rust tests stop actual child processes at durable
-write boundaries. They also inject storage and permission errors at file
-sync, publication and directory sync and test both recovery paths. The
-installed first-install and upgrade scenarios use the bundled TypeScript
-entry point for the operation interrupted by a Node filesystem preload.
-Recovery, retry and partial package installations run through the native
-package. On POSIX a test shim observes the actual package manager while
-it fetches a local dependency. It forwards the termination signal to the
-Rust CLI. Node-based managers also stop during package reads and at exit.
-For a failed command after publication, terminal output includes the exit
-status or signal and recovery guidance. The v1 error report omits those
-details and the command arguments.
+Rust tests drive a library caller, real file operations, fault injection,
+different publication boundaries and interrupted children. The test binary
+provides a structured command driver for Vitest and a second driver for
+bounded policy probes. Production workers contain neither test driver.
+The POSIX terminal suite uses a real pseudo-terminal. The JS suites exercise
+public subpaths, declarations, configuration, callbacks and migrations.
+Parity checks compare status, JSON, plan IDs and observed changes with the
+pinned npm release. Tests of legacy interruption use the historical process
+and separate disposable projects. Both versions consume each other's data.
 
-The upstream interoperability runner copies the existing end-to-end tests
-to a temporary directory. Ordinary CLI calls run the native executable.
-The command helper calls the same Rust handler through Cargo's test
-binary, returning structured results before the CLI chooses an exit code.
-This preserves write semantics without passing `--json`. Shared interruption
-scenarios also use the test binary. The regular binary has no fault
-injection hooks. Tests that inspect Node's temporary hard links or intercept
-its own filesystem or HTTP calls use the npm writer. Each retry selects its
-writer independently. The runner reports separate process counts and never
-falls back to Node after a Rust failure. The JS SDK and tests of internal
-TypeScript functions still run in TypeScript.
+The [verification suite](../verification/) checks bounded interleavings
+against executable policy and observed project behavior. Passing all model
+states does not prove arbitrary schedules. Installed tests include local,
+nested, global and npx installs, a standalone executable, manager failures,
+migration and clean recovery. GitHub Actions also checks the actual tarballs
+on every supported OS and architecture.
 
-Help, completions and starter templates are checked-in data. After changing
-their TypeScript sources run `node --import tsx native/sync-assets.mjs --write`
-and review the generated changes. See [performance and complexity](PERFORMANCE.md)
-for workload definitions, measurements and algorithmic costs.
+Help, completions and starter templates are checked-in data under
+[assets](assets/). Update those files directly and rerun their contract and
+consumer tests. See [performance and complexity](PERFORMANCE.md) for cost
+bounds and the deferred measurement plan.

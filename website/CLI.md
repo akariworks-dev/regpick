@@ -13,6 +13,16 @@
 
 ## Quick start
 
+The examples for the published 0.99.1 release also serve as migration
+checks. To test the native candidate from source, see the
+[installation guide](../native/README.md#install-or-test-a-build). The
+candidate CLI and SDK share a Rust engine. Install the matching optional
+dependency with the universal package. If it is missing, verify your OS,
+CPU, Linux libc and npm configuration before reinstalling with
+`--include=optional`. An installed consumer needs no local Rust compiler.
+The standalone executable handles JSON projects directly. Use Node.js
+for executable JS or TS configuration, plugins and compiler checks.
+
 Use Node.js 24 or newer. Try `npx regpick@latest demo` to run the CLI
 from npm's cache. npm downloads the CLI and its dependencies on first use.
 To pin a version for the project instead, run these commands.
@@ -942,6 +952,41 @@ to plan `add`, `update`, `track` and `remove`. Additions and updates support
 per-file conflict decisions. Review the final preview and
 package commands before passing a ready reference to `openWriter` from
 `regpick/write`. Candidates are preview-only.
+
+Keep the reference returned by the final `ready` result intact. It includes
+the request, answers, protocol version and plan ID. Passing just the ID to
+another command cannot reproduce manual choices. An example of a guarded
+SDK write after the user has reviewed the exact proposal is
+
+```ts
+import type { ProjectReference } from "regpick";
+import { openWriter } from "regpick/write";
+
+export async function applyApproved(
+  cwd: string,
+  ref: ProjectReference,
+  packages: "allow" | "deny",
+) {
+  const receipt = await openWriter({ cwd }).apply(ref, { project: true, packages });
+  if (receipt.status === "error") throw new Error(receipt.error.message);
+  if (receipt.status === "stale") throw new Error("Review a fresh proposal.");
+  if (receipt.status === "recovery_required") throw new Error("Inspect the pending journal.");
+  if (receipt.status === "packages_failed") {
+    throw new Error("Files committed for " + receipt.planId + ". Inspect dependencies before retrying.");
+  }
+  return receipt;
+}
+```
+
+Use the same project and offline settings for planning and writing.
+Obtain project approval before calling this function. Only pass `"allow"`
+when the reviewed dependency commands were separately approved. After
+a lost process or response, inspect the project before repeating a call.
+Cancellation cannot reverse an already committed write.
+
+In the native candidate, `getMergeLimit(question)` reads optional `size`
+or `complexity` information from a `too_large` file question. Older drafts
+can omit it. Incomplete searches stop before returning an approvable plan.
 
 **Since 0.52.0.** Call `reviewConflicts` before an `add` or `update`
 to see file questions, blocked CSS variables, JSON properties and incompatible

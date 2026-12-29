@@ -92,8 +92,11 @@ After `npm run build`, use `npm run test:package` to pack the CLI, install it in
 a temporary consumer project, check its public types and run it with npm.
 The test checks the entire npm installation, including transitive dependencies.
 Keep the bundle allowlist in `tsdown.config.ts` in sync with the libraries
-shipped in `dist`. The build copies their licenses and generates both shadcn
-validators from the vendored schemas in `native/assets/shadcn`.
+shipped in `dist`. The build copies their licenses. The Rust validator
+uses both vendored schemas in `native/assets/shadcn`. The platform package
+carries notices collected from the locked Cargo sources. In CI a single
+universal archive is tested on all five target hosts. The Linux x64 build
+is also installed from the aggregated artifact on the minimum Node runtime.
 For each JavaScript entry point, the test compares runtime exports against the
 values declared by TypeScript. Missing and unexpected names both fail the test.
 Run `npm run --silent audit:api` after building to check names, export kinds and schema hashes against the [alpha snapshot](../scripts/public-api.json).
@@ -102,8 +105,9 @@ The package suite compiles the [consumer](../scripts/consumer.mts), [plugins](..
 Run `npm run test:package -- --compatibility` to compare the packed build with
 [0.96.12](https://github.com/akariworks-dev/regpick/releases/tag/v0.96.12),
 [0.97.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.97.0),
-[0.98.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.98.0) and
-[0.99.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.99.0).
+[0.98.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.98.0),
+[0.99.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.99.0) and
+[0.99.1](https://github.com/akariworks-dev/regpick/releases/tag/v0.99.1).
 The second release adds the `regpick/result` reader and both of its public types.
 The third and fourth cover the CLI before and after the conflict locations
 appeared in the terminal.
@@ -140,7 +144,9 @@ CI tests the packed CLI on Linux, Windows and macOS, including a separate
 Linux check on the minimum supported runtime, Node.js 24.0.0.
 
 The [first install test](../verification/first-install.mjs) interrupts an
-offline `add` at seven points. The child exits immediately after publishing
+offline `add` by the isolated 0.99.1 reference at seven points. The packed
+native CLI handles recovery. Cargo tests repeat the interruptions with
+the Rust writer and check both recovery implementations. The child exits immediately after publishing
 the initial journal, a button, either shared document, the files marker,
 the new lockfile or its commit marker. Each case starts in a fresh directory
 with local CSS and JSON values and no lockfile. Before the final marker,
@@ -200,17 +206,17 @@ CSS and JSON files and previous lockfile byte for byte. Both verified originals
 stay available. A newly reviewed plan must preserve local edits and the shared
 values until the last owner leaves. Only the installed candidate executes.
 
-The release command also runs `npm run test:package` with npm after setting
-the new version and before publishing. A failed installation, type check
-or CLI test stops the release.
+A failed installation, type check or CLI test blocks promotion. Local version
+preparation never publishes. See [release verification](#verify-a-release).
 
 ## Check the write protocols
 
-After `npm ci`, run the bounded [TLA-ts](https://github.com/aidenybai/tla-ts)
-checks from the repository root. They run offline without a build, Java or a
-solver. The Node 24 CLI job runs them on pull requests and pushes to `main`.
-Changes confined to `verification/` still run the checks and skip npm
-publication. A change to the CLI or SDK in the same push triggers release.
+After `npm ci`, `npm run test:reference` and `npm run build`, run the bounded
+[TLA-ts](https://github.com/aidenybai/tla-ts) checks from the repository root.
+The runner locates the Rust binary, command driver and core probes through
+Cargo. No Java installation or external model solver is required. Rust and
+Verus CI runs the models for engine changes and pushes to `main`.
+A push never publishes packages.
 
 ```bash
 npm run verify:formal
@@ -230,8 +236,9 @@ npm run verify:formal -- schema-evolution
 The models in `verification/models` explore separate finite state graphs.
 
 - **Transaction.** One installation replaces two files, creates two more and can
-  request dependencies. The model imports `src/domain/transaction.ts` and
-  separates each write from its journal marker. Crashes can interrupt commit
+  request dependencies. The Rust transaction probe supplies the phase and
+  recovery tables from the executable policies. The model separates each
+  write from its journal marker. Crashes can interrupt commit
   or recovery. From every interrupted state, following recovery alone must
   reach cleanup. The runner recreates each state in temporary projects with
   and without a previous lockfile, runs real recovery twice and compares the
@@ -437,6 +444,12 @@ include the probes, coverage checks, disk replay and controls.
 
 ## Verify a release
 
+Use the [manual promotion workflow](../.github/release/README.md) with
+the **Project checks** run ID for a successful main push. It requires the
+corresponding **Rust and Verus** result. The read-only dry run is the
+default. A separate authorized run promotes all verified native archives
+before the universal package.
+
 After publication a separate read-only job checks out the released commit,
 waits for the public npm dist-tag and runs `npm run test:package -- --published`.
 This mode installs `regpick@latest` into a fresh consumer with a new npm cache
@@ -445,6 +458,11 @@ with the checkout before executing any Regpick commands. A mismatch fails
 the job. It cannot undo a publication.
 
 ### Compare the published archive with the tag
+
+The following single-package rebuild is historical. Native builds use the
+six reviewed tarballs and `SHA256SUMS`. Audit those directly against npm
+with `node .github/release/archive.mjs audit VERSION`. A rebuild from an
+arbitrary local system can have different native dependencies and bytes.
 
 Run `node .github/release/archive.mjs audit 0.99.1` to check the release
 archive against its SHA-256 file, npm integrity and the public npm download.
@@ -481,7 +499,8 @@ The optional [browser test](../verification/browser-buttons.mjs) renders
 three public components with their own `cn` helpers. It uses a temporary
 React app, a small Tailwind utility set and a local registry for each pair.
 Install the tools in a separate directory and use a local Chromium executable.
-To test a reviewed package instead, substitute its tarball for `regpick@0.99.1`.
+To test this branch, replace `regpick@0.99.1` with both checked local tarball
+paths, the universal package and the matching platform package.
 
 ```bash
 tools=$(mktemp -d)
@@ -550,8 +569,8 @@ merged result and the file after the next rejected update.
 ### Verify an npm candidate separately
 
 Before a candidate publication, record the exact stable version from
-`npm view regpick dist-tags.latest`. Retain the reviewed pre-release tarball
-and its `.tgz.sha256` file from the build. The checksum file contains the
+`npm view regpick dist-tags.latest`. Retain the reviewed prerelease tarballs for
+the CLI and this host together with their `.tgz.sha256` files. The checksum file contains the
 SHA-256 digest, two spaces and the archive basename. Use the same registry
 for publication and verification.
 
@@ -565,7 +584,7 @@ npm run test:package -- --archive /path/to/regpick-1.0.0-rc.1.tgz --verify-next 
 
 This mode checks `next` and `latest` before the install. It installs
 `regpick@next` into a fresh consumer with lifecycle scripts disabled and
-compares the installed version and npm integrity with the reviewed archive
+compares both installed versions and their npm integrity with the reviewed archives
 before executing the CLI. A successful run rechecks both tags at the end.
 It makes no registry writes. Investigate any mismatch before promotion.
 The checks cover the sampled tag values and cannot verify publisher
@@ -577,8 +596,9 @@ The normal release workflow continues to verify `latest`. Keep private
 ## Test a local archive
 
 To share a test build, run `npm run pack:preview` on a clean commit. The
-script rebuilds the CLI and writes a private, versioned tarball and a SHA-256
-checksum under `dist-preview/`. Supply a different output directory with
+script rebuilds the launcher and native executable and writes two private
+versioned tarballs with SHA-256 checksums under `dist-preview/`. Keep
+the matching platform archive alongside the universal archive. Supply a different output directory with
 `npm run pack:preview -- ./artifacts`. It leaves the checkout version and Git
 tags unchanged. On POSIX, the script normalizes permissions in the temporary
 copy so the installation umask for bundled licenses does not change the digest.
@@ -599,18 +619,10 @@ npm run test:demo --prefix website -- --archive /absolute/path/to/regpick-VERSIO
 
 ## Publish to npm
 
-The release workflow on `main` uses [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/).
-In the npm settings for `regpick`, authorize the GitHub Actions publisher
-`akariworks-dev/regpick`, workflow `release.yml`, with no environment.
-Select **Allow npm publish** for direct releases. Publishing sets the `latest`
-tag without a separate `npm dist-tag` command, so leave **Allow npm dist-tag**
-unchecked.
-
-The npm CLI exchanges the runner identity when it publishes. An expired
-`NPM_TOKEN` is ignored in this mode. To use a working token instead, set
-the Actions repository variable `NPM_AUTH_MODE` to `token` and configure
-the `NPM_TOKEN` secret. Use the Release workflow's dry run to check the
-release plan without publishing. It cannot verify the npm trust relationship.
+Follow the [release checklist](../.github/release/README.md). Configure
+[npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for
+every package. A local checkout and private previews are unsuitable for
+publication. Verifying prepared bytes cannot confirm access to a scope.
 
 ## Schemas and documentation
 

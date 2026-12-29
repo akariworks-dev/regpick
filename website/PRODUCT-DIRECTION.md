@@ -1,11 +1,13 @@
 # Regpick product direction before 1.0
 
-28 December 2026 · Engineering recommendation and [Regpick 0.99.1](https://github.com/akariworks-dev/regpick/releases/tag/v0.99.1) verification
+29 December 2026 · Rust migration candidate and historical
+[Regpick 0.99.1](https://github.com/akariworks-dev/regpick/releases/tag/v0.99.1) verification
 
-**Keep the CLI in TypeScript for the next release candidate.** Focus on what
-happens after a team customizes a component. On the next update, developers
-should see which changes came from the author, which edits are theirs and
-which conflicts need a decision.
+**Use one Rust engine for the terminal, CI and SDK before 1.0.** The product
+focus remains the next update after a team customizes a component. Show
+which changes came from the author, which edits belong to the developer
+and which conflicts need a decision. The published 0.99.1 examples below
+remain a compatibility baseline.
 
 ## What to demonstrate
 
@@ -123,23 +125,25 @@ checkpoints and the cost to developers still need field observations.
 
 ## Rust, verification and iteration speed
 
-The [Rust CLI](../native/README.md) runs alongside the released TypeScript CLI.
-See the [measurements](../native/PERFORMANCE.md) for registry workloads, the
-edit-to-test loop, memory, package size and the cost of the TypeScript adapter.
-Keep the native package private while evaluating the tradeoffs on supported
-platforms. The npm release and public SDK still use TypeScript.
+The [Rust workspace](../native/README.md) contains the project API,
+merge algorithms, executable policy and terminal. JavaScript handles npm
+startup, SDK adaptation, project modules and the compiler. There is one
+production planner and writer. The 0.99.1 reference lives in an isolated
+test installation. See the [migration checklist](../MIGRATION.md).
 
-Verus checks the executable policy against explicit contracts. Filesystem
+Verus checks executable policy against explicit contracts. Filesystem
 failures, competing writers, plugins and compiler behavior still need
-integration tests. Use the existing [in-process command helper](../src/__tests__/helpers/command.ts)
-for TypeScript behavior and focused crate tests for Rust changes. Keep process
-tests for startup, terminal output, interoperability and recovery across
-restarts. Run the full suite before release.
+integration tests. Use focused crate tests for Rust changes and Vitest for
+the JS boundary. The [command helper](../src/__tests__/helpers/command.ts)
+invokes the Rust handler in a test process. Use `npm run check` during
+development and `npm run check:release` plus the CI matrix for a candidate.
+Follow the [measurement plan](../native/PERFORMANCE.md) after the migration
+passes the correctness and distribution checks.
 
 ## Evidence still needed for 1.0
 
 Use the [release roadmap](src/content/docs/roadmap.md) for the release decision.
-The following work is independent of the Rust experiment.
+The following work is independent of the language migration.
 
 | Area | Evidence to collect |
 | --- | --- |

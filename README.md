@@ -34,6 +34,23 @@ an installation with new dependencies, review a fresh plan. If Regpick loses
 the project lock, check for another writer and preserve any pending journal
 and backups before retrying.
 
+### Native builds
+
+The CLI and JS SDK in this checkout share one Rust engine. The
+0.99.1 release uses the earlier TypeScript engine. To test a native
+build locally, follow the [build instructions](native/README.md).
+The native npm distribution uses a matching optional package for Linux
+x64 or arm64 (glibc and OpenSSL 3), macOS x64 or arm64, or Windows x64.
+Keep optional dependencies enabled. An installed package needs no Rust
+compiler or install script. Unsupported or mismatched installations stop
+with a diagnostic.
+
+The standalone executable handles JSON configuration, local registries,
+previews and writes without Node. Use the npm launcher for JS or TS
+configuration, plugins and TypeScript checks. Trust project code before
+running it, even for previews. Git and package installation require their
+own tools.
+
 ## Quick start
 
 Try a complete update without changing your project or connecting to a registry.
@@ -144,7 +161,7 @@ and run the application tests before applying an update.
 
 [Build, test and release Regpick](https://github.com/akariworks-dev/regpick/blob/main/website/DEVELOPMENT.md) · [Report an issue](https://github.com/akariworks-dev/regpick/issues)
 
-For a private build from source, see the [Rust CLI and Verus checks](https://github.com/akariworks-dev/regpick/blob/main/native/README.md).
+For the workspace layout, proof boundaries and local tests, see the [Rust CLI and Verus checks](https://github.com/akariworks-dev/regpick/blob/main/native/README.md).
 
 ## License
 
