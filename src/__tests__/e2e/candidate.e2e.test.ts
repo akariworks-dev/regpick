@@ -5,12 +5,12 @@ import { createServer } from "node:http";
 import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, it, expect } from "vitest";
-import { externalId } from "@/domain/external.js";
+import { externalId } from "@/__tests__/helpers/state.js";
 import { reviewTable, summarizeCandidate, summarizeProject } from "@/review.js";
-import { computeHash } from "@/core/hash.js";
-import { createRegpick } from "@/interfaces/project/client.js";
+import { computeHash } from "@/__tests__/helpers/state.js";
+import { createRegpick } from "@/config.js";
 import { readResult } from "../helpers/jsonResult.js";
-import { LOCKFILE_NAME } from "@/domain/models/state.js";
+import { LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 
 const bin = path.resolve("bin/regpick.js");
 const workspace = useProject();

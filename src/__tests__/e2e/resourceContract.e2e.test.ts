@@ -4,11 +4,11 @@ import { execa } from "execa";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
-import { openProject } from "@/config.js";
+import { openProject, type ResourceKind } from "@/config.js";
 import { openWriter } from "@/write.js";
 import { summarizeUpdate } from "@/review.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
-import type { Resource } from "@/domain/resources.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
+
 import { interruptAfter, runInterrupted } from "../helpers/interrupt.js";
 
 // Every resource kind must supply a binding input to the same approval.
@@ -18,7 +18,7 @@ const targets = {
   "css-variable": "globals.css",
   "json-property": "tokens.json",
   package: "package.json",
-} as const satisfies Record<Resource["kind"], string>;
+} as const satisfies Record<ResourceKind, string>;
 const bin = path.resolve("bin/regpick.js");
 const consent = { project: true, packages: "allow" } as const;
 const workspace = useProject();

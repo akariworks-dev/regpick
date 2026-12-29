@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach } from "vitest";
-import type { RegpickLockfile } from "@/adapters/lockfile/schema.js";
-import { LOCKFILE_NAME } from "@/domain/models/state.js";
+import type { RegpickLockfile } from "./state.js";
+import { LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 
 const bin = path.resolve("bin/regpick.js");
 

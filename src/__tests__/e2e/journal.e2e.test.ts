@@ -1,6 +1,5 @@
 import { useProject } from "../helpers/project.js";
 import { interruptAfter, runInterrupted } from "../helpers/interrupt.js";
-import { saveBackups } from "@/adapters/journal/backups.js";
 import { execa } from "execa";
 import {
   link,
@@ -15,9 +14,17 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { computeHash } from "@/core/hash.js";
-import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "@/domain/models/state.js";
-import { type JournalEntry } from "@/adapters/journal/schema.js";
+import { computeHash } from "@/__tests__/helpers/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "@/__tests__/helpers/state.js";
+
+// Fields used when mutating a real journal or constructing invalid inputs.
+type JournalEntry = {
+  lastCompletedStep: string;
+  plannedFiles: string[];
+  plannedHashes: Record<string, string>;
+  backups: { path: string; before: string; after: string | null; mode?: number }[];
+  [key: string]: unknown;
+};
 
 describe("CLI recovery", () => {
   const cli = path.resolve("dist/index.mjs");
@@ -177,39 +184,37 @@ describe("CLI recovery", () => {
     await writeFile(project.file("button.ts"), original);
     await write("untouched.ts", "already original");
     await write(LOCKFILE_NAME, { lockfileVersion: 5, components: {} });
-    const entry: JournalEntry = {
-      id: "partial",
-      command: "update",
-      status: "pending",
-      currentStep: "transaction",
-      lastCompletedStep: "write_journal",
-      hasExternalFiles: false,
-      installDependencies: false,
-      lockfileWasAbsent: false,
-      lockfileBeforeHash: computeHash(await read(LOCKFILE_NAME)),
-      lockfileAfterHash: computeHash("after"),
-      lockfileBackup: await project.lock(),
-      plannedFiles: ["new.ts"],
-      plannedHashes: { "new.ts": computeHash("new") },
-      lockfilePath: project.file(LOCKFILE_NAME),
-      backups: [
-        { path: "button.ts", before: computeHash(original), after: computeHash("incoming") },
-        {
-          path: "untouched.ts",
-          before: computeHash("already original"),
-          after: computeHash("incoming"),
-        },
-      ],
-    };
-    await write(JOURNAL_NAME, JSON.stringify(entry));
-    await saveBackups(cwd, entry);
-    await write("new.ts", "new");
+    await project.manifest({
+      name: "button",
+      files: ["button.ts", "new.ts", "untouched.ts"].map((target) => ({
+        path: target,
+        target,
+        content: target === "new.ts" ? "new" : "incoming",
+      })),
+    });
+    const child = await stopWriter(
+      interruptAfter("new.ts"),
+      "add",
+      "registry.json",
+      "button",
+      "--yes",
+      "--overwrite",
+    );
+    expect(child.exitCode, child.stderr).toBe(86);
+    expect(await read("button.ts")).toBe("incoming");
+    expect(await read("new.ts")).toBe("new");
+    expect(await read("untouched.ts")).toBe("already original");
+    const pending = await read(JOURNAL_NAME);
     await write("button.ts", "edits after interruption");
-    await expect(command("update")).rejects.toThrow(/File has changed/);
+    const refused = await invoke(cli, "init", "--yes");
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stderr).toContain("File has changed");
     expect(await read("button.ts")).toBe("edits after interruption");
-    expect(await read(JOURNAL_NAME)).toContain("partial");
+    expect(await read(JOURNAL_NAME)).toBe(pending);
     await write("button.ts", "incoming");
-    await command("update");
+    const recovered = await invoke(cli, "init", "--yes");
+    expect(recovered.exitCode, recovered.stderr).toBe(0);
+    expect((await readdir(root)).filter((name) => name.endsWith(".bak"))).toEqual([]);
     expect(await readFile(project.file("button.ts"))).toEqual(original);
     expect(await read("untouched.ts")).toBe("already original");
     await missing("new.ts");

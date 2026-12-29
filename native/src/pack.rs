@@ -355,6 +355,56 @@ fn publish(args: &Invocation, lock: &crate::lock::ProjectLock) -> Result<Value> 
 mod tests {
     use super::*;
     #[test]
+    fn each_published_example_provides_its_own_direct_imports() {
+        use crate::{Project, Query};
+        for data in [
+            include_str!("../../examples/simple-utils-registry/registry.json"),
+            include_str!("../../examples/complex-ui-registry/registry.json"),
+            include_str!("../../website/src/data/demo.json"),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            fs::write(root.path().join("lib.json"), data).unwrap();
+            let registry: Value = serde_json::from_str(data).unwrap();
+            let project = Project::open(root.path(), true).unwrap();
+            for entry in registry["items"].as_array().unwrap() {
+                let name = entry["name"].as_str().unwrap();
+                // Another root in a combined install could hide missing packages.
+                let plan = project
+                    .query(Query::Add {
+                        registry: "lib.json".into(),
+                        components: vec![name.into()],
+                        portable: false,
+                        overwrite: false,
+                        diff: false,
+                        typecheck: None,
+                    })
+                    .unwrap();
+                let packages = &plan["packages"];
+                let dependencies = packages["dependencies"].as_array().unwrap();
+                let dev = packages["devDependencies"].as_array().unwrap();
+                for file in entry["files"].as_array().unwrap() {
+                    let text = file["content"].as_str().unwrap();
+                    let path = file["path"].as_str().unwrap_or("example.tsx");
+                    for import in imports::specifiers(text, path).unwrap() {
+                        if let Some(dep) = external(&import.value) {
+                            assert!(
+                                dependencies.iter().any(|value| value == dep),
+                                "{name} needs {dep}"
+                            );
+                            if dep == "react" {
+                                assert!(
+                                    dev.iter().any(|value| value == "@types/react"),
+                                    "{name} needs React types"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn only_external_packages() {
         for spec in [
             "path",

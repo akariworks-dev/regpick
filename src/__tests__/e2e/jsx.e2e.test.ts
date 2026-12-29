@@ -1,7 +1,7 @@
 import { useProject } from "../helpers/project.js";
 import { expect, it } from "vitest";
 import { readResult } from "../helpers/jsonResult.js";
-import { LOCKFILE_NAME } from "@/domain/models/state.js";
+import { LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 import { summarizeUpdate } from "@/review.js";
 
 const project = useProject();

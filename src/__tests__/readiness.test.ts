@@ -1,4 +1,4 @@
-import { externalId } from "@/domain/external.js";
+import { externalId } from "@/__tests__/helpers/state.js";
 import { expect, it } from "vitest";
 import {
   evaluateReadiness,

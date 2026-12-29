@@ -1,12 +1,32 @@
 import { execa } from "execa";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { useProject } from "../helpers/project.js";
 import { beforeEach, expect, it } from "vitest";
-import { completionScript } from "@/interfaces/cli/completion.js";
-import { parseCliArgs } from "@/interfaces/cli/parser.js";
-import { commandNames, supportedOptions } from "@/interfaces/cli/options.js";
 import { readResult } from "../helpers/jsonResult.js";
 
+const commandNames = [
+  "completion",
+  "review",
+  "conflicts",
+  "cache",
+  "doctor",
+  "status",
+  "add",
+  "track",
+  "init",
+  "create",
+  "config",
+  "registry",
+  "list",
+  "validate",
+  "remove",
+  "pack",
+  "update",
+  "demo",
+  "preview",
+  "help",
+];
+const completionScript = (shell: string) => readFileSync("native/assets/regpick." + shell, "utf8");
 const project = useProject("regpick completion");
 const { attempt: run, files } = project;
 beforeEach(() => project.write("regpick.config.mjs", 'throw new Error("config loaded")'));
@@ -32,7 +52,7 @@ it("documents supported shells and rejects unsupported output", async () => {
 
 it("suggests only unambiguous typos without executing them", async () => {
   for (const word of ["udpate", "updat", "upddate", "updite"])
-    expect(() => parseCliArgs([word])).toThrow("Did you mean regpick update?");
+    expect((await run(word)).stderr).toContain("Did you mean regpick update?");
   const result = await run("inti", "--yes");
   expect(result.exitCode).toBe(1);
   expect(result.stderr).toContain("Did you mean regpick init?");
@@ -44,7 +64,7 @@ for (const shell of ["bash", "zsh"] as const) {
   it.skipIf(!existsSync("/bin/" + shell))(
     `loads and completes contextually in ${shell}`,
     async () => {
-      const script = completionScript(shell);
+      const script = (await run("completion", shell)).stdout;
       const bash = shell === "bash";
       const setup = bash ? "" : 'compdef() { :; }\ncompadd() { shift; print -r -- "$@"; }';
       const probe = bash
@@ -70,9 +90,6 @@ probe review apps.json --format ''
 probe config set install.packageManager ''
 probe cache list --
 probe update '$(touch unexpected)' --
-${Object.keys(supportedOptions)
-  .map((command) => `probe ${command} --`)
-  .join("\n")}
 ${bash ? "COMP_WORDBREAKS='='\nprobe review apps.json --format=j\nprobe review apps.json --format = j" : ""}
 `;
       const { stdout, stderr } = await execa(
@@ -92,8 +109,6 @@ ${bash ? "COMP_WORDBREAKS='='\nprobe review apps.json --format=j\nprobe review a
       expect(lines[6]).toContain("pnpm");
       expect(lines[7]).toEqual(["--cwd", "--help", "--json"]);
       expect(lines[8]).toContain("--merge");
-      for (const [i, options] of Object.values(supportedOptions).entries())
-        expect(lines[9 + i]).toEqual(["--cwd", "--help", ...options.map((name) => "--" + name)]);
       if (bash) expect(lines.slice(-2)).toEqual([["json"], ["json"]]);
       expect(await files()).toEqual(["regpick.config.mjs"]);
     },

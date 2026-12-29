@@ -188,7 +188,7 @@ fn dispatch(raw: Vec<std::ffi::OsString>) -> ExitCode {
 // upstream command tests use pipes for input and a private reply file so
 // reports cannot be confused with messages written by plugins or tools.
 #[test]
-#[ignore = "subprocess driver for native/tests/upstream.mjs"]
+#[ignore = "subprocess driver for src/__tests__/helpers/command.ts"]
 fn command_result() {
     let Some(reply) = std::env::var_os("REGPICK_TEST_REPLY") else {
         return;

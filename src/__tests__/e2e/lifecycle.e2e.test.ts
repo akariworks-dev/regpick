@@ -5,7 +5,7 @@ import { readdir, unlink } from "node:fs/promises";
 import { beforeEach, it, expect } from "vitest";
 import { openProject, type ProjectReference } from "@/config.js";
 import { openWriter } from "@/write.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 
 const workspace = useProject();
 const { read, write, manifest } = workspace;

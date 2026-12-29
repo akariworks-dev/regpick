@@ -51,6 +51,7 @@ try {
     "bin",
     "dist",
     "examples",
+    "native/assets",
     "website/src/data",
     "scripts",
     "verification",
@@ -72,10 +73,6 @@ try {
   await writeFile(join(work, "src/pluginTests.ts"), 'export * from "../dist/sdk/pluginTests.mjs";');
   const cli = join(work, "dist/index.mjs");
   await copyFile(join(import.meta.dirname, "upstream-entry.mjs"), cli);
-  await copyFile(
-    join(import.meta.dirname, "upstream-command.mjs"),
-    join(work, "src/__tests__/helpers/command.ts"),
-  );
   const trace = join(work, "processes.log");
   const result = await execa(
     process.execPath,
@@ -84,12 +81,7 @@ try {
       "run",
       ...(process.argv.slice(2).some((option) => option.startsWith("src/"))
         ? []
-        : [
-            "src/__tests__/e2e",
-            "src/__tests__/examples.test.ts",
-            "src/__tests__/bootstrap.test.ts",
-            "src/__tests__/updateConflicts.test.ts",
-          ]),
+        : ["src/__tests__/e2e"]),
       "--maxWorkers=2",
       "--testTimeout=40000",
       ...process.argv.slice(2),
@@ -117,13 +109,11 @@ try {
     .split("\n")
     .filter(Boolean);
   const native = calls.filter((kind) => kind === "rust").length;
-  const commands = calls.filter((kind) => kind === "command").length;
-  assert.equal(native + commands, calls.length, "Unexpected test driver");
+  assert.equal(native, calls.length, "Unexpected test driver");
   if (process.argv.length === 2) {
     assert.ok(native > 0, "Expected calls to the Rust CLI");
-    assert.ok(commands > 0, "Expected calls to the Rust command handler");
   }
-  console.log("CLI processes • Rust " + native + " • Rust command results " + commands);
+  console.log("CLI processes • Rust " + native);
 } finally {
   await rm(work, { force: true, recursive: true, maxRetries: 3 });
 }

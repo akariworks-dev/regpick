@@ -2,8 +2,8 @@ import { execa } from "execa";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
-import { createRegpick } from "@/interfaces/project/client.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { createRegpick } from "@/config.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 import { readResult } from "../helpers/jsonResult.js";
 import { useProject } from "../helpers/project.js";
 

@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { createRegpick, type RegpickClient } from "@/config.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 
 const bin = path.resolve("bin/regpick.js");
 const workspace = useProject("sdk project");

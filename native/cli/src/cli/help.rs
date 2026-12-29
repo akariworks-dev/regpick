@@ -92,10 +92,31 @@ mod tests {
                 ..Invocation::default()
             };
             let text = usage(&args).unwrap();
-            let shell = include_str!("../../../assets/regpick.bash");
+
             for flag in crate::cli::command::options(command) {
                 assert!(text.contains(&format!("--{flag}")), "{name} --{flag}");
-                assert!(shell.contains(&format!("--{flag}")));
+            }
+            if command == Command::Demo {
+                continue;
+            }
+            let mut expected = crate::cli::command::options(command).to_vec();
+            expected.extend(["cwd", "help"]);
+            expected.sort_unstable();
+            for shell in [
+                include_str!("../../../assets/regpick.bash"),
+                include_str!("../../../assets/regpick.zsh"),
+            ] {
+                let route = format!("{name}|{name}:*) choices=(");
+                let mut actual = shell
+                    .lines()
+                    .find_map(|line| line.trim().strip_prefix(&route))
+                    .and_then(|line| line.strip_suffix(") ;;"))
+                    .unwrap_or_else(|| panic!("missing completion for {name}"))
+                    .split_whitespace()
+                    .map(|option| option.strip_prefix("--").expect("long option"))
+                    .collect::<Vec<_>>();
+                actual.sort_unstable();
+                assert_eq!(actual, expected, "completion for {name}");
             }
         }
     }

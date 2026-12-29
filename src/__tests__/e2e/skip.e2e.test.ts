@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from "vitest";
 import { readResult } from "../helpers/jsonResult.js";
-import { LOCKFILE_NAME } from "@/domain/models/state.js";
+import { LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 
 import { useProject } from "../helpers/project.js";
 const project = useProject();

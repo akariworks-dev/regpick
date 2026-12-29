@@ -4,7 +4,7 @@ import { mkdir, rm, symlink } from "node:fs/promises";
 import { beforeEach, expect, it } from "vitest";
 import { openProject } from "@/config.js";
 import { summarizeUpdate } from "@/review.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 import { interruptAfter, runInterrupted } from "../helpers/interrupt.js";
 
 const workspace = useProject();

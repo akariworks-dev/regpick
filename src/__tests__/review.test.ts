@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { externalId } from "@/domain/external.js";
+import { externalId } from "@/__tests__/helpers/state.js";
 import {
   comparePluginVersions,
   evaluateRelease,

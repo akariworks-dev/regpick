@@ -109,6 +109,43 @@ describe("package manager integration", () => {
     expect(await project.files()).toEqual(["package.json", "registry.json", "regpick.config.mjs"]);
   });
 
+  it("stops between manager commands when a child displaces the writer lock", async () => {
+    await write(
+      "regpick.config.mjs",
+      `
+      export default { plugins: [{
+        type: "package-manager", apiVersion: 1, version: "1", name: "test",
+        detect: () => true,
+        buildInstallCommands: () => ["displace", "unexpected"].map(step=>({
+          command:process.execPath, args:["manager.cjs",step]
+        })),
+      }] };
+    `,
+    );
+    await write(
+      "manager.cjs",
+      `
+      const fs=require("node:fs");
+      const step=process.argv[2];
+      fs.appendFileSync("commands",step);
+      if (step === "displace") fs.renameSync(".regpick-lock","displaced");
+    `,
+    );
+    const result = await project.attempt("add", "registry.json", "button", "--yes");
+    expect(result.exitCode, result.stderr).toBe(1);
+    expect(result.stderr).toMatch(/project lock/);
+    expect(await project.read("commands")).toBe("displace");
+    expect(await project.read("src/components/ui/button.ts")).toBe("generated");
+    expect(JSON.parse(await project.read(".regpick-journal.json"))).toMatchObject({
+      lastCompletedStep: "commit_lockfile",
+      installDependencies: true,
+    });
+    const recovery = await project.cli("init", "--yes");
+    expect(recovery.stdout).toContain("Dependency installation may be incomplete");
+    expect(await project.read("commands")).toBe("displace");
+    expect(await project.files()).not.toContain(".regpick-journal.json");
+  });
+
   it("blocks registry writes to package files with --no-install before applying any source", async () => {
     for (const target of ["package.json", "app/yarn.lock", "node_modules/lib/index.js"]) {
       await project.manifest({

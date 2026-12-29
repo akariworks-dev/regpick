@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
-import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "@/__tests__/helpers/state.js";
 
 const entry = path.resolve("dist/index.mjs");
 let cwd: string;

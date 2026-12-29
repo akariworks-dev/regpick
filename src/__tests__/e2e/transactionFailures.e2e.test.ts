@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
-import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "@/__tests__/helpers/state.js";
 import { interruptAfter, runInterrupted, pauseCli } from "../helpers/interrupt.js";
 
 const cli = path.resolve("dist/index.mjs");

@@ -3,9 +3,9 @@ import { execa } from "execa";
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
-import { createRegpick, openProject } from "@/interfaces/project/client.js";
+import { createRegpick, openProject } from "@/config.js";
 import { readResult } from "../helpers/jsonResult.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 
 const bin = path.resolve("bin/regpick.js");
 const workspace = useProject();

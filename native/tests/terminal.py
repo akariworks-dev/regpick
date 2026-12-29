@@ -225,6 +225,132 @@ class Terminal(unittest.TestCase):
             dict(name="other", files=[dict(target="other.ts", content="other")]),
         ])))
 
+    def test_confirmation_does_not_authorize_another_writer_or_pending_journal(self):
+        for command, question in [
+            (["add", "lib.json", "main", "--portable"], b"Write 1 file"),
+            (["registry", "add", "team", "./lib.json"], b"Apply this configuration"),
+            (["init"], b"Overwrite?"),
+        ]:
+            for replacement in ("lock", "journal"):
+                with self.subTest(command=command, replacement=replacement):
+                    self.root = self.root.parent / (command[0] + "-" + replacement)
+                    self.root.mkdir()
+                    self.registry()
+                    config = self.root / "regpick.config.json"
+                    config.write_text("{}")
+                    lock = self.root / ".regpick-lock"
+                    journal = self.root / ".regpick-journal.json"
+
+                    def displace():
+                        if replacement == "journal":
+                            journal.write_text("pending")
+                        else:
+                            lock.rename(self.root / "displaced")
+                            lock.mkdir()
+                            (lock / "other").write_text("active")
+                        return b"y\r"
+
+                    status, log = self.run_cli(command, [(question, displace)])
+                    self.assertNotEqual(status, 0, log)
+                    if replacement == "journal":
+                        self.assertEqual(journal.read_text(), "pending")
+                    else:
+                        self.assertEqual((lock / "other").read_text(), "active")
+                    self.assertEqual(config.read_text(), "{}")
+                    for name in ("main.ts", "regpick.lock.json", ".regpick"):
+                        self.assertFalse((self.root / name).exists(), log)
+
+    def test_retargeted_plugin_is_rejected_without_executing_the_replacement(self):
+        self.registry()
+        (self.root / "regpick.config.json").write_text('{"plugins":["./plugin.mjs"]}')
+        (self.root / "first.mjs").write_text(
+            'export default {type:"file-transform",apiVersion:1,name:"banner",'
+            'version:"1",transform:()=>null}'
+        )
+        (self.root / "next.mjs").write_text(
+            'import {writeFileSync} from "node:fs"; writeFileSync("ran","executed")'
+        )
+        link = self.root / "plugin.mjs"
+        link.symlink_to("first.mjs")
+
+        def replace_plugin():
+            other = self.root / "replacement"
+            other.symlink_to("next.mjs")
+            other.replace(link)
+            return b"y\r"
+
+        status, log = self.run_cli(["add", "lib.json", "main", "--portable"],
+                                   [(b"Write 1 file", replace_plugin)])
+        self.assertNotEqual(status, 0, log)
+        self.assertIn(b"inputs changed", log)
+        for name in ("main.ts", "regpick.lock.json", "ran", ".regpick", ".regpick-journal.json"):
+            self.assertFalse((self.root / name).exists(), log)
+
+    def test_alias_chain_is_rechecked_after_add_and_reviewed_update(self):
+        (self.root / "components.json").write_text(json.dumps({
+            "aliases": {"components": "@/components", "utils": "@/lib/utils"},
+            "registries": {"@acme": "./{name}.json"},
+        }))
+        (self.root / "tsconfig.json").write_text('{"extends":"./base.json"}')
+        registry = self.root / "card.json"
+        config = self.root / "base.json"
+
+        def publish(value):
+            registry.write_text(json.dumps({
+                "name": "card", "type": "registry:ui",
+                "files": [{"path": "card.tsx", "content": value}],
+            }))
+
+        def move_alias():
+            config.write_text('{"compilerOptions":{"paths":{"@/*":["other/*"]}}}')
+            return b"y\r"
+
+        publish("old")
+        original = '{"compilerOptions":{"paths":{"@/*":["src/*"]}}}'
+        config.write_text(original)
+        add = ["add", "@acme/card", "--offline"]
+        status, log = self.run_cli(add + ["--portable"], [(b"Write 1 file", move_alias)])
+        self.assertNotEqual(status, 0, log)
+        for name in ("src", "other", "regpick.lock.json", ".regpick", ".regpick-journal.json"):
+            self.assertFalse((self.root / name).exists())
+        config.write_text(original)
+        status, log = self.run_cli(add + ["--yes"], [])
+        self.assertEqual(status, 0, log)
+        lock = self.root / "regpick.lock.json"
+        before = lock.read_bytes()
+        publish("updated")
+        update = ["update", "@acme/card", "--offline"]
+        value = subprocess.check_output(
+            [BINARY, *update, "--diff", "--json"], cwd=self.root, timeout=5
+        )
+        status, log = self.run_cli(update + ["--expect-plan", json.loads(value)["planId"]],
+                                   [(b"Apply reviewed plan", move_alias)])
+        self.assertNotEqual(status, 0, log)
+        self.assertEqual((self.root / "src/components/ui/card.tsx").read_text(), "old")
+        self.assertEqual(lock.read_bytes(), before)
+        self.assertFalse((self.root / "other").exists())
+        self.assertFalse((self.root / ".regpick-journal.json").exists())
+
+    def test_changed_package_declarations_block_the_approved_file_write(self):
+        (self.root / "lib.json").write_text(json.dumps([{
+            "name": "main", "dependencies": ["react@18"],
+            "files": [{"target": "main.ts", "content": "new"}],
+        }]))
+        package = self.root / "package.json"
+        changed = '{"dependencies":{"react":"19"}}'
+
+        def edit_package():
+            package.write_text(changed)
+            return b"n\r"
+
+        status, log = self.run_cli(["add", "lib.json", "main"], [
+            (b"Write 1 file", b"y"), (b"Install dependencies using", edit_package),
+        ])
+        self.assertNotEqual(status, 0, log)
+        self.assertIn(b"package declarations changed", log)
+        self.assertEqual(package.read_text(), changed)
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["lib.json","package.json"])
+
     def test_interactive_selection_conflict_and_cancellation(self):
         self.registry()
         target = self.root / "main.ts"

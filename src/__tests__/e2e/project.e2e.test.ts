@@ -1,26 +1,18 @@
-import * as cacheStore from "@/adapters/cache.js";
 import { useProject } from "../helpers/project.js";
 import { ready } from "../helpers/sdk.js";
-import { Effect } from "effect";
-import { createMockPrompt } from "@/__tests__/helpers/integration.js";
-import { openProject as openNodeProject } from "@/interfaces/project/client.js";
-import { planCliUpdate } from "@/interfaces/cli/update.js";
-import { PromptPort } from "@/interfaces/prompt/port.js";
-import { ProjectLive } from "@/adapters/projectLayer.js";
-import { registryLayer } from "@/application/registry.js";
 import { readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, it, expect, vi } from "vitest";
+import { beforeEach, it, expect } from "vitest";
 import { summarizeUpdate } from "@/review.js";
 import { createRegpick, openProject, type UpdatePlan } from "@/config.js";
 import { openWriter } from "@/write.js";
-import { computeHash } from "@/core/hash.js";
+import { computeHash } from "@/__tests__/helpers/state.js";
 import {
   BASE_DIRECTORY,
   JOURNAL_NAME,
   LOCKFILE_NAME,
   PROJECT_LOCK,
-} from "@/domain/models/state.js";
+} from "@/__tests__/helpers/state.js";
 
 const workspace = useProject();
 const { read, write, cli, command, manifest } = workspace;
@@ -153,59 +145,6 @@ it("round trips decisions, preserving a local edit against the new upstream orig
   expect(await read("card.ts")).toBe("my card");
   expect(await read("other.ts")).toBe("next");
   expect((await workspace.lock()).components.card.files[0].hash).toBe(computeHash("new"));
-});
-
-const interactivePlan = (prompt: ReturnType<typeof createMockPrompt>) =>
-  Effect.runPromise(
-    planCliUpdate({ flags: { cwd, components: [...request.components] } }).pipe(
-      Effect.provideService(PromptPort, prompt),
-      Effect.provide(registryLayer({ cwd })),
-      Effect.provide(ProjectLive),
-    ),
-  );
-
-it("binds the same conflict IDs and group decisions to CLI and SDK approvals", async () => {
-  await write("card.ts", "my card");
-  await write("other.ts", "my other");
-  const before = await read(LOCKFILE_NAME);
-  const project = openProject({ cwd });
-  const first = draft(await project.plan(request));
-  const ids = first.questions.map(({ id }) => id);
-  expect(ids).toHaveLength(2);
-  const plan = ready(
-    await project.resolve(
-      first,
-      ids.map((id) => ({ id, choice: "registry" as const })),
-    ),
-  );
-  const prompt = createMockPrompt();
-  prompt.select
-    .mockReturnValueOnce(Effect.succeed("group"))
-    .mockReturnValueOnce(Effect.succeed("registry"));
-  const pending = await interactivePlan(prompt);
-  expect(prompt.multiselect.mock.calls[0][0].options.map(({ value }) => value)).toEqual(ids);
-  expect(prompt.confirm).toHaveBeenCalledOnce();
-  expect(pending).toMatchObject({ planId: plan.ref.planId });
-  expect(await read("card.ts")).toBe("my card");
-  expect(await read("other.ts")).toBe("my other");
-  expect(await read(LOCKFILE_NAME)).toBe(before);
-});
-
-it("agrees with the interactive CLI on a resolved conflict, including the final plan ID", async () => {
-  await write("card.ts", "my card");
-  const project = openProject({ cwd });
-  const first = draft(await project.plan(request));
-  const plan = ready(
-    await project.resolve(first, [{ id: first.questions[0].id, choice: "local" }]),
-  );
-  const prompt = createMockPrompt();
-  prompt.select
-    .mockReturnValueOnce(Effect.succeed("diff"))
-    .mockReturnValueOnce(Effect.succeed("local"));
-  const pending = await interactivePlan(prompt);
-  expect(prompt.log).toHaveBeenCalledWith(expect.stringContaining("-my card"));
-  expect(pending).toMatchObject({ planId: plan.ref.planId });
-  expect(await read("card.ts")).toBe("my card");
 });
 
 it("removes orphaned packages after skip and keeps a second root's shared dependency", async () => {
@@ -681,29 +620,24 @@ it("binds an explicit private base opt-out to a reviewed merge", async () => {
   expect(await read("card.ts")).toBe("local\nmiddle\nlast\n");
   expect(await writer.apply(declined.ref, consent)).toMatchObject({ status: "applied" });
   expect(await read("card.ts")).toBe("local\nmiddle\nnew\n");
-  const cache = cacheStore.createProjectCache(cwd);
-  expect(await cache.read("base", computeHash(original))).toBe(original);
-  expect(await cache.read("base", computeHash(incoming))).toBeUndefined();
+  const baseFolder = path.join(workspace.cache, "regpick");
+  const [namespace] = await readdir(baseFolder);
+  const base = (content: string) =>
+    path.join(baseFolder, namespace, "base-" + computeHash(computeHash(content)) + ".cache");
+  expect((await readFile(base(original), "utf8")).slice(65)).toBe(original);
+  await expect(readFile(base(incoming))).rejects.toMatchObject({ code: "ENOENT" });
 });
 
-it("shares the private base reader across registries within one update", async () => {
+it("replays unresolved private bases across two registries within one update", async () => {
   const second = (content: string) => write("second.json", { items: [item("third", content)] });
   await second("base");
   await command("add", "second.json", "third", "--yes");
   await second("next");
   await write("card.ts", "local");
   await write("third.ts", "local");
-  const open = vi.spyOn(cacheStore, "createProjectCache");
-  try {
-    // Count calls in the adapter that imports createProjectCache. The
-    // public reader may run in a separate process with its own cache.
-    const plan = draft(await openNodeProject({ cwd }).plan({ kind: "update", merge: true }));
-    expect(plan.questions.map(({ component }) => component).sort()).toEqual(["card", "third"]);
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(await openProject({ cwd }).plan({ kind: "update", merge: true })).toEqual(plan);
-  } finally {
-    open.mockRestore();
-  }
+  const plan = draft(await openProject({ cwd }).plan({ kind: "update", merge: true }));
+  expect(plan.questions.map(({ component }) => component).sort()).toEqual(["card", "third"]);
+  expect(await openProject({ cwd }).plan({ kind: "update", merge: true })).toEqual(plan);
 });
 
 it("keeps required portable originals when private storage is declined", async () => {
@@ -712,5 +646,5 @@ it("keeps required portable originals when private storage is declined", async (
   );
   expect(await openWriter({ cwd }).apply(plan.ref, consent)).toMatchObject({ status: "applied" });
   expect(await read(path.join(BASE_DIRECTORY, computeHash("new")))).toBe("new");
-  expect(await cacheStore.createProjectCache(cwd).list()).toEqual([]);
+  expect(await command("cache", "list", "--json")).toMatchObject({ command: "cache", entries: [] });
 });

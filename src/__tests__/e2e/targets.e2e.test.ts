@@ -10,7 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { useProject } from "../helpers/project.js";
 import { pauseCli } from "../helpers/interrupt.js";

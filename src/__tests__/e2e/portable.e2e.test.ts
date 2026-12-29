@@ -5,8 +5,8 @@ import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { interruptAfter, runInterrupted } from "../helpers/interrupt.js";
 import { readResult } from "../helpers/jsonResult.js";
-import { computeHash } from "@/core/hash.js";
-import { BASE_DIRECTORY, JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { computeHash } from "@/__tests__/helpers/state.js";
+import { BASE_DIRECTORY, JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 
 const bin = path.resolve("bin/regpick.js");
 const original = "export const tone = 'red'\n\nexport const size = 14\n";

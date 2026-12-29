@@ -1,7 +1,7 @@
 import { useProject } from "../helpers/project.js";
 import { mkdir, rm, symlink } from "node:fs/promises";
 import { beforeEach, expect, it } from "vitest";
-import { LOCKFILE_NAME } from "@/domain/models/state.js";
+import { LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 
 const workspace = useProject();
 const { read, write } = workspace;

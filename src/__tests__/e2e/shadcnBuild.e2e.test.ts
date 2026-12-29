@@ -2,9 +2,9 @@ import { useProject } from "../helpers/project.js";
 import { pauseCli } from "../helpers/interrupt.js";
 import { mkdir, readdir, rm, symlink } from "node:fs/promises";
 import { beforeEach, expect, it } from "vitest";
-import { createRegpick } from "@/interfaces/project/client.js";
-import { computeHash } from "@/core/hash.js";
-import { LOCKFILE_NAME } from "@/domain/models/state.js";
+import { createRegpick } from "@/config.js";
+import { computeHash } from "@/__tests__/helpers/state.js";
+import { LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 import { readResult } from "../helpers/jsonResult.js";
 
 const workspace = useProject("shadcn build");

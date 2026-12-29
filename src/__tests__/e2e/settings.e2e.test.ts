@@ -1,24 +1,11 @@
 import { useProject } from "../helpers/project.js";
-import { writeConfiguration } from "@/application/configuration.js";
 import { rm, symlink } from "node:fs/promises";
-import { beforeEach, expect, it } from "vitest";
-import { Effect } from "effect";
-import { ProjectLive } from "@/adapters/projectLayer.js";
-import { commandProgram } from "@/bootstrap.js";
-import { PromptPort } from "@/interfaces/prompt/port.js";
-import { createMockPrompt } from "../helpers/integration.js";
-import { withWriteSession, rejectPending } from "@/transactions/session.js";
-import { prepareEdit } from "@/configuration/edit.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { expect, it } from "vitest";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 
 const workspace = useProject();
 const { read, write, cli: run, command } = workspace;
-let cwd: string;
 const file = "regpick.config.json";
-beforeEach(async () => {
-  cwd = workspace.cwd;
-});
-
 it("previews an alias, uses it for real operations and keeps installations after removal", async () => {
   await workspace.manifest({
     name: "button",
@@ -125,49 +112,6 @@ it.each([
     _tag: "ValidationError",
   });
   expect(await workspace.files()).toEqual([]);
-});
-
-it.each(["changed", "created", "other"])("rejects stale config writes (%s)", async (change) => {
-  if (change !== "created") await write(file, "{}");
-  const layer = ProjectLive;
-  const plan = await Effect.runPromise(
-    prepareEdit({
-      command: "registry",
-      operation: "add",
-      key: "ui",
-      value: "./ui",
-      flags: { cwd },
-    }).pipe(Effect.provide(layer)),
-  );
-  const target = change === "other" ? "regpick.config.mjs" : file;
-  await write(target, '{"install":{}}');
-  await expect(
-    Effect.runPromise(
-      withWriteSession(cwd, rejectPending, writeConfiguration(plan)).pipe(Effect.provide(layer)),
-    ),
-  ).rejects.toThrow(/changed|Failed to write|Multiple local/);
-  expect(await read(target)).toBe('{"install":{}}');
-});
-
-it("defaults to declining an interactive edit and leaves a cancelled config unchanged", async () => {
-  const text = '{"install":{"packageManager":"npm"}}';
-  await write(file, text);
-  const prompt = createMockPrompt();
-  prompt.confirm.mockReturnValueOnce(Effect.succeed(false));
-  const command = commandProgram({
-    command: "config",
-    operation: "set",
-    key: "install.packageManager",
-    value: "pnpm",
-    flags: { cwd },
-  });
-  await expect(
-    Effect.runPromise(
-      command.pipe(Effect.provideService(PromptPort, prompt), Effect.provide(ProjectLive)),
-    ),
-  ).rejects.toThrow(/unchanged/);
-  expect(prompt.confirm).toHaveBeenCalledWith(expect.objectContaining({ initialValue: false }));
-  expect(await read(file)).toBe(text);
 });
 
 it("preserves unrelated options and CRLF in a checked out init module", async () => {

@@ -1,0 +1,238 @@
+//! Exercise the interactive command and project reader with identical evidence.
+//! Test choices are typed callbacks at the real host boundary.
+use regpick_core::{
+    Answer, Decision, LOCKFILE, Operation, Plan, Project, ProjectPlan, Selection, commands,
+    error::{Error, Result},
+    interaction::{
+        Change, Confirm, DocumentAnswer, DocumentReview, FileIndex, FileSelection, Interaction,
+        Prepared, Request, Resolution,
+    },
+    invocation::{Command, Invocation},
+};
+use serde_json::json;
+use std::{
+    collections::VecDeque,
+    fs,
+    path::{Path, PathBuf},
+    sync::{Arc, OnceLock},
+};
+
+#[derive(Debug, Default)]
+struct Reviewer {
+    group: Vec<usize>,
+    plan: OnceLock<String>,
+    edit: Option<PathBuf>,
+}
+
+impl Interaction for Reviewer {
+    fn updates(&self, options: &[&Change], guided: bool) -> Result<Vec<usize>> {
+        assert!(guided);
+        Ok((0..options.len()).collect())
+    }
+
+    fn files(
+        &self,
+        _: &Request<'_>,
+        changes: &[Change],
+        pending: &VecDeque<FileIndex>,
+    ) -> Result<FileSelection> {
+        match pending.len() {
+            3 => Ok(FileSelection::Group(self.group.clone(), Answer::Registry)),
+            1 => {
+                let (i, j) = pending[0];
+                assert_eq!(changes[i].files[j].path, "c.ts");
+                Ok(FileSelection::Single(Answer::Local))
+            }
+            _ => panic!("a group can only resolve selected questions"),
+        }
+    }
+
+    fn document(&self, review: DocumentReview<'_>) -> Result<DocumentAnswer> {
+        assert_eq!(review.path, "tokens.json");
+        assert_eq!(review.owners.len(), 1);
+        Ok(DocumentAnswer::Choose(Resolution::Registry))
+    }
+
+    fn confirm(&self, choice: Confirm) -> Result<()> {
+        assert!(matches!(choice, Confirm::Documents));
+        Ok(())
+    }
+
+    fn review(&self, _: &Request<'_>, plan: &Prepared) -> Result<bool> {
+        self.plan.set(hex::encode(plan.id.unwrap())).unwrap();
+        if let Some(path) = &self.edit {
+            fs::write(path, "late editor change")?;
+            return Ok(false);
+        }
+        Err(Error::new("UserCancelled", "Preview complete"))
+    }
+}
+
+fn install(root: &Path) {
+    fs::write(
+        root.join("regpick.config.json"),
+        r#"{"install":{"jsonTargets":["tokens.json"]}}"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("tokens.json"),
+        r#"{"accent":1,"private":"never publish"}"#,
+    )
+    .unwrap();
+    manifest(root, "base", 1);
+    commands::install(&Invocation {
+        command: Command::Add,
+        root: root.into(),
+        words: vec!["lib.json".into(), "theme".into()],
+        approved: true,
+        offline: true,
+        ..Default::default()
+    })
+    .unwrap();
+    for file in ["a.ts", "b.ts", "c.ts"] {
+        fs::write(root.join(file), "mine").unwrap();
+    }
+    fs::write(
+        root.join("tokens.json"),
+        r#"{"accent":2,"private":"never publish"}"#,
+    )
+    .unwrap();
+    manifest(root, "incoming", 3);
+}
+
+fn manifest(root: &Path, content: &str, accent: u8) {
+    let files = ["a.ts", "b.ts", "c.ts"]
+        .map(|target| json!({"target":target,"path":target,"content":content}));
+    fs::write(
+        root.join("lib.json"),
+        json!([{"name":"theme","files":files,
+        "jsonProperties":[{"path":"tokens.json","pointer":"/accent","value":accent}]}])
+        .to_string(),
+    )
+    .unwrap();
+}
+
+fn guide(root: &Path, ui: Arc<Reviewer>) -> Error {
+    commands::install(&Invocation {
+        root: root.into(),
+        command: Command::Update,
+        interactive: true,
+        bare: true,
+        guided: true,
+        offline: true,
+        interface: Some(ui),
+        ..Default::default()
+    })
+    .unwrap_err()
+}
+
+fn planned(root: &Path) -> String {
+    let project = Project::open(root, true).unwrap();
+    let plan = Plan::new(Operation::Update {
+        registry: None,
+        components: None,
+        exclude: None,
+        merge: Some(true),
+        overwrite: None,
+        portable: None,
+        save_base: Some(false),
+        review_documents: Some(true),
+    });
+    let ProjectPlan::NeedsDecision(draft) = project.plan(plan).unwrap() else {
+        panic!("expected file choices")
+    };
+    let ids: Vec<_> = draft
+        .questions
+        .iter()
+        .map(|q| q["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(ids.len(), 3);
+    let next = draft
+        .resume(vec![
+            Selection::Group {
+                ids: ids[..2].to_vec(),
+                choice: Answer::Registry,
+            },
+            Selection::Single(Decision {
+                id: ids[2].clone(),
+                choice: Answer::Local,
+            }),
+        ])
+        .unwrap();
+    let ProjectPlan::NeedsDecision(draft) = project.plan(next).unwrap() else {
+        panic!("expected document choice")
+    };
+    assert_eq!(draft.documents.len(), 1);
+    assert!(
+        !serde_json::to_string(&draft)
+            .unwrap()
+            .contains("never publish")
+    );
+    let id = draft.documents[0]["id"].as_str().unwrap().to_owned();
+    let plan = draft
+        .resume(vec![Selection::Single(Decision {
+            id,
+            choice: Answer::Registry,
+        })])
+        .unwrap();
+    let ProjectPlan::Ready { reference, .. } = project.plan(plan).unwrap() else {
+        panic!("expected reviewed plan")
+    };
+    reference.plan_id
+}
+
+#[test]
+fn command_and_project_bind_the_same_manual_choices_and_reject_late_edits() {
+    for edit in [None, Some("a.ts"), Some("tokens.json"), Some("lib.json")] {
+        let project = tempfile::tempdir().unwrap();
+        let root = regpick_core::canonical(project.path()).unwrap();
+        install(&root);
+        let lock = fs::read(root.join(LOCKFILE)).unwrap();
+        let id = planned(&root);
+        let ui = Arc::new(Reviewer {
+            group: vec![0, 1],
+            edit: edit.map(|path| root.join(path)),
+            ..Default::default()
+        });
+        let err = guide(&root, ui.clone());
+        assert_eq!(ui.plan.get(), Some(&id), "{err:?}");
+        if edit.is_none() {
+            assert_eq!(err.code, "UserCancelled");
+        } else {
+            assert_ne!(err.code, "UserCancelled");
+        }
+        assert_eq!(fs::read(root.join(LOCKFILE)).unwrap(), lock);
+        for file in ["a.ts", "b.ts", "c.ts", "tokens.json"] {
+            let expected = if edit == Some(file) {
+                "late editor change"
+            } else if file == "tokens.json" {
+                r#"{"accent":2,"private":"never publish"}"#
+            } else {
+                "mine"
+            };
+            assert_eq!(fs::read_to_string(root.join(file)).unwrap(), expected);
+        }
+        assert!(!root.join(".regpick-journal.json").exists());
+        assert!(!root.join(".regpick-lock").exists());
+    }
+}
+
+#[test]
+fn group_indices_must_be_nonempty_unique_increasing_and_current() {
+    let project = tempfile::tempdir().unwrap();
+    let root = regpick_core::canonical(project.path()).unwrap();
+    install(&root);
+    let before = fs::read(root.join(LOCKFILE)).unwrap();
+    for group in [vec![], vec![0, 0], vec![1, 0], vec![0, 3]] {
+        let ui = Arc::new(Reviewer {
+            group,
+            ..Default::default()
+        });
+        let err = guide(&root, ui.clone());
+        assert_eq!(err.message, "Invalid group of conflicts.");
+        assert!(ui.plan.get().is_none());
+        assert_eq!(fs::read(root.join(LOCKFILE)).unwrap(), before);
+        assert_eq!(fs::read_to_string(root.join("a.ts")).unwrap(), "mine");
+        assert!(!root.join(".regpick-journal.json").exists());
+    }
+}

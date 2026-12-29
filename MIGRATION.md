@@ -151,6 +151,15 @@ needed for this choice. Keep synchronous public functions synchronous.
   permission, alias, signal, concurrent editor and unlock failures are tested
   at explicit boundaries. The 0.99.1 reference is used only for legacy
   comparisons, including a crash between hard link and unlink.
+  All 774 transitional cases passed before removing TS-specific tests.
+  The command tests now use the native test process directly. Rust checks
+  grouped choices and document approval against the interactive plan ID.
+  The 24 pseudo-terminal tests include configuration or package edits at
+  a prompt, displacing the writer, changing a symlink without evaluating
+  its new module, and a change to an inherited tsconfig. Starter fault
+  injection exposed an untracked publication on directory sync failure.
+  Rollback now uses the original open handle, mode and digest to protect
+  replacements, including identical content written to a new file.
 
 ## Test ownership and release evidence
 
