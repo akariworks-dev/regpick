@@ -2,6 +2,7 @@
 //! produce a command only when the reviewed selection actually requested it.
 mod execution;
 mod ranges;
+pub(crate) use execution::reserved_manager;
 pub use execution::{Execution, prepare, validate_targets};
 
 use crate::error::{Error, Result};

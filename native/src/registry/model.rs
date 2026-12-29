@@ -92,17 +92,17 @@ pub struct Resource {
 }
 
 impl Resource {
-    fn valid(&self) -> bool {
+    pub(crate) fn valid_kind(kind: &str) -> bool {
         let part = |s: &str| {
             s.starts_with(|c: char| c.is_ascii_lowercase())
                 && s.bytes()
                     .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
         };
-        self.kind
-            .split_once(':')
+        kind.split_once(':')
             .is_some_and(|(a, b)| !matches!(a, "regpick" | "shadcn") && part(a) && part(b))
-            && !self.value.is_array()
-            && !self.value.is_object()
+    }
+    fn valid(&self) -> bool {
+        Self::valid_kind(&self.kind) && !self.value.is_array() && !self.value.is_object()
     }
 }
 

@@ -14,6 +14,10 @@ const MANAGERS: [(&str, &[&str]); 4] = [
     ("bun", &["bun.lockb", "bun.lock"]),
 ];
 
+pub(crate) fn reserved_manager(name: &str) -> bool {
+    name == "auto" || MANAGERS.iter().any(|(manager, _)| name == *manager)
+}
+
 #[derive(Debug)]
 pub enum Execution {
     None,

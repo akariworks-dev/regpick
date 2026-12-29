@@ -1,5 +1,6 @@
 //! Executable extensions live in a single per-command Node process. Only
 //! Rust reads module bytes, records their identity and owns project writes.
+mod definition;
 mod manager;
 mod registry;
 mod transform;
@@ -21,7 +22,7 @@ pub enum Kind {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase", try_from = "definition::Descriptor")]
 pub struct Definition {
     #[serde(skip_serializing)]
     slot: usize,
@@ -77,7 +78,9 @@ impl Plugins {
 
     pub fn configuration(&mut self, root: &Path, file: &Path, bytes: &[u8]) -> Result<Value> {
         let cwd = file.parent().unwrap_or(root);
-        self.host(root)?.call(&json!({"method":"config","cwd":cwd,"filename":file,"source":String::from_utf8_lossy(bytes),"specifier":file}))
+        let value:Value=self.host(root)?.call(&json!({"method":"config","cwd":cwd,"filename":file,"source":String::from_utf8_lossy(bytes),"specifier":file}))?;
+        definition::validate_inline(file, &value)?;
+        Ok(value)
     }
 
     fn module(&mut self, root: &Path, inputs: &mut Inputs, specifier: &str) -> Result<Definition> {
@@ -96,7 +99,8 @@ impl Plugins {
         let bytes = inputs
             .read(&file)
             .map_err(|_| error(format!("Failed to load plugin module: {specifier}")))?;
-        host.call(&json!({"method":"plugin","cwd":root,"filename":file,"source":String::from_utf8_lossy(&bytes),"specifier":specifier}))
+        let value:Value=host.call(&json!({"method":"plugin","cwd":root,"filename":file,"source":String::from_utf8_lossy(&bytes),"specifier":specifier}))?;
+        definition::from_module(value, specifier)
     }
 
     pub fn load(

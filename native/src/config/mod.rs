@@ -324,11 +324,25 @@ impl Config {
                 Err(e) => return Err(e),
             };
             if let Some(layer) = layer {
+                if !layer.is_object() || !safe_keys(&layer) {
+                    return Err(error(format!("Invalid config in {}.", file.display())));
+                }
                 source.get_or_insert_with(|| file.clone());
                 let mut check = layer.clone();
                 defaults(&mut check, json!(Self::default()));
-                serde_json::from_value::<Self>(check)
+                let layer_config = serde_json::from_value::<Self>(check)
                     .map_err(|e| error(format!("Invalid config in {}: {e}", file.display())))?;
+                if layer_config.install.package_manager.is_empty()
+                    || layer_config
+                        .plugins
+                        .iter()
+                        .any(|entry| matches!(entry,Reference::Module(name) if name.is_empty()))
+                {
+                    return Err(error(format!(
+                        "Invalid config in {}. Expected non-empty plugin and package manager names.",
+                        file.display()
+                    )));
+                }
                 defaults(&mut settings, layer);
             }
         }
@@ -336,9 +350,6 @@ impl Config {
         defaults(&mut settings, json!(Self::default()));
         let config: Self = serde_json::from_value(settings)
             .map_err(|e| error(format!("Config validation failed: {e}")))?;
-        if config.install.package_manager.is_empty() {
-            return Err(error("Expected a package manager name."));
-        }
         if !config.install.allow_outside_project
             && config.resolve.targets.values().any(|target| {
                 target.starts_with(['/', '\\'])

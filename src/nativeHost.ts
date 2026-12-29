@@ -1,6 +1,7 @@
 // Private adapter for the Rust executable. Only the trusted project compiler
 // and executable JavaScript extensions require Node. No CLI parser, planner,
 // approval or writer runs here. Source bytes travel over pipes.
+import { data, describe } from "./configuration/descriptor.js";
 import { createInterface } from "node:readline";
 import type { ProposedSource } from "./adapters/typescriptFiles.js";
 import type { RegpickPlugin } from "./sdk/index.js";
@@ -39,17 +40,13 @@ process.once("SIGINT", interrupt);
 process.once("SIGTERM", interrupt);
 
 const plugins: RegpickPlugin[] = [];
-function register(plugin: RegpickPlugin) {
-  const { type, name, apiVersion, version } = plugin;
-  const slot = plugins.push(plugin) - 1;
-  return {
-    slot,
-    type,
-    name,
-    apiVersion,
-    version,
-    ...(type === "source" && { scheme: plugin.scheme }),
-  };
+function register(plugin: unknown) {
+  const snapshot =
+    plugin && typeof plugin === "object" && !Array.isArray(plugin) ? { ...plugin } : {};
+  const descriptor = describe(snapshot, plugins.length);
+  // This slot is unreachable until the core accepts its descriptor.
+  plugins.push(snapshot as RegpickPlugin);
+  return descriptor;
 }
 
 async function evaluate({ method, cwd, filename, source, specifier }: ModuleRequest) {
@@ -61,37 +58,18 @@ async function evaluate({ method, cwd, filename, source, specifier }: ModuleRequ
     if (method === "config") throw new Failure("ConfigError", "Failed to load config");
     throw new Failure("PluginError", "Failed to load plugin module: " + specifier);
   });
-  if (method === "config") {
-    const { validateSource } = await import("./configuration/loader.js");
-    try {
-      const input = validateSource(value, filename);
-      return {
-        ...input,
-        ...(input.plugins && {
-          plugins: input.plugins.map((p) => (typeof p === "string" ? p : register(p))),
-        }),
-      };
-    } catch (error) {
-      throw new Failure(
-        "ConfigError",
-        error instanceof Error ? error.message : "Failed to load config",
+  if (method === "plugin") return register(value);
+  try {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError();
+    const settings = { ...value } as Record<string, unknown>;
+    if (Array.isArray(settings.plugins)) {
+      settings.plugins = settings.plugins.map((p: unknown) =>
+        typeof p === "string" ? p : register(p),
       );
     }
-  }
-  const { RegpickPluginSchema, configOptions } = await import("./domain/configModel.js");
-  const { Schema } = await import("effect");
-  try {
-    return register(Schema.decodeUnknownSync(RegpickPluginSchema, configOptions)(value));
+    return data(settings);
   } catch {
-    const { pluginMigration } = await import("./configuration/plugins.js");
-    throw new Failure(
-      "PluginError",
-      "Invalid plugin provided from module: " +
-        specifier +
-        ". " +
-        (pluginMigration(value) ??
-          "Export the plugin directly with export default or module.exports. Check its type, version and methods."),
-    );
+    throw new Failure("ConfigError", "Invalid config in " + filename + ".");
   }
 }
 

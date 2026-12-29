@@ -12,6 +12,7 @@ use crate::inputs::Inputs;
 use crate::invocation::Invocation;
 use crate::paths::{local_source, manifest_location, relative_path};
 use indexmap::IndexMap;
+pub(crate) use model::Resource;
 pub use model::{File, Item, Origin};
 use path_clean::PathClean;
 use serde_json::{Value, json};
