@@ -2,20 +2,24 @@
 //! authority. EOF completes one message, unlike the cancellable project pipe.
 use crate::error::{Error, Result};
 use regpick_core::review;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::num::NonZeroUsize;
 use std::process::ExitCode;
 
 pub const CHANNEL: &str = "--regpick-review-v1";
 
+// Decode the trusted labels directly. ReviewProject leaves its optional
+// observation as JSON so invalid evidence still retains its roster row.
+type Roster = Vec<review::ReviewProject>;
+
 #[derive(Deserialize)]
 #[serde(tag = "method", rename_all = "camelCase", deny_unknown_fields)]
 enum Request {
     RenderMarkdown { report: Value },
-    ReviewTable { roster: Vec<Value>, policy: Value },
-    EvaluateRelease { roster: Vec<Value>, policy: Value },
-    EvaluateReadiness { roster: Vec<Value>, policy: Value },
+    ReviewTable { roster: Roster, policy: Value },
+    EvaluateRelease { roster: Roster, policy: Value },
+    EvaluateReadiness { roster: Roster, policy: Value },
     RenderReadinessMarkdown { report: Value, options: Value },
     SummarizeUpdate { input: Value },
     SummarizeProject { input: Value, doctor: Value },
@@ -27,14 +31,22 @@ enum Request {
     ComparePluginVersions { reports: Vec<Value> },
 }
 
-fn projects(rows: Vec<Value>) -> Result<Vec<review::ReviewProject>> {
-    rows.into_iter()
-        .map(|row| {
-            serde_json::from_value(row).map_err(|_| {
-                Error::validation("Invalid project, owner or profile in review roster.")
-            })
-        })
-        .collect()
+// Keep the checked types until the final write. Materializing a second
+// JSON tree here would copy every row, label and finding in the report.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Output {
+    Release(review::ReleaseReport),
+    Readiness(review::ReadinessEvaluation),
+    Text(String),
+    Table(Value),
+    Update(review::UpdateSummary),
+    Project(review::ProjectSummary),
+    Candidate(review::CandidateSummary),
+    Summary(review::ReadinessSummary),
+    Provenance(Option<review::ProvenanceSummary>),
+    Origins(Option<Value>),
+    Plugins(review::PluginComparison),
 }
 
 fn invalid_options() -> Error {
@@ -67,7 +79,7 @@ fn candidate(options: &mut Map<String, Value>) -> Result<Option<String>> {
     }
 }
 
-fn release(roster: Vec<Value>, raw: Value) -> Result<review::ReleaseReport> {
+fn release(roster: Roster, raw: Value) -> Result<review::ReleaseReport> {
     let mut options = options(raw, &["approval", "requireExternalRevisions", "candidate"])?;
     let policy = review::ReleasePolicy {
         candidate: candidate(&mut options)?,
@@ -78,7 +90,7 @@ fn release(roster: Vec<Value>, raw: Value) -> Result<review::ReleaseReport> {
         },
         approval: approval(options)?,
     };
-    review::evaluate_release(projects(roster)?, policy)
+    review::evaluate_release(roster, policy)
 }
 
 fn table(report: review::ReleaseReport) -> Result<Value> {
@@ -107,15 +119,16 @@ fn limit(raw: Value) -> Result<Option<NonZeroUsize>> {
         .transpose()
 }
 
-fn execute(request: Request) -> Result<Value> {
+fn execute(request: Request) -> Result<Output> {
     use Request::*;
     Ok(match request {
-        EvaluateRelease { roster, policy } => json!(release(roster, policy)?),
-        RenderMarkdown { report } => serde_json::from_value::<review::ReleaseReport>(report)
-            .map_err(|_| Error::validation("Invalid release report."))?
-            .markdown()?
-            .into(),
-        ReviewTable { roster, policy } => table(release(roster, policy)?)?,
+        EvaluateRelease { roster, policy } => Output::Release(release(roster, policy)?),
+        RenderMarkdown { report } => Output::Text(
+            serde_json::from_value::<review::ReleaseReport>(report)
+                .map_err(|_| Error::validation("Invalid release report."))?
+                .markdown()?,
+        ),
+        ReviewTable { roster, policy } => Output::Table(table(release(roster, policy)?)?),
         EvaluateReadiness { roster, policy } => {
             let mut options = options(policy, &["candidate", "approval"])?;
             let policy = review::ReadinessPolicy {
@@ -123,23 +136,32 @@ fn execute(request: Request) -> Result<Value> {
                     .ok_or_else(|| Error::validation("Expected a candidate SHA-256."))?,
                 approval: approval(options)?,
             };
-            json!(review::evaluate_readiness(projects(roster)?, policy)?)
+            Output::Readiness(review::evaluate_readiness(roster, policy)?)
         }
         RenderReadinessMarkdown { report, options } => {
             let limit = limit(options)?;
-            serde_json::from_value::<review::ReadinessEvaluation>(report)
-                .map_err(|_| Error::validation("Invalid readiness report."))?
-                .markdown(limit)?
-                .into()
+            Output::Text(
+                serde_json::from_value::<review::ReadinessEvaluation>(report)
+                    .map_err(|_| Error::validation("Invalid readiness report."))?
+                    .markdown(limit)?,
+            )
         }
-        SummarizeUpdate { input } => json!(review::summarize_update(&input)),
-        SummarizeProject { input, doctor } => json!(review::summarize_project(&input, &doctor)),
-        SummarizeCandidate { input, doctor } => json!(review::summarize_candidate(&input, &doctor)),
-        SummarizeReadiness { input, doctor } => json!(review::summarize_readiness(&input, &doctor)),
-        SummarizeProvenance { input } => json!(review::summarize_provenance(&input)),
-        ReviewProvenance { input } => review::review_provenance(&input).unwrap_or_default(),
-        PluginId { name } => review::plugin_id(&name).into(),
-        ComparePluginVersions { reports } => json!(review::compare_plugin_versions(reports)),
+        SummarizeUpdate { input } => Output::Update(review::summarize_update(&input)),
+        SummarizeProject { input, doctor } => {
+            Output::Project(review::summarize_project(&input, &doctor))
+        }
+        SummarizeCandidate { input, doctor } => {
+            Output::Candidate(review::summarize_candidate(&input, &doctor))
+        }
+        SummarizeReadiness { input, doctor } => {
+            Output::Summary(review::summarize_readiness(&input, &doctor))
+        }
+        SummarizeProvenance { input } => Output::Provenance(review::summarize_provenance(&input)),
+        ReviewProvenance { input } => Output::Origins(review::review_provenance(&input)),
+        PluginId { name } => Output::Text(review::plugin_id(&name)),
+        ComparePluginVersions { reports } => {
+            Output::Plugins(review::compare_plugin_versions(reports))
+        }
     })
 }
 

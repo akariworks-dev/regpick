@@ -754,3 +754,11 @@ checks plans and outcomes before recording performance. The measurements
 include both a faster installed update check and a slower synchronous
 review API. No elapsed time threshold is an acceptance test for a merge
 result.
+
+The review measurements exposed two extra JSON trees between the pipe
+and the typed roster and report. The data worker now decodes named
+project records directly and writes typed results. The SDK rejects
+non-string roster labels before a JSON hook can replace one. Data calls
+can borrow text while selecting a request from a bounded prefix.
+Larger messages keep streaming. The project channels retain their separate
+cancellation and write protocol.

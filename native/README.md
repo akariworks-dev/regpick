@@ -324,8 +324,11 @@ that request. Executing a getter can still run code in the calling process.
 
 A project request carries `version`, `cwd`, `offline` and `request` as one
 line. The SDK keeps the pipe open and closes it to signal cancellation.
-A data-only call carries `version` and `request` and ends at EOF. Replies
-have a version and exactly one of `value` and `error`. Public APIs keep their
+A data-only call carries `version` and `request` and ends at EOF. Review
+rosters decode directly into named records. The adapter checks label types
+before JSON serialization so a hook cannot substitute a name. An invalid
+observation still keeps its project in the report. Replies have a version
+and exactly one of `value` and `error`. Public APIs keep their
 own result shapes. The adapter rejects malformed UTF-8, duplicate keys,
 wrong versions and receipts for a different plan. Query and plan views
 must match their command and the public CLI result schema. A returned

@@ -1050,6 +1050,16 @@ test("review v1 compares evidence without trusting extra fields, selecting flags
     assert.doesNotMatch(JSON.stringify(report), /private/);
   }
   assert.equal(nativeReview.summarizeReadiness(update, doctor).candidate.outcome, "current");
+  function invalidRequest(input) {
+    const response = spawnSync(native, ["--regpick-review-v1"], { cwd, encoding: "utf8", input });
+    assert.equal(response.status, 0);
+    assert.equal(JSON.parse(response.stdout).error.code, "ValidationError");
+  }
+  // An ambiguous trusted roster must not reach assessment. Invalid
+  // observations in a valid roster keep their rows, tested separately.
+  invalidRequest(
+    '{"version":1,"request":{"method":"reviewTable","roster":[{"project":"App","project":"Other","owner":"Ops"}],"policy":{}}}',
+  );
   for (const request of [
     { version: 2, request: { method: "summarizeUpdate", input: update } },
     { version: 1, request: { method: "apply" } },
@@ -1068,13 +1078,7 @@ test("review v1 compares evidence without trusting extra fields, selecting flags
     },
     { version: 1, request: { method: "evaluateReadiness", roster: [], policy: {} } },
   ]) {
-    const response = spawnSync(native, ["--regpick-review-v1"], {
-      cwd,
-      encoding: "utf8",
-      input: JSON.stringify(request),
-    });
-    assert.equal(response.status, 0);
-    assert.equal(JSON.parse(response.stdout).error.code, "ValidationError");
+    invalidRequest(JSON.stringify(request));
   }
 });
 

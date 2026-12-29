@@ -188,8 +188,26 @@ fn serve<T: DeserializeOwned, R: Serialize>(
     respond(result)
 }
 
+// The data channels end at EOF. Decoding a slice lets Serde borrow strings
+// while selecting a tagged request. Keep the extra buffer bounded. Larger
+// requests continue through the same parser, including the buffered prefix.
+fn data_packet<T: DeserializeOwned>(input: impl io::Read, limit: u64) -> io::Result<T> {
+    let mut first = input.take(limit);
+    let mut prefix = Vec::new();
+    first.read_to_end(&mut prefix)?;
+    let decoded = if first.limit() > 0 {
+        packet(serde_json::Deserializer::from_slice(&prefix))
+    } else {
+        let stream = io::BufReader::new(prefix.as_slice().chain(first.into_inner()));
+        packet(serde_json::Deserializer::from_reader(stream))
+    };
+    decoded.map_err(Into::into)
+}
+
 /// Pure calls carry no project context or authority, and terminate at EOF.
-fn pure<T: DeserializeOwned>(execute: fn(T) -> Result<Value>) -> ExitCode {
+fn pure<T: DeserializeOwned, U: Serialize>(execute: fn(T) -> Result<U>) -> ExitCode {
+    const BUFFER_LIMIT: u64 = 32 * 1024 * 1024;
+
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields, bound(deserialize = "T: Deserialize<'de>"))]
     struct Input<T> {
@@ -202,12 +220,43 @@ fn pure<T: DeserializeOwned>(execute: fn(T) -> Result<Value>) -> ExitCode {
         if io::stdin().is_terminal() {
             return Err(invalid());
         }
-        let input: Input<T> = packet(serde_json::Deserializer::from_reader(io::stdin().lock()))
-            .map_err(|_| invalid())?;
+        let input: Input<T> =
+            data_packet(io::stdin().lock(), BUFFER_LIMIT).map_err(|_| invalid())?;
         if input.version != VERSION {
             return Err(invalid());
         }
         execute(input.request)
     };
     respond(input())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_packets_keep_the_same_framing_at_every_buffer_boundary() {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Payload {
+            name: String,
+        }
+
+        let valid = r#"{"name":"🍂"}"#.as_bytes();
+        for limit in 0..=valid.len() as u64 + 1 {
+            let parsed: Payload = data_packet(valid, limit).unwrap();
+            assert_eq!(parsed.name, "🍂");
+        }
+        for bytes in [
+            br#"["x"]"#.as_slice(),
+            br#"{"name":"x","name":"y"}"#,
+            br#"{"name":"x"}{}"#,
+            &valid[..valid.len() - 1],
+            b"{\"name\":\"\xff\"}",
+        ] {
+            for limit in 0..=bytes.len() as u64 + 1 {
+                assert!(data_packet::<Payload>(bytes, limit).is_err());
+            }
+        }
+    }
 }

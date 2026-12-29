@@ -53,6 +53,25 @@ it("distinguishes an empty project from malformed or contradictory update eviden
     expect(summarizeUpdate(input).outcome).toBe("not_checked");
 });
 
+it("refuses non-string roster labels before JSON hooks can replace them", () => {
+  let calls = 0;
+  const label = {
+    toJSON() {
+      calls++;
+      return "other";
+    },
+  };
+  for (const project of [
+    { project: label, owner: "Ops" },
+    { project: "App", owner: label },
+    { project: "App", owner: "Ops", profile: label },
+  ]) {
+    // @ts-expect-error Untyped callers must provide the same string labels.
+    expect(() => reviewTable([project])).toThrow(/Invalid project, owner or profile/);
+  }
+  expect(calls).toBe(0);
+});
+
 it("keeps missing projects in the roster and rejects ambiguous review targets", () => {
   expect(reviewTable([])).toMatchObject({ ok: false, assessed: 0 });
   const result = reviewTable([

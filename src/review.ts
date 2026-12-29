@@ -66,12 +66,16 @@ function evidence(value: unknown): unknown {
 }
 
 function rows(roster: readonly Public.ReviewProject[]) {
-  return Array.from(roster, ({ project, owner, profile, summary }) => ({
-    project,
-    owner,
-    profile,
-    summary: evidence(summary),
-  }));
+  return Array.from(roster, ({ project, owner, profile, summary }) => {
+    // A caller-supplied toJSON must not replace the identity of a project.
+    if (
+      typeof project !== "string" ||
+      typeof owner !== "string" ||
+      (profile !== undefined && typeof profile !== "string")
+    )
+      throw new TypeError("Invalid project, owner or profile in review roster.");
+    return { project, owner, profile, summary: evidence(summary) };
+  });
 }
 
 const review = dataChannel("review", reviewOutputs);

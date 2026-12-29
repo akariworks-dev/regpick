@@ -14,7 +14,11 @@ compiler and arbitrary plugin or package commands have separate costs.
   process can reuse a digest when the file identity, size and timestamps
   still match. Query and reply transport take O(B) time and space in their
   combined JSON size, apart from object validation and domain work. Both
-  sides can hold serialized and decoded values simultaneously. Synchronous
+  sides can hold serialized and decoded values simultaneously. The data-only
+  channels buffer up to 32 MiB to borrow strings during deserialization.
+  Larger messages stream through the same parser starting at the buffered
+  prefix. The decoded tree and the full message can both be larger. The
+  worker serializes typed reports directly into the reply. Synchronous
   review helpers block their calling JS thread. A terminal command or a
   direct call to the Rust library does not use this SDK protocol.
   Checking replay decisions takes one pass over prior answers and new
