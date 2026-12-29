@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { testTrack } from "./test-track.mjs";
@@ -46,6 +46,15 @@ async function testArchive(root) {
       devDependencies: { "@types/react": "19.0.0" },
     }),
   );
+  const expected = candidate ? basename(candidate).slice("regpick-".length, -4) : version;
+  let packages = ["regpick@" + version];
+  if (candidate) {
+    const { filename, target } = await import("../../native/distribution.mjs");
+    const { checked } = await import("../../scripts/platform-registry.mjs");
+    assert.equal(basename(candidate), filename("regpick", expected));
+    packages = [candidate, join(dirname(candidate), filename(target.name, expected))];
+    for (const archive of packages) await checked(archive);
+  }
   await exec(
     process.execPath,
     [
@@ -54,12 +63,11 @@ async function testArchive(root) {
       "--ignore-scripts",
       "--no-audit",
       "--no-fund",
-      candidate || "regpick@" + version,
+      ...packages,
     ],
     { cwd, timeout: 120000 },
   );
   const cli = join(cwd, "node_modules/regpick/bin/regpick.js");
-  const expected = candidate ? basename(candidate).slice("regpick-".length, -4) : version;
   const manifest = JSON.parse(
     await readFile(join(cwd, "node_modules/regpick/package.json"), "utf8"),
   );

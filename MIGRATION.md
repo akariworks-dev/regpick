@@ -181,6 +181,17 @@ needed for this choice. Keep synchronous public functions synchronous.
   CI now tests the same JS archive on all five target hosts and verifies
   the combined package set. Cross-platform confirmation is still pending.
 
+- Distribution and migration follow-up. Running the downloadable examples
+  against the installed package exposed a difference in `track --from`.
+  Git could select a revoked registry, or a compiler preset added after
+  installation could be counted as historical evidence. Two differential
+  regressions failed before the fix. All 14 tracking and shadcn comparisons
+  passed afterwards, as did the built walkthrough with shadcn 4.24.1.
+  CI exercises both the documented release and the candidate. A release
+  is now a separate manual promotion of tested archives. Eight offline
+  release tests check source identity, order, partial failure, retries
+  and registry integrity. No registry writes were attempted.
+
 ## Test ownership and release evidence
 
 - Rust tests own algorithms, properties, protocol invariants, real file

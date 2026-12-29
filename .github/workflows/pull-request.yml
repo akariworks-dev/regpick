@@ -131,6 +131,14 @@ jobs:
             extra=(pnpm yarn bun --examples --compatibility --shadcn "$RUNNER_TEMP/reference/node_modules/shadcn")
           fi
           npm run test:package -- npm --native-types --archive dist-preview/regpick-*.tgz "${extra[@]}"
+      - name: Replay the published walkthroughs with the candidate CLI and SDK
+        if: matrix.os == 'ubuntu-24.04' && matrix.node == 24
+        env:
+          ASTRO_TELEMETRY_DISABLED: "1"
+        run: |
+          npm ci --prefix website
+          npm run docs:build
+          npm run test:demo --prefix website -- --archive "$PWD"/dist-preview/regpick-*.tgz "$RUNNER_TEMP/reference/node_modules/shadcn"
       - name: Exercise platform filesystem and lock behavior
         if: runner.os != 'Linux' || runner.arch == 'ARM64'
         env:

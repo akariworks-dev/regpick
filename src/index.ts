@@ -9,6 +9,9 @@ async function launch(argv: string[]) {
   return await new Promise<number>((resolve, reject) => {
     const child = spawn(file, [...args, ...argv], { stdio: "inherit", windowsHide: true });
     const forward = (signal: NodeJS.Signals) => {
+      // A Windows console sends Ctrl+C to both processes. child.kill
+      // would call TerminateProcess and bypass the writer's cleanup.
+      if (process.platform === "win32" && signal === "SIGINT") return;
       if (child.exitCode === null && child.signalCode === null) child.kill(signal);
     };
     const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;

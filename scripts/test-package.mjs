@@ -25,7 +25,7 @@ import { nextCandidate } from "./next.mjs";
 import { testExports } from "./test-exports.mjs";
 import { testConsumers } from "./test-consumers.mjs";
 import { testCompatibility } from "./test-compatibility.mjs";
-import { testEngine } from "./test-engine.mjs";
+import { testEngine, testStandalone, testSignal } from "./test-engine.mjs";
 import { testNativeTypes } from "./test-native-types.mjs";
 import { testUpgrade } from "./test-upgrade.mjs";
 
@@ -82,7 +82,6 @@ async function checkNextTags(candidate, stage) {
   console.log(`Verified regpick@next=${version} and latest=${latest} ${stage} the package checks.`);
 }
 
-let packedArchive;
 async function installPackage() {
   await mkdir(consumer);
   const expected = await readJson("package.json");
@@ -99,14 +98,14 @@ async function installPackage() {
     expected.version = name.slice("regpick-".length, -4);
     source = archive;
     if (latest !== undefined) {
-      npmCandidate = nextCandidate(expected.version, latest, bytes);
+      const platform = path.join(path.dirname(archive), filename(target.name, expected.version));
+      npmCandidate = nextCandidate(expected.version, latest, bytes, await checkedArchive(platform));
       await checkNextTags(npmCandidate, "before");
       source = expected.name + "@next";
     }
   } else {
     await execa(process.execPath, ["native/pack.mjs", "--out", temp], { stdio: "inherit" });
     source = path.join(temp, filename(expected.name, expected.version));
-    packedArchive = source;
   }
   await writeJson(path.join(consumer, "package.json"), {
     name: "consumer",
@@ -136,7 +135,11 @@ async function installPackage() {
   const installed = path.join(consumer, "node_modules", "regpick");
   const pkg = await readJson(path.join(installed, "package.json"));
   const lock = await readJson(path.join(consumer, "package-lock.json"));
-  npmCandidate?.checkInstall(lock.packages["node_modules/regpick"]);
+  npmCandidate?.checkInstall(
+    lock.packages["node_modules/regpick"],
+    lock.packages["node_modules/regpick/node_modules/" + target.name] ??
+      lock.packages["node_modules/" + target.name],
+  );
   assert.equal(pkg.name, expected.name);
   // Never run an older CLI, even to request --version or a dry run.
   assert.equal(
@@ -145,8 +148,7 @@ async function installPackage() {
     "Expected " + expected.version + ", installed " + pkg.version + " from " + source,
   );
   assert.equal((await execa(bin, ["--version"], { cwd: consumer })).stdout, expected.version);
-  // The offline demo imports its own bundle lazily and checks the actual
-  // merge, conflict and removal in a temporary project.
+  // The native demo checks a real merge, conflict and removal in a temporary project.
   const demo = await execa(bin, ["demo"], { cwd: consumer });
   assert.match(demo.stdout, /overlapping edits/);
   assert.match(demo.stdout, /Overlap +local line 4 \| registry line 4/);
@@ -190,9 +192,8 @@ async function installPackage() {
     /regpick|reqwest/,
   );
   assert.match(await readFile(path.join(engine, "LICENSE"), "utf8"), /MIT License/);
-  const noNode = { cwd: consumer, env: { PATH: path.join(temp, "no-executables") } };
-  const status = await execa(file, ["status", "--json"], noNode);
-  assert.equal(JSON.parse(status.stdout).status, "ok");
+  await testStandalone(temp, file);
+  await testSignal(temp, bin);
   // npm may record uninstalled platforms in its lock. Only the matching
   // binary should be on disk. Catch every unexpected transitive dependency.
   const optional = new Set(
@@ -1153,14 +1154,6 @@ try {
     await testExamples("website demo", ["website/src/data/demo.json"]);
   }
   if (npmCandidate) await checkNextTags(npmCandidate, "after");
-  if (packedArchive && process.env.REGPICK_RELEASE_DIR) {
-    const dir = process.env.REGPICK_RELEASE_DIR;
-    await mkdir(dir, { recursive: true });
-    await cp(packedArchive, path.join(dir, path.basename(packedArchive)), {
-      force: false,
-      errorOnExist: true,
-    });
-  }
 } finally {
   await rm(temp, { recursive: true, force: true, maxRetries: 3 });
 }
