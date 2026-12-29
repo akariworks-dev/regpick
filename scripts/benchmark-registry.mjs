@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { benchmarkWorkspace } from "./benchmark-workspace.mjs";
+import { referenceBin } from "../verification/legacy/cli.ts";
 import { execa } from "execa";
 
 const { values } = parseArgs({
@@ -38,9 +39,7 @@ assert.ok(!values.pnpm || values.workspace, "--pnpm requires --workspace");
 const npmEntry = path.resolve("bin/regpick.js");
 const native = values.native && path.resolve(values.native);
 assert.ok(!native || !values.compare, "Use --native or --compare, not both");
-const baseline = native
-  ? (await import("../verification/legacy/index.mjs")).bin
-  : values.compare && path.resolve(values.compare);
+const baseline = native ? referenceBin() : values.compare && path.resolve(values.compare);
 assert.ok(
   !values.compare || values.local,
   "Use --compare with --local for identical project snapshots",

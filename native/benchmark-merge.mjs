@@ -6,8 +6,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execa } from "execa";
-import { bin as legacy } from "../verification/legacy/index.mjs";
+import { referenceBin } from "../verification/legacy/cli.ts";
 
+const legacy = referenceBin();
 const rust = resolve(process.argv[2] ?? "target/release/regpick");
 const npm = [process.execPath, legacy];
 const root = await mkdtemp(join(tmpdir(), "regpick-merge-"));

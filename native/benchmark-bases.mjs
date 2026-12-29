@@ -6,8 +6,9 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execa } from "execa";
-import { bin as legacy } from "../verification/legacy/index.mjs";
+import { referenceBin } from "../verification/legacy/cli.ts";
 
+const legacy = referenceBin();
 const rust = resolve(process.argv[2] ?? "target/release/regpick");
 const time = process.env.REGPICK_TIME_BIN ?? "/usr/bin/time";
 const root = await realpath(await mkdtemp(join(tmpdir(), "regpick-originals-")));
