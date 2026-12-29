@@ -96,7 +96,9 @@ compiler and arbitrary plugin or package commands have separate costs.
   time. Stream the next state into the digest to avoid a second serialized
   lockfile. Evidence, sort buffers and the rest of the proposal still take
   space proportional to their size. K explicit conflict answers use
-  O(K log K) time for canonical sorting and O(K) extra pointers. The
+  O(K log K) time for canonical sorting and O(K) extra pointers. Sorting
+  by ID is stable because skipping an owner can reopen a document question
+  with the same ID. Earlier and later answers must stay in replay order. The
   writer re-evaluates the operation before consuming an approval. A stored
   plan ID does not make the second evaluation constant time.
 - **Line merges.** Intern lines in expected O(B) time. Given N and M lines

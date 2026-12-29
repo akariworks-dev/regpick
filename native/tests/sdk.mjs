@@ -582,6 +582,57 @@ test("shared member questions bind owners, redact values and drop answers after 
   assert.equal((await writer.apply(accepted.ref, deny)).status, "applied");
 });
 
+test("document choices retain replay order within the same ID after an owner skip", async (t) => {
+  const { cwd, write } = project(t);
+  const registry = "lib.json";
+  const path = "tokens.json";
+  // A short input can mask an unstable sort. Skipping another owner asks
+  // all surviving questions again with their original IDs.
+  const keys = Array.from({ length: 32 }, (_, i) => "size" + i);
+  const item = (name, keys, value) => ({
+    name,
+    files: [],
+    jsonProperties: keys.map((key) => ({ path, pointer: "/theme/" + key, value })),
+  });
+  const catalog = (value) =>
+    write(registry, [item("sizes", keys, value), item("accent", ["accent"], value)]);
+  write("regpick.config.json", { install: { jsonTargets: [path] } });
+  write(path, { theme: {} });
+  catalog(1);
+  const options = { cwd, offline: true };
+  const reader = sdk.openProject(options);
+  const reference = npm.openProject(options);
+  const writer = nativeWriter(options);
+  const initial = await reader.plan({ kind: "add", registry, components: ["sizes", "accent"] });
+  assert.equal((await writer.apply(initial.ref, deny)).status, "applied");
+  const theme = (value) => Object.fromEntries(keys.map((key) => [key, value]));
+  write(path, { theme: { ...theme(5), accent: 5 } });
+  catalog(2);
+  const op = { kind: "update", reviewDocuments: true };
+  const draft = await reader.plan(op);
+  assert.deepEqual(draft, await reference.plan(op));
+  const accent = draft.documents.find((q) => q.conflict.pointer === "/theme/accent");
+  const first = draft.documents
+    .filter((q) => q !== accent)
+    .map((q) => ({ id: q.id, choice: "local" }));
+  const answers = [...first, { id: accent.owners[0].id, choice: "skip-component" }];
+  const next = await reader.resolve(draft, answers);
+  assert.deepEqual(next, await reference.resolve(draft, answers));
+  const again = first.map(({ id }) => ({ id, choice: "registry" }));
+  const plan = await reader.resolve(next, again);
+  const approved = await reference.resolve(next, again);
+  assert.equal(plan.status, "ready");
+  assert.equal(approved.status, "ready");
+  assert.deepEqual(plan.ref.answers, [...answers, ...again]);
+  assert.deepEqual(plan.ref, approved.ref);
+  // Even the superseded choice is part of the approval history.
+  const edited = plan.ref.answers.with(0, again[0]);
+  assert.equal((await writer.apply({ ...plan.ref, answers: edited }, deny)).status, "stale");
+  assert.equal((await writer.apply(approved.ref, deny)).status, "applied");
+  const actual = JSON.parse(await readFile(join(cwd, path), "utf8"));
+  assert.deepEqual(actual.theme, { ...theme(2), accent: 5 });
+});
+
 test("keeping all edited files on removal does not add a package manifest observation", async (t) => {
   const { cwd, write } = project(t);
   const registry = "lib.json";

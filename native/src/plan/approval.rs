@@ -257,7 +257,9 @@ impl Serialize for Evidence<'_> {
         }
         let project = project(session);
         let mut decisions: Vec<_> = session.decisions.iter().collect();
-        decisions.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+        // Skipping an owner can ask a surviving document question again.
+        // v1 sorts by ID but preserves replay order among equal IDs.
+        decisions.sort_by(|a, b| a.id.cmp(&b.id));
 
         // Top-level keys are in canonical UTF-16 order. Dynamic object
         // keys are sorted by Canonical, Next and Components respectively.
