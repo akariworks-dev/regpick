@@ -225,6 +225,10 @@ recreate manual choices. `WriteConsent` explicitly authorizes project writes
 and allows or denies dependency installation separately. No partial project
 write is authorized by a refusal of required package access. A stale input
 requires a new preview. A pending journal produces `recovery_required`.
+The bridge checks the operation, ordered replay answers, offline mode and
+package permission against worker replies. A group that keeps local files
+may cause later questions in that group to become inactive. Rust determines
+which questions are active and rechecks every decision before writing.
 After publication, a failed or cancelled package command can return
 `packages_failed` with the original ID. Inspect the files, package state
 and journal before retrying. Loss of the process or its final response can

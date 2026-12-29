@@ -12,7 +12,7 @@ const cancelled = () => new RequestError("UserCancelled", "Operation cancelled."
 function exchange(
   request: ProjectCall,
   payload: string,
-  signal: AbortSignal | undefined,
+  { signal, offline }: ProjectContext,
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const channel = "method" in request ? "read" : "write";
@@ -46,7 +46,7 @@ function exchange(
       if (code !== 0 || !chunks.length)
         return reject(failure ?? new Error("The Regpick project worker failed."));
       try {
-        const reply = projectReply(Buffer.concat(chunks), request);
+        const reply = projectReply(Buffer.concat(chunks), request, offline);
         if (signal?.aborted && reply.status !== "applied" && reply.status !== "packages_failed")
           return reject(cancelled());
         resolve(reply);
@@ -71,7 +71,7 @@ export async function request<T>(
     const request = read();
     if ("error" in request) return request;
     const payload = JSON.stringify({ version: 1, cwd, offline, request });
-    return (await exchange(request, payload, signal)) as T | RegpickFailure;
+    return (await exchange(request, payload, context)) as T | RegpickFailure;
   } catch (error) {
     return failureResult(error);
   }

@@ -355,6 +355,11 @@ needed for this choice. Keep synchronous public functions synchronous.
   originals and package execution. The core denies unnameable types and
   private signatures at compile time. The standalone command tests,
   embedded decision tests and 24 pseudo-terminal tests passed.
+- The project bridge rejects contradictory receipts and replayed answers.
+  It checks the ordered decision prefix and selected choices without
+  rebuilding the dependency graph. A local group can omit later members
+  made inactive by keeping a file. Protocol tests include both cases and
+  the installed-worker suite exercises a shared dependency.
 
 ## Test ownership and release evidence
 

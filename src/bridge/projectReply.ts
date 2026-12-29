@@ -8,22 +8,35 @@ import { sha256 } from "@/core/digest.js";
 import { reference, replay } from "./contract.js";
 import { decodeReply, invalid, matches } from "./reply.js";
 import type { ReadCommand } from "./inputs.js";
-import type { ProjectRequest } from "@/sdk/project.js";
+import type {
+  FileAnswer,
+  FileAnswerGroup,
+  ProjectReference,
+  ProjectRequest,
+  WriteConsent,
+} from "@/sdk/project.js";
+
+type PlanInput = {
+  request: ProjectRequest;
+  answers?: readonly FileAnswer[];
+  resume?: { draftId: string; answers: readonly (FileAnswer | FileAnswerGroup)[] };
+};
 
 export type ProjectCall =
   | { method: "query"; input: { command: ReadCommand | "update" | "candidate"; options: unknown } }
-  | { method: "plan"; input: { request: ProjectRequest } }
+  | { method: "plan"; input: PlanInput }
   | { method: "conflicts"; input: ProjectRequest }
-  | { reference: { planId: string }; consent: unknown };
+  | { reference: ProjectReference; consent: WriteConsent };
 
 const view = resultSchema();
 const report = matches(view);
+const name = S.NonEmptyString.check(S.isTrimmed());
 const execution = S.Union([
   S.Struct({ kind: S.Literals(["none", "offline"]), commands: S.Tuple([]) }),
   S.Struct({
     kind: S.Literal("install"),
-    manager: S.String,
-    commands: S.Array(S.Struct({ command: S.String, args: S.Array(S.String) })),
+    manager: name,
+    commands: S.NonEmptyArray(S.Struct({ command: name, args: S.Array(S.String) })),
   }),
 ]);
 const draft = S.Struct({
@@ -54,7 +67,7 @@ const draft = S.Struct({
       }),
     ),
   ),
-});
+}).check(S.makeFilter((v) => v.questions.length > 0 !== Boolean(v.documents?.length)));
 const stale = S.Struct({ status: S.Literal("stale") });
 const plan = matches(
   S.Union([
@@ -80,35 +93,75 @@ const conflicts = matches(
   S.Struct({ version: S.Literal(1), ...conflictFields, draft: S.optionalKey(draft) }),
 );
 
-export function projectReply(bytes: Uint8Array, request: ProjectCall) {
+// Preserve the ordered prefix from the previous draft, then consume the new
+// choices in one pass. A local group can deactivate later entries in that
+// same group. Only the engine can recalculate which files are still active.
+function sameReplay(returned: Pick<ProjectReference, "request" | "answers">, input: PlanInput) {
+  if (!isDeepStrictEqual(returned.request, input.request)) return false;
+  let index = 0;
+  function consume(id: string, choice: FileAnswer["choice"]) {
+    const next = returned.answers[index];
+    if (next?.id !== id || next.choice !== choice) return false;
+    index++;
+    return true;
+  }
+  for (const prior of input.answers ?? []) if (!consume(prior.id, prior.choice)) return false;
+  for (const answer of input.resume?.answers ?? []) {
+    if ("id" in answer) {
+      if (!consume(answer.id, answer.choice)) return false;
+    } else {
+      for (const [i, id] of answer.ids.entries())
+        if (!consume(id, answer.choice) && (i === 0 || answer.choice !== "local")) return false;
+    }
+  }
+  return index === returned.answers.length;
+}
+
+function supportsPackages(request: ProjectRequest) {
+  return request.kind === "add" || request.kind === "update";
+}
+
+export function projectReply(bytes: Uint8Array, request: ProjectCall, offline = false) {
   const reply = decodeReply(bytes);
   if ("error" in reply) return { schemaVersion: 1, status: "error", error: reply.error };
   const v = reply.value;
   if ("reference" in request) {
-    if (receipt(v) && (!("planId" in v) || v.planId === request.reference.planId)) return v;
+    if (!receipt(v)) throw invalid();
+    if (!("planId" in v)) return v;
+    if (v.planId !== request.reference.planId) throw invalid();
+    if (v.status === "applied" && v.packages === "none") return v;
+    if (!supportsPackages(request.reference.request)) throw invalid();
+    if (v.status === "applied" && v.packages === "deferred") {
+      if (!offline) throw invalid();
+    } else if (offline || request.consent.packages !== "allow") throw invalid();
+    return v;
   } else if (request.method === "query") {
     const command = request.input.command === "candidate" ? "update" : request.input.command;
     if (report(v) && "command" in v && v.command === command) return v;
   } else if (request.method === "conflicts") {
-    if (conflicts(v) && (!v.draft || isDeepStrictEqual(v.draft.replay.request, request.input)))
+    if (conflicts(v) && (!v.draft || sameReplay(v.draft.replay, { request: request.input })))
       return v;
   } else if (plan(v)) {
     const operation = request.input.request;
     if (v.status === "stale") return v;
-    // The Rust worker echoes the caller's full operation, including explicit
-    // false options. Compare arrays in order and objects by field name.
     if (v.status === "needs_decision") {
-      if (!isDeepStrictEqual(v.replay.request, operation)) throw invalid();
+      if (!sameReplay(v.replay, request.input)) throw invalid();
       return v;
     }
     if (!("command" in v.view) || v.view.command !== operation.kind) throw invalid();
-    if (v.status === "blocked" && operation.kind !== "track") throw invalid();
-    if (
-      v.status === "ready" &&
-      (!isDeepStrictEqual(v.ref.request, operation) ||
-        ("planId" in v.view && v.view.planId !== v.ref.planId))
-    )
-      throw invalid();
+    if (v.view.command === "track") {
+      const expected = { blocked: "unverified", unchanged: "already_tracked", ready: "ready" };
+      if (v.view.status !== expected[v.status]) throw invalid();
+    } else if (v.status === "blocked") throw invalid();
+    if (v.status === "ready") {
+      if (!sameReplay(v.ref, request.input)) throw invalid();
+      if (v.view.command === "update" && v.view.planId !== v.ref.planId) throw invalid();
+      if (
+        v.execution.kind !== "none" &&
+        (!supportsPackages(operation) || (v.execution.kind === "offline") !== offline)
+      )
+        throw invalid();
+    }
     return v;
   }
   throw invalid();

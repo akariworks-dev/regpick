@@ -7,6 +7,8 @@ import { projectReply } from "../bridge/projectReply.js";
 const encoded = (value: unknown) => Buffer.from(JSON.stringify(value));
 const planId = "a".repeat(64);
 const input = { kind: "add", registry: "r", components: ["a"] } as const;
+const reference = { version: 1, request: input, answers: [], planId } as const;
+const consent = { project: true, packages: "allow" } as const;
 const plan = { method: "plan", input: { request: input } } as const;
 const query = { method: "query", input: { command: "list", options: {} } } as const;
 
@@ -78,7 +80,7 @@ it("accepts exactly one complete v1 machine envelope", () => {
 
 it("refuses a receipt for another plan or a different channel", () => {
   const decode = (value: unknown) =>
-    projectReply(encoded({ version: 1, value }), { reference: { planId }, consent: {} });
+    projectReply(encoded({ version: 1, value }), { reference, consent });
   const receipt = { status: "applied", planId, packages: "none" };
   expect(decode(receipt)).toEqual(receipt);
   const error = { code: "InstallError", message: "Failed" };
@@ -98,6 +100,29 @@ it("refuses a receipt for another plan or a different channel", () => {
     expect(() => decode(value)).toThrow();
   for (const method of [query, { method: "conflicts", input }, plan] as const)
     expect(() => projectReply(encoded({ version: 1, value: receipt }), method)).toThrow();
+});
+
+it("binds package outcomes to the write permission, operation and offline mode", () => {
+  const denied = { reference, consent: { ...consent, packages: "deny" } } as const;
+  const allowed = { reference, consent };
+  const remove = { ...reference, request: { kind: "remove", components: ["a"] } } as const;
+  const applied = { status: "applied", planId, packages: "installed" };
+  const failed = {
+    status: "packages_failed",
+    planId,
+    error: { code: "InstallError", message: "Failed" },
+  };
+  for (const receipt of [applied, failed]) {
+    const bytes = encoded({ version: 1, value: receipt });
+    expect(projectReply(bytes, allowed)).toEqual(receipt);
+    expect(() => projectReply(bytes, denied)).toThrow();
+    expect(() => projectReply(bytes, allowed, true)).toThrow();
+    expect(() => projectReply(bytes, { reference: remove, consent })).toThrow();
+  }
+  const deferred = { ...applied, packages: "deferred" };
+  const bytes = encoded({ version: 1, value: deferred });
+  expect(projectReply(bytes, denied, true)).toEqual(deferred);
+  expect(() => projectReply(bytes, allowed)).toThrow();
 });
 
 it("requires the same operation in the returned draft regardless of key order", () => {
@@ -161,10 +186,48 @@ it("does not expose malformed views, question IDs or plan references as typed re
     { ...ready, status: "unchanged" },
     { status: "stale", ref },
     { ...ready, ref: { ...ref, answers: [{ id: planId, choice: "force" }] } },
+    { ...ready, ref: { ...ref, answers: [{ id: planId, choice: "local" }] } },
     { ...ready, ref: { ...ref, planId: "invalid" } },
     { ...ready, execution: { kind: "install", commands: [] } },
+    { ...ready, execution: { kind: "install", manager: "npm", commands: [] } },
+    { ...ready, execution: { kind: "offline", commands: [] } },
+    { ...draft, questions: [] },
     { ...draft, questions: [{ ...draft.questions[0], id: "bad" }] },
     { ...draft, replay: { ...replay, request: { kind: "remove", components: ["a"] } } },
   ])
     expect(() => decode(value)).toThrow("Invalid Regpick worker response.");
+});
+
+it("preserves prior decisions and correlates newly selected answers in order", () => {
+  const first = { id: "1".repeat(64), choice: "registry" } as const;
+  const second = { id: "2".repeat(64), choice: "local" } as const;
+  const third = { id: "3".repeat(64), choice: "local" } as const;
+  const last = { id: "4".repeat(64), choice: "registry" } as const;
+  const group = { ids: [second.id, third.id], choice: "local" } as const;
+  const resume = { draftId: planId, answers: [group, last] };
+  const call = { method: "plan", input: { request: input, answers: [first], resume } } as const;
+  const read = (answers: unknown[]) =>
+    projectReply(
+      encoded({
+        version: 1,
+        value: {
+          status: "needs_decision",
+          draftId: planId,
+          replay: { version: 1, request: input, answers },
+          questions: [{ id: planId, component: "a", source: "r", path: "a.ts" }],
+        },
+      }),
+      call,
+    );
+  expect(read([first, second, third, last]).status).toBe("needs_decision");
+  // Keeping the first file can deactivate its dependent within the group.
+  expect(read([first, second, last]).status).toBe("needs_decision");
+  for (const answers of [
+    [second, last],
+    [first, third, last],
+    [first, second],
+    [first, { ...second, choice: "registry" }, last],
+    [first, second, last, third],
+  ])
+    expect(() => read(answers)).toThrow("Invalid Regpick worker response.");
 });
