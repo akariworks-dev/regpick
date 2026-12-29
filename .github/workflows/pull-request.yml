@@ -83,7 +83,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-22.04-arm, windows-latest, macos-15, macos-15-intel]
+        # macos-26 is the standard Apple Silicon pool. Keep an explicit
+        # Intel image so both distinct native packages must be installed.
+        os: [ubuntu-22.04, ubuntu-22.04-arm, windows-latest, macos-26, macos-15-intel]
     env:
       HUSKY: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
