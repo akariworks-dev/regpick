@@ -680,6 +680,7 @@ async function documentFixture() {
   await write("tokens.json", '{"theme":{"radius":9,"spacing":4.00},"private":"hidden"}');
 }
 
+// Eight sequential calls start isolated Rust and Node processes before teardown.
 it("replays CSS and JSON answers and refuses both drafts and approvals after an edit", async () => {
   await documentFixture();
   const project = openProject({ cwd });
@@ -705,7 +706,7 @@ it("replays CSS and JSON answers and refuses both drafts and approvals after an 
   expect(await apply()).toMatchObject({ status: "applied" });
   expect(await read("theme.css")).toContain("9px !important");
   expect(await read("tokens.json")).toBe(original.replace("9", "12"));
-});
+}, 15000);
 
 it("rechecks the active document owners after a skip and rejects forged choices", async () => {
   await documentFixture();
