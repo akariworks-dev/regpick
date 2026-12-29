@@ -57,6 +57,9 @@ x64 are `regpick-VERSION.tgz` and
 archive to `npm run test:package -- --archive /absolute/path/to/regpick-VERSION.tgz`.
 The harness checks the adjacent platform archive and uses a private loopback
 registry to exercise npm's own selection with scripts disabled.
+Both `--test` and `test:package` prepare the isolated comparison release
+when the interrupted upgrade checks need it. Building or installing the
+candidate alone requires no earlier version.
 
 The staged manifest requests Linux x64 and arm64 with glibc, macOS x64 and
 arm64 and Windows x64 through `optionalDependencies`. See the [target

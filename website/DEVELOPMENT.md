@@ -96,6 +96,8 @@ The test setup runs type checking, linting and the build before the unit and end
 Use `npm run test:integration` to run the end-to-end CLI tests on their own.
 After `npm run build`, use `npm run test:package` to pack the CLI, install it in
 a temporary consumer project, check its public types and run it with npm.
+The upgrade checks prepare the pinned writer on demand. They can run
+independently of Vitest.
 The test checks the entire npm installation, including transitive dependencies.
 Keep the bundle allowlist in `tsdown.config.ts` in sync with the libraries
 shipped in `dist`. The build copies their licenses. The Rust validator
@@ -198,7 +200,6 @@ and tests recovery with the native candidate. The fixture loads the
 
 ```bash
 tools=$(mktemp -d)
-npm run test:reference
 npm run pack:preview -- "$tools/candidate"
 npm install --prefix "$tools" --ignore-scripts --no-fund --no-audit "$tools/candidate"/*.tgz
 node verification/first-install.mjs "$tools"

@@ -1,5 +1,5 @@
 import { execa } from "execa";
-import { resolve } from "node:path";
+import { referenceBin } from "../../../verification/legacy/cli.js";
 import {
   driver,
   interruptAfter as nativeStop,
@@ -28,8 +28,7 @@ export function runInterrupted(
     const preload =
       "data:text/javascript;base64," +
       Buffer.from(legacyStop(stop.legacyLink, true)).toString("base64");
-    const bin = resolve("verification/legacy/node_modules/regpick/bin/regpick.js");
-    return execa(process.execPath, ["--import", preload, bin, ...args], {
+    return execa(process.execPath, ["--import", preload, referenceBin(), ...args], {
       ...options,
       reject: false,
     });

@@ -15,7 +15,7 @@ import {
 } from "node:fs/promises";
 import { delimiter, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { bin as writer } from "./legacy/index.mjs";
+import { prepareWriter } from "./legacy/cli.ts";
 
 assert(process.argv[2], "Usage: node verification/first-install.mjs TOOLS [npm pnpm yarn bun]");
 const managers = new Set(process.argv.slice(3));
@@ -29,6 +29,7 @@ const lockfiles = {
 for (const name of managers) assert(Object.hasOwn(lockfiles, name), name);
 const tools = await realpath(process.argv[2]);
 const bin = await realpath(join(tools, "node_modules/regpick/bin/regpick.js"));
+const writer = await prepareWriter();
 const fixture = new URL("../examples/resource-plugin/", import.meta.url);
 const button = `export const Button = () => (
   <button style={{ minHeight: 40 }}>
