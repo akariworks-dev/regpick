@@ -10,8 +10,10 @@ The [0.90 foundations review](FOUNDATIONS-0.90.md) and [0.79 foundations
 audit](FOUNDATIONS.md) describe earlier TypeScript releases. Use the
 [native workspace guide](../native/README.md) for the current engine and the
 [release procedure](../.github/release/README.md) for artifact promotion.
-The offline `audit:foundations` and `audit:exports` scripts inspect only the
-remaining JS and TypeScript adapter graph.
+The offline `audit:foundations` script inventories the JS and TypeScript
+adapters. `audit:exports` also follows direct imports from the native
+package and release scripts. Its two lists describe imports, so a type
+used by an exported interface in the same file can appear under `noImporter`.
 
 Use Node.js 24+ with npm and Rust 1.100.1 with rustfmt and Clippy. On Linux
 install `pkg-config` and OpenSSL headers. CI also runs Node 26 and tests

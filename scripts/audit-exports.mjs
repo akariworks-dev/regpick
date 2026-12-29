@@ -4,23 +4,39 @@ import ts from "typescript";
 import path from "node:path";
 
 const config = ts.readConfigFile("tsconfig.json", ts.sys.readFile);
-const { fileNames, options } = ts.parseJsonConfigFileContent(config.config, ts.sys, process.cwd());
+// Package staging and release checks import TypeScript directly from Node.
+// Include those consumers without extending the published build's tsconfig.
+const { fileNames, options } = ts.parseJsonConfigFileContent(
+  {
+    ...config.config,
+    include: [...config.config.include, "scripts/*.mjs", "native/*.mjs", ".github/release/*.mjs"],
+  },
+  ts.sys,
+  process.cwd(),
+  { allowJs: true, noEmit: true },
+);
 const program = ts.createProgram(fileNames, options);
 const checker = program.getTypeChecker();
 const root = path.resolve("src") + path.sep;
-const scripts = path.resolve("scripts") + path.sep;
 const used = new Set();
 const tests = new Set();
 const candidates = new Map();
 const publicEntries = new Set(["config.ts", "plugin.ts", "review.ts", "write.ts", "result.ts"]);
 const original = (symbol) =>
   symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-for (const file of program.getSourceFiles()) {
-  const name = path.resolve(file.fileName);
+for (const name of program.getRootFileNames()) {
+  const file = program.getSourceFile(name);
   const local = name.startsWith(root);
-  if (!local && !name.startsWith(scripts)) continue;
-  const relative = name.slice(root.length).split(path.sep).join("/");
-  const isTest = relative.includes("__tests__/");
+  const relative = path
+    .relative(local ? root : process.cwd(), name)
+    .split(path.sep)
+    .join("/");
+  const isTest =
+    relative.includes("__tests__/") ||
+    relative.startsWith("verification/") ||
+    relative.startsWith("scripts/test-") ||
+    relative.startsWith(".github/release/check-") ||
+    relative.endsWith(".test.mjs");
   const consumers = isTest ? tests : used;
   const module = checker.getSymbolAtLocation(file);
   if (local && !isTest && module) {
