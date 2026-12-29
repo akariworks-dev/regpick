@@ -3,7 +3,7 @@
 use super::super::approval::{self, Canonical};
 use super::super::request::{Kind, Request};
 use super::super::session::Session;
-use super::{Decision, Operation, ProjectDraft, ProjectPlan, Replay};
+use super::{Decision, Operation, ProjectDraft, Replay};
 use crate::hash;
 use crate::questions::{DocumentQuestion as Question, FileQuestion};
 use serde_json::{Value, json};
@@ -60,8 +60,8 @@ impl Draft {
         answers: Vec<Decision>,
         questions: Vec<FileQuestion>,
         documents: Vec<Question>,
-    ) -> ProjectPlan {
-        ProjectPlan::NeedsDecision(ProjectDraft {
+    ) -> ProjectDraft {
+        ProjectDraft {
             draft_id: self.id(&answers, &documents),
             replay: Replay {
                 version: 1,
@@ -70,6 +70,6 @@ impl Draft {
             },
             questions,
             documents,
-        })
+        }
     }
 }

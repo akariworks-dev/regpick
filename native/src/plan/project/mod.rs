@@ -8,6 +8,7 @@ mod operation;
 mod writer;
 use super::installation::Prepared;
 use super::preview;
+use super::report::{ConflictReview, Report};
 use super::request::{Mode, Request};
 use super::session::Session;
 use super::{approval, remove::RemovalPlan, track};
@@ -22,7 +23,6 @@ use draft::Draft;
 use files::Files;
 use members::Members;
 pub use operation::{Add, Operation, Remove, Track, Update};
-use serde_json::{Value, json};
 use writer::Approval;
 pub(crate) use writer::write;
 pub use writer::{PackageOutcome, ProjectReceipt, WriteConsent};
@@ -45,7 +45,7 @@ fn installation<'a>(args: &'a Invocation, op: &Operation) -> Result<Request<'a>>
     Ok(request)
 }
 
-pub(crate) fn conflicts(project: &Project, op: Operation) -> Result<Value> {
+pub(crate) fn conflicts(project: &Project, op: Operation) -> Result<ConflictReview> {
     if matches!(op, Operation::Track(_) | Operation::Remove(_)) {
         return Err(Error::validation("Expected add or update."));
     }
@@ -58,23 +58,17 @@ pub(crate) fn conflicts(project: &Project, op: Operation) -> Result<Value> {
     let draft = (!remaining.is_empty() || (documents && Prepared::has_documents(&session)))
         .then(|| Draft::capture(&op, &request, &session));
     let plan = Prepared::build(session, &request)?;
-    let mut report = preview::conflicts(&request, &plan);
-    let object = report.as_object_mut().expect("conflict report");
-    for key in ["schemaVersion", "command", "operation"] {
-        object.swap_remove(key);
-    }
-    report["version"] = 1.into();
-    if let Some(draft) = draft {
+    let report = Report::build(request.kind, &plan);
+    let draft = draft.and_then(|draft| {
         let members = if documents {
             plan.documents.questions
         } else {
             vec![]
         };
-        if !remaining.is_empty() || !members.is_empty() {
-            report["draft"] = json!(draft.response(op, plan.session.decisions, remaining, members));
-        }
-    }
-    Ok(report)
+        (!remaining.is_empty() || !members.is_empty())
+            .then(|| draft.response(op, plan.session.decisions, remaining, members))
+    });
+    Ok(report.review(draft))
 }
 
 fn metadata_plan(
@@ -198,12 +192,13 @@ fn evaluate(args: Invocation, input: Plan, writer: Option<&Approval<'_>>) -> Res
     files.finish(&mut session)?;
     let remaining = files::remaining(&request, &session)?;
     if !remaining.is_empty() {
-        return Ok(Evaluation::Preview(draft.expect("file draft").response(
+        let draft = draft.expect("file draft").response(
             input.request,
             session.decisions,
             remaining,
             vec![],
-        )));
+        );
+        return Ok(Evaluation::Preview(ProjectPlan::NeedsDecision(draft)));
     }
     let mut members = Members::default();
     if documents {
@@ -227,14 +222,13 @@ fn evaluate(args: Invocation, input: Plan, writer: Option<&Approval<'_>>) -> Res
             if writer.is_some() {
                 return Ok(Evaluation::Stale);
             }
-            return Ok(Evaluation::Preview(
-                draft.expect("document draft").response(
-                    input.request,
-                    session.decisions,
-                    vec![],
-                    pending,
-                ),
-            ));
+            let draft = draft.expect("document draft").response(
+                input.request,
+                session.decisions,
+                vec![],
+                pending,
+            );
+            return Ok(Evaluation::Preview(ProjectPlan::NeedsDecision(draft)));
         }
     } else if !prior.is_empty() || resume.is_some() {
         return Ok(Evaluation::Stale);

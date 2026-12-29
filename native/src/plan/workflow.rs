@@ -50,7 +50,9 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
             }
             Ok(report)
         }
-        Mode::Conflicts => Ok(preview::conflicts(&request, &plan)),
+        Mode::Conflicts => {
+            Ok(super::report::Report::build(request.kind, &plan).command(request.kind))
+        }
         Mode::Apply => {
             plan.check(&request)?;
             approve_documents(&request, &plan)?;

@@ -68,13 +68,14 @@ enum Request {
 #[serde(untagged)]
 enum ReadResult {
     Plan(regpick_core::ProjectPlan),
+    Conflicts(regpick_core::ConflictReview),
     Report(Value),
 }
 
 fn execute(project: &Project, request: Request) -> Result<ReadResult> {
     match request {
         Request::Plan(plan) => project.plan(plan).map(ReadResult::Plan),
-        Request::Conflicts(op) => project.conflicts(op).map(ReadResult::Report),
+        Request::Conflicts(op) => project.conflicts(op).map(ReadResult::Conflicts),
         Request::Query(query) => project.query(query).map(ReadResult::Report),
     }
 }

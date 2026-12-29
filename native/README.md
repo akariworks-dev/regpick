@@ -140,6 +140,11 @@ An empty selection is an error. Optional settings preserve an explicit
 `Some(false)` across replay. For candidate registries and typechecking use
 the read-only `project.query(Query::Update(UpdatePreview { … }))`.
 
+Use `project.conflicts(request)` to inspect an add or update. The typed
+`ConflictReview` exposes `counts()`, `conflicts()` and `unverified_packages()`.
+Match `questions::ResourceConflict` on each resource. Use `review.draft`
+to make the first choices when a draft is present.
+
 A `ProjectPlan::NeedsDecision` contains a draft with stable IDs, available
 choices and redacted CSS or JSON metadata. Use `Selection::single(id, choice)`
 or `Selection::group(ids, choice)` and pass `draft.resume([selection])?` to

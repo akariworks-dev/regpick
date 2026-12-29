@@ -381,6 +381,11 @@ needed for this choice. Keep synchronous public functions synchronous.
   no CLI dependency exercised all four operations, persisted the complete
   reference and applied it. The reader now rejects prior answers without
   a draft. The v1 SDK cross-version suite passed.
+- Conflict inspection shares typed evidence between the command and
+  project protocols. `ConflictReview` exposes resource conflicts and an
+  optional resumable draft directly. Package ownership storage scales
+  with the disputed packages and their distinct owners. Tests cover
+  duplicated dependency declarations, warnings and redacted drafts.
 
 ## Test ownership and release evidence
 

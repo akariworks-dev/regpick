@@ -112,7 +112,9 @@ and use `ReviewDecision` to cancel an interactive proposal explicitly.
    Config and registry schemas are checked against the Rust implementation.
 2. `Project::plan` returns a preview or a draft. The caller resumes a draft
    with explicit IDs and choices. The [file and document questions](native/src/questions.rs)
-   carry typed fields. Shared document questions omit private values. A
+   carry typed fields. `Project::conflicts` returns a typed `ConflictReview`
+   that can provide the same resumable draft. Unverified package specs
+   remain separate from conflicts. Shared document questions omit private values. A
    ready reference contains `version`, `request`, `answers` and `planId`.
    Retain all four. An ID alone cannot reconstruct a manual decision.
 3. The [reviewed writer](native/src/plan/project/writer.rs) acquires the

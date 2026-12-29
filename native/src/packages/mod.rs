@@ -12,7 +12,7 @@ use crate::state::Record;
 use crate::transaction::{Mutation, Target};
 use indexmap::{IndexMap, IndexSet};
 use path_clean::PathClean;
-use ranges::Reason;
+pub use ranges::Reason;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

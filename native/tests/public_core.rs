@@ -5,7 +5,7 @@ use regpick_core::{
     Add, Answer, Execution, Network, Operation, PackageOutcome, Plan, Project, ProjectPlan,
     ProjectReceipt, ProjectReference, Query, Remove, Selection, Track, Update, UpdatePreview,
     WriteConsent,
-    questions::{Diff, Issue},
+    questions::{ConflictCounts, Diff, Issue, PackageReason, ResourceConflict},
     runtime::Cancellation,
 };
 use serde_json::json;
@@ -292,4 +292,58 @@ fn display_options_preserve_references_and_rejection_of_unknown_fields() {
         session.apply(roundtrip, WriteConsent::ProjectOnly).unwrap(),
         ProjectReceipt::Applied { .. }
     ));
+}
+
+#[test]
+fn conflict_review_keeps_only_disputed_package_owners_and_separates_warnings() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let project = Project::open(root, Network::Offline).unwrap();
+    fs::write(
+        root.join("package.json"),
+        r#"{"dependencies":{"dep":"1.0.0","unknown":"workspace:*"}}"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("ui.json"),
+        r#"[
+        {"name":"z","files":[],"dependencies":["dep@^2","unrelated"],"devDependencies":["dep@^2"]},
+        {"name":"c","files":[],"dependencies":["unknown@^1"]},
+        {"name":"a","files":[],"devDependencies":["dep@^2"]}
+    ]"#,
+    )
+    .unwrap();
+    let review = project
+        .conflicts(Add::new("ui.json", ["z", "c", "a"]))
+        .unwrap();
+    assert_eq!(
+        review.counts(),
+        ConflictCounts {
+            package: 1,
+            ..ConflictCounts::default()
+        }
+    );
+    assert_eq!(review.unverified_packages(), ["unknown"]);
+    let [
+        ResourceConflict::Package {
+            name,
+            reason,
+            owners,
+        },
+    ] = review.conflicts()
+    else {
+        panic!("{review:?}")
+    };
+    assert_eq!(name, "dep");
+    assert_eq!(*reason, PackageReason::Incompatible);
+    assert_eq!(owners, &["a", "z"]);
+    assert!(review.draft.is_none());
+    let report = json!(review);
+    assert_eq!(report["total"], 1);
+    assert_eq!(report["status"], "reviewed");
+    assert_eq!(report["version"], 1);
+    for key in ["schemaVersion", "command", "operation", "draft", "ref"] {
+        assert!(report.get(key).is_none());
+    }
+    assert!(!root.join(regpick_core::LOCKFILE).exists());
 }

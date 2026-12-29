@@ -147,7 +147,7 @@ pub struct Replay {
 /// A pending file or document review. Pass one or more active selections
 /// to [ProjectDraft::resume] and submit the result to [Project::plan].
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(tag = "status", rename = "needs_decision", rename_all = "camelCase")]
 pub struct ProjectDraft {
     pub draft_id: String,
     pub replay: Replay,
@@ -193,6 +193,8 @@ pub enum ProjectPlan {
     Blocked {
         view: Value,
     },
-    NeedsDecision(ProjectDraft),
     Stale,
+    // Preserve the same tagged draft when returned alone or within a report.
+    #[serde(untagged)]
+    NeedsDecision(ProjectDraft),
 }

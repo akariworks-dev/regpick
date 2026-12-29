@@ -7,6 +7,7 @@ mod jsx;
 pub mod preview;
 pub(crate) mod project;
 pub mod remove;
+pub(crate) mod report;
 pub mod request;
 mod scope;
 pub mod session;

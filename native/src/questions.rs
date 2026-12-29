@@ -1,8 +1,45 @@
 //! Conflict questions for a [`crate::ProjectDraft`]. Answer with the
 //! supplied IDs. A draft can be displayed but cannot authorize a write.
 pub use crate::merge::Issue;
+pub use crate::packages::Reason as PackageReason;
 pub use regpick_merge::Conflict;
 use serde::{Serialize, Serializer};
+
+/// One resource in a [conflict review](crate::ConflictReview). File issues
+/// retain the distinction between the size and edit limits inside Rust.
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum ResourceConflict {
+    File {
+        id: String,
+        component: String,
+        path: String,
+        /// Absent for an ordinary local edit.
+        #[serde(rename = "reason", serialize_with = "file_reason")]
+        issue: Option<Issue>,
+    },
+    Package {
+        name: String,
+        reason: PackageReason,
+        /// Stable lockfile keys. One component can have several requirements.
+        owners: Vec<String>,
+    },
+    #[serde(untagged)]
+    Document(DocumentConflict),
+}
+
+fn file_reason<S: Serializer>(issue: &Option<Issue>, output: S) -> Result<S::Ok, S::Error> {
+    output.serialize_str(issue.map_or("local", Issue::name))
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct ConflictCounts {
+    pub file: usize,
+    pub css_variable: usize,
+    pub json_property: usize,
+    pub package: usize,
+}
 
 /// Matches the three v1 wire states for an optional display patch.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

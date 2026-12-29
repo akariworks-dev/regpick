@@ -309,7 +309,7 @@ impl Project {
     }
 
     /// Report initial file, document and package conflicts for add or update.
-    pub fn conflicts(&self, operation: impl Into<Operation>) -> Result<Value> {
+    pub fn conflicts(&self, operation: impl Into<Operation>) -> Result<crate::ConflictReview> {
         crate::runtime::check()?;
         project::conflicts(self, operation.into())
     }

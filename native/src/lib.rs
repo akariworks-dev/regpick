@@ -88,6 +88,7 @@ pub use plan::project::{
     Add, Decision, Operation, PackageOutcome, Plan, ProjectDraft, ProjectPlan, ProjectReceipt,
     ProjectReference, Remove, Replay, Selection, Track, Update, WriteConsent,
 };
+pub use plan::report::ConflictReview;
 pub use plugins::fixtures as plugin_fixtures;
 pub use transaction::PackageCommand;
 

@@ -2,11 +2,10 @@ use super::change::{Change, File};
 use super::installation::Prepared;
 use super::request::{Kind, Request};
 use crate::error::Result;
-use crate::packages;
 use crate::selection::{SHADCN, qualified};
 use regpick_merge::patch;
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 
 pub fn file_diff(root: &Path, file: &File) -> Result<Option<String>> {
@@ -130,60 +129,4 @@ pub fn preview(request: &Request<'_>, plan: &Prepared) -> Result<Value> {
         }
     }
     Ok(result)
-}
-
-pub fn conflicts(request: &Request<'_>, plan: &Prepared) -> Value {
-    let mut conflicts = vec![];
-    for change in plan.session.changes.iter().rev().filter(|c| c.changed) {
-        for file in change.files.iter().filter(|f| f.conflict()) {
-            conflicts.push(json!({"kind":"file","id":file.conflict_id(request.kind,&change.source,&change.item.name),
-                "component":change.item.name,"path":file.path,"reason":file.issue.map(|i|i.name()).unwrap_or("local")}));
-        }
-    }
-    let file_count = conflicts.len();
-    let css = plan
-        .documents
-        .questions
-        .iter()
-        .filter(|row| {
-            matches!(
-                row.conflict.member,
-                crate::questions::Member::CssVariable { .. }
-            )
-        })
-        .count();
-    let json_count = plan.documents.questions.len() - css;
-    conflicts.extend(plan.documents.questions.iter().map(|q| json!(q.conflict)));
-    let mut owners: HashMap<&str, HashSet<&str>> = HashMap::new();
-    if !plan.resolution.conflicts.is_empty() {
-        for (key, record) in &plan.next.components {
-            for raw in record
-                .dependencies
-                .iter()
-                .chain(&record.dev_dependencies)
-                .flatten()
-            {
-                owners.entry(packages::spec(raw).0).or_default().insert(key);
-            }
-        }
-    }
-    for issue in &plan.resolution.conflicts {
-        let mut keys = owners[issue.package.as_str()]
-            .iter()
-            .copied()
-            .collect::<Vec<_>>();
-        keys.sort_unstable_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
-        conflicts.push(
-            json!({"kind":"package","name":issue.package,"reason":issue.reason,"owners":keys}),
-        );
-    }
-    let unverified: Vec<_> = plan
-        .resolution
-        .warnings
-        .iter()
-        .map(|w| &w.package)
-        .collect();
-    json!({"schemaVersion":1,"command":"conflicts","operation":request.kind.name(),"status":"reviewed","total":conflicts.len(),
-        "counts":{"file":file_count,"css-variable":css,"json-property":json_count,"package":plan.resolution.conflicts.len()},
-        "conflicts":conflicts,"unverifiedPackages":unverified})
 }

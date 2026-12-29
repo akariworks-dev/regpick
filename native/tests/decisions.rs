@@ -8,7 +8,7 @@ use regpick_core::{
         Change, Confirm, DocumentAnswer, DocumentReview, FileIndex, FileSelection, Interaction,
         Proposal, Resolution, ReviewContext, ReviewDecision,
     },
-    questions::{Member, Reason},
+    questions::{Member, Reason, ResourceConflict},
 };
 use serde_json::json;
 use std::{
@@ -141,9 +141,21 @@ fn planned(root: &Path, group: &[usize; 2]) -> String {
         review_documents: Some(true),
         ..Update::default()
     };
-    let ProjectPlan::NeedsDecision(draft) = project.plan(plan).unwrap() else {
-        panic!("expected file choices")
-    };
+    let report = project.conflicts(plan.clone()).unwrap();
+    assert_eq!(report.counts().file, 3);
+    assert_eq!(report.counts().json_property, 1);
+    assert!(matches!(
+        report.conflicts().last(),
+        Some(ResourceConflict::Document(_))
+    ));
+    assert!(
+        !serde_json::to_string(&report)
+            .unwrap()
+            .contains("never publish")
+    );
+    let draft = report.draft.expect("expected file choices");
+    assert_eq!(json!(draft), json!(project.plan(plan).unwrap()));
+    assert_eq!(json!(draft)["status"], "needs_decision");
     let ids: Vec<_> = draft.questions.iter().map(|q| q.id.clone()).collect();
     assert_eq!(ids.len(), 3);
     let remaining = (0..ids.len()).find(|i| !group.contains(i)).unwrap();
