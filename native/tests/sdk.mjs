@@ -611,7 +611,11 @@ test("large repeated previews agree across clients and an interrupted search can
     const draft = await reader.plan(op);
     assert.equal(draft.status, "needs_decision");
     assert.equal(draft.questions[0].issue, "too_large");
-    assert.equal(draft.questions[0].limit, limit);
+    const question = draft.questions[0];
+    assert.equal(sdk.getMergeLimit(question), limit);
+    assert.equal(sdk.getMergeLimit({ ...question, limit: undefined }), undefined);
+    assert.equal(sdk.getMergeLimit({ ...question, limit: "unrecognized" }), undefined);
+    assert.equal(sdk.getMergeLimit({ ...question, issue: "overlap" }), undefined);
   }
   set("2.0.0", registryText);
   const applied = apply();

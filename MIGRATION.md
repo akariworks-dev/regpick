@@ -60,7 +60,7 @@ needed for this choice. Keep synchronous public functions synchronous.
 5. [x] Move remaining review, readiness, plugin and SDK decisions into the
    library. Check JSON schemas, public subpaths, types, config callbacks and
    the existing TypeScript compiler integration. Depends on 4.
-6. [ ] Check safety and compatibility. Cover concurrent writers, aliases,
+6. [x] Check safety and compatibility. Cover concurrent writers, aliases,
    changed links, ownership, edits during apply, interrupted writes, damaged
    state, legacy recovery, partial packages and repeated recovery. Re-run
    Verus and bounded models. Identify proof and I/O boundaries. Depends on 2–5.
@@ -118,13 +118,14 @@ needed for this choice. Keep synchronous public functions synchronous.
   config, registry and result schemas and TypeScript declarations produced
   no changes. The compiler integration, exports, build, typecheck and lint
   passed. The release entry points change at cutover in stages 7 and 8.
-- Stage 6 progress. `npm run test:reference` installs the external 0.99.1
+- Stage 6. `npm run test:reference` installs the external 0.99.1
   release with its own integrity-pinned lock in `verification/legacy`. It
   cannot provide a binary on the project's PATH. All 83 comparison cases,
   both directions of result parsing, the 16 SDK cases and interrupted
   native writes recovered by published 0.99.1 passed.
 
-  The 24 bounded models have also passed in groups against Rust. The
+  All 24 bounded models passed against Rust in a single run (2,090 states
+  and 165 detected negative controls). The
   transaction table now comes from the actual Verus-checked Rust functions.
   Replays include 46 interrupted states with and without a previous lockfile,
   10 exits during rollback, 112 shared member paths, 18 ambiguous and
@@ -132,6 +133,15 @@ needed for this choice. Keep synchronous public functions synchronous.
   and publication, and edits between restores. A read failure before a
   removal now requires an explicit refusal in the model. The extra compiler
   checks passed with TypeScript 7.0.2 alongside the project's 6.0.3.
+
+  Cargo Verus verified 221 conditions in the policy crate with no errors.
+  Unchanged-side merge identities and explicit file choices are checked on
+  production code. This does not verify hashing, I/O or all text merges.
+  The SDK suite expanded to 20 passing cases including project and approval
+  round trips in both directions with 0.99.1 for private and portable bases.
+  The strict installed API check passed against 0.96.12, 0.97.0, 0.98.0,
+  0.99.0 and 0.99.1. `getMergeLimit` reads the optional size or complexity
+  detail without changing the existing `FileQuestion` declaration.
 
 ## Test ownership and release evidence
 

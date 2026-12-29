@@ -254,7 +254,9 @@ async function installPackage() {
     const original = snapshot();
     const cwd = process.cwd();
     const exit = process.exitCode;
-    const { defineConfig, createRegpick, openProject } = await import("regpick");
+    const { defineConfig, createRegpick, getMergeLimit, openProject } = await import("regpick");
+    assert.equal(getMergeLimit({ issue: "too_large", limit: "size" }), "size");
+    assert.equal(getMergeLimit({ issue: "too_large" }), undefined);
     const project = openProject({cwd});
     assert.equal((await project.plan({kind:"update"})).status,"unchanged");
     assert.equal("apply" in project, false);
@@ -353,7 +355,10 @@ async function installPackage() {
     path.join(consumer, "config.ts"),
     `
     import {createRegpick, defineConfig, type RegpickPlugin, type RegpickConfigInput, type RegpickResult, type RegpickResponse} from "regpick";
-    import {openProject} from "regpick";
+    import {openProject, getMergeLimit, type FileQuestion} from "regpick";
+    declare const question: FileQuestion;
+    const limit: "size" | "complexity" | undefined = getMergeLimit(question);
+    void limit;
     import {openWriter} from "regpick/write";
     import {testResources, testResource, testSource, testTransform, defineSource, defineTransform, defineResource, type ResourceDefinition, type ResourceClaim, type ResourceInput} from "regpick/plugin";
     const resource:ResourceDefinition = defineResource({

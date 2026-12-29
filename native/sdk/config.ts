@@ -1,7 +1,7 @@
 import type { RegpickClient, RegpickOptions } from "../../src/sdk/client.js";
 import type { Project } from "../../src/sdk/project.js";
 import { client, projectReader } from "../../src/interfaces/project/frontend.js";
-export { defineConfig } from "../../src/config.js";
+export { defineConfig, getMergeLimit } from "../../src/config.js";
 
 const backend = {
   query: () => import("./read.js"),

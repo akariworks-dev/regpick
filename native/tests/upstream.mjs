@@ -66,7 +66,7 @@ try {
   );
   await writeFile(
     join(work, "src/config.ts"),
-    'export {createRegpick, defineConfig, openProject} from "../dist/sdk/config.mjs";',
+    'export {createRegpick, defineConfig, getMergeLimit, openProject} from "../dist/sdk/config.mjs";',
   );
   await writeFile(join(work, "src/write.ts"), 'export {openWriter} from "../dist/sdk/write.mjs";');
   await writeFile(join(work, "src/review.ts"), 'export * from "../dist/sdk/review.mjs";');

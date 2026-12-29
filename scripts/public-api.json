@@ -2,7 +2,7 @@
   "entries": [
     {
       "specifier": "regpick",
-      "values": ["createRegpick", "defineConfig", "openProject"],
+      "values": ["createRegpick", "defineConfig", "getMergeLimit", "openProject"],
       "types": [
         "AddPlan",
         "AddRequest",
