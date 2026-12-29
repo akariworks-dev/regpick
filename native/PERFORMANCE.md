@@ -17,6 +17,9 @@ compiler and arbitrary plugin or package commands have separate costs.
   sides can hold serialized and decoded values simultaneously. Synchronous
   review helpers block their calling JS thread. A terminal command or a
   direct call to the Rust library does not use this SDK protocol.
+  Checking replay decisions takes one pass over prior answers and new
+  selections, O(A) time for A submitted IDs and O(1) extra space. The
+  decoder does not build dependency graphs or copy the replay list.
 - **Dependency order.** An iterative depth-first traversal over V reachable
   components and E edges takes O(V + E) time and O(V) extra space, plus any
   reported issues. The graph itself takes O(V + E) space. A reusable traversal
@@ -30,6 +33,10 @@ compiler and arbitrary plugin or package commands have separate costs.
   recalculation takes O(V + E) time, O(V + E) for the graph and O(V) for
   selection flags. An answer covering all remaining files requires at most
   one recalculation. Independent answers can require repeated recalculations.
+  For a group of K out of P pending file questions, when no component is
+  pruned, updating the queue takes O(K) for a prefix or O(P) for a sparse
+  group and O(1) extra space. The planner only rescans all components and
+  files to rebuild the queue if pruning invalidates their indices.
 - **Import validation.** Build a path index and reverse dependency lists.
   Direct imports use membership queries. Group the remaining I imports by
   their ordered candidate providers and run at most one reverse walk per

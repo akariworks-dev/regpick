@@ -368,6 +368,10 @@ needed for this choice. Keep synchronous public functions synchronous.
   selection. The engine classifies the batch before rendering CLI or SDK
   output. Approval borrows the inspection rows without copying display
   diffs. The v1 SDK round trips and all 125 three-item combinations passed.
+- Updating an unpruned conflict queue touches only the selected prefix or
+  the remaining questions. Embedded tests compare plan IDs for prefix,
+  sparse and suffix groups. Drafts take ownership of the operation,
+  prior answers and remaining document questions.
 
 ## Test ownership and release evidence
 

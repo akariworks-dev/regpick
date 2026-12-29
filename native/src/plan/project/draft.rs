@@ -3,7 +3,7 @@
 use super::super::approval::{self, Canonical};
 use super::super::request::{Kind, Request};
 use super::super::session::Session;
-use super::contract::{Operation, ProjectDraft, ProjectPlan, Replay};
+use super::contract::{Decision, Operation, ProjectDraft, ProjectPlan, Replay};
 use crate::hash;
 use crate::questions::{DocumentQuestion as Question, FileQuestion};
 use serde_json::{Value, json};
@@ -43,28 +43,33 @@ impl Draft {
         Self(evidence)
     }
 
-    pub fn id(&mut self, session: &Session, documents: &[&Question]) -> String {
-        self.0["members"] = Value::Array(documents.iter().map(|q| q.id.clone().into()).collect());
-        self.0["answers"] = json!(session.decisions);
+    pub fn id<'a>(
+        &mut self,
+        answers: &[Decision],
+        documents: impl IntoIterator<Item = &'a Question>,
+    ) -> String {
+        self.0["members"] =
+            Value::Array(documents.into_iter().map(|q| q.id.clone().into()).collect());
+        self.0["answers"] = json!(answers);
         hash::json(&Canonical(&self.0))
     }
 
     pub fn response(
         mut self,
-        operation: &Operation,
-        session: &Session,
+        request: Operation,
+        answers: Vec<Decision>,
         questions: Vec<FileQuestion>,
-        documents: &[&Question],
+        documents: Vec<Question>,
     ) -> ProjectPlan {
         ProjectPlan::NeedsDecision(ProjectDraft {
-            draft_id: self.id(session, documents),
+            draft_id: self.id(&answers, &documents),
             replay: Replay {
                 version: 1,
-                request: operation.clone(),
-                answers: session.decisions.clone(),
+                request,
+                answers,
             },
             questions,
-            documents: documents.iter().copied().cloned().collect(),
+            documents,
         })
     }
 }

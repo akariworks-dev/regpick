@@ -41,7 +41,13 @@ impl Interaction for Reviewer {
             3 => Ok(FileSelection::Group(self.group.clone(), Answer::Registry)),
             1 => {
                 let (i, j) = pending[0];
-                assert_eq!(changes[i].files[j].path, "c.ts");
+                let expected = ["a.ts", "b.ts", "c.ts"]
+                    .into_iter()
+                    .enumerate()
+                    .find(|(k, _)| !self.group.contains(k))
+                    .unwrap()
+                    .1;
+                assert_eq!(changes[i].files[j].path, expected);
                 Ok(FileSelection::Single(Answer::Local))
             }
             _ => panic!("a group can only resolve selected questions"),
@@ -127,7 +133,7 @@ fn guide(root: &Path, ui: Arc<Reviewer>) -> Error {
     .unwrap_err()
 }
 
-fn planned(root: &Path) -> String {
+fn planned(root: &Path, group: &[usize; 2]) -> String {
     let project = Project::open(root, true).unwrap();
     let plan = Plan::new(Operation::Update {
         registry: None,
@@ -144,14 +150,15 @@ fn planned(root: &Path) -> String {
     };
     let ids: Vec<_> = draft.questions.iter().map(|q| q.id.clone()).collect();
     assert_eq!(ids.len(), 3);
+    let remaining = (0..ids.len()).find(|i| !group.contains(i)).unwrap();
     let next = draft
         .resume(vec![
             Selection::Group {
-                ids: ids[..2].to_vec(),
+                ids: group.iter().map(|&i| ids[i].clone()).collect(),
                 choice: Answer::Registry,
             },
             Selection::Single(Decision {
-                id: ids[2].clone(),
+                id: ids[remaining].clone(),
                 choice: Answer::Local,
             }),
         ])
@@ -188,14 +195,21 @@ fn planned(root: &Path) -> String {
 
 #[test]
 fn command_and_project_bind_the_same_manual_choices_and_reject_late_edits() {
-    for edit in [None, Some("a.ts"), Some("tokens.json"), Some("lib.json")] {
+    for (group, edit) in [
+        ([0, 1], None),
+        ([0, 2], None),
+        ([1, 2], None),
+        ([0, 1], Some("a.ts")),
+        ([0, 1], Some("tokens.json")),
+        ([0, 1], Some("lib.json")),
+    ] {
         let project = tempfile::tempdir().unwrap();
         let root = regpick_core::canonical(project.path()).unwrap();
         install(&root);
         let lock = fs::read(root.join(LOCKFILE)).unwrap();
-        let id = planned(&root);
+        let id = planned(&root, &group);
         let ui = Arc::new(Reviewer {
-            group: vec![0, 1],
+            group: group.to_vec(),
             edit: edit.map(|path| root.join(path)),
             ..Default::default()
         });

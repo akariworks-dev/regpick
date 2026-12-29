@@ -64,12 +64,12 @@ pub(crate) fn conflicts(project: &Project, op: Operation) -> Result<Value> {
     report["version"] = 1.into();
     if let Some(draft) = draft {
         let members = if documents {
-            plan.documents.questions.iter().collect::<Vec<_>>()
+            plan.documents.questions
         } else {
             vec![]
         };
         if !remaining.is_empty() || !members.is_empty() {
-            report["draft"] = json!(draft.response(&op, &plan.session, remaining, &members));
+            report["draft"] = json!(draft.response(op, plan.session.decisions, remaining, members));
         }
     }
     Ok(report)
@@ -173,7 +173,12 @@ fn evaluate(args: Invocation, input: Plan, writer: Option<&Approval<'_>>) -> Res
             return Ok(Evaluation::Stale);
         }
         if let Some(input) = resume.take() {
-            if draft.as_mut().expect("file draft").id(&session, &[]) != input.draft_id {
+            if draft
+                .as_mut()
+                .expect("file draft")
+                .id(&session.decisions, [])
+                != input.draft_id
+            {
                 return Ok(Evaluation::Stale);
             }
             for selection in &input.answers {
@@ -187,10 +192,10 @@ fn evaluate(args: Invocation, input: Plan, writer: Option<&Approval<'_>>) -> Res
     let remaining = files::remaining(&request, &session)?;
     if !remaining.is_empty() {
         return Ok(Evaluation::Preview(draft.expect("file draft").response(
-            op,
-            &session,
+            input.request,
+            session.decisions,
             remaining,
-            &[],
+            vec![],
         )));
     }
     let mut members = Members::default();
@@ -202,7 +207,7 @@ fn evaluate(args: Invocation, input: Plan, writer: Option<&Approval<'_>>) -> Res
             let Some(draft) = draft.as_mut() else {
                 return Ok(Evaluation::Stale);
             };
-            if draft.id(&session, &members.remaining()) != input.draft_id {
+            if draft.id(&session.decisions, members.remaining()) != input.draft_id {
                 return Ok(Evaluation::Stale);
             }
             for selection in &input.answers {
@@ -210,15 +215,18 @@ fn evaluate(args: Invocation, input: Plan, writer: Option<&Approval<'_>>) -> Res
             }
             members.load(&args.root, &session)?;
         }
-        let pending = members.remaining();
+        let pending = members.take_remaining();
         if !pending.is_empty() {
             if writer.is_some() {
                 return Ok(Evaluation::Stale);
             }
             return Ok(Evaluation::Preview(
-                draft
-                    .expect("document draft")
-                    .response(op, &session, vec![], &pending),
+                draft.expect("document draft").response(
+                    input.request,
+                    session.decisions,
+                    vec![],
+                    pending,
+                ),
             ));
         }
     } else if !prior.is_empty() || resume.is_some() {

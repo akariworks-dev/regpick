@@ -70,10 +70,17 @@ impl Members {
         Ok(())
     }
 
-    pub fn remaining(&self) -> Vec<&Question> {
+    pub fn remaining(&self) -> impl Iterator<Item = &Question> {
         self.questions
             .iter()
             .flat_map(|q| q.entries.iter().flatten())
+    }
+
+    pub fn take_remaining(&mut self) -> Vec<Question> {
+        self.questions
+            .take()
+            .into_iter()
+            .flat_map(|q| q.entries.into_iter().flatten())
             .collect()
     }
 

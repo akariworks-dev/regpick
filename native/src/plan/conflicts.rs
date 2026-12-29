@@ -162,13 +162,22 @@ pub(super) fn answers(request: &Request<'_>, session: &mut Session) -> Result<()
                     && indices.iter().all(|&i| i < pending.len())
                     && indices.windows(2).all(|pair| pair[0] < pair[1]) =>
             {
-                answers.apply(
+                let pruned = answers.apply(
                     request,
                     session,
-                    indices.into_iter().map(|i| pending[i]),
+                    indices.iter().map(|&i| pending[i]),
                     answer,
                 )?;
-                pending = questions(session);
+                if pruned {
+                    pending = questions(session);
+                } else if indices.last() == Some(&(indices.len() - 1)) {
+                    // Strictly increasing indices ending at k-1 select a prefix.
+                    pending.drain(..indices.len());
+                } else {
+                    // No component moved. Keep the existing order and inspect
+                    // only pending conflicts, including for sparse selections.
+                    pending.retain(|&(i, j)| session.changes[i].files[j].conflict());
+                }
             }
             _ => return Err(Error::validation("Invalid group of conflicts.")),
         }
