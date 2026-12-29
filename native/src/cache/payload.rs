@@ -92,8 +92,14 @@ impl Cache {
         atomic::publish_from(
             &file,
             |staged| {
-                writeln!(staged, "{}", hex::encode(digest))?;
-                Ok(staged.write_all(payload.as_bytes())?)
+                let header = format!("{}\n", hex::encode(digest));
+                staged.write_all(header.as_bytes())?;
+                staged.write_all(payload.as_bytes())?;
+                Ok(Sha256::new()
+                    .chain_update(header)
+                    .chain_update(payload)
+                    .finalize()
+                    .into())
             },
             file_hash(&file)?,
             Some(0o600),

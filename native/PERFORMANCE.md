@@ -107,8 +107,10 @@ compiler and arbitrary plugin or package commands have separate costs.
   writer reads targets, stages changed bytes and retains backups on disk.
   Saving, validating and restoring a file each stream B bytes in O(B) time
   and O(1) auxiliary space with a 32 KiB buffer. Restoring a lockfile also
-  parses its JSON and requires O(J) space. A failed digest check discards
-  the staged output. Publication and cleanup check the open file's identity.
+  parses its JSON and requires O(J) space. Reading back each staged file
+  before publication adds one O(B) pass with the same fixed buffer size.
+  A digest mismatch discards the staged output. Publication and cleanup
+  check the open file's identity.
   The project lock coordinates Regpick writers. Unrelated programs can still
   race a filesystem operation.
 

@@ -46,7 +46,7 @@ impl Backup {
         lock.backup_dir.join(format!("regpick-{key}.bak"))
     }
 
-    pub fn copy(&self, lock: &ProjectLock, id: &str, out: &mut impl Write) -> Result<()> {
+    pub fn copy(&self, lock: &ProjectLock, id: &str, out: &mut impl Write) -> Result<Digest> {
         let saved = copy_hash(&self.location(lock, id), out)?
             .ok_or_else(|| Error::file(format!("Missing backup: {}", self.path)))?;
         if Some(saved) != hash::parse(&self.before) {
@@ -55,7 +55,7 @@ impl Backup {
                 self.path
             )));
         }
-        Ok(())
+        Ok(saved)
     }
 
     fn save(&self, lock: &ProjectLock, id: &str) -> Result<()> {
@@ -88,6 +88,8 @@ impl Backup {
         backup.publish(
             &self.location(lock, id),
             atomic::Publication::Create,
+            expected,
+            || Ok(()),
             || lock.verify(),
         )
     }

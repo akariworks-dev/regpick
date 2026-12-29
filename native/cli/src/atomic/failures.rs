@@ -454,6 +454,38 @@ fn portable_originals_are_rechecked_when_the_lockfile_is_staged() {
 }
 
 #[test]
+fn a_modified_staged_lockfile_never_becomes_the_commit_point() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, previous) = fixture(&regpick_core::canonical(dir.path()).unwrap(), false);
+    let err = run_with_edit(&root, "add registry.json pair --overwrite", |root| {
+        let temp = fs::read_dir(root)
+            .unwrap()
+            .map(|f| f.unwrap().path())
+            .find(|p| p.extension().is_some_and(|ext| ext == "tmp"))
+            .unwrap();
+        fs::write(temp, "unreviewed").unwrap();
+    });
+    assert!(err.message.contains("Temporary file changed"), "{err}");
+    assert_eq!(fs::read_to_string(root.join(LOCKFILE)).unwrap(), previous);
+    assert_eq!(
+        fs::read_to_string(root.join("replace.ts")).unwrap(),
+        "registry"
+    );
+    assert!(root.join(JOURNAL).is_file());
+
+    for _ in 0..2 {
+        regpick_core::testing::recover(&root).unwrap();
+        assert_eq!(fs::read_to_string(root.join(LOCKFILE)).unwrap(), previous);
+        assert_eq!(
+            fs::read_to_string(root.join("replace.ts")).unwrap(),
+            "human"
+        );
+        assert!(!root.join("create.ts").exists());
+        assert!(!root.join(JOURNAL).exists() && !root.join(WRITER).exists());
+    }
+}
+
+#[test]
 fn never_claim_or_rollback_a_late_editor_save() {
     let dir = tempfile::tempdir().unwrap();
     let (root, previous) = fixture(&regpick_core::canonical(dir.path()).unwrap(), false);

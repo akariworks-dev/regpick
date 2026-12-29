@@ -2,7 +2,6 @@
 //! the generated extension, install packages or modify a shell profile.
 use crate::atomic;
 use crate::error::{Error, Result};
-use crate::hash::digest;
 use crate::invocation::Invocation;
 use crate::paths::metadata;
 use indexmap::IndexMap;
@@ -119,10 +118,10 @@ impl<'a> Publishing<'a> {
                     crate::runtime::check()?;
                     Self::verify(directory, identity)
                 },
-                |handle, permissions| {
+                |handle, permissions, hash| {
                     self.created.push(Created {
                         path: path.clone(),
-                        hash: digest(content),
+                        hash,
                         permissions,
                         handle,
                     });

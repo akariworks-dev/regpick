@@ -156,9 +156,12 @@ actions already taken by an external process.
 4. A live operation acquires the project writer lock before planning. The
    writer checks the evidence again, journals the transition, saves backups,
    applies files and checks targets and required originals before publishing
-   the lockfile. Package commands run last. `track` has a separate
-   metadata-only path. It can save originals and cannot install packages
-   or rewrite tracked sources.
+   the lockfile. Before renaming a temporary file, the writer reads back
+   its contents through the open handle, checks the digest and confirms
+   that the name still refers to the same file. A permissions change to
+   the destination during staging stops replacement. Package commands
+   run last. `track` can save originals and metadata without rewriting
+   tracked sources or installing packages.
 5. Recovery checks the entire rollback set before changing a target and
    repeats checks during restoration. A later edit stops recovery. A
    completed lockfile with an interrupted install requires a package review.

@@ -344,6 +344,10 @@ pub fn copy_hash(path: &Path, out: &mut impl io::Write) -> Result<Option<Digest>
     let Some(mut file) = regular(path)? else {
         return Ok(None);
     };
+    copy_hash_from(&mut file, out).map(Some)
+}
+
+pub(crate) fn copy_hash_from(file: &mut File, out: &mut impl io::Write) -> Result<Digest> {
     let mut sha = Sha256::new();
     let mut buf = [0; 32 * 1024];
     loop {
@@ -357,5 +361,5 @@ pub fn copy_hash(path: &Path, out: &mut impl io::Write) -> Result<Option<Digest>
         sha.update(&buf[..n]);
         out.write_all(&buf[..n])?;
     }
-    Ok(Some(sha.finalize().into()))
+    Ok(sha.finalize().into())
 }

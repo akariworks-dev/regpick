@@ -112,7 +112,10 @@ pub fn publish_checked(
 ) -> Result<()> {
     publish_from(
         path,
-        |file| Ok(file.write_all(bytes)?),
+        |file| {
+            file.write_all(bytes)?;
+            Ok(crate::hash::digest(bytes))
+        },
         expected,
         permissions,
         verify,
@@ -120,17 +123,24 @@ pub fn publish_checked(
     )
 }
 
-/// Fill a same-directory temporary file before publication. A failed producer
-/// (including a backup digest mismatch) discards the entire staged file.
+/// The producer fills a same-directory temporary file and supplies the digest
+/// of the intended bytes. A failed producer discards the entire staged file.
 pub fn publish_from(
     path: &Path,
-    stage: impl FnOnce(&mut fs::File) -> Result<()>,
+    stage: impl FnOnce(&mut fs::File) -> Result<Digest>,
     expected: Option<Digest>,
     permissions: Option<u32>,
     verify: impl Fn() -> Result<()>,
     check: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
-    persist(path, stage, expected, permissions, verify, check)?;
+    persist(
+        path,
+        |file| Ok((stage(file)?, ())),
+        expected,
+        permissions,
+        verify,
+        check,
+    )?;
     sync_parent(path)
 }
 
@@ -140,16 +150,20 @@ pub fn create_tracked(
     path: &Path,
     bytes: &[u8],
     verify: impl Fn() -> Result<()>,
-    record: impl FnOnce(same_file::Handle, u32),
+    record: impl FnOnce(same_file::Handle, u32, Digest),
 ) -> Result<()> {
+    let digest = crate::hash::digest(bytes);
     let (handle, permissions) = persist(
         path,
         |file| {
             file.write_all(bytes)?;
             // Obtain all fallible rollback evidence before publishing.
             Ok((
-                same_file::Handle::from_file(file.try_clone()?)?,
-                mode(&file.metadata()?),
+                digest,
+                (
+                    same_file::Handle::from_file(file.try_clone()?)?,
+                    mode(&file.metadata()?),
+                ),
             ))
         },
         None,
@@ -157,13 +171,13 @@ pub fn create_tracked(
         verify,
         || Ok(()),
     )?;
-    record(handle, permissions);
+    record(handle, permissions, digest);
     sync_parent(path)
 }
 
 fn persist<T>(
     path: &Path,
-    stage: impl FnOnce(&mut fs::File) -> Result<T>,
+    stage: impl FnOnce(&mut fs::File) -> Result<(Digest, T)>,
     expected: Option<Digest>,
     permissions: Option<u32>,
     verify: impl Fn() -> Result<()>,
@@ -188,7 +202,8 @@ fn persist<T>(
     {
         return Err(Error::file(changed));
     }
-    let permissions = permissions.or_else(|| previous.as_ref().map(mode));
+    let original_mode = previous.as_ref().map(mode);
+    let permissions = permissions.or(original_mode);
     let mut builder = tempfile::Builder::new();
     builder.prefix(".regpick-").suffix(".tmp");
     #[cfg(unix)]
@@ -197,7 +212,7 @@ fn persist<T>(
         builder.permissions(fs::Permissions::from_mode(0o666));
     }
     let mut temp = Staged::new(builder.tempfile_in(parent)?);
-    let evidence = stage(temp.file())?;
+    let (intended, evidence) = stage(temp.file())?;
     #[cfg(unix)]
     if let Some(bits) = permissions {
         use std::os::unix::fs::PermissionsExt;
@@ -211,16 +226,31 @@ fn persist<T>(
     } else {
         Publication::Create
     };
-    temp.publish(path, publication, || {
-        #[cfg(feature = "test-support")]
-        failures::staged(path);
-        check()?;
-        verify()?;
-        if crate::paths::canonical(parent)? != parent {
-            return Err(Error::file(changed));
-        }
-        require_hash(path, expected, &changed)
-    })?;
+    temp.publish(
+        path,
+        publication,
+        intended,
+        || {
+            #[cfg(feature = "test-support")]
+            failures::staged(path);
+            check()
+        },
+        || {
+            verify()?;
+            if crate::paths::canonical(parent)? != parent {
+                return Err(Error::file(changed));
+            }
+            require_hash(path, expected, &changed)?;
+            // A concurrent chmod can tighten access without changing the bytes.
+            if let Some(bits) = original_mode {
+                let current = fs::symlink_metadata(path)?;
+                if !current.is_file() || mode(&current) != bits {
+                    return Err(Error::file(changed));
+                }
+            }
+            Ok(())
+        },
+    )?;
     Ok(evidence)
 }
 
@@ -258,6 +288,14 @@ mod tests {
     use crate::hash::digest;
     use std::cell::Cell;
 
+    fn temporary_name(dir: &Path) -> std::path::PathBuf {
+        fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| p.extension().is_some_and(|ext| ext == "tmp"))
+            .unwrap()
+    }
+
     #[test]
     fn cleanup_preserves_a_replaced_temporary_name() {
         for guard_error in [false, true] {
@@ -273,10 +311,7 @@ mod tests {
                 None,
                 || Ok(()),
                 || {
-                    let staged = fs::read_dir(&dir)?
-                        .map(|e| e.unwrap().path())
-                        .find(|p| p.extension().is_some_and(|ext| ext == "tmp"))
-                        .unwrap();
+                    let staged = temporary_name(&dir);
                     fs::rename(&staged, dir.join("moved"))?;
                     fs::write(&staged, b"editor")?;
                     alias.set(staged).unwrap();
@@ -292,6 +327,69 @@ mod tests {
             assert_eq!(fs::read(dir.join("moved")).unwrap(), b"proposed");
             assert_eq!(fs::read(alias.get().unwrap()).unwrap(), b"editor");
         }
+    }
+
+    #[test]
+    fn refuses_same_length_edits_to_the_staged_bytes() {
+        for old in [None, Some("before")] {
+            let project = tempfile::tempdir().unwrap();
+            let dir = crate::paths::canonical(project.path()).unwrap();
+            let path = dir.join("file");
+            if let Some(content) = old {
+                fs::write(&path, content).unwrap();
+            }
+            let result = publish_checked(
+                &path,
+                b"proposed",
+                old.map(digest),
+                None,
+                || Ok(()),
+                || {
+                    let staged = temporary_name(&dir);
+                    let mut file = fs::OpenOptions::new().write(true).open(staged)?;
+                    let before = file.metadata()?.modified()?;
+                    file.write_all(b"tampered")?;
+                    file.set_modified(before)?;
+                    Ok(())
+                },
+            );
+            assert!(
+                result.is_err(),
+                "published unexpected bytes: {:?}",
+                fs::read(&path)
+            );
+            assert_eq!(fs::read_to_string(&path).ok().as_deref(), old);
+            assert_eq!(
+                fs::read_dir(&dir).unwrap().count(),
+                usize::from(old.is_some())
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_to_undo_tighter_permissions_during_publication() {
+        use std::os::unix::fs::PermissionsExt;
+        let project = tempfile::tempdir().unwrap();
+        let path = crate::paths::canonical(project.path())
+            .unwrap()
+            .join("file");
+        fs::write(&path, "before").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        let result = publish_checked(
+            &path,
+            b"proposed",
+            Some(digest(b"before")),
+            None,
+            || Ok(()),
+            || {
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+                Ok(())
+            },
+        );
+        assert_eq!(mode(&fs::metadata(&path).unwrap()), 0o600);
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"before");
     }
 
     #[test]
