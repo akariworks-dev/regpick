@@ -5,7 +5,6 @@ use crate::error::{Error, Result};
 use crate::output;
 use regpick_core::LOCKFILE;
 use regpick_core::commands;
-use regpick_core::invocation::Command;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
@@ -44,13 +43,7 @@ fn step(root: &Path, words: &[&str]) -> Result<Value> {
     let mut args = crate::cli::parse(&raw)?;
     args.root = root.to_owned();
     args.isolated = true;
-    let report = match args.command {
-        Command::Track => commands::track(&args)?,
-        Command::Update => commands::install(&args)?,
-        Command::Status => commands::inspect(&args)?,
-        Command::Remove => commands::remove(&args)?,
-        _ => return Err(Error::validation("Invalid demo step.")),
-    };
+    let report = commands::run(&args)?;
     crate::render(&report);
     if !matches!(
         cli::verdict::Verdict::command(&args, &report),

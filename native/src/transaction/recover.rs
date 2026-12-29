@@ -39,6 +39,8 @@ impl Pending {
         args: &crate::invocation::Invocation,
         run: impl FnOnce(&ProjectLock) -> Result<T>,
     ) -> Result<T> {
+        // Before even acquiring the lock: recovery itself can mutate files.
+        args.require_write()?;
         let lock = if args.isolated {
             // Keep all demo state in the temporary directory even
             // when TMPDIR points to a real project.

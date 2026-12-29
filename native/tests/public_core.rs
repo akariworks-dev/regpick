@@ -202,7 +202,7 @@ fn malformed_declarative_requests_cannot_broaden_the_operation() {
 
 #[test]
 fn public_queries_reject_incomplete_selections_before_evaluating_config() {
-    use regpick_core::invocation::project::Update;
+    use regpick_core::Update;
     let project = tempfile::tempdir().unwrap();
     let session = Project::open(project.path(), true).unwrap();
     for query in [

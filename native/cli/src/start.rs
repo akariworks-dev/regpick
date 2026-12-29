@@ -5,8 +5,8 @@ mod tracking;
 use crate::error::{Error, Result};
 use crate::prompt::{guided, input, select};
 use regpick_core::LOCKFILE;
+use regpick_core::commands::Invocation;
 use regpick_core::commands::qualified;
-use regpick_core::invocation::Invocation;
 use std::path::Path;
 
 pub fn command(args: &[String]) -> Result<Option<Invocation>> {
@@ -20,7 +20,7 @@ pub fn command(args: &[String]) -> Result<Option<Invocation>> {
     };
     let choice = menu(direct)?;
     let selection = crate::cli::parse(&choice)?;
-    if selection.command == regpick_core::invocation::Command::Track {
+    if selection.command == regpick_core::commands::Command::Track {
         tracking::guide(selection)
     } else {
         Ok(Some(selection))

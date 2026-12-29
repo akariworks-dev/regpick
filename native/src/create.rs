@@ -172,6 +172,7 @@ pub fn run(args: &Invocation, kind: &str, name: &str) -> Result<()> {
     if args.preview {
         return Ok(());
     }
+    args.require_write()?;
     if !args.approved {
         if !args.guided {
             return Err(Error::validation(

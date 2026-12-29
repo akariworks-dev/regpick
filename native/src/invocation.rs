@@ -1,5 +1,6 @@
 //! Application inputs. Tokens, separators, option names and terminal
 //! capabilities are interpreted by adapters before planning starts.
+use crate::error::{Error, Result};
 use std::path::PathBuf;
 pub mod project;
 
@@ -102,6 +103,34 @@ pub struct Invocation {
 }
 
 impl Invocation {
+    pub(crate) fn validate(&self) -> Result<()> {
+        crate::runtime::check()?;
+        crate::paths::utf8(&self.root)?;
+        if !self.root.is_absolute() {
+            return Err(Error::validation("Expected an absolute project directory."));
+        }
+        if self.expect_plan.is_some() && self.command != Command::Update {
+            return Err(Error::validation(
+                "Only an update can apply a reviewed plan ID.",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn preview_requested(&self) -> bool {
+        self.preview || self.diff || self.typecheck || self.check || self.explain || self.bases
+    }
+
+    /// Also enforced for writers that do not use a project transaction.
+    pub(crate) fn require_write(&self) -> Result<()> {
+        if self.machine || self.preview_requested() || self.candidate.is_some() {
+            return Err(Error::validation(
+                "A read-only command cannot make changes.",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn checkout(
         root: &std::path::Path,
         registry: &str,

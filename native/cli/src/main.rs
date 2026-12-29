@@ -67,11 +67,6 @@ fn run(raw: &[String]) -> Result<Outcome> {
             json!({"schemaVersion":1,"status":"help","usage":cli::help::usage(&args)?})
         }
         Command::Completion => return cli::help::completion(&args).map(Outcome::text),
-        Command::Validate => commands::validate(&args)?,
-        Command::List => commands::list(&args)?,
-        Command::Pack => commands::pack(&args)?,
-        Command::Cache => commands::cache(&args)?,
-        Command::Init => commands::init(&args)?,
         Command::Create => return terminal::create::run(&args).map(Outcome::text),
         Command::Demo => return demo::run().map(Outcome::text),
         Command::Config | Command::Registry => {
@@ -79,10 +74,6 @@ fn run(raw: &[String]) -> Result<Outcome> {
                 .map(terminal::settings::render)
                 .map(Outcome::text);
         }
-        Command::Add | Command::Update | Command::Conflicts => commands::install(&args)?,
-        Command::Track => commands::track(&args)?,
-        Command::Remove => commands::remove(&args)?,
-        Command::Status | Command::Doctor => commands::inspect(&args)?,
         Command::Review => {
             let (text, ok) = commands::review(&args)?;
             return Ok(Outcome {
@@ -94,6 +85,7 @@ fn run(raw: &[String]) -> Result<Outcome> {
                 },
             });
         }
+        _ => commands::run(&args)?,
     };
     Ok(Outcome {
         verdict: Verdict::command(&args, &value),

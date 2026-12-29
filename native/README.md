@@ -126,6 +126,12 @@ rejects operations that require JS. Interactive commands pass an optional
 `Interaction` implementation. The planner validates its answers. The core
 has no dependency on the terminal library or signal handlers.
 
+Use the [command adapter](src/commands.rs) only when implementing command
+interactions. Construct a `commands::Invocation` with a canonical
+`project_root` and call `commands::run` for reports. Creation, settings and
+review have separate result types. The adapter rejects conflicting command
+and writer intent before recovery. `Project` callers never need an invocation.
+
 The API is synchronous. In a Tokio application use `spawn_blocking`. To
 stop an operation, run it inside `Cancellation::scope` on the worker
 and call `cancel()` on a cloned token. Signal handlers and pipe monitoring

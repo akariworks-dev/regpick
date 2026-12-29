@@ -1,7 +1,7 @@
 use crate::output;
 mod command;
 pub mod help;
-pub use regpick_core::invocation::{Command, Invocation};
+pub use regpick_core::commands::{Command, Invocation};
 pub mod verdict;
 use crate::error::{Error, Result};
 use indexmap::IndexMap;

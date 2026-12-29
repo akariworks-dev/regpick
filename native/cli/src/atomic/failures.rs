@@ -203,7 +203,7 @@ fn recovery_cli() {
 /// Drive the same private pipe as the JS SDK and exit between durable
 /// publications. A retry may detect the journal but cannot recover it.
 fn interrupted_sdk_update(npm: bool) {
-    use regpick_core::invocation::project::Project;
+    use regpick_core::Project;
     use std::io::Write;
     use std::process::Stdio;
 

@@ -212,6 +212,7 @@ pub fn run(args: &crate::invocation::Invocation) -> Result<serde_json::Value> {
             serde_json::json!({"schemaVersion":1,"command":"cache","operation":"list","status":"ok","entries":store.list()?}),
         ),
         [op] if op == "clean" && !args.machine => {
+            args.require_write()?;
             let entries: Vec<_> = store
                 .list()?
                 .into_iter()

@@ -3,7 +3,7 @@
 use crate::error::{Error, Result};
 use crate::prompt;
 use regpick_core::commands;
-use regpick_core::invocation::Invocation;
+use regpick_core::commands::Invocation;
 
 use serde_json::Value;
 
@@ -67,7 +67,7 @@ pub fn guide(mut args: Invocation) -> Result<Option<Invocation>> {
         return Err(Error::validation("Expected a tracking preview."));
     }
     loop {
-        let report = commands::track(&args)?;
+        let report = commands::run(&args)?;
         crate::terminal::track::render(&report);
         if report["status"] == "already_tracked" {
             return Ok(None);

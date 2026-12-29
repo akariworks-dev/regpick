@@ -1,13 +1,13 @@
 //! Exercise the interactive command and project reader with identical evidence.
 //! Test choices are typed callbacks at the real host boundary.
 use regpick_core::{
-    Answer, Decision, LOCKFILE, Operation, Plan, Project, ProjectPlan, Selection, commands,
+    Answer, Decision, LOCKFILE, Operation, Plan, Project, ProjectPlan, Selection,
+    commands::{self, Command, Invocation},
     error::{Error, Result},
     interaction::{
         Change, Confirm, DocumentAnswer, DocumentReview, FileIndex, FileSelection, Interaction,
         Prepared, Request, Resolution,
     },
-    invocation::{Command, Invocation},
     questions::{Member, Reason},
 };
 use serde_json::json;
@@ -81,7 +81,7 @@ fn install(root: &Path) {
     )
     .unwrap();
     manifest(root, "base", 1);
-    commands::install(&Invocation {
+    commands::run(&Invocation {
         command: Command::Add,
         root: root.into(),
         words: vec!["lib.json".into(), "theme".into()],
@@ -114,7 +114,7 @@ fn manifest(root: &Path, content: &str, accent: u8) {
 }
 
 fn guide(root: &Path, ui: Arc<Reviewer>) -> Error {
-    commands::install(&Invocation {
+    commands::run(&Invocation {
         root: root.into(),
         command: Command::Update,
         interactive: true,

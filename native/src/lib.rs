@@ -49,6 +49,7 @@
 mod atomic;
 mod bases;
 mod cache;
+pub mod commands;
 mod config;
 mod create;
 mod documents;
@@ -62,7 +63,7 @@ mod imports;
 mod inputs;
 mod inspect;
 pub mod interaction;
-pub mod invocation;
+mod invocation;
 mod json;
 mod layout;
 mod lock;
@@ -85,7 +86,7 @@ mod transaction;
 
 pub use hash::hash;
 pub use http::Http;
-pub use invocation::project::{Project, Query};
+pub use invocation::project::{Project, Query, Typecheck, Update};
 pub use packages::Execution;
 pub use paths::{LOCKFILE, canonical, project_root};
 pub use plan::conflicts::Answer;
@@ -95,23 +96,6 @@ pub use plan::project::{
 };
 pub use plugins::fixtures as plugin_fixtures;
 pub use transaction::PackageCommand;
-
-/// Command-level operations. No module here interprets shell arguments.
-pub mod commands {
-    pub use crate::cache::run as cache;
-    pub use crate::config::{
-        init,
-        settings::{SETTINGS, Settings, run as settings},
-    };
-    pub use crate::create::run as create;
-    pub use crate::history::candidates;
-    pub use crate::inspect::inspect;
-    pub use crate::pack::pack;
-    pub use crate::plan::{remove::run as remove, track::run as track, workflow::run as install};
-    pub use crate::registry::{list, shadcn::discover, validate::validate};
-    pub use crate::review::run as review;
-    pub use crate::selection::{SHADCN, identifier, namespace, qualified};
-}
 
 #[cfg(feature = "test-support")]
 #[doc(hidden)]

@@ -46,8 +46,7 @@ pub struct Request<'a> {
 impl Request<'_> {
     pub fn parse(args: &Invocation) -> Result<Request<'_>> {
         let interactive = !args.isolated && args.interactive && !args.machine;
-        let preview =
-            args.preview || args.diff || args.typecheck || args.check || args.explain || args.bases;
+        let preview = args.preview_requested();
         let conflicts = args.command == Command::Conflicts;
         let mode = if conflicts {
             Mode::Conflicts

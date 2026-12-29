@@ -346,6 +346,10 @@ needed for this choice. Keep synchronous public functions synchronous.
   the JSON evidence without replacement characters. Unix regression tests
   cover the process working directory and a link with a UTF-8 name that
   resolves to a non-UTF-8 directory.
+- Command adapters use `commands::run` for project reports. The command
+  chooses its implementation. A preview or machine request cannot enter
+  a transaction, including recovery, or invoke a standalone writer. The
+  embedding API retains separate `Project` readers and a reviewed writer.
 
 ## Test ownership and release evidence
 

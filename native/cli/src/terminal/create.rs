@@ -1,6 +1,6 @@
 use crate::error::{Error, Result};
 use crate::prompt;
-use regpick_core::invocation::Invocation;
+use regpick_core::commands::Invocation;
 
 fn choose(args: &Invocation, guided: bool) -> Result<(&str, String)> {
     let invalid = || {

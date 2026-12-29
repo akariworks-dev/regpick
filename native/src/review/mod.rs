@@ -278,7 +278,7 @@ pub fn render_readiness_markdown(input: Value, options: Value) -> Result<String>
     Ok(markdown::render(&report, limit))
 }
 
-pub fn run(args: &Invocation) -> Result<(String, bool)> {
+pub(crate) fn run(args: &Invocation) -> Result<(String, bool)> {
     let options = Options::parse(args)?;
     let roster = args.root.join(options.roster).clean();
     let input = read(&roster, None)
