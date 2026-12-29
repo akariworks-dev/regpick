@@ -18,7 +18,7 @@ not independent proofs or a claim that the old engine can already be deleted.
 | Area | Finding at the audit | Consequence |
 | --- | --- | --- |
 | Cargo | `regpick` is one binary. `regpick-merge` and `regpick-policy` are libraries. Registry, shadcn, inspection, planning, review and transaction modules live under the binary. Some import parser options, prompts or output. | Extract a reusable library. Keep terminal and process adapters at its edges. |
-| CLI and state | The native command enum covers 18 commands including help. The JSON result contract is v1. The implementation reads lockfile v5, private and portable originals, and transaction journals. | Preserve preview and exit semantics. Compare cross-version data and recovery with a pinned reference. |
+| CLI and state | The native command enum covers 18 commands plus help. The JSON result contract is v1. The implementation reads lockfile v5, private and portable originals, and transaction journals. | Preserve preview and exit semantics. Compare cross-version data and recovery with a pinned reference. |
 | SDK | Private adapters already call native `createRegpick` and `openProject` operations. Drafts reconstitute file and shared member decisions. `openWriter` and the ordinary npm entry points still use TypeScript. | Complete a reviewed update first, then all four operations. No retry through another engine. |
 | Remaining TypeScript | `src/application`, `planning`, `domain`, `engine`, `transactions`, CLI and filesystem adapters form a second engine. `regpick/review` evaluates policy in JS. Plugin test helpers also import domain code. | Move decisions to Rust. Retain JS callbacks, type declarations, wire validation, compiler integration and configuration loading. |
 | Configuration | `nativeHost` runs executable config, source, resource, transform and package manager callbacks, and the project's TS compiler. Rust owns project effects. | Keep module identity, input evidence, cancellation, typed failures and explicit trust boundaries. |
@@ -179,7 +179,7 @@ needed for this choice. Keep synchronous public functions synchronous.
   a disposable installation. The public manifest is staged during packing
   to avoid resolving unpublished binaries in a clean contributor checkout.
   CI now tests the same JS archive on all five target hosts and verifies
-  the combined package set. Cross-platform confirmation is still pending.
+  the combined package set. At this stage only Linux x64 had been confirmed.
 
 - Distribution and migration follow-up. Running the downloadable examples
   against the installed package exposed a difference in `track --from`.
@@ -228,7 +228,7 @@ needed for this choice. Keep synchronous public functions synchronous.
 
 - Stage 8 progress. The platform package runs for Linux x64 and arm64
   and Windows x64 passed on `76a84b6`. The macOS arm64 job was cancelled
-  before a runner started. A new run is required for the complete set.
+  before a runner started. The next run moved that job to macOS 26.
   [The measurement plan](native/PERFORMANCE.md#measurement-plan-after-migration)
   now uses only the pinned npm release as the old reference. The manual
   scripts passed syntax checks. No new benchmark has been run.
@@ -247,6 +247,25 @@ needed for this choice. Keep synchronous public functions synchronous.
   launcher and aggregation check the executable header. The five format
   samples matched only their intended OS and architecture. The installed
   CLI and SDK refused a damaged file even with a matching digest.
+
+- Two filesystem tests reproduced silent changes during staging. An
+  in-place edit to the temporary file could become the published data.
+  Changing destination permissions from `0644` to `0600` could be undone.
+  The writer now reads back the staged bytes and rechecks permissions
+  before replacement. The tests cover the same length and modification
+  time, new and existing destinations and a changed staged lockfile.
+  Recovery after that refusal restores both targets and is repeatable.
+
+- The package report used to skip the private checkout. Six fixture
+  tests now cover the published root and its exact platform versions,
+  including a partial promotion. The PR runs only those fixtures.
+
+- The SDK used to check only the operation kind in a returned request.
+  Deliberately changing a registry, component or overwrite flag now fails
+  validation, even within the same operation. Strict v1 reply shapes reject
+  receipts combining success and error fields. The independent program
+  coverage replay on TypeScript 6.0.3 passed all 203 states and seven
+  negative controls.
 
 ## Test ownership and release evidence
 

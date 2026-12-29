@@ -96,7 +96,8 @@ v1 `FileQuestion` declaration.
 1. The private v1 envelope and public `schemaVersion: 1` are independent.
    The worker receives project data on stdin. The SDK rejects malformed
    UTF-8, duplicate keys, wrong versions, mismatched command views, invalid
-   references and receipts for another plan. It never parses terminal text.
+   references, altered replay requests and contradictory receipts. A receipt
+   with a plan ID must match the submitted ID. The SDK never parses terminal text.
    The CLI result schema and generated public result types share one source.
    Config and registry schemas are checked against the Rust implementation.
 2. `Project::plan` returns a preview or a draft. The caller resumes a draft
@@ -184,8 +185,8 @@ removal. That figure and subsequent suite sizes overlap and must not be added.
 
 | Check | Evidence on Linux x64 |
 | --- | --- |
-| Cargo | 119 passed in the workspace with npm recovery enabled. These include the Rust documentation example, core without a terminal, public embedding, fault injection, real locks, streaming and property tests. The two ignored libtest drivers run explicitly from the command tests and models. |
-| Vitest | 860 passed across 57 files, including 183 fast checks. Public contracts, plugins, compiler integration and E2E behavior through the Rust entry points. |
+| Cargo | 122 passed in the workspace with npm recovery enabled. These include the Rust documentation example, core without a terminal, public embedding, fault injection, real locks, streaming and property tests. The two ignored libtest drivers run explicitly from the command tests and models. |
+| Vitest | 861 passed across 57 files, including 184 fast checks. Public contracts, plugins, compiler integration and E2E behavior through the Rust entry points. |
 | Process and terminal | 85 differential cases, 24 SDK and staging cases and 24 pseudo-terminal tests passed. Real subprocesses, exit codes, cancellation and redirected streams are exercised. |
 | [Bounded models](verification/models) | 24 models, 2,090 states and 294 action variants. All 165 negative controls were caught. Overlay and program coverage also ran with TypeScript 7.0.2. These are finite explorations with [Rust and process replay](verification/probes). |
 | Installed users | Local, global and npx installs with scripts disabled, a standalone executable with empty PATH, and deliberate missing, corrupt and mismatched native artifacts. Project integration covered npm, pnpm, Yarn and Bun. |
@@ -204,6 +205,11 @@ being taken from the working tree, and cancellation hiding a package
 failure after files were committed. Regression tests also protect linked
 staging paths, precise plan drift, refused restores, damaged originals,
 truncated lockfiles and changes to a plugin target while a prompt is open.
+Two filesystem tests reproduced permission changes being undone and edits
+to staged bytes being published. The writer now checks the staged digest
+and destination permissions. A modified staged lockfile blocks commit and
+the project can recover from the intact journal. These are filesystem
+tests, outside the formal model.
 
 ## Distribution
 
@@ -228,9 +234,10 @@ still depends on the package source and npm integrity. An attacker able to
 rewrite both metadata and executable is outside that protection. Each
 native package includes its project license, third-party notices and
 links to the versioned crate sources. The Linux x64 notice listed all 252
-external Cargo packages in the target-specific dependency inventory. The source archives
-for `cssparser`, `cssparser-macros` and `dtoa-short` (MPL 2.0) matched
-their SHA-256 values in `Cargo.lock`. The [artifact gate](.github/release/artifacts.mjs) checks all six archives,
+external Cargo packages in the target-specific dependency inventory.
+The source archives for `cssparser`, `cssparser-macros` and `dtoa-short`
+(MPL 2.0) matched their SHA-256 values in `Cargo.lock`. The
+[artifact gate](.github/release/artifacts.mjs) checks all six archives,
 executable modes, notices, digests and manifests before aggregation.
 
 The [manual release workflow](.github/workflows/release.yml) defaults to
