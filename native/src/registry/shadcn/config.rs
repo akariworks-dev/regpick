@@ -52,7 +52,13 @@ fn read_paths(reader: &mut Reader<'_>) -> Result<Mapping> {
                     ))
                 };
                 let path = reader.root.join(&file);
-                if !reader.history.is_some_and(|tree| tree.has(&path)) {
+                if let Some(tree) = reader.history {
+                    // A missing inherited preset cannot be supplied by a
+                    // later checkout as evidence for an installation.
+                    if !tree.has(&path) {
+                        return Err(fail());
+                    }
+                } else {
                     // Inherited configs bind both inspected locations to the
                     // approval, as well as the bytes read at the destination.
                     reader.inputs.exists(reader.root).map_err(|_| fail())?;
@@ -318,9 +324,27 @@ impl Settings {
             ).hint("Set up shadcn first (npx shadcn@latest init). Regpick init only configures Regpick. Try regpick demo without shadcn."));
         }
         let file = "components.json";
-        let config = super::document(file, &reader.local(Path::new(file))?)?;
-        if !config.is_object() {
-            return Err(error("Invalid components.json."));
+        let mut config = super::document(file, &reader.local(Path::new(file))?)?;
+        let invalid = || error("Invalid components.json.");
+        let settings = config.as_object_mut().ok_or_else(invalid)?;
+        if reader.history.is_some_and(|tree| tree.has(file)) {
+            // Git describes the installation layout. Only the live project
+            // may select registry hosts, including overrides of @shadcn.
+            // Observe those bytes again before committing any tracked bases.
+            let bytes = reader
+                .inputs
+                .read(&reader.root.join(file))
+                .map_err(|_| invalid())?;
+            let mut live =
+                super::document(file, std::str::from_utf8(&bytes).map_err(|_| invalid())?)?;
+            let registries = live
+                .as_object_mut()
+                .ok_or_else(invalid)?
+                .remove("registries");
+            settings.remove("registries");
+            if let Some(value) = registries {
+                settings.insert("registries".into(), value);
+            }
         }
         let style = match &config["style"] {
             Value::Null => "new-york",

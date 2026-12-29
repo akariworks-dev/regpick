@@ -98,6 +98,69 @@ test("track --from reads the historical layout and registry without evaluating o
   compare("doctor", "--bases");
 });
 
+test("track --from takes shadcn layout from Git and registry access from the live project", (t) => {
+  const { write, cwd, run, compare } = project(t);
+  const old = {
+    tsx: true,
+    rsc: true,
+    aliases: { components: "@/components", ui: "@/components/ui", utils: "@/lib/utils" },
+    registries: { "@team": "./revoked/{name}.json" },
+  };
+  write("components.json", old);
+  write("tsconfig.json", { compilerOptions: { paths: { "@/*": ["./src/*"] } } });
+  mkdirSync(join(cwd, "src/components/ui"), { recursive: true });
+  const button = "src/components/ui/button.tsx";
+  const original = "export const button = 1;\n";
+  write(button, original);
+  for (const dir of ["registry", "revoked"]) {
+    mkdirSync(join(cwd, dir));
+    write(dir + "/button.json", {
+      name: "button",
+      type: "registry:ui",
+      files: [{ type: "registry:ui", path: "ui/button.tsx", content: original }],
+    });
+  }
+  commit(run);
+  const local = "// changed\n" + original;
+  write(button, local);
+  const live = { ...old, aliases: { ...old.aliases, ui: "@/new" }, registries: undefined };
+  const args = ["track", "@team/button", "--from", "HEAD", "--offline"];
+  write("components.json", live);
+  compare(...args, "--dry-run");
+  assert.equal(run(native, ...args, "--yes").status, 1);
+  assert.equal(existsSync(join(cwd, "regpick.lock.json")), false);
+  write("components.json", { ...live, registries: { "@team": "./registry/{name}.json" } });
+  write("registry/button.json", "not the historic item");
+  compare(...args, "--dry-run");
+  const result = run(native, ...args, "--yes");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(join(cwd, button), "utf8"), local);
+  assert.equal(existsSync(join(cwd, "src/new")), false);
+});
+
+test("track --from never fills missing inherited compiler settings from the working tree", (t) => {
+  const { write, cwd, run, compare } = project(t);
+  write("components.json", {
+    aliases: { components: "@/components", ui: "@/components/ui", utils: "@/lib/utils" },
+    registries: { "@team": "./{name}.json" },
+  });
+  write("tsconfig.json", { extends: "./base.json" });
+  mkdirSync(join(cwd, "src/components/ui"), { recursive: true });
+  const content = "export const button = 1;\n";
+  write("src/components/ui/button.tsx", content);
+  write("button.json", {
+    name: "button",
+    type: "registry:ui",
+    files: [{ type: "registry:ui", path: "ui/button.tsx", content }],
+  });
+  commit(run);
+  write("base.json", { compilerOptions: { paths: { "@/*": ["./src/*"] } } });
+  const args = ["track", "@team/button", "--from", "HEAD", "--offline"];
+  compare(...args, "--dry-run");
+  assert.equal(run(native, ...args, "--yes").status, 1);
+  assert.equal(existsSync(join(cwd, "regpick.lock.json")), false);
+});
+
 test(
   "SIGTERM reaps Git during revision, tree and batch reads before releasing the writer",
   {
