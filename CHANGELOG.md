@@ -5,7 +5,7 @@
 - The terminal and JavaScript SDK share one Rust engine with verified policy routines. Install the exact matching platform package with the npm launcher.
 - **Breaking** — Pass one policy object to `evaluateRelease`, `reviewTable` and `evaluateReadiness`. Doctor evidence is mandatory. Remove `requireDoctor` and regenerate saved reports from the original summaries.
 - **Breaking** — Use `ProjectPlan<K>`, `ProjectDraft<K>`, `ProjectReference<K>` and `ProjectReceipt`. Use `ProjectSelection` when resolving a question and `ProjectDecision` for a recorded answer.
-- **Breaking** — A candidate requires an installed registry. Empty projects return `ValidationError` in the CLI and SDK. Successful `previewCandidate` calls return `CandidatePreview` with evidence and no approval ID.
+- **Breaking** — A candidate requires an installed registry. Empty projects return `ValidationError` with the new `error.details.reason` value `no_components`. Update readers first to preserve the `untracked` review outcome. Successful previews carry evidence and no approval ID.
 - **Breaking for strict readers** — Update v1 JSON readers to recognize `too_complex` for the edit cap. `too_large` now describes byte or line limits. A changed diagnosis requires fresh approval.
 - Keep lockfile v5 and saved originals. See [upgrading from 0.99.1](MIGRATION.md#upgrade-from-0991) for examples and the order of migration.
 

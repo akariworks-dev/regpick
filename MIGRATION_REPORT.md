@@ -174,14 +174,15 @@ operation. `ProjectSelection` represents one choice or a group and
 `ProjectDecision` records one ordered answer. A draft can ask about files
 or shared members in a given round. Candidate checks use the same registry
 selection as live updates. An empty project fails a candidate check in
-both interfaces. The [upgrade notes](MIGRATION.md#check-an-unpublished-registry)
+both interfaces. The machine-readable `no_components` error detail preserves
+`untracked` in the review summary. The [upgrade notes](MIGRATION.md#check-an-unpublished-registry)
 describe how to handle the response. All 13 synchronous review functions call Rust.
 `evaluateRelease`, `reviewTable` and `evaluateReadiness` now accept a named
 policy object. [Upgrade the collector](MIGRATION.md#upgrade-from-0991)
 before switching producers. Doctor evidence remains mandatory.
 [File questions and v1 results](MIGRATION.md#handle-merge-conflicts)
-share a closed set of merge issues. The 0.99.1 reader rejects the new
-`too_complex` code. Upgrade both sides together.
+share a closed set of merge issues. The 0.99.1 reader rejects both the new
+`too_complex` code and the new error detail. Upgrade readers before producers.
 
 The unpublished Rust API has intentional pre-1.0 changes. In the
 [embedding guide](native/README.md#embedding-the-engine), `Network` replaces

@@ -427,7 +427,9 @@ JSON output also works with `list`, `validate`, `status`, `doctor` and installat
 Validate the output with the [v1 result schema](../regpick.result.schema.json) or the [result reader](#read-cli-json).
 Read stdout on exit 1 too. A failed or incomplete typecheck exits 1.
 When no components are installed from the requested registry, a candidate
-preview exits 1 with `ValidationError`. The [0.99.1 exit code table](src/content/docs/COMMANDS_STORIES.md#read-json-in-scripts)
+preview exits 1 with `ValidationError`. When the project tracks nothing,
+`error.details.reason` is `no_components` and the review outcome stays
+`untracked`. The [0.99.1 exit code table](src/content/docs/COMMANDS_STORIES.md#read-json-in-scripts)
 documents the earlier `no_components` result.
 Run `update` in a terminal to compare conflicting files and choose which edits
 to keep. Unattended updates stop on conflicts unless you pass `--overwrite`.

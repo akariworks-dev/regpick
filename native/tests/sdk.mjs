@@ -979,6 +979,30 @@ for (const [issue, incoming] of [
   });
 }
 
+test("v1 candidate failures preserve untracked coverage across the SDK upgrade", async (t) => {
+  const { cwd, write } = project(t);
+  const options = { cwd, offline: true };
+  const input = { registry: "lib.json", candidate: "next.json" };
+  const next = [{ name: "a", files: [{ target: "a.ts", content: "one" }] }];
+  write(input.candidate, next);
+  const old = await npm.createRegpick(options).planUpdate(input);
+  assert.equal(old.status, "up_to_date");
+  assert.equal(old.reason, "no_components");
+  assert.equal(parseRegpickResult(JSON.stringify(old)).status, "parsed");
+  const reader = sdk.openProject(options);
+  const current = await reader.previewCandidate(input);
+  assert.equal(current.error.code, "ValidationError");
+  assert.deepEqual(current.error.details, { reason: "no_components" });
+  const saved = JSON.stringify(current);
+  assert.equal(parseRegpickResult(saved).status, "parsed");
+  assert.equal(parseLegacy(saved).status, "invalid_result");
+  const expected = npmReview.summarizeUpdate(old);
+  assert.equal(expected.outcome, "untracked");
+  assert.deepEqual(nativeReview.summarizeUpdate(old), expected);
+  assert.deepEqual(nativeReview.summarizeUpdate(current), expected);
+  assert.deepEqual(await readdir(cwd), [input.candidate]);
+});
+
 test("review v1 compares evidence without trusting extra fields, selecting flags or a project writer", (t) => {
   const { cwd } = project(t);
   const doctor = {

@@ -210,7 +210,10 @@ fn a_candidate_requires_tracked_components_even_when_the_lockfile_is_missing() {
     for query in [Query::Update(preview()), Query::Candidate(preview())] {
         let error = session.query(query).unwrap_err();
         assert_eq!(error.code, ErrorCode::ValidationError);
-        assert!(error.message.contains("No installed components"));
+        assert_eq!(
+            error.report()["error"]["details"],
+            json!({"reason":"no_components"})
+        );
     }
     assert!(fs::read_dir(root).unwrap().next().is_none());
     let catalog = r#"[{"name":"a","files":[{"target":"a.ts","content":"one"}]}]"#;

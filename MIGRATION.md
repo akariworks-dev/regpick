@@ -65,7 +65,15 @@ SDK now return `status: "error"` with `error.code: "ValidationError"`
 when the selected registry has no installed components. The CLI still
 exits 1. An unfiltered update without a candidate keeps `no_components`.
 
-`openProject().previewCandidate` returns a failure or a `CandidatePreview`.
+For a project with no tracked components, `error.details.reason` is
+`no_components`. Review still classifies the project as `untracked` and
+blocks approval. If the project tracks another registry, the failure
+does not carry this reason. Check the registry selection in that case.
+Upgrade the v1 result reader first. Version 0.99.1 reports `invalid_result`
+for this new detail. The current reader accepts both representations.
+
+Both `openProject().previewCandidate` and `createRegpick().planUpdate`
+with a candidate return a failure or a `CandidatePreview`.
 After handling `status === "error"` you can read `candidateId`, `scope`
 and `externalDependencies` directly. Compare the ID with the trusted
 artifact and check compiler results when requested. A candidate has no

@@ -145,15 +145,20 @@ fn scope(input: &Value) -> Option<Scope> {
 fn update(input: &Value, separate: bool) -> (Candidate, Option<&Value>) {
     if input["schemaVersion"] == 1 {
         if input["status"] == "error" {
-            let conflict = schema::dependency_conflict(&input["error"]["details"]["conflicts"]);
-            return (
-                empty(if conflict {
-                    Outcome::DependencyConflict
-                } else {
-                    Outcome::Failed
-                }),
-                None,
-            );
+            let error = &input["error"];
+            let details = &error["details"];
+            let outcome = if schema::dependency_conflict(&details["conflicts"]) {
+                Outcome::DependencyConflict
+            } else if error["code"] == "ValidationError"
+                && error["message"].is_string()
+                && details["reason"] == "no_components"
+                && details.as_object().is_some_and(|fields| fields.len() == 1)
+            {
+                Outcome::Untracked
+            } else {
+                Outcome::Failed
+            };
+            return (empty(outcome), None);
         }
         if schema::update(input) {
             return (summarize(input, separate), Some(input));

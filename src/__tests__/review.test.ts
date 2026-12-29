@@ -26,6 +26,21 @@ const digest = "a".repeat(64);
 
 it("distinguishes an empty project from malformed or contradictory update evidence", () => {
   expect(summarizeUpdate({ ...current, reason: "no_components" }).outcome).toBe("untracked");
+  const refusal = (error: unknown) => summarizeUpdate({ schemaVersion: 1, status: "error", error });
+  const error = {
+    code: "ValidationError",
+    message: "No tracked components",
+    details: { reason: "no_components" },
+  };
+  expect(refusal(error).outcome).toBe("untracked");
+  for (const other of [
+    { ...error, code: "RuntimeError" },
+    { ...error, message: null },
+    { ...error, details: undefined },
+    { ...error, details: { reason: "no_updates" } },
+    { ...error, details: { ...error.details, conflicts: [] } },
+  ])
+    expect(refusal(other).outcome).toBe("failed");
   for (const input of [
     null,
     {},

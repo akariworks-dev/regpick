@@ -100,6 +100,9 @@ it("limits errors to recognized codes and structured details", () => {
   expect(validResult(error({ code: "Unknown" }))).toBe(false);
   expect(validResult(error({ cause: "stack" }))).toBe(false);
   expect(validResult(error({ details: { conflicts: ["react"] } }))).toBe(false);
+  expect(validResult(error({ details: { reason: "no_components" } }))).toBe(true);
+  expect(validResult(error({ details: { reason: "no_updates" } }))).toBe(false);
+  expect(validResult(error({ details: { reason: "no_components", conflicts: [] } }))).toBe(false);
 });
 
 it("rejects unexpected validation detail fields at the SDK boundary", () => {

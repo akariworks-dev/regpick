@@ -54,6 +54,7 @@ export const conflict = S.Struct({
 });
 
 const validationDetails = S.Union([
+  S.Struct({ reason: S.Literal("no_components") }),
   S.Struct({ conflicts: S.Array(dependencyIssue) }),
   S.Struct({ unverifiedComponents: S.Array(componentId) }),
   S.Struct({

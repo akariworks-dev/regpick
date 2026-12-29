@@ -395,6 +395,12 @@ impl Planner<'_, '_> {
     fn updates(&mut self) -> Result<Option<String>> {
         let request = self.request;
         let root = &request.args.root;
+        if request.args.candidate.is_some() && self.previous.components.is_empty() {
+            return Err(Error::validation(
+                "The candidate could not be assessed without tracked components.",
+            )
+            .details(serde_json::json!({"reason": "no_components"})));
+        }
         let filter = Filter {
             names: &request.names,
             exclude: &request.exclude,

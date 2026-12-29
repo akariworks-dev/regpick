@@ -326,7 +326,7 @@ it("distinguishes an untracked candidate from an ordinary empty project", async 
   const result = await client.planUpdate({ registry, candidate });
   expect(result).toMatchObject({
     status: "error",
-    error: { code: "ValidationError", message: expect.stringContaining("No installed components") },
+    error: { code: "ValidationError", details: { reason: "no_components" } },
   });
   expect(await openProject({ cwd }).previewCandidate({ registry, candidate })).toEqual(result);
   const untracked = await compareResult(
@@ -334,8 +334,12 @@ it("distinguishes an untracked candidate from an ordinary empty project", async 
     1,
     Promise.resolve(result),
   );
-  expect(untracked.stderr).toContain("No installed components");
+  expect(untracked.stderr).toContain("without tracked components");
   expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
+  await install();
+  const unknown = await client.planUpdate({ registry: "other.json", candidate });
+  expect(unknown).toMatchObject({ status: "error", error: { code: "ValidationError" } });
+  expect(unknown).not.toHaveProperty("error.details.reason");
 }, 15000);
 
 it("reports conflicts identically with or without a failing CI check", async () => {

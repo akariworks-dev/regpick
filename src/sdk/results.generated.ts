@@ -498,6 +498,7 @@ export type RegpickResult =
           | "PluginError";
         readonly message: string;
         readonly details?:
+          | { readonly reason: "no_components" }
           | { readonly conflicts: globalThis.ReadonlyArray<DependencyIssue> }
           | { readonly unverifiedComponents: globalThis.ReadonlyArray<ComponentId> }
           | {

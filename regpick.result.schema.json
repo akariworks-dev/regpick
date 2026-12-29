@@ -2550,6 +2550,21 @@
                 {
                   "type": "object",
                   "properties": {
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "no_components"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
                     "conflicts": {
                       "type": "array",
                       "items": {
