@@ -41,7 +41,7 @@ pub fn package_settings(bytes: &[u8]) -> serde_json::Result<Option<Value>> {
     serde_json::from_slice::<Package>(bytes).map(|p| p.regpick)
 }
 
-struct Unique(Value);
+pub(crate) struct Unique(pub(crate) Value);
 struct JsonVisitor;
 
 impl<'de> Deserialize<'de> for Unique {

@@ -253,6 +253,30 @@ fn operation_constructors_keep_v1_presence_and_selection_order() {
 }
 
 #[test]
+fn persisted_references_accept_only_named_records_and_literal_choices() {
+    let request = json!({"kind":"add","registry":"lib.json","components":["a"]});
+    let id = "a".repeat(64);
+    let digest = "b".repeat(64);
+    let reference =
+        |answer| json!({"version":1,"request":request,"answers":[answer],"planId":digest});
+    let valid = reference(json!({"choice":"local","id":id}));
+    let parsed = serde_json::from_value::<ProjectReference>(valid.clone()).unwrap();
+    assert_eq!(json!(parsed), valid);
+    for invalid in [
+        json!([1, request, valid["answers"], digest]),
+        reference(json!(["local", id])),
+        reference(json!({"choice":{"local":null},"id":id})),
+    ] {
+        assert!(serde_json::from_value::<ProjectReference>(invalid).is_err());
+    }
+    let raw = valid.to_string().replace(
+        r#""choice":"local""#,
+        r#""choice":"registry","choice":"local""#,
+    );
+    assert!(serde_json::from_str::<ProjectReference>(&raw).is_err());
+}
+
+#[test]
 fn display_options_preserve_references_and_rejection_of_unknown_fields() {
     let root = tempfile::tempdir().unwrap();
     let session = Project::open(root.path(), Network::Offline).unwrap();

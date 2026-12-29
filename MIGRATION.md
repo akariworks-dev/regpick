@@ -433,6 +433,13 @@ needed for this choice. Keep synchronous public functions synchronous.
   U+FEFF in a project or profile could produce JSON rejected by the SDK
   renderer. Candidate inference keeps a single observed digest and stops
   comparing when it finds a disagreement.
+- A second protocol check used an authentic plan and explicit project
+  consent. Positional answers or an object in place of a choice could
+  still be interpreted as a decision by Serde. The reader and writer
+  now require named records and literal choices. Persisted Rust references
+  reject these alternate forms and duplicate fields too. Tests check the
+  untouched original after rejection, followed by a successful write with
+  the reviewed object. The SDK and staging suite passed all 25 cases.
 
 ## Test ownership and release evidence
 

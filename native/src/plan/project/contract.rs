@@ -4,7 +4,7 @@ use super::Operation;
 use crate::error::{Error, Result};
 use crate::hash;
 use crate::invocation::{Invocation, project::Project};
-use crate::json::present;
+mod record;
 use crate::packages::Execution;
 use crate::questions::{DocumentQuestion, FileQuestion};
 use serde::{Deserialize, Serialize};
@@ -23,8 +23,7 @@ pub(super) struct Display {
 
 /// A stable choice shared by file and shared-document conflicts.
 /// Field order is canonical for the operation digest.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Decision {
     pub choice: Answer,
     pub id: String,
@@ -35,7 +34,11 @@ pub struct Decision {
 #[serde(untagged, deny_unknown_fields)]
 pub enum Selection {
     Single(Decision),
-    Group { ids: Vec<String>, choice: Answer },
+    Group {
+        ids: Vec<String>,
+        #[serde(deserialize_with = "record::choice")]
+        choice: Answer,
+    },
 }
 
 impl Selection {
@@ -61,6 +64,10 @@ pub(super) struct Resume {
     pub answers: Vec<Selection>,
 }
 
+fn resume<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<Resume>, D::Error> {
+    record::named(d).map(Some)
+}
+
 /// A request plus optional presentation settings or a resumed draft.
 /// Display options affect only this read and never grant write permission.
 #[must_use]
@@ -70,8 +77,9 @@ pub struct Plan {
     pub(super) request: Operation,
     #[serde(default)]
     pub(super) answers: Vec<Decision>,
-    #[serde(default, deserialize_with = "present")]
+    #[serde(default, deserialize_with = "resume")]
     pub(super) resume: Option<Resume>,
+    #[serde(deserialize_with = "record::named")]
     pub(super) display: Display,
 }
 
@@ -127,8 +135,8 @@ impl Plan {
 
 /// Persist the entire reference, including its ordered answers, for a
 /// later [Project::apply]. No external data or permission is trusted.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProjectReference {
     pub version: u8,
     pub request: Operation,

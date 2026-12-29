@@ -87,16 +87,19 @@ struct Envelope<T> {
 }
 
 #[derive(Deserialize)]
-#[serde(
-    tag = "method",
-    content = "input",
-    rename_all = "camelCase",
-    deny_unknown_fields
-)]
+#[serde(tag = "method", rename_all = "camelCase", deny_unknown_fields)]
 enum Request {
-    Query(#[serde(deserialize_with = "object")] Query),
-    Plan(#[serde(deserialize_with = "object")] Plan),
-    Conflicts(#[serde(deserialize_with = "object")] ConflictRequest),
+    Query {
+        #[serde(deserialize_with = "object")]
+        input: Query,
+    },
+    Plan {
+        #[serde(deserialize_with = "object")]
+        input: Plan,
+    },
+    Conflicts {
+        input: ConflictRequest,
+    },
 }
 
 #[derive(Serialize)]
@@ -109,9 +112,9 @@ enum ReadResult {
 
 fn execute(project: &Project, request: Request) -> Result<ReadResult> {
     match request {
-        Request::Plan(plan) => project.plan(plan).map(ReadResult::Plan),
-        Request::Conflicts(op) => project.conflicts(op).map(ReadResult::Conflicts),
-        Request::Query(query) => project.query(query).map(ReadResult::Report),
+        Request::Plan { input: plan } => project.plan(plan).map(ReadResult::Plan),
+        Request::Conflicts { input: op } => project.conflicts(op).map(ReadResult::Conflicts),
+        Request::Query { input: query } => project.query(query).map(ReadResult::Report),
     }
 }
 
@@ -150,7 +153,6 @@ pub fn read() -> ExitCode {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Write {
-    #[serde(deserialize_with = "object")]
     reference: ProjectReference,
     #[serde(deserialize_with = "consent")]
     consent: WriteConsent,

@@ -63,6 +63,7 @@ pub struct UpdatePreview {
 /// contains consent, a plan ID or a switch to enable writing.
 #[derive(Debug, Deserialize)]
 #[serde(
+    remote = "Self",
     tag = "command",
     content = "options",
     rename_all = "lowercase",
@@ -118,6 +119,19 @@ pub enum Query {
         registry: Option<String>,
         components: Vec<String>,
     },
+}
+
+impl<'de> Deserialize<'de> for Query {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error as _;
+        // An adjacently tagged enum also accepts object tags. Preserve
+        // duplicate-key rejection when checking the two fields up front.
+        let crate::json::Unique(input) = crate::json::Unique::deserialize(d)?;
+        if !input["command"].is_string() || !input["options"].is_object() {
+            return Err(D::Error::custom("Expected a query command and options."));
+        }
+        Query::deserialize(input).map_err(D::Error::custom)
+    }
 }
 
 fn selection(components: Vec<String>) -> Result<Vec<String>> {

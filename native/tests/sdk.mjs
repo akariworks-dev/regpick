@@ -164,6 +164,8 @@ test("data on the reader pipe cannot request a mutation", async (t) => {
   write("lib.json", [{ name: "a", files: [{ target: "a.ts", content: "a" }] }]);
   for (const request of [
     { method: "apply", input: { consent: { project: true, packages: "allow" } } },
+    { method: { query: null }, input: { command: "status", options: {} } },
+    { method: "query", input: { command: { status: null }, options: {} } },
     { method: "query", input: ["status", {}] },
     { method: "plan", input: [{ kind: "update" }, [], null, {}] },
     { method: "query", input: { command: "init", options: {} } },
@@ -217,6 +219,42 @@ test(
 );
 
 const deny = { project: true, packages: "deny" };
+
+test("the project pipes require named decisions and string tags before applying a plan", async (t) => {
+  const { cwd, write } = project(t);
+  write("lib.json", [{ name: "a", files: [{ target: "a.ts", content: "proposed" }] }]);
+  write("a.ts", "original");
+  const reader = sdk.openProject({ cwd, offline: true });
+  const op = { kind: "add", registry: "lib.json", components: ["a"] };
+  const draft = await reader.plan(op);
+  assert.equal(draft.status, "needs_decision");
+  const { id } = draft.questions[0];
+  const answer = { id, choice: "registry" };
+  const ready = await reader.resolve(draft, [answer]);
+  assert.equal(ready.status, "ready");
+  const { draftId } = draft;
+  async function reject(mode, request) {
+    const result = await exchange(mode, { version: 1, cwd, offline: true, request });
+    assert.equal(result.error?.code, "ValidationError", JSON.stringify(result));
+    assert.equal(result.value, undefined);
+  }
+  for (const fields of [
+    { display: [false, false] },
+    { resume: [draftId, [answer]] },
+    { resume: { draftId, answers: [["registry", id]] } },
+    { resume: { draftId, answers: [{ ids: [id], choice: { registry: null } }] } },
+  ]) {
+    await reject("read", { method: "plan", input: { request: op, display: {}, ...fields } });
+  }
+  for (const invalid of [["registry", id], { id, choice: { registry: null } }]) {
+    const reference = { ...ready.ref, answers: [invalid] };
+    await reject("write", { reference, consent: deny });
+    assert.equal(await readFile(join(cwd, "a.ts"), "utf8"), "original");
+    assert.deepEqual((await readdir(cwd)).sort(), ["a.ts", "lib.json"]);
+  }
+  assert.equal((await nativeWriter({ cwd, offline: true }).apply(ready.ref, deny)).status, "applied");
+  assert.equal(await readFile(join(cwd, "a.ts"), "utf8"), "proposed");
+});
 
 test("JS and Rust can resume each other's drafts and apply the same reviewed plan", async (t) => {
   const { cwd, write } = project(t);
