@@ -169,7 +169,10 @@ outputs and exit behavior. The public exports include `regpick`,
 `regpick/write`, `regpick/plugin`, `regpick/review`, `regpick/result` and
 the existing schema and metadata subpaths. `createRegpick`, `openProject`,
 `openWriter`, planning, conflict review, resolution and application retain
-their JS entry points. All 13 synchronous review functions call Rust.
+their JS entry points. `ProjectPlan<K>` now ties each state and view to its
+operation. `ProjectSelection` represents one choice or a group and
+`ProjectDecision` records one ordered answer. A draft can ask about files
+or shared members in a given round. All 13 synchronous review functions call Rust.
 `evaluateRelease`, `reviewTable` and `evaluateReadiness` now accept a named
 policy object. [Upgrade the collector](MIGRATION.md#upgrade-from-0991)
 before switching producers. Doctor evidence remains mandatory.
@@ -473,10 +476,11 @@ publisher credentials were exercised.
   choose an owned alternative, reserve the five platform names and
   configure publishing permissions for all six packages. Repository
   write access does not establish npm publishing rights.
-- The checkout deliberately retains `0.99.1` for compatibility work.
-  Its public npm version is already taken. Prepare a new reviewed version,
-  synchronize Cargo and npm, review the changelog and license notices and
-  update the public documentation pins for that release.
+- The checkout uses `0.100.0-alpha.0` in Cargo and npm. No registry
+  publication is part of the migration. Before promotion, prepare and
+  review a stable version for the 0.100 line, including the changelog,
+  license notices and the public documentation pins. The promotion
+  workflow rejects prerelease versions.
 - The release workflow needs a successful **main** build of that new
   version and a clean preflight. This PR cannot supply a main-branch
   artifact or verify npm permissions. Validate the installed public

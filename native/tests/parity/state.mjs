@@ -4,9 +4,22 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { bin, native, project, hash } from "./project.mjs";
 
+test("each engine reports its own package version in the v1 envelope", (t) => {
+  const { run } = project(t);
+  const pkg = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8"));
+  for (const [command, version] of [
+    [[process.execPath, bin], "0.99.1"],
+    [[native], pkg.version],
+  ]) {
+    const actual = run(...command, "--version", "--json");
+    assert.equal(actual.status, 0, actual.stderr);
+    assert.equal(actual.stderr, "");
+    assert.deepEqual(JSON.parse(actual.stdout), { schemaVersion: 1, status: "version", version });
+  }
+});
+
 test("status preserves v5 file states, path findings and pending markers", (t) => {
   const { write, compare } = project(t);
-  compare("--version");
   compare("status");
   const bytes = Buffer.from([255, 0, 13, 10]);
   write("regpick.config.mjs", "throw new Error('must not evaluate configuration')");

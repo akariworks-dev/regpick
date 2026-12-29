@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 const exec = promisify(execFile);
 
-export async function compareExamples({ cli, root }) {
+export async function compareExamples({ cli, root, version }) {
   const { summarizeCandidate, reviewTable } = await import(
     pathToFileURL(createRequire(cli).resolve("regpick/review")).href
   );
@@ -95,13 +95,15 @@ export async function compareExamples({ cli, root }) {
     const dashboard = await check(mode, size ?? 24, size === null);
     assert.equal(dashboard.candidateId, store.candidateId);
     assert.equal(dashboard.externalDependencies[0].id, id);
-    const report = reviewTable(
-      [
-        { project: "Store", owner: "UI", summary: store },
-        { project: "Dashboard", owner: "UI", summary: dashboard },
-      ],
-      { candidate: store.candidateId },
-    );
+    const roster = [
+      { project: "Store", owner: "UI", summary: store },
+      { project: "Dashboard", owner: "UI", summary: dashboard },
+    ];
+    // Exercise the documented npm release and the native package independently.
+    const report =
+      version === "0.99.1"
+        ? reviewTable(roster, store.candidateId, { requireExternalRevisions: true })
+        : reviewTable(roster, { candidate: store.candidateId });
     assert.equal(report.ok, mode === "same");
     assert.deepEqual(report.external, {
       shared: size === null ? 0 : 1,

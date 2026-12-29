@@ -217,8 +217,9 @@ Match `error::ErrorCode` for structured failures. A planning error such as
 Consult that receipt before deciding how to recover.
 
 For CI, pass `review::ReviewProject` values to `evaluate_release` with a
-`ReleasePolicy`, or to `evaluate_readiness` with the candidate digest and
-an optional `RevisionApproval`. Read the expected project names, profiles
+`ReleasePolicy`, or to `evaluate_readiness` with a
+`ReadinessPolicy::new(candidate)`. Both policies accept an optional
+`RevisionApproval`. Read the expected project names, profiles
 and approval from a trusted source. Set `summary` to `Value::Null` for
 a missing observation. Removing the project would change the roster.
 Match `ReadinessDecision` and `ReadinessBlocker` on each returned row.

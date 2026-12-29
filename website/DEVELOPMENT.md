@@ -120,11 +120,12 @@ The second release adds the `regpick/result` reader and both of its public types
 The third and fourth cover the CLI before and after the conflict locations
 appeared in the terminal.
 The test uses npm and tar, checks each archive's SHA-256 before extraction
-and reads its declarations and three JSON schemas. It compares
-public types, including each operation accepted by `Project.plan`. TypeScript
-cannot directly compare that generic method across two separate installations
-of the same release. The test instantiates it for each operation and the full
-union. New entry points and exports can coexist with the old ones.
+and compares the registry and configuration schemas. It compiles a
+[migration consumer](../scripts/test-compatibility.mjs) that uses earlier
+configuration, plugins, project requests, references, consent, v1 results
+and review inputs with the new SDK. Current exports and schema hashes are
+checked independently. See the [0.100 migration guide](../MIGRATION.md#upgrade-from-0991)
+for the intentional breaks and the order for upgrading JSON readers.
 
 Add `--native-types` to the package test to install TypeScript 7.0.2 in
 a temporary consumer. The check compares the packed CLI and SDK with

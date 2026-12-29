@@ -1785,7 +1785,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "regpick-cli"
-version = "0.99.1"
+version = "0.100.0-alpha.0"
 dependencies = [
  "cliclack",
  "ctrlc",
@@ -1804,7 +1804,7 @@ dependencies = [
 
 [[package]]
 name = "regpick-core"
-version = "0.99.1"
+version = "0.100.0-alpha.0"
 dependencies = [
  "chrono",
  "cssparser",

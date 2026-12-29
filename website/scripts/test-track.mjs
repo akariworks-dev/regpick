@@ -144,7 +144,7 @@ export async function testTrack({ cli, root, dist, version, shadcn }) {
   assert.deepEqual(packed.components, candidate.components);
   assert.deepEqual(candidate.externalDependencies, []);
   assert.deepEqual(packed.externalDependencies, []);
-  await testRevisions({ cli, root });
+  await testRevisions({ cli, root, version });
   const guide = await readFile(
     new URL("../src/content/docs/production.md", import.meta.url),
     "utf8",

@@ -540,7 +540,9 @@ The [CI examples](../examples/ci/README.md) include a read-only GitHub Actions
 job, a candidate check across projects and an eleven-project demo.
 For a candidate, use `summarizeCandidate(updateResult, doctorResult)` from
 `regpick/review` and collect the version 3 summaries with
-`reviewTable(rows, candidateId, { requireExternalRevisions: true })`.
+`reviewTable(rows, { candidate: candidateId })` in the Rust SDK. On npm
+0.99.1 the same call is `reviewTable(rows, candidateId, { requireExternalRevisions: true })`.
+See the [SDK migration guide](../MIGRATION.md#upgrade-from-0991).
 Keep raw CLI output local. Update all exporters and the collector together.
 For live updates, `summarizeProject` returns version 2 with separate upstream
 and local results. A successful release check requires

@@ -36,8 +36,8 @@ and backups before retrying.
 
 ### Native builds
 
-The CLI and JS SDK in this checkout share one Rust engine. The
-0.99.1 release uses the earlier TypeScript engine. To test a native
+The CLI and JS SDK in this checkout (`0.100.0-alpha.0`) share one Rust
+engine. The published 0.99.1 release uses the earlier TypeScript engine. To test a native
 build locally, follow the [build instructions](native/README.md).
 See [upgrading from 0.99.1](MIGRATION.md#upgrade-from-0991) for the
 breaking SDK changes before switching CI and project scripts.

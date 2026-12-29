@@ -84,7 +84,9 @@ to correct it. Experimental exports have no fixed support period. Apply the
 
 After `npm run build`, run `npm run --silent audit:api`. It compares exported names, value and type classifications and three JSON schema hashes with `scripts/public-api.json`. To review an intentional change, run `node scripts/audit-api.mjs --snapshot` and inspect the differences before updating the file.
 
-Run `npm run test:package -- --compatibility` to compare the installed package with the published 0.96.12, 0.97.0, 0.98.0 and 0.99.0 archives. The first release covers the four earlier entry points. The later releases also cover `regpick/result`. The test checks archive digests, compiles comparisons of existing signatures and checks the three schema hashes. The consumer fixtures also exercise real calls and compare runtime exports with declarations. Keep separate tests for behavior, exit codes and unintended writes.
+In the Rust checkout, `npm run test:package -- --compatibility` checks the installed package against the published 0.96.12, 0.97.0, 0.98.0, 0.99.0 and 0.99.1 archives. The test checks archive digests, verifies the registry and configuration schemas and compiles migration examples with older project, plugin, result and review inputs. The installed consumer fixtures exercise the current calls and compare runtime exports with declarations. Keep separate tests for behavior, exit codes and unintended writes.
+
+The 0.100 candidate takes named review policies and uses operation-specific `ProjectPlan` types. Strict v1 JSON readers must recognize `too_complex` before the producer starts returning it. Recheck stale approvals after a changed merge diagnosis. The lockfile stays at v5.
 
 ## Verify upgrades and recovery
 

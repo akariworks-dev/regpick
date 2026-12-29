@@ -7,10 +7,49 @@ release is part of this PR.
 
 ## Upgrade from 0.99.1
 
-The Rust line starts at 0.100. Keep the CLI, platform package, SDK and CI
+The Rust line starts at 0.100. This checkout is the unpublished `0.100.0-alpha.0`.
+Keep the CLI, platform package, SDK and CI
 collector on the same build. The [examples](examples/ci/README.md) in this
 branch use the new calls. The [0.99.1 examples](https://github.com/akariworks-dev/regpick/tree/v0.99.1/examples/ci)
 remain available for the published TypeScript release.
+
+### Update project script types
+
+`openProject` still returns a reader. Use `openWriter` with explicit
+consent to apply a reviewed reference. Existing stored references keep
+their v1 format. The type names in source code change as follows.
+
+| Previous type | Current type |
+| --- | --- |
+| `AddPlan`, `UpdatePlan`, `TrackPlan`, `RemovePlan` | `ProjectPlan<"add">`, `ProjectPlan<"update">`, `ProjectPlan<"track">`, `ProjectPlan<"remove">` |
+| `UpdateDraft` | `ProjectDraft<"update">` |
+| `UpdateReference` | `ProjectReference<"update">` |
+| `UpdateReceipt` from `regpick/write` | `ProjectReceipt` from `regpick/write` |
+| `FileAnswer` | `ProjectDecision` for one recorded choice |
+| `FileAnswerGroup` | `ProjectSelection` for an input with `id` or `ids` |
+
+Prefer the inferred type from `await project.plan(request)`. For explicit
+annotations, `ProjectRequest<K>` and `ProjectPlan<K>` use the same operation
+name. The status now narrows the view, package execution and reference.
+For example, a blocked tracking plan contains an `unverified` view and
+a ready removal has no package commands.
+
+```ts
+import type { ProjectDraft, ProjectSelection } from "regpick"
+
+function firstFile(draft: ProjectDraft): string | undefined {
+  if (draft.documents) return undefined  // review the shared members instead
+  return draft.questions[0].path
+}
+
+function keep(id: string): ProjectSelection {
+  return { id, choice: "local" }
+}
+```
+
+The draft has either file questions or shared document questions. Pass
+selected IDs to `project.resolve`. Review each new round before continuing.
+Keep every recorded decision in order when storing the resulting reference.
 
 ### Review a release
 
