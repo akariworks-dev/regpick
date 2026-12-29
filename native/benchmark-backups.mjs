@@ -1,15 +1,15 @@
 // Measure the writer and recovery on real files outside the fixture process.
-// Run after npm run build and cargo build --locked --release. Requires GNU time.
+// Run after npm run test:reference and cargo build --locked --release. Requires GNU time.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execa } from "execa";
+import { bin as legacy } from "../verification/legacy/index.mjs";
 
 const time = process.env.REGPICK_TIME_BIN ?? "/usr/bin/time";
 const rust = resolve(process.argv[2] ?? "target/release/regpick");
-const npm = resolve("bin/regpick.js");
 const root = await mkdtemp(join(tmpdir(), "regpick-backup-"));
 const remove = ["remove", "asset", "--yes"];
 const recover = ["init", "--yes"];
@@ -60,7 +60,7 @@ async function scenario(size, undo) {
       // when the journal still authorizes rollback and the backup is needed.
       const interrupted = await execa(
         process.execPath,
-        ["--import", join(root, "stop.mjs"), npm, ...remove],
+        ["--import", join(root, "stop.mjs"), legacy, ...remove],
         { ...options, reject: false },
       );
       assert.equal(interrupted.exitCode, 86, interrupted.stderr);

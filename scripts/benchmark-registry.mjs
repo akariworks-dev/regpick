@@ -1,4 +1,4 @@
-// Run after npm run build. This measures the built CLI entry, including
+// Build the release engine and JS adapter first. Measure CLI entry, including
 // startup and parsing, against synthetic sources on the local machine.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -8,7 +8,6 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { fileURLToPath } from "node:url";
 import { benchmarkWorkspace } from "./benchmark-workspace.mjs";
 import { execa } from "execa";
 
@@ -39,7 +38,9 @@ assert.ok(!values.pnpm || values.workspace, "--pnpm requires --workspace");
 const npmEntry = path.resolve("bin/regpick.js");
 const native = values.native && path.resolve(values.native);
 assert.ok(!native || !values.compare, "Use --native or --compare, not both");
-const baseline = native ? npmEntry : values.compare && path.resolve(values.compare);
+const baseline = native
+  ? (await import("../verification/legacy/index.mjs")).bin
+  : values.compare && path.resolve(values.compare);
 assert.ok(
   !values.compare || values.local,
   "Use --compare with --local for identical project snapshots",
@@ -55,15 +56,11 @@ for (const [option, metric] of [
     values[option].trim() && Number.isFinite(percent) && percent >= 0,
     "Invalid --" + option,
   );
-  assert.ok(
-    baseline && runs >= 3,
-    "Regression limits require --compare, --local and at least three runs",
-  );
+  assert.ok(baseline && runs >= 3, "Regression limits require a baseline and at least three runs");
   limits.set(metric, percent);
 }
 const rows = [];
 const regressions = [];
-const preload = fileURLToPath(new URL("./benchmark-rss.cjs", import.meta.url));
 const bin = native || npmEntry;
 const root = await mkdtemp(path.join(tmpdir(), "regpick-bench-"));
 const empty = path.join(root, "empty");
@@ -116,19 +113,26 @@ async function measure(label, cwd, args, expected, { repetitions = runs, verify 
   const previous = samples();
   requests = 0;
   async function sample(entry, timings) {
-    // For a native comparison use GNU time on both processes. This avoids
-    // including the JS harness in the native sample or instrumenting the CLI.
-    const launcher = native ? (process.env.REGPICK_TIME_BIN ?? "time") : process.execPath;
-    const prefix = native
-      ? ["-q", "-f", "REGPICK_MAX_RSS=%M", ...(entry === native ? [] : [process.execPath])]
-      : ["--require", preload];
+    // GNU time captures the largest single-process peak in the child
+    // tree. Instrumenting the JS launcher alone would omit the engine.
+    const launcher = process.env.REGPICK_TIME_BIN ?? "/usr/bin/time";
+    const command =
+      entry === native
+        ? [
+            entry,
+            ...(values.workspace ? ["--regpick-npm-v1", process.cwd(), process.execPath] : []),
+          ]
+        : [process.execPath, entry];
+    const prefix = ["-q", "-f", "REGPICK_MAX_RSS=%M", ...command];
     const requestStart = requests;
     peakActive = 0;
     const start = performance.now();
-    const result = await execa(launcher, [...prefix, entry, ...args, "--json"], {
+    const result = await execa(launcher, [...prefix, ...args, "--json"], {
       cwd,
       // Each implementation fills and reuses its own cache.
-      env: { REGPICK_CACHE_DIR: path.join(root, entry === native ? "cache-rust" : "cache") },
+      env: {
+        REGPICK_CACHE_DIR: path.join(root, entry === bin ? "cache-current" : "cache-reference"),
+      },
       reject: false,
       timeout: 180000,
     });
@@ -291,7 +295,9 @@ try {
   if (values.json)
     console.log(
       JSON.stringify({
-        ...(native && { implementation: "rust", baseline: "npm" }),
+        implementation: native ? "rust" : "npm launcher",
+        baseline: native ? "regpick@0.99.1" : values.compare,
+        memory: "largest process peak RSS (MiB)",
         node: process.version,
         platform: process.platform,
         arch: process.arch,

@@ -1,14 +1,15 @@
-// Run from the checkout after npm run build and cargo build --release.
-// Unlike the registry benchmark this deliberately approaches the time limit.
-// Compare complete proposals whenever both implementations finish in time.
+// Run from the checkout after npm run test:reference and cargo build --locked --release.
+// Only the 0.99.1 reference can report a clock-dependent conflict. The
+// native fixture must merge on every run with the same full proposal.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execa } from "execa";
+import { bin as legacy } from "../verification/legacy/index.mjs";
 
 const rust = resolve(process.argv[2] ?? "target/release/regpick");
-const npm = [process.execPath, resolve("bin/regpick.js")];
+const npm = [process.execPath, legacy];
 const root = await mkdtemp(join(tmpdir(), "regpick-merge-"));
 const update = ["update", "--merge", "--no-install"];
 
@@ -51,7 +52,7 @@ async function scenario(label, changes, repeat) {
       const command = cli === "rust" ? [rust] : npm;
       const start = performance.now();
       const { stdout, stderr } = await execa(
-        process.env.REGPICK_TIME_BIN ?? "time",
+        process.env.REGPICK_TIME_BIN ?? "/usr/bin/time",
         ["-q", "-f", "RSS=%M", ...command, ...update, "--dry-run", "--json"],
         options,
       );
@@ -61,6 +62,7 @@ async function scenario(label, changes, repeat) {
       assert.ok(peak > 0);
       assert.match(report.planId, /^[0-9a-f]{64}$/);
       const detail = report.components[0].files.details[0];
+      if (cli === "rust") assert.equal(detail.action, "merge");
       if (detail.action !== "merge") {
         assert.equal(detail.action, "conflict");
         assert.equal(detail.mergeIssue, "too_large");
@@ -79,7 +81,7 @@ async function scenario(label, changes, repeat) {
   // Check authorization and exact merged bytes outside the timing window.
   const apply = (id) => execa(rust, [...update, "--yes", "--expect-plan", id], options);
   const proposal = results.get("merge");
-  assert.ok(proposal, "Neither CLI could merge this fixture within the time budget");
+  assert.ok(proposal, "Missing completed merge");
   if (results.has("too_large")) {
     const blocked = results.get("too_large");
     assert.notEqual(blocked.planId, proposal.planId);

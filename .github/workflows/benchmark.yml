@@ -9,34 +9,35 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
+    env:
+      HUSKY: "0"
+      RUSTUP_TOOLCHAIN: "1.100.1"
     strategy:
       fail-fast: false
       matrix:
         size: [1000, 5000, 10000]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run build
-      - name: Install the reference CLI with its own runtime dependencies
+      - name: Build the release engine and install the pinned npm reference
         run: |
-          mkdir -p dist-preview
-          cd dist-preview
-          curl -fsSL --retry 2 https://registry.npmjs.org/regpick/-/regpick-0.76.0.tgz -o baseline.tgz
-          echo '376a935c3a9834141808fc943eb7e138bffef156ff2f3f0c7439c123c40fed92  baseline.tgz' | sha256sum --check
-          npm install --prefix . --ignore-scripts --no-audit --no-fund ./baseline.tgz
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          npm run build:js
+          cargo build --bin regpick --release --locked
+          npm run test:reference
           npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit --no-fund pnpm@10.34.10
           echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Compare plans, elapsed time and peak memory
         run: |
           node scripts/benchmark-registry.mjs --local --workspace --pnpm --json \
-            --compare dist-preview/node_modules/regpick/bin/regpick.js --size=${{ matrix.size }} --runs=5 \
+            --native target/release/regpick --size=${{ matrix.size }} --runs=5 \
             --max-regression=25 --max-rss-regression=20 > benchmark.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

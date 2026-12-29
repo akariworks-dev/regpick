@@ -9,6 +9,14 @@ compiler and arbitrary plugin or package commands have separate costs.
 
 ## Where the work goes
 
+- **npm launcher and SDK.** One worker handles one request. Verifying an
+  executable of S bytes takes O(S) time and a 64 KiB read buffer. A JS
+  process can reuse a digest when the file identity, size and timestamps
+  still match. Query and reply transport take O(B) time and space in their
+  combined JSON size, apart from object validation and domain work. Both
+  sides can hold serialized and decoded values simultaneously. Synchronous
+  review helpers block their calling JS thread. A terminal command or a
+  direct call to the Rust library does not use this SDK protocol.
 - **Dependency order.** An iterative depth-first traversal over V reachable
   components and E edges takes O(V + E) time and O(V) extra space, plus any
   reported issues. The graph itself takes O(V + E) space. A reusable traversal
@@ -69,7 +77,10 @@ compiler and arbitrary plugin or package commands have separate costs.
   serialized bytes and object or selection sizes kᵢ, budget O(B + Σ kᵢ log kᵢ)
   time. Stream the next state into the digest to avoid a second serialized
   lockfile. Evidence, sort buffers and the rest of the proposal still take
-  space proportional to their size.
+  space proportional to their size. K explicit conflict answers use
+  O(K log K) time for canonical sorting and O(K) extra pointers. The
+  writer re-evaluates the operation before consuming an approval. A stored
+  plan ID does not make the second evaluation constant time.
 - **Line merges.** Intern lines in expected O(B) time. Given N and M lines
   and shortest insertion/deletion distance D, the Myers frontiers and
   divide-and-conquer reconstruction take O((N + M)(D + 1)) comparisons and
@@ -78,9 +89,14 @@ compiler and arbitrary plugin or package commands have separate costs.
   A merge requires agreement of all considered scripts. The conflict scan
   walks the two ordered scripts and their touching pairs, plus replacement
   comparisons. It stores positions and reported sites. A text merge allows
-  up to 1 MiB and 20,000 lines per input, 2,048 edits and a 500 ms search
-  budget per side. Ambiguity can suppress a line number. Exceeding the work
-  limit leaves the change for review.
+  up to 1 MiB and 20,000 lines per input and 2,048 insertions and
+  deletions combined per side. The two sides share a budget of 16,777,216
+  units charged for frontier cells and recursive input lengths. A matching
+  run can involve many comparisons within one cell. The work count is not
+  an instruction count. Exceeding the byte, line or edit caps gives a
+  completed conflict. Exhausting work or reaching the cooperative 30-second
+  watchdog aborts analysis without a plan. Optional diffs have a separate
+  budget and 4 MiB / 100,000-line caps. See [merge decisions](README.md#reproducible-merge-decisions).
 - **Publishing.** For F file operations and J bytes of journal and previous
   lockfile, a quiet batch spends O(F + J) on state guards with inotify
   on Linux or kqueue on macOS. The writer compares path identities and
@@ -96,215 +112,77 @@ compiler and arbitrary plugin or package commands have separate costs.
   The project lock coordinates Regpick writers. Unrelated programs can still
   race a filesystem operation.
 
-## Reproduce the measurements
+## Measurement plan after migration
 
-Build both implementations from the checkout. The comparisons use GNU
-`time` (set `REGPICK_TIME_BIN` to its absolute path if needed).
+Performance runs are separate from correctness and package promotion. No
+timing or memory result below is a release claim. The [pre-cutover
+measurements](https://github.com/akariworks-dev/regpick/blob/47df0faf4553d0f2a429ab6aeecac03a9480793c/native/PERFORMANCE.md)
+used different entry points and limits. Do not mix them with a new run.
+
+1. Choose one verified commit and archive set. Record OS, architecture,
+   libc, storage, CPU quota, available memory, Rust, Node, npm, pnpm and
+   TypeScript versions, Cargo profile and archive hashes. Use a quiet
+   dedicated host for latency comparisons. Preserve the raw samples.
+2. Run the same workload via the direct release CLI, npm launcher and,
+   where applicable, the installed SDK. Compare success, action counts,
+   diagnostics, request counts, canonical plan IDs and written bytes before
+   interpreting numbers. Use npm 0.99.1 from `verification/legacy` as the
+   independent reference for compatible cases. Separate historical timeouts,
+   completed conflicts and incomplete analyses. A changed answer is a
+   correctness finding even if the run was faster.
+3. Isolate cold startup and warm invocations. Alternate the order of the
+   implementations, reset fixtures between mutations and keep caches separate.
+   Collect at least five trials for the initial medians. Use at least 30
+   samples per cell for a follow-up latency distribution. Report outliers
+   and machine load. GNU time's `%M` reports the largest process peak in
+   KiB on Linux. For simultaneous worker and JS host memory, also measure
+   the whole process tree in a fresh cgroup. Report these metrics separately.
+4. Scale local registry size through 1,000, 5,000 and 10,000 components.
+   Vary dependency fan-out, transitive imports, workspace configuration,
+   repeated lines, the location of edits, the number of manual answers,
+   transaction length and original size. Use a loopback server to distinguish
+   inline, split, fill, warm and offline requests. Measure TypeScript and
+   plugin overhead separately. Include refusal and recovery paths.
+5. Check fresh and incremental build time for a policy edit, a CLI edit
+   and a JS adapter edit. Report the compressed size of the universal
+   package, its one installed dependency and the uncompressed executable
+   per target. Measure a cold install in an empty npm cache and a repeat
+   install. Do not add all five binaries together as one user's download.
+6. If a repeatable regression appears, profile the failing case, preserve
+   the fixture and repeat correctness checks before accepting a change.
+   Treat manual workflow thresholds as investigation triggers. Never change
+   a consent, integrity or recovery check to meet a latency target.
+
+### Entry points for the final measurement pass
+
+Use Linux with GNU `time`, or set `REGPICK_TIME_BIN` to its absolute path.
+Use Node 24, the pinned Rust toolchain and pnpm 10 for the workspace case.
+The optional [manual workflow](../.github/workflows/benchmark.yml) covers
+the direct native registry and workspace comparison only. The commands
+below are a plan for a later pass. They do not form part of `npm run check`
+or `npm run check:release`.
 
 ```sh
 npm ci
-npm run build
-cargo build --locked --release
-for n in 1000 5000 10000
-do
+npm run test:reference
+npm run build:js
+node native/local.mjs --release
+for size in 1000 5000 10000; do
   node scripts/benchmark-registry.mjs --native target/release/regpick \
-    --local --transitive --size "$n" --runs 3 --json
+    --size "$size" --local --workspace --pnpm --transitive --runs 5 --json
+  npm run benchmark:registry -- --size "$size" --local --workspace --runs 5 --json
 done
-node scripts/benchmark-registry.mjs --native target/release/regpick \
-  --local --workspace --size 100 --runs 3 --json
-node scripts/benchmark-registry.mjs --native target/release/regpick \
-  --latency 20 --size 80 --runs 3 --json
+node scripts/benchmark-registry.mjs --native target/release/regpick --size 1000 --runs 5 --json
 node native/benchmark-merge.mjs
-node native/benchmark-backups.mjs
 node native/benchmark-bases.mjs
-python3 -B native/tests/benchmark_choices.py target/release/regpick --sizes 1000 2000 4000 8000
+node native/benchmark-backups.mjs
+npm run benchmark:review
 ```
 
-The tables below use medians of three fresh processes on a shared Linux
-x86-64 machine with Node 24.22.3 and Rust 1.100.1. Unless specified, the
-comparison uses Regpick 0.99.0. The timings
-include process startup. Peak RSS is GNU time's high-water mark, **not** the
-sum of all concurrent processes. Results depend on the machine, filesystem
-cache and scheduling. Use the same host to compare revisions.
-
-The registry harness alternates execution order, compares JSON and exit
-status, requires identical plan IDs for native comparisons and checks request
-counts. Each implementation uses its own HTTP cache. The warm-cache sample
-follows one cache fill, measured separately.
-
-### Local registry
-
-These timings include reading and producing the command's report. The shared
-import fixture links all but two items to item 1, which supplies item 0
-transitively. It isolates the impact of reusing reverse graph walks. It is
-not representative of all registries.
-
-| 10,000 components                    |  Rust ms |    npm ms | Rust MiB | npm MiB |
-| ------------------------------------ | -------: | --------: | -------: | ------: |
-| `--version`, independent of size     |     7.29 |    146.38 |     6.30 |   51.51 |
-| `list`                               |    95.19 |    307.49 |    30.00 |   83.73 |
-| `add --all --dry-run`                |   435.90 |  1,624.19 |   109.27 |  175.52 |
-| `update --check`                     | 1,192.37 |  2,341.33 |   104.25 |  272.06 |
-| `doctor`                             |   314.62 |  1,929.55 |    48.42 |  147.57 |
-| `validate`                           |   148.64 |  1,059.16 |    32.63 |  115.61 |
-| `validate`, shared transitive import |   123.01 | 10,964.82 |    37.13 |  286.77 |
-
-| Components | Rust shared import ms | npm shared import ms | Rust MiB | npm MiB |
-| ---------: | --------------------: | -------------------: | -------: | ------: |
-|      1,000 |                 18.75 |               349.87 |    12.05 |   81.55 |
-|      5,000 |                 77.00 |             2,985.16 |    22.77 |  153.75 |
-|     10,000 |                123.01 |            10,964.82 |    37.13 |  286.77 |
-
-### Checking originals
-
-`benchmark-bases.mjs` measures `doctor --bases --json` on a modified
-file with one stored original. The fixture puts a four-byte character
-across a buffer boundary. The harness compares each result to the complete
-npm report, outside the measured process. The baseline uses the 0.99.1
-binary from `ae2c274`. Pass an optional binary path as the first argument.
-
-| Storage  | File MiB | Before ms | Streaming ms | Before MiB | Streaming MiB |
-| -------- | -------: | --------: | -----------: | ---------: | ------------: |
-| Portable |        1 |     11.03 |        11.82 |      10.36 |          9.04 |
-| Private  |        1 |     13.80 |        16.73 |      11.16 |          8.85 |
-| Portable |       64 |    103.69 |        71.13 |      73.42 |          8.85 |
-| Private  |       64 |    320.06 |       117.13 |     137.28 |          8.98 |
-
-The 1 MiB cases were slightly slower on this run. The peak memory for
-both storage kinds now stays close to the process startup footprint.
-
-The same benchmark runs `update --merge --dry-run --json` with a 64 MiB
-original, a separately edited 64 MiB local file and a short incoming version.
-The result must match npm's `too_large` decision and exact approval ID. The
-baseline includes the streaming audit, before limiting the merge reader.
-
-| Storage  | Before ms | Bounded ms | Before MiB | Bounded MiB |
-| -------- | --------: | ---------: | ---------: | ----------: |
-| Portable |    507.22 |     166.03 |     137.73 |       10.93 |
-| Private  |    292.01 |     213.03 |     201.72 |       10.16 |
-
-### File backups
-
-`benchmark-backups.mjs` creates one tracked binary asset. It measures
-`remove --yes` and a separate `init --yes` recovering a removal interrupted
-in the npm writer. Setup and verification run outside the measured process.
-The benchmark checks restored bytes, the exact old lockfile and cleanup.
-
-| Operation | File MiB | Before ms | Streaming ms | Before MiB | Streaming MiB |
-| --------- | -------: | --------: | -----------: | ---------: | ------------: |
-| Remove    |        1 |     32.50 |        24.54 |      10.91 |          8.89 |
-| Recover   |        1 |     14.82 |        17.89 |      10.80 |          8.71 |
-| Remove    |       64 |    448.67 |       348.45 |      73.91 |          9.02 |
-| Recover   |       64 |    237.50 |       248.18 |      73.74 |          8.74 |
-
-The baseline is `4c05234`. Pass the path to a built binary as the first
-argument to repeat the comparison. Recovery times varied with disk load.
-The memory saving comes from streaming each file even when the last byte
-fails verification. Plans and lockfiles still scale with project size.
-
-### Bulk conflict decisions
-
-This 0.99.1 test creates one local file per conflicting component and one
-new component. In a POSIX pseudo-terminal it selects “Keep all remaining
-local files” for `add --all` and confirms the remaining write. It times
-the CLI and the terminal driver. Fixture creation and checks of every file
-and the final lockfile are outside the timed interval. Pass a second
-executable to the script to alternate the builds.
-
-| Conflicting files | Per-component recalculation (ms) | One recalculation (ms) |
-| ----------------: | -------------------------------: | ---------------------: |
-|             1,000 |                            96.25 |                  50.40 |
-|             2,000 |                           325.54 |                  74.85 |
-|             4,000 |                          1011.59 |                 129.45 |
-|             8,000 |                          3929.07 |                 256.16 |
-
-The previous build (`d8e10f2`) repeated scope selection for every dropped
-component. With V independent one-file components, this could require
-O(V²) work for one answer. A bulk choice now consumes the pending file
-questions together. For F file decisions on a graph with V changes and E
-edges, this step takes expected O(F + V + E) time and O(F + V + E) space,
-excluding the cost of processing variable-length names and output.
-
-### Near the merge limit
-
-The merge benchmark at `8f5be44` installs 19,999 lines with a portable base. It inserts a
-first line locally, replaces evenly spaced lines and changes the penultimate
-line upstream. The last case repeats 23 distinct lines before a unique tail.
-Times cover `update --dry-run --json --merge --no-install`.
-
-| Local replacements    | Rust ms |  npm ms | Rust MiB | npm MiB | Rust result | npm result |
-| --------------------- | ------: | ------: | -------: | ------: | ----------- | ---------- |
-| 8                     |   17.14 |  202.52 |    11.60 |   63.86 | merge       | merge      |
-| 1,000                 |   64.74 |  702.77 |    11.45 |   72.25 | merge       | too_large  |
-| 1,000 with repetition |   56.52 | 1081.07 |    10.61 |   99.57 | merge       | too_large  |
-
-The last two rows have **different results**. A time budget can expire in
-only one runtime or on a slower machine. Run the preview and apply with the
-same build. If the result changes, `--expect-plan` refuses the stale ID.
-The benchmark compares complete reports for the same outcome, checks refusal
-without changing the file or lockfile when the outcomes differ, applies the
-merged plan and checks every output byte. The previous Rust implementation
-(`9aaba4c`) stored a band of edit costs. A separate run of the 1,000-change
-unique-line case used about 50 MiB, now about 11 MiB.
-
-### Workspace and network
-
-The workspace uses 100 components in two catalogs, with a local edit to every
-tenth item. Checking a real TypeScript project still incurs compiler startup
-and analysis. A previous run on 0.98.0 measured 1,734 ms with the adapter
-and 1,629 ms in npm for the last row. Treat the ordering of that row as
-sensitive to the machine and load.
-
-| Nested workspace                |  Rust ms |   npm ms | Rust MiB | npm MiB |
-| ------------------------------- | -------: | -------: | -------: | ------: |
-| Status                          |    13.19 |   260.25 |     8.55 |   56.39 |
-| Merge                           |    15.19 |   274.34 |    11.02 |   60.44 |
-| Merge and 10 JS transforms      |   324.21 |   477.86 |    76.18 |   84.60 |
-| Merge, transforms and typecheck | 1,098.15 | 1,256.51 |   198.07 |  209.57 |
-
-The HTTP fixture uses a loopback server and 20 ms of added latency per
-request. Validation of 80 separate files made 81 requests in each runtime
-with a peak of eight in flight. Its median was 264 ms and 15 MiB in Rust,
-517 ms and 87 MiB in npm. The warm and offline samples made zero requests.
-Real network and registry limits can dominate this comparison.
-
-## Edit, test and package costs
-
-The crate boundary matters during development. For an isolated comparison
-on 0.98.0 use two scratch checkouts from this branch, `56cf6d5` before the
-split and `8526f6d` after it. Use a separate target directory per checkout,
-locally cached Cargo dependencies and an installed TypeScript toolchain.
-
-```sh
-# Before the split
-cargo test --locked --offline --bin regpick never_guess_a_repeated_line_or_process_binary_text
-# After the split
-cargo test --locked --offline -p regpick-merge --lib never_guess_a_repeated_line_or_process_binary_text
-# TypeScript
-SKIP_BUILD=1 node_modules/.bin/vitest run src/domain/__tests__/merge.test.ts -t 'withholds ambiguous locations'
-```
-
-For each command, measure a no-edit run, change the binary-input rejection
-from `unsupported` to `overlap` in the merge function, confirm failure, restore
-the line and confirm success. Repeat the triplet three times. The wall time
-includes starting the test runner. Each test covers the same regression
-within a different set of assertions.
-
-| Focused test                 | No edit (s) | Failing edit (s) | Fix (s) | Peak MiB on failure |
-| ---------------------------- | ----------: | ---------------: | ------: | ------------------: |
-| Rust CLI binary before split |       0.202 |            3.714 |   4.188 |               1,160 |
-| Rust merge crate             |       0.084 |            0.308 |   0.455 |                 152 |
-| TypeScript                   |       0.831 |            0.865 |   1.105 |                 130 |
-
-The first run with empty Rust targets took 107 s for the binary and 18 s for
-the merge crate. The installed TypeScript test started in 0.63 s. Those are
-single observations with dependencies available locally. The Rust targets
-occupied about 1.8 GiB and 131 MiB respectively. Changes spanning the full
-CLI still pay the larger compile and link costs.
-
-The stripped 0.99.0 Linux x86-64 executable is about 14.1 MiB. The private
-archive with SDK and notices is about 6.0 MiB compressed, versus about 389 KiB
-for the regular npm package. Measure with `npm run pack:native -- --test` and
-`npm pack --dry-run --ignore-scripts --json`. The native package needs a
-separate build and test per OS and architecture. These figures exclude
-installed npm dependencies and the project's compiler.
+The scripts cover CLI medians, reference comparisons, selected file sizes,
+recovery and synchronous review. For the SDK, use a fresh installed consumer
+to time `openProject().plan` and `openWriter().apply` separately on
+recreated fixtures. Preserve the complete ready reference, decisions and
+receipt. Measure per-call startup separately from a repeated series within
+one JS process. Collect the additional distribution, build and whole-tree
+memory measurements outside these scripts.

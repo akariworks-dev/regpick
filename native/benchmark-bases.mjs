@@ -1,4 +1,4 @@
-// Run from the checkout after npm run build and cargo build --locked --release.
+// Run from the checkout after npm run test:reference and cargo build --locked --release.
 // Isolate each CLI run from fixture allocation and compare its full JSON report.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execa } from "execa";
+import { bin as legacy } from "../verification/legacy/index.mjs";
 
 const rust = resolve(process.argv[2] ?? "target/release/regpick");
 const time = process.env.REGPICK_TIME_BIN ?? "/usr/bin/time";
@@ -66,9 +67,7 @@ async function measure(sizeMiB, storage) {
 }
 
 async function measureCommand(options, args, storage, sizeMiB) {
-  const expected = JSON.parse(
-    (await execa(process.execPath, [resolve("bin/regpick.js"), ...args], options)).stdout,
-  );
+  const expected = JSON.parse((await execa(process.execPath, [legacy, ...args], options)).stdout);
   if (args === doctor) assert.equal(expected.mergeBases.verified, 1);
   else assert.equal(expected.components[0].files.details[0].mergeIssue, "too_large");
   const log = join(root, "rss");
