@@ -91,6 +91,22 @@ export async function withRegistry(temp, archive, version, run) {
     const prefix = join(temp, "prefix");
     await mkdir(cwd);
     const options = { cwd, env };
+    // A package can be linked, hoisted or nested. In particular the
+    // platform package must not need a reverse dependency on regpick.
+    const nested = join(temp, "nested");
+    await mkdir(nested);
+    await execa("npm", ["install", "--install-strategy=nested", "regpick"], { cwd: nested, env });
+    await readFile(join(nested, "node_modules/regpick/node_modules", target.name, "package.json"));
+    const smoke = await execa(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        'import {openProject} from "regpick";console.log(JSON.stringify(await openProject().status()))',
+      ],
+      { cwd: nested, env },
+    );
+    assert.equal(JSON.parse(smoke.stdout).status, "ok");
     const npx = await execa("npx", ["regpick", "--version"], options);
     assert.equal(npx.stdout, version);
     await execa("npm", ["install", "--global", "--prefix", prefix, "regpick"], options);

@@ -121,8 +121,8 @@ fn adapter() -> Result<(&'static Path, PathBuf)> {
         return Ok((&adapter.node, adapter.script.clone()));
     }
     // Cargo's uninstalled development and test binaries can run extensions
-    // inside the checkout. Release binaries contain no build path fallback.
-    #[cfg(debug_assertions)]
+    // inside the checkout. Shipped release binaries have no such fallback.
+    #[cfg(any(test, debug_assertions))]
     {
         let checkout = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
