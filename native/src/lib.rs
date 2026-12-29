@@ -85,7 +85,14 @@ struct Engines<'a> {
 }
 
 fn package() -> Package<'static> {
-    serde_json::from_str(include_str!("../../package.json")).expect("project package metadata")
+    let mut pkg: Package<'static> =
+        serde_json::from_str(include_str!("../../package.json")).expect("project package metadata");
+    // Only the private preview packer sets this at compile time. The
+    // launcher, SDK protocol and generated starters must agree on one ID.
+    if let Some(version) = option_env!("REGPICK_PREVIEW_VERSION") {
+        pkg.version = version;
+    }
+    pkg
 }
 
 pub fn version() -> &'static str {

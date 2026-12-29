@@ -51,7 +51,32 @@ jobs:
       - name: Verify the pilot calculator on synthetic data
         run: node examples/pilot/check.mjs
 
+  bindings:
+    name: Universal npm archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      HUSKY: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:js
+      - run: node native/pack.mjs --only root --out dist-preview
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: regpick-part-root
+          path: dist-preview/*
+          if-no-files-found: error
+          retention-days: 2
+
   package:
+    needs: bindings
     name: Packed CLI (${{ matrix.os }}, Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -78,7 +103,15 @@ jobs:
       - run: rustup toolchain install 1.100.1 --profile minimal
       - run: npm ci
       - run: npm run test:reference
-      - run: npm run build:js
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: regpick-part-root
+          path: dist-preview
+      - name: Build this runner's engine and use the shared JS host for Rust tests
+        shell: bash
+        run: |
+          node native/pack.mjs --only platform --out dist-preview
+          tar -xzf dist-preview/regpick-*.tgz --strip-components=1 package/dist
       # Test the packed CLI on the exact minimum supported runtime.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.node != 24
@@ -89,20 +122,54 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/package-managers" pnpm@10.34.10 yarn@1.22.22 bun@1.4.5
           echo "$RUNNER_TEMP/package-managers/node_modules/.bin" >> "$GITHUB_PATH"
-          echo "EXTRA_PACKAGE_TESTS=pnpm yarn bun --examples --compatibility" >> "$GITHUB_ENV"
-      - name: Pack, install and test the public CLI and TypeScript API
-        run: npm run test:package -- npm --native-types ${{ env.EXTRA_PACKAGE_TESTS }}
-      - name: Track and update an actual shadcn installation
-        if: matrix.os == 'ubuntu-24.04' && matrix.node == 24
-        run: |
           npm install --prefix "$RUNNER_TEMP/reference" --ignore-scripts --no-audit --no-fund shadcn@4.24.1
-          node native/local.mjs
-          node scripts/test-shadcn.mjs "$RUNNER_TEMP/reference/node_modules/shadcn"
+      - name: Install and test the public package and matching native dependency
+        shell: bash
+        run: |
+          extra=()
+          if [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 && -d "$RUNNER_TEMP/reference" ]]; then
+            extra=(pnpm yarn bun --examples --compatibility --shadcn "$RUNNER_TEMP/reference/node_modules/shadcn")
+          fi
+          npm run test:package -- npm --native-types --archive dist-preview/regpick-*.tgz "${extra[@]}"
       - name: Exercise platform filesystem and lock behavior
         if: runner.os != 'Linux' || runner.arch == 'ARM64'
         env:
           REGPICK_TEST_NPM_RECOVERY: "1"
         run: cargo test --workspace --locked --release
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.node == 24
+        with:
+          name: regpick-part-${{ matrix.os }}
+          path: dist-preview/*-regpick-*.tgz*
+          if-no-files-found: error
+          retention-days: 2
+
+  artifacts:
+    name: Verify the complete npm distribution
+    needs: [package, cli]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: regpick-part-*
+          merge-multiple: true
+          path: dist-preview
+      - run: node .github/release/artifacts.mjs dist-preview | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: regpick-npm
+          path: dist-preview/*
+          if-no-files-found: error
+          retention-days: 14
 
   docs:
     name: Documentation

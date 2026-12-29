@@ -172,7 +172,14 @@ needed for this choice. Keep synchronous public functions synchronous.
   The first Linux x64 package pair passed npm local, npx and global
   installation with scripts disabled, a Node-free status check, starter
   projects, all four writer operations, migration and recovery.
-  Cross-platform confirmation and the final reduced suite are pending.
+  The reduced suite passed 859 checks across 57 Vitest files. Local Linux
+  checks passed with Node 24.0.0 and 24.22.3, all four package managers
+  and TypeScript 7.0.2. The strict declarations match all five reference
+  releases. The platform selection tests also corrupt and remove files in
+  a disposable installation. The public manifest is staged during packing
+  to avoid resolving unpublished binaries in a clean contributor checkout.
+  CI now tests the same JS archive on all five target hosts and verifies
+  the combined package set. Cross-platform confirmation is still pending.
 
 ## Test ownership and release evidence
 

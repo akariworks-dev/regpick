@@ -39,6 +39,7 @@ const { values, positionals: managers } = parseArgs({
   allowPositionals: true,
   options: {
     examples: { type: "boolean" },
+    shadcn: { type: "string" },
     archive: { type: "string" },
     published: { type: "boolean" },
     "verify-next": { type: "string" },
@@ -169,7 +170,11 @@ async function installPackage() {
     version: expected.version,
   });
   assert.equal(pkg.regpickNative, 1);
-  assert.notEqual(pkg.private, true);
+  const preview = /-preview\.g[a-f0-9]{12}$/.test(expected.version);
+  if (preview) {
+    assert.equal(pkg.private, true);
+    assert.ok(expected.version.endsWith(pkg.gitHead.slice(0, 12)));
+  } else assert.notEqual(pkg.private, true);
   assert.equal(pkg.scripts, undefined);
   assert.deepEqual(pkg.optionalDependencies, dependencies(expected.version));
   const engine = path.join(consumer, "node_modules", target.name);
@@ -177,6 +182,8 @@ async function installPackage() {
   const file = path.join(engine, "bin", target.bin);
   assert.equal(native.name, target.name);
   assert.equal(native.version, expected.version);
+  assert.equal(native.private, pkg.private);
+  if (preview) assert.equal(native.gitHead, pkg.gitHead);
   assert.equal(native.sha256, sha256(file));
   assert.match(
     await readFile(path.join(engine, "THIRD_PARTY_NOTICES.txt"), "utf8"),
@@ -189,7 +196,10 @@ async function installPackage() {
   // npm may record uninstalled platforms in its lock. Only the matching
   // binary should be on disk. Catch every unexpected transitive dependency.
   const optional = new Set(
-    Object.keys(pkg.optionalDependencies).map((name) => "node_modules/" + name),
+    Object.keys(pkg.optionalDependencies).flatMap((name) => [
+      "node_modules/" + name,
+      "node_modules/regpick/node_modules/" + name,
+    ]),
   );
   const all = Object.keys(lock.packages);
   assert.deepEqual(all.filter((k) => !optional.has(k)).sort(), [
@@ -1121,6 +1131,17 @@ try {
   await testPortableRegistry();
   await testPackedImports();
   for (const manager of managers) await testManager(manager);
+  if (values.shadcn) {
+    await execa(
+      process.execPath,
+      [
+        "scripts/test-shadcn.mjs",
+        path.resolve(values.shadcn),
+        path.join(consumer, "node_modules/regpick"),
+      ],
+      { stdout: "inherit" },
+    );
+  }
   if (values.examples) {
     const installedCli = path.join(consumer, "node_modules", "regpick", "bin", "regpick.js");
     for (const script of ["scripts/test-dx.mjs", "examples/pilot/undo.mjs"])

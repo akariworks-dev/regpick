@@ -15,3 +15,27 @@ export function publicPackage() {
   for (const key of ["private", "scripts", "overrides", "devDependencies"]) delete pkg[key];
   return { ...pkg, optionalDependencies: dependencies(pkg.version) };
 }
+
+export function filename(name, version) {
+  return name.replace(/^@/, "").replace("/", "-") + "-" + version + ".tgz";
+}
+
+export function platformManifest(pkg, target, sha256) {
+  const { name, os, cpu, libc, triple } = target;
+  return {
+    name,
+    version: pkg.version,
+    description: "Native Regpick engine for " + triple,
+    license: pkg.license,
+    repository: pkg.repository,
+    os: [os],
+    cpu: [cpu],
+    ...(libc && { libc: [libc] }),
+    regpickNative: pkg.regpickNative,
+    sha256,
+    ...(pkg.private
+      ? { private: true, gitHead: pkg.gitHead }
+      : { publishConfig: { access: "public" } }),
+    files: ["bin", "THIRD_PARTY_NOTICES.txt"],
+  };
+}
