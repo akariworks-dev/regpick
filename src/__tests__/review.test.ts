@@ -520,3 +520,16 @@ it("compares shared plugin revisions across subsets and skips entire invalid rep
     ]),
   ).toEqual({ ok: false, incomplete: [1], differentPluginIds: [digest] });
 });
+
+it("rejects release totals and approvals that disagree with the roster", () => {
+  const report = evaluateRelease([{ project: "app", owner: "Team" }]);
+  expect(report).toMatchObject({ ok: false, assessed: 0 });
+  for (const changed of [
+    { ...report, ok: true },
+    { ...report, total: 0 },
+    { ...report, assessed: 1, current: 1, passedDoctor: 1, passed: 1, ok: true },
+    { ...report, rows: [{ ...report.rows[0], ok: true }], passed: 1, ok: true },
+    { ...report, rows: [{ ...report.rows[0], reviewed: true }], assessed: 1 },
+  ])
+    expect(() => renderMarkdown(changed)).toThrow(/Invalid release report/);
+});

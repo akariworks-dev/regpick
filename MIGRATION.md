@@ -390,6 +390,10 @@ needed for this choice. Keep synchronous public functions synchronous.
   constructing the new state. The compiler adapter can report passed,
   failed or incomplete. Only the planner can report no changes. The
   approval policy consumes the typed result before JSON serialization.
+- Markdown renderers now reject contradictory headlines, duplicate roster
+  members and decisions inconsistent with retained row evidence. Both
+  regression suites failed before the checks. The renderer cannot establish
+  who produced a consistent report or recover discarded revision evidence.
 
 ## Test ownership and release evidence
 

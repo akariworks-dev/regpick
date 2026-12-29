@@ -284,7 +284,10 @@ fn render(report: &Report) -> Result<String> {
 }
 
 pub fn render_markdown(input: Value) -> Result<String> {
-    let report = serde_json::from_value(input).map_err(|_| invalid())?;
+    let report: Report = serde_json::from_value(input).map_err(|_| invalid())?;
+    if !report.consistent() {
+        return Err(invalid());
+    }
     render(&report)
 }
 

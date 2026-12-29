@@ -5,7 +5,7 @@ use super::model::{Bases, Counts, Doctor, Outcome, Summary, Types};
 use super::revisions::Index;
 use regpick_policy::{Check, Comparison, Gates, Readiness, readiness};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub struct Project {
     pub project: String,
@@ -14,7 +14,7 @@ pub struct Project {
     pub summary: Summary,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum Blocker {
     Candidate,
@@ -31,7 +31,17 @@ pub enum Blocker {
     Failed,
 }
 
+// Keep the verified policy independent of Serde.
 #[derive(Serialize, Deserialize)]
+#[serde(remote = "Readiness", rename_all = "lowercase")]
+enum Decision {
+    Current,
+    Ready,
+    Blocked,
+    Incomplete,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
     pub project: String,
@@ -39,7 +49,8 @@ pub struct Row {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
     pub status: Outcome,
-    pub decision: String,
+    #[serde(with = "Decision")]
+    pub decision: Readiness,
     pub blockers: Vec<Blocker>,
     pub counts: Counts,
     pub bases: Bases,
@@ -49,7 +60,7 @@ pub struct Row {
     pub plugin_count: Option<usize>,
 }
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Debug, Serialize, Deserialize, Default)]
 pub struct Report {
     pub ok: bool,
     pub candidate: String,
@@ -59,6 +70,62 @@ pub struct Report {
     pub blocked: usize,
     pub incomplete: usize,
     pub rows: Vec<Row>,
+}
+
+impl Report {
+    fn record(&mut self, decision: Readiness) {
+        self.total += 1;
+        match decision {
+            Readiness::Ready => self.ready += 1,
+            Readiness::Current => self.current += 1,
+            Readiness::Blocked => self.blocked += 1,
+            Readiness::Incomplete => self.incomplete += 1,
+        }
+        self.ok = self.blocked == 0 && self.incomplete == 0;
+    }
+
+    /// Check the evidence retained in the report. Raw revisions and the
+    /// trusted approval document are available only during evaluation.
+    pub(super) fn consistent(&self) -> bool {
+        if crate::hash::parse(&self.candidate).is_none() || self.rows.len() != self.total {
+            return false;
+        }
+        let mut totals = Self::default();
+        let mut projects = HashSet::new();
+        for row in &self.rows {
+            if !projects.insert(&row.project) || !row.consistent() {
+                return false;
+            }
+            totals.record(row.decision);
+        }
+        self.ok == totals.ok
+            && self.current == totals.current
+            && self.ready == totals.ready
+            && self.blocked == totals.blocked
+            && self.incomplete == totals.incomplete
+    }
+}
+
+impl Row {
+    fn consistent(&self) -> bool {
+        let gates = assessment(
+            self,
+            self.blockers.contains(&Blocker::External),
+            self.blockers.contains(&Blocker::Approval),
+        );
+        let mut seen = HashSet::new();
+        crate::json::name(&self.project)
+            && self.profile.as_deref().is_none_or(crate::json::name)
+            && self.counts.valid()
+            && (self.status != Outcome::Current || self.counts == Counts::default())
+            && self.different_plugin_ids.len() <= self.plugin_count.unwrap_or_default()
+            && self
+                .different_plugin_ids
+                .iter()
+                .all(|id| seen.insert(id) && crate::hash::parse(id).is_some())
+            && self.decision == readiness(gates)
+            && self.blockers == blockers(self.status, gates)
+    }
 }
 
 #[derive(Default)]
@@ -170,7 +237,6 @@ pub fn assess(projects: &[Project], id: &str, approval: Option<&Approval>) -> Re
     }
     let mut report = Report {
         candidate: id.to_owned(),
-        total: projects.len(),
         rows: Vec::with_capacity(projects.len()),
         ..Report::default()
     };
@@ -182,7 +248,7 @@ pub fn assess(projects: &[Project], id: &str, approval: Option<&Approval>) -> Re
             owner: p.owner.clone(),
             profile: p.profile.clone(),
             status,
-            decision: String::new(),
+            decision: Readiness::Incomplete,
             blockers: Vec::new(),
             counts: s.candidate.counts.clone(),
             bases: s.bases,
@@ -219,27 +285,9 @@ pub fn assess(projects: &[Project], id: &str, approval: Option<&Approval>) -> Re
         });
         let gates = assessment(&row, external_problem, approval_problem);
         row.blockers = blockers(status, gates);
-        row.decision = match readiness(gates) {
-            Readiness::Ready => {
-                report.ready += 1;
-                "ready"
-            }
-            Readiness::Current => {
-                report.current += 1;
-                "current"
-            }
-            Readiness::Blocked => {
-                report.blocked += 1;
-                "blocked"
-            }
-            Readiness::Incomplete => {
-                report.incomplete += 1;
-                "incomplete"
-            }
-        }
-        .to_owned();
+        row.decision = readiness(gates);
+        report.record(row.decision);
         report.rows.push(row);
     }
-    report.ok = report.total > 0 && report.blocked == 0 && report.incomplete == 0;
     report
 }

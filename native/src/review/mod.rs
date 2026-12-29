@@ -264,15 +264,7 @@ pub fn render_readiness_markdown(input: Value, options: Value) -> Result<String>
         .transpose()?;
     let report: assess::Report = serde_json::from_value(input)
         .map_err(|_| Error::validation("Invalid readiness report."))?;
-    if crate::hash::parse(&report.candidate).is_none()
-        || report.rows.len() != report.total
-        || report.rows.iter().any(|r| {
-            !matches!(
-                r.decision.as_str(),
-                "incomplete" | "blocked" | "ready" | "current"
-            )
-        })
-    {
+    if !report.consistent() {
         return Err(Error::validation("Invalid readiness report."));
     }
     Ok(markdown::render(&report, limit))

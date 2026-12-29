@@ -1,6 +1,7 @@
 use super::assess::{Blocker, Report, Row};
 use super::model::{Doctor, Outcome};
 use regex::Regex;
+use regpick_policy::Readiness;
 use serde::Serialize;
 use std::fmt::Write;
 use std::sync::LazyLock;
@@ -71,7 +72,7 @@ fn display(out: &mut String, row: &Row) {
     let action = if row.status == Outcome::NotChecked && row.doctor == Doctor::NotChecked {
         "Collect a complete v4 summary".into()
     } else if row.blockers.is_empty() {
-        if row.decision == "current" {
+        if row.decision == Readiness::Current {
             "None".into()
         } else {
             "Review the plan".into()
@@ -87,7 +88,12 @@ fn display(out: &mut String, row: &Row) {
         out,
         "| {project} | {} | {} | {status} | {} | {} | {} | {plugins} | {action} |",
         label(&row.owner),
-        row.decision,
+        match row.decision {
+            Readiness::Current => "current",
+            Readiness::Ready => "ready",
+            Readiness::Blocked => "blocked",
+            Readiness::Incomplete => "incomplete",
+        },
         name(row.doctor),
         name(row.bases),
         name(row.typecheck)
@@ -102,7 +108,7 @@ pub fn render(report: &Report, limit: Option<usize>) -> String {
     );
     out.push_str("| Project | Owner | Decision | Update | Doctor | Bases | TypeScript | Plugins | Next step |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
     if let Some(n) = limit.filter(|n| *n < report.total) {
-        let urgent = |r: &&Row| matches!(r.decision.as_str(), "blocked" | "incomplete");
+        let urgent = |r: &&Row| matches!(r.decision, Readiness::Blocked | Readiness::Incomplete);
         for row in report
             .rows
             .iter()

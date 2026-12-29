@@ -687,3 +687,16 @@ it("counts writes and unresolved files independently of the compiler outcome in 
   });
   expect(JSON.stringify(evidence)).not.toContain("private-");
 });
+
+it("rejects readiness headlines and row decisions that disagree with the checks", () => {
+  const report = evaluateReadiness([{ project: "app", owner: "Team" }], digest);
+  expect(report).toMatchObject({ ok: false, incomplete: 1 });
+  const ready = { ...report, ready: 1, incomplete: 0, ok: true };
+  for (const changed of [
+    ready,
+    { ...report, ok: true },
+    { ...report, rows: [{ ...report.rows[0], blockers: [] }] },
+    { ...ready, rows: [{ ...ready.rows[0], decision: "ready" as const, blockers: [] }] },
+  ])
+    expect(() => renderReadinessMarkdown(changed)).toThrow(/Invalid readiness report/);
+});

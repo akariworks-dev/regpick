@@ -64,6 +64,73 @@ pub(super) struct Report {
     pub different_external_ids: Option<Vec<String>>,
 }
 
+impl Row {
+    fn healthy(&self) -> bool {
+        self.health.as_ref().is_some_and(|h| h.status == Doctor::Ok)
+    }
+
+    fn passes(&self) -> bool {
+        release_passes(
+            self.status == Outcome::Current,
+            self.healthy(),
+            self.external
+                .as_ref()
+                .is_some_and(|x| !x.problems.is_empty()),
+            self.approval.as_ref().is_some_and(|a| !a.is_empty()),
+        )
+    }
+
+    fn consistent(&self) -> bool {
+        crate::json::name(&self.project)
+            && self.profile.as_deref().is_none_or(crate::json::name)
+            && self.reviewed
+                == (self.status.compared() || self.status == Outcome::DependencyConflict)
+            && (!self.legacy || self.status == Outcome::NotChecked)
+            && self.counts.valid()
+            && (self.status != Outcome::Current || self.counts == Counts::default())
+            && self.health.as_ref().is_none_or(Health::valid)
+            && self.scope.as_ref().is_none_or(|s| {
+                self.reviewed && s.valid(self.counts.components, self.status == Outcome::Current)
+            })
+            && self.external.as_ref().is_none_or(|x| {
+                self.status.compared()
+                    && x.problems.len() <= x.count
+                    && super::model::revisions(&x.problems, true)
+            })
+            && self.ok == self.passes()
+    }
+}
+
+impl Report {
+    fn record(&mut self, row: &Row) {
+        self.total += 1;
+        self.passed += usize::from(row.ok);
+        self.assessed += usize::from(row.reviewed);
+        self.current += usize::from(row.status == Outcome::Current);
+        self.passed_doctor += usize::from(row.healthy());
+        self.ok = self.total == self.passed;
+    }
+
+    pub(super) fn consistent(&self) -> bool {
+        if self.rows.len() != self.total {
+            return false;
+        }
+        let mut totals = Self::default();
+        let mut projects = HashSet::new();
+        for row in &self.rows {
+            if !projects.insert(&row.project) || !row.consistent() {
+                return false;
+            }
+            totals.record(row);
+        }
+        self.ok == totals.ok
+            && self.passed == totals.passed
+            && self.assessed == totals.assessed
+            && self.current == totals.current
+            && self.passed_doctor == totals.passed_doctor
+    }
+}
+
 fn entries(summary: &Candidate, status: Outcome) -> Option<&[Revision]> {
     (summary.version == 3 && status.compared()).then_some(&summary.external_dependencies)
 }
@@ -92,7 +159,6 @@ pub(super) fn evaluate(
         candidate: roster.candidate,
         require_doctor: true,
         rows: Vec::with_capacity(roster.projects.len()),
-        total: roster.projects.len(),
         ..Report::default()
     };
     if roster.external {
@@ -134,19 +200,7 @@ pub(super) fn evaluate(
             .approval
             .as_ref()
             .map(|approval| approval.check(&p.project, p.profile.as_deref(), entries));
-        let current = status == Outcome::Current;
-        let healthy = health.as_ref().is_some_and(|h| h.status == Doctor::Ok);
-        let ok = release_passes(
-            current,
-            healthy,
-            external.as_ref().is_some_and(|x| !x.problems.is_empty()),
-            approval.as_ref().is_some_and(|a| !a.is_empty()),
-        );
-        report.passed += usize::from(ok);
-        report.assessed += usize::from(reviewed);
-        report.current += usize::from(current);
-        report.passed_doctor += usize::from(healthy);
-        report.rows.push(Row {
+        let mut row = Row {
             project: p.project.clone(),
             owner: p.owner.clone(),
             profile: p.profile.clone(),
@@ -155,13 +209,15 @@ pub(super) fn evaluate(
             legacy,
             health,
             scope,
-            ok,
+            ok: false,
             approval,
             external,
             counts: c.counts.clone(),
-        });
+        };
+        row.ok = row.passes();
+        report.record(&row);
+        report.rows.push(row);
     }
-    report.ok = report.total > 0 && report.total == report.passed;
     Ok(report)
 }
 
