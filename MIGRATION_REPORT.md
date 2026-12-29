@@ -182,9 +182,11 @@ Tests exercise real interruptions. Power-loss and storage failures can exceed th
 
 ### What the tests cover
 
-The [test plan](MIGRATION.md#test-ownership-and-release-evidence) splits
-ownership by layer. The last transitional test run passed 774 cases before
-removal. That figure and subsequent suite sizes overlap and must not be added.
+A fresh Linux x64 checkout of [`7914ed8`](https://github.com/akariworks-dev/regpick/commit/7914ed8b7c6b4f0063e23ca9271bb5670efcf560)
+passed the daily and release suites. Rebuilding the schemas and types
+left the checkout clean. The [test plan](MIGRATION.md#test-ownership-and-release-evidence)
+splits ownership by layer. The 774 cases in the last transitional suite
+overlap with the checks below. Counts across suites are not additive.
 
 | Check | Evidence on Linux x64 |
 | --- | --- |

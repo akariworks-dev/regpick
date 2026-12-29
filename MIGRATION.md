@@ -1,9 +1,9 @@
 # One engine before 1.0
 
-This is the working migration checklist for `codex/rust-verus`. The final evidence
-and remaining release blockers belong in [MIGRATION_REPORT.md](MIGRATION_REPORT.md).
-An unchecked item can already work in part. Close it only after the indicated
-checks pass. No merge, registry publication or 1.0 release is part of this PR.
+This log records the migration on `codex/rust-verus`. The
+[final report](MIGRATION_REPORT.md) lists the evidence, trust boundaries
+and remaining release blockers. No merge, registry publication or 1.0
+release is part of this PR.
 
 ## Baseline audit
 
@@ -72,7 +72,7 @@ needed for this choice. Keep synchronous public functions synchronous.
    macOS x64 and arm64, and Windows x64. Exercise npx, local and global CLI,
    Node-free native CLI, SDK, integrity and license checks. Distinguish tested
    platforms from CI configuration. Depends on 4, 5 and 7.
-9. [ ] Re-run the release checks against the final tree, update user and
+9. [x] Re-run the release checks against the final tree, update user and
    developer docs, PR and migration report. Record blockers and prepare a
    separate benchmark plan. Depends on all previous stages.
 
@@ -326,6 +326,18 @@ needed for this choice. Keep synchronous public functions synchronous.
   two SDK review fixtures passed against the same five npm versions.
   All 30 cases agreed on the results under test, including artifact
   handling, exit status, revision approvals, redaction and Markdown.
+
+- Stage 9 completed the local release checks in a fresh Linux x64 clone of
+  [`7914ed8`](https://github.com/akariworks-dev/regpick/commit/7914ed8b7c6b4f0063e23ca9271bb5670efcf560).
+  The remaining changes are documentation. After clean root and website
+  installs, `npm run check`, `npm run test:dx` and `npm run check:release`
+  passed. The API and import audits passed. Regenerating the schemas and
+  types left the tree clean. The [report](MIGRATION_REPORT.md) records
+  the totals and the first complete platform run. See
+  [PR 85](https://github.com/akariworks-dev/regpick/pull/85) for the
+  checks on the latest revision. The
+  [measurement plan](native/PERFORMANCE.md#measurement-plan-after-migration)
+  remains a separate step.
 
 ## Test ownership and release evidence
 
