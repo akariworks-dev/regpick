@@ -224,7 +224,14 @@ local trial. See [installation](native/README.md#install-or-test-a-build).
 | --- | --- |
 | Linux x64 and arm64 | Candidate package installation passed on both Ubuntu 22.04 hosts. Distribution builds check the glibc 2.35 ceiling. They require OpenSSL 3. |
 | Windows x64 | Candidate installation and Rust filesystem tests passed with MSVC on a GitHub runner. |
-| macOS x64 and arm64 | Both jobs must pass for the same archive set. Confirmation is pending. |
+| macOS x64 and arm64 | Installed packages and Rust filesystem tests passed on macOS 15 Intel and macOS 26 Apple Silicon. |
+
+The first [complete platform run](https://github.com/akariworks-dev/regpick/actions/runs/52437709555)
+on `002dd2e` used the same universal package on all five hosts. All six
+archives passed aggregation. A fresh Ubuntu 24.04 host installed from the
+combined set on Node 24.0.0. [Rust and Verus](https://github.com/akariworks-dev/regpick/actions/runs/52437709468)
+passed on that commit. See [PR 85](https://github.com/akariworks-dev/regpick/pull/85)
+for the current checks, including subsequent staging and SDK changes.
 
 The launcher checks the package version, protocol, OS, CPU, libc and
 executable digest. Both the launcher and release gate compare the machine

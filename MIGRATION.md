@@ -68,7 +68,7 @@ needed for this choice. Keep synchronous public functions synchronous.
    the old engine, obsolete dependencies and fallback paths. Pin npm 0.99.1
    outside the production package. Provide fast local and full release checks.
    Depends on 5 and 6.
-8. [ ] Build and install exact-version npm packages for Linux x64 and arm64,
+8. [x] Build and install exact-version npm packages for Linux x64 and arm64,
    macOS x64 and arm64, and Windows x64. Exercise npx, local and global CLI,
    Node-free native CLI, SDK, integrity and license checks. Distinguish tested
    platforms from CI configuration. Depends on 4, 5 and 7.
@@ -266,6 +266,21 @@ needed for this choice. Keep synchronous public functions synchronous.
   receipts combining success and error fields. The independent program
   coverage replay on TypeScript 6.0.3 passed all 203 states and seven
   negative controls.
+
+- Stage 8 completed on `002dd2e`. [Project checks](https://github.com/akariworks-dev/regpick/actions/runs/52437709555)
+  installed one universal package and the corresponding native dependency
+  on Ubuntu 22.04 x64 and arm64, macOS 15 Intel, macOS 26 Apple Silicon
+  and Windows x64. All five hosts passed. CI verified six archives and
+  their checksums, then reinstalled from the combined set on Ubuntu 24.04
+  with Node 24.0.0. [Rust and Verus](https://github.com/akariworks-dev/regpick/actions/runs/52437709468)
+  passed on the same revision. Later changes require their own checks.
+
+- The Undici preload reported zero requests while a local server received
+  a real registry request. A native loopback test now exercises concurrent
+  GETs and distinct query targets through a source plugin. The JS import
+  inventory also checks `bin/regpick.js`, which uses `semver` to verify
+  the required Node version. It reported no unreachable source modules
+  or unused runtime dependencies.
 
 ## Test ownership and release evidence
 
