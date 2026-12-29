@@ -80,6 +80,50 @@ the core. All Regpick decisions about which changes to authorize, apply
 or recover are in Rust. Executable configuration is arbitrary user code and
 has the invoking user's operating system privileges.
 
+## Where the lines went
+
+The [implementation snapshot](https://github.com/akariworks-dev/regpick/compare/eac575e459ee54d2b7532c31f32c245ad11b314c...502e4d9cf0ab6255e28c59c22c40ab60cf361567)
+has 57,141 insertions and 30,762 deletions across 682 files. Switching
+languages makes most of a replaced file show up on both sides of the diff.
+The net increase is 26,379 lines. About 43% of that increase is in the
+production source trees.
+
+| Area | Net lines |
+| --- | ---: |
+| Rust engine, CLI, merge and executable policy, less the reduction in production TS | +11,319 |
+| Tests, integration drivers and verification outside the policy tree | +4,236 |
+| Policy specifications, proofs, comments and layout | +3,572 |
+| Cargo and npm lockfiles | +2,896 |
+| Help, starter and completion assets and license notices | +1,991 |
+| Build scripts, CI, development tools and Cargo manifests | +1,673 |
+| Documentation | +692 |
+
+The old `src` tree contained 22,336 production TS lines. The snapshot
+has approximately 29,451 Rust lines and 4,204 TS lines, or about 51%
+more combined. This includes the standalone executable, process
+adapters, public declarations, checked protocols and recovery logic.
+Language verbosity cannot be isolated from the added behavior.
+
+Counts use `git diff --numstat eac575e 502e4d9` with rename detection.
+The source estimate excludes test directories, drivers and inline Rust
+test items. It includes ordinary comments and blank lines. The Verus
+`line_count` tool classified 1,202 executable lines, 1,552 specification
+lines and 1,341 proof lines in `native/policy/src`. Its handling of
+`let ... else` is incomplete, so the split within the policy is approximate.
+
+| Earlier dependency | Current implementation |
+| --- | --- |
+| `@clack/prompts` | [cliclack](native/cli/src/prompt.rs) handles input and selection. The prompt adapter occupies 134 lines compared with 187 in the previous prompt directory. |
+| Babel parser and types | [Oxc](native/src/imports/syntax.rs) parses JS and TS. Regpick checks import targets and proposes JSX edits. |
+| PostCSS and the npm JSONC parser | [cssparser](native/src/documents/css.rs) and the `jsonc-parser` crate handle syntax. The engine owns document edits and ownership checks. |
+| `nano-spawn` | Tokio drives child I/O. Regpick handles cancellation, diagnostics and the installation receipt. |
+| `diff` | The [165-line Myers implementation](native/merge/src/myers.rs) preserves tie breaking for display, limits work and avoids storing a quadratic trace. The merge crate contains 594 production lines in total. |
+| npm `semver` | [nodejs-semver and range intersection](native/src/packages/ranges.rs) preserve npm prerelease rules and deterministic branch order. The range module grew from 70 to 331 lines. The JS runtime still uses `semver`. |
+
+The custom code addresses specific behavior and compatibility requirements.
+For example, the 165 lines cover line alignment only. They do not attempt
+to implement the other APIs of the npm diff package.
+
 ## Contracts and data safety
 
 The CLI supports help, status, doctor, list, validate, conflicts, add,
