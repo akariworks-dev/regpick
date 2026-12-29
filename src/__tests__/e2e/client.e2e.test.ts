@@ -114,6 +114,28 @@ it("shares merge bases and absolute registry selection across project aliases", 
   );
 });
 
+it.skipIf(process.platform === "win32")(
+  "resolves parent steps after symlinks and preserves failed directory lookups",
+  async () => {
+    const alias = path.join(workspace.root, "alias");
+    const nested = workspace.file("nested");
+    await mkdir(nested);
+    await symlink(nested, alias);
+    const relative = path.relative(process.cwd(), alias);
+    const physical = createRegpick({ cwd: `${relative}/..` });
+    expect(await physical.validate("registry.json")).toEqual(
+      await client.validate("registry.json"),
+    );
+    for (const root of [relative, alias]) {
+      const missing = createRegpick({ cwd: `${root}/missing/..` });
+      expect(await missing.status()).toMatchObject({
+        status: "error",
+        error: { code: "FileSystemError" },
+      });
+    }
+  },
+);
+
 it("uses the CLI's snapshots, filters, saved bases and removal safeguards", async () => {
   await workspace.command("add", "ui", "toolbar", "--yes", "--save-base");
   const clean = await client.planUpdate();

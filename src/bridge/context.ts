@@ -1,4 +1,5 @@
 import type { RegpickFailure, RegpickOptions } from "@/sdk/client.js";
+import { isUtf8 } from "node:buffer";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 
@@ -17,15 +18,29 @@ export function capture<T>(input: T): { data: T } | RegpickFailure {
   }
 }
 
-// A child process sees the physical cwd, even when its parent supplied an alias.
+// Both process.cwd() and string realpath results can replace invalid
+// bytes with U+FFFD, which could name a different, existing project.
+function directory(bytes: Buffer) {
+  if (!isUtf8(bytes)) throw new TypeError("Expected a UTF-8 project directory.");
+  return bytes.toString("utf8");
+}
+
 function projectPath(cwd: string) {
-  const absolute = path.resolve(cwd);
+  if (!cwd.isWellFormed()) throw new TypeError("Expected a UTF-8 project directory.");
+  let physical: Buffer;
   try {
-    return realpathSync(absolute);
+    physical = realpathSync.native(cwd, { encoding: "buffer" });
   } catch {
-    // Preserve normal command diagnostics for missing or inaccessible directories.
-    return absolute;
+    // Let Rust diagnose a missing or inaccessible root. A relative name
+    // still needs a lossless, absolute base captured at client creation.
+    if (path.isAbsolute(cwd)) return cwd;
+    const base = directory(realpathSync.native(".", { encoding: "buffer" }));
+    if (process.platform === "win32") return path.resolve(base, cwd);
+    // POSIX walks each component. Normalizing missing/.. could turn a
+    // failed lookup into a successful operation on a different directory.
+    return path.format({ root: "/", dir: base, base: cwd });
   }
+  return directory(physical);
 }
 
 export function projectOptions(options: RegpickOptions) {

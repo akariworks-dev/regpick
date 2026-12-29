@@ -29,18 +29,25 @@ async function launch(argv: string[]) {
 }
 
 const argv = process.argv.slice(2);
-try {
-  process.exitCode = await launch(argv);
-} catch (error) {
-  const message = error instanceof Error ? error.message : "Cannot start the Regpick engine.";
+
+function fail(code: "ValidationError" | "RuntimeError", message: string) {
   if (argv.slice(0, argv.indexOf("--") < 0 ? argv.length : argv.indexOf("--")).includes("--json")) {
-    console.log(
-      JSON.stringify({
-        schemaVersion: 1,
-        status: "error",
-        error: { code: "RuntimeError", message },
-      }),
-    );
+    console.log(JSON.stringify({ schemaVersion: 1, status: "error", error: { code, message } }));
   } else console.error(message);
   process.exitCode = 1;
+}
+
+// Node decodes argv before this module runs. A replacement character
+// cannot be distinguished from malformed input by the launcher.
+if (argv.some((arg) => !arg.isWellFormed() || arg.includes("\ufffd"))) {
+  fail("ValidationError", "Expected UTF-8 arguments. Use the native CLI for a literal U+FFFD.");
+} else {
+  try {
+    process.exitCode = await launch(argv);
+  } catch (error) {
+    fail(
+      "RuntimeError",
+      error instanceof Error ? error.message : "Cannot start the Regpick engine.",
+    );
+  }
 }

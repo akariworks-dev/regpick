@@ -55,6 +55,59 @@ test("a local engine build protects hard-linked files in the staged dependency",
   }
 });
 
+test("the SDK distinguishes invalid directory bytes from a literal replacement character", async (t) => {
+  const { cwd } = project(t);
+  const literal = join(cwd, "ui-\ufffd");
+  await mkdir(literal);
+  const clients = [sdk.createRegpick, sdk.openProject, nativeWriter];
+  for (const create of clients) {
+    assert.throws(() => create({ cwd: join(cwd, "ui-\ud800") }), /UTF-8/);
+    create({ cwd: literal });
+  }
+  assert.equal((await sdk.openProject({ cwd: literal }).status()).status, "ok");
+  if (process.platform !== "linux") return;
+  const bytes = Buffer.concat([Buffer.from(join(cwd, "ui-")), Buffer.from([255])]);
+  const alias = join(cwd, "alias");
+  await mkdir(bytes);
+  await symlink(bytes, alias);
+  for (const create of clients) assert.throws(() => create({ cwd: alias }), /UTF-8/);
+
+  // process.cwd() already replaced the bad byte. Start the caller via a
+  // valid alias so only the inherited directory has this ambiguity.
+  const script = `
+    import assert from "node:assert/strict";
+    import {openProject} from ${JSON.stringify(pathToFileURL(join(stage, "dist/config.mjs")).href)};
+    assert.throws(() => openProject(), /UTF-8/);
+    assert.throws(() => openProject({cwd: "missing"}), /UTF-8/);
+    openProject({cwd: ${JSON.stringify(literal)}});
+  `;
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: alias });
+  assert.equal(child.status, 0, child.stderr.toString());
+  assert.deepEqual(await readdir(literal), []);
+});
+
+test("the npm launcher refuses ambiguous arguments before selecting a project", async (t) => {
+  const { cwd } = project(t);
+  const literal = join(cwd, "ui-\ufffd");
+  await mkdir(literal);
+  const run = (...args) =>
+    spawnSync(process.execPath, [join(stage, "dist/index.mjs"), ...args], {
+      cwd,
+      encoding: "utf8",
+    });
+  const result = run("status", "--cwd", literal, "--json");
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr, "");
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.schemaVersion, 1);
+  assert.equal(report.error.code, "ValidationError");
+  assert.match(report.error.message, /U\+FFFD/);
+  const init = run("init", "--cwd", literal, "--yes");
+  assert.equal(init.status, 1);
+  assert.match(init.stderr, /U\+FFFD/);
+  assert.deepEqual(await readdir(literal), []);
+});
+
 test("the SDK preserves literal flags and commas and captures inputs before yielding", async (t) => {
   const { cwd, write } = project(t);
   const registry = "lib.json";

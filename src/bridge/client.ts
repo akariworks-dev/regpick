@@ -1,11 +1,14 @@
-import { capture, projectOptions } from "./context.js";
+import { capture, projectOptions, type ProjectContext } from "./context.js";
 import type { ConflictReview, Project, ProjectPlan, ProjectRequest } from "@/sdk/project.js";
 import type { RegpickFailure, RegpickClient, RegpickOptions } from "@/sdk/client.js";
 import type { ReadCommand } from "./inputs.js";
 
 /** Create an isolated project reader. Loading a config never starts the CLI. */
 export function createRegpick(options: RegpickOptions = {}): RegpickClient {
-  const project = projectOptions(options);
+  return reader(projectOptions(options));
+}
+
+function reader(project: ProjectContext): RegpickClient {
   const read = async <C extends ReadCommand>(command: C, input?: unknown) => {
     const request = capture(input);
     if ("error" in request) return request;
@@ -31,7 +34,7 @@ export function createRegpick(options: RegpickOptions = {}): RegpickClient {
 /** The project API has no writer. Snapshot caller-owned inputs before lazy loading. */
 export function openProject(options: RegpickOptions = {}): Project {
   const context = projectOptions(options);
-  const { status, doctor, list, validate } = createRegpick(context);
+  const { status, doctor, list, validate } = reader(context);
   function read<K extends "add" | "update">(
     method: "readConflicts",
     input: unknown,
