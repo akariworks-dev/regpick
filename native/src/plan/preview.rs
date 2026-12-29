@@ -145,10 +145,15 @@ pub fn conflicts(request: &Request<'_>, plan: &Prepared) -> Value {
         .documents
         .questions
         .iter()
-        .filter(|row| row.conflict["kind"] == "css-variable")
+        .filter(|row| {
+            matches!(
+                row.conflict.member,
+                crate::questions::Member::CssVariable { .. }
+            )
+        })
         .count();
     let json_count = plan.documents.questions.len() - css;
-    conflicts.extend(plan.documents.questions.iter().map(|q| q.conflict.clone()));
+    conflicts.extend(plan.documents.questions.iter().map(|q| json!(q.conflict)));
     let mut owners: HashMap<&str, HashSet<&str>> = HashMap::new();
     if !plan.resolution.conflicts.is_empty() {
         for (key, record) in &plan.next.components {

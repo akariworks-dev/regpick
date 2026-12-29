@@ -3,6 +3,7 @@
 use regpick_core::{
     Answer, Decision, Execution, Operation, PackageConsent, PackageOutcome, Plan, Project,
     ProjectPlan, ProjectReceipt, ProjectReference, Query, Selection, Write, WriteConsent,
+    questions::{Diff, Issue},
     runtime::Cancellation,
 };
 use serde_json::json;
@@ -99,7 +100,11 @@ fn native_plan_and_write_need_no_host_or_argument_parser() {
     let ProjectPlan::NeedsDecision(draft) = session.plan(update).unwrap() else {
         panic!("expected conflict")
     };
-    let id = draft.questions[0]["id"].as_str().unwrap().to_owned();
+    let question = &draft.questions[0];
+    assert_eq!(question.path, "a,b.ts");
+    assert_eq!(question.diff, Diff::Omitted);
+    assert!(matches!(question.issue, Some(Issue::Text(_))));
+    let id = question.id.clone();
     let resolved = draft
         .resume(vec![Selection::Single(Decision {
             id,

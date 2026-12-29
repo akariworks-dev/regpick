@@ -4,8 +4,8 @@ use super::super::approval::{self, Canonical};
 use super::super::request::{Kind, Request};
 use super::super::session::Session;
 use super::contract::{Operation, ProjectDraft, ProjectPlan, Replay};
-use crate::documents::Question;
 use crate::hash;
+use crate::questions::{DocumentQuestion as Question, FileQuestion};
 use serde_json::{Value, json};
 
 pub(super) struct Draft(Value);
@@ -53,7 +53,7 @@ impl Draft {
         mut self,
         operation: &Operation,
         session: &Session,
-        questions: Vec<Value>,
+        questions: Vec<FileQuestion>,
         documents: &[&Question],
     ) -> ProjectPlan {
         ProjectPlan::NeedsDecision(ProjectDraft {
@@ -64,7 +64,7 @@ impl Draft {
                 answers: session.decisions.clone(),
             },
             questions,
-            documents: documents.iter().map(|q| json!(q)).collect(),
+            documents: documents.iter().copied().cloned().collect(),
         })
     }
 }

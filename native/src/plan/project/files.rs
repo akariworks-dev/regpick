@@ -7,7 +7,7 @@ use super::super::scope::Active;
 use super::super::session::Session;
 use super::contract::{Decision, Selection};
 use crate::error::{Error, Result};
-use serde_json::{Value, json};
+use crate::questions::{Diff, FileQuestion};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
@@ -115,25 +115,26 @@ impl Files {
     }
 }
 
-pub(super) fn remaining(request: &Request<'_>, session: &Session) -> Result<Vec<Value>> {
+pub(super) fn remaining(request: &Request<'_>, session: &Session) -> Result<Vec<FileQuestion>> {
     questions(session)
         .into_iter()
         .map(|(i, j)| {
             let change = &session.changes[i];
             let f = &change.files[j];
             let id = f.conflict_id(request.kind, &change.source, &change.item.name);
-            let mut question =
-                json!({"id":id,"component":change.item.name,"source":change.source,"path":f.path});
-            if let Some(issue) = f.issue {
-                question["issue"] = issue.name().into();
-                if let Some(limit) = issue.limit() {
-                    question["limit"] = limit.into();
-                }
-            }
-            if request.args.diff {
-                question["diff"] = json!(preview::file_diff(&request.args.root, f)?);
-            }
-            Ok(question)
+            let diff = if request.args.diff {
+                preview::file_diff(&request.args.root, f)?.map_or(Diff::Unavailable, Diff::Patch)
+            } else {
+                Diff::Omitted
+            };
+            Ok(FileQuestion {
+                id,
+                component: change.item.name.clone(),
+                source: change.source.clone(),
+                path: f.path.clone(),
+                issue: f.issue,
+                diff,
+            })
         })
         .collect()
 }

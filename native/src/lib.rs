@@ -1,5 +1,50 @@
 //! Regpick's synchronous project engine. It has no terminal, signal handler,
 //! JS runtime or transport. An embedding application supplies capabilities.
+//!
+//! Use [`Project`] to read, plan and explicitly apply a reviewed change.
+//! A [`ProjectDraft`] asks for file or shared member decisions. Resume it
+//! with [`ProjectDraft::resume`] and plan again. A [`ProjectReference`]
+//! contains the complete request and answers, with no authority to write.
+//!
+//! # Plan an offline installation
+//!
+//! This example uses a temporary project and a local registry. It obtains
+//! a reference without modifying the project. Real callers should present
+//! the view and package execution details for approval before calling
+//! [`Project::apply`]. The engine rechecks both under the project lock.
+//!
+//! ```
+//! use regpick_core::{Execution, Operation, Plan, Project, ProjectPlan};
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let dir = tempfile::tempdir()?;
+//! std::fs::write(dir.path().join("ui.json"), r#"[{
+//!     "name": "button", "files": [{"target": "button.ts", "content": "export {};"}]
+//! }]"#)?;
+//! let project = Project::open(dir.path(), true)?;
+//! let plan = Plan::new(Operation::Add {
+//!     registry: "ui.json".into(),
+//!     components: vec!["button".into()],
+//!     portable: Some(true),
+//!     overwrite: None,
+//!     save_base: None,
+//!     review_documents: None,
+//! });
+//! let ProjectPlan::Ready { reference, execution, view } = project.plan(plan)? else {
+//!     return Err("expected a ready installation".into());
+//! };
+//! assert!(matches!(execution, Execution::None));
+//! assert_eq!(view["command"], "add");
+//! assert_eq!(reference.version, 1);
+//! assert!(!dir.path().join("button.ts").exists());
+//! assert!(!dir.path().join(regpick_core::LOCKFILE).exists());
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! The API blocks the calling thread. Async hosts can use a blocking
+//! worker and [`runtime::Cancellation::scope`]. Load executable project
+//! code only after establishing trust and providing [`extensions::Extensions`].
 #![forbid(unsafe_code)]
 mod atomic;
 mod bases;
@@ -30,6 +75,7 @@ mod plugins;
 mod prefix;
 #[cfg(test)]
 mod probes;
+pub mod questions;
 mod registry;
 pub mod review;
 pub mod runtime;

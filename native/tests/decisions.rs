@@ -8,6 +8,7 @@ use regpick_core::{
         Prepared, Request, Resolution,
     },
     invocation::{Command, Invocation},
+    questions::{Member, Reason},
 };
 use serde_json::json;
 use std::{
@@ -141,11 +142,7 @@ fn planned(root: &Path) -> String {
     let ProjectPlan::NeedsDecision(draft) = project.plan(plan).unwrap() else {
         panic!("expected file choices")
     };
-    let ids: Vec<_> = draft
-        .questions
-        .iter()
-        .map(|q| q["id"].as_str().unwrap().to_owned())
-        .collect();
+    let ids: Vec<_> = draft.questions.iter().map(|q| q.id.clone()).collect();
     assert_eq!(ids.len(), 3);
     let next = draft
         .resume(vec![
@@ -168,7 +165,15 @@ fn planned(root: &Path) -> String {
             .unwrap()
             .contains("never publish")
     );
-    let id = draft.documents[0]["id"].as_str().unwrap().to_owned();
+    let document = &draft.documents[0];
+    assert!(document.allow_registry);
+    assert_eq!(document.conflict.path, "tokens.json");
+    // The identical value existed before add, so it was never managed.
+    assert_eq!(document.conflict.reason, Reason::LocalValue);
+    assert!(matches!(&document.conflict.member,
+        Member::JsonProperty { pointer } if pointer == "/accent"
+    ));
+    let id = document.id.clone();
     let plan = draft
         .resume(vec![Selection::Single(Decision {
             id,

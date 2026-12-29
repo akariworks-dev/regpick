@@ -155,9 +155,17 @@ mod tests {
     use super::*;
     #[test]
     fn ambiguous_document_ids_never_select_a_winner() {
+        use crate::questions::{DocumentConflict, Member, Reason};
         let question = || Question {
             id: "shared".into(),
-            conflict: serde_json::Value::Null,
+            conflict: DocumentConflict {
+                path: "tokens.json".into(),
+                owners: vec!["theme".into()],
+                reason: Reason::Modified,
+                member: Member::JsonProperty {
+                    pointer: "/accent".into(),
+                },
+            },
             allow_local: true,
             allow_registry: true,
             owners: Vec::new(),

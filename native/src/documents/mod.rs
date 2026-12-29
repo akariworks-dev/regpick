@@ -9,7 +9,8 @@ mod index;
 #[cfg(test)]
 pub(crate) mod probes;
 mod question;
-pub use question::{Answers, Question, Resolution};
+pub use crate::questions::DocumentQuestion as Question;
+pub use question::{Answers, Resolution};
 mod json;
 pub mod model;
 pub(crate) use json::Editor as JsonEditor;

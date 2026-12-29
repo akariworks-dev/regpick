@@ -3,6 +3,7 @@ use super::edit::Observation;
 use super::index::{Member, Scope};
 use super::model::{Field, Scalar};
 use crate::error::{Error, Result};
+use crate::questions::{DocumentConflict, Member as DocumentMember, Position, Reason};
 use regpick_policy::{MemberAction, MemberDecision, MemberFacts, decide_member};
 use serde_json::{Value, json};
 
@@ -80,38 +81,45 @@ impl Decision<'_, '_> {
         self.member.proposed[0].value.content(self.key)
     }
 
-    fn reason(&self) -> &'static str {
+    fn reason(&self) -> Reason {
         if self.member.disagreement {
-            "differing_requirements"
+            Reason::DifferingRequirements
         } else if self.local.raw.is_none() {
-            "missing"
+            Reason::Missing
         } else if self.local.important {
-            "important"
+            Reason::Important
         } else if self.member.previous.first().is_some_and(|c| c.managed) {
-            "modified"
+            Reason::Modified
         } else {
-            "local_value"
+            Reason::LocalValue
         }
     }
 
-    pub fn conflict(&self) -> Value {
-        let mut row =
-            json!({"path":self.path,"owners":self.member.owners(),"reason":self.reason()});
-        match self.key {
-            Field::Json(pointer) => {
-                row["kind"] = "json-property".into();
-                row["pointer"] = pointer.into();
-            }
-            Field::Css(selector, name) => {
-                row["kind"] = "css-variable".into();
-                row["selector"] = selector.into();
-                row["name"] = name.into();
-                if let Some((line, column)) = self.local.position {
-                    row["position"] = json!({"line":line,"column":column});
-                }
-            }
+    pub fn conflict(&self) -> DocumentConflict {
+        let member = match self.key {
+            Field::Json(pointer) => DocumentMember::JsonProperty {
+                pointer: pointer.to_owned(),
+            },
+            Field::Css(selector, name) => DocumentMember::CssVariable {
+                selector: selector.to_owned(),
+                name: name.to_owned(),
+                position: self
+                    .local
+                    .position
+                    .map(|(line, column)| Position { line, column }),
+            },
+        };
+        DocumentConflict {
+            path: self.path.to_owned(),
+            owners: self
+                .member
+                .owners()
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            reason: self.reason(),
+            member,
         }
-        row
     }
 
     pub fn error(&self) -> Error {
@@ -128,16 +136,16 @@ impl Decision<'_, '_> {
                     .map(|(l, c)| format!(":{l}:{c}"))
                     .unwrap_or_default();
                 let hint = match self.reason() {
-                    "missing" => {
+                    Reason::Missing => {
                         "The tracked declaration is missing. Check its history before restoring it."
                     }
-                    "important" => {
+                    Reason::Important => {
                         "An !important declaration takes precedence. Review the local override."
                     }
-                    "modified" => {
+                    Reason::Modified => {
                         "The managed declaration was edited locally. Compare it with the recorded original."
                     }
-                    _ => {
+                    Reason::DifferingRequirements | Reason::LocalValue => {
                         "This declaration belongs to the project. Reconcile its value with the requested token."
                     }
                 };

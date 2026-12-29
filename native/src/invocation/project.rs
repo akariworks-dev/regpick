@@ -254,6 +254,8 @@ pub struct Project {
 }
 
 impl Project {
+    /// Resolve the root once. Offline mode restricts engine-managed
+    /// network and package operations. It cannot sandbox a supplied host.
     pub fn open(root: impl AsRef<std::path::Path>, offline: bool) -> Result<Self> {
         let root = crate::paths::canonical(root.as_ref())?;
         if !root.is_dir() {
@@ -266,11 +268,14 @@ impl Project {
         })
     }
 
+    /// Supply an adapter for executable project configuration or plugins.
+    /// The caller is responsible for trust in that code.
     pub fn with_extensions(mut self, extensions: Extensions) -> Self {
         self.extensions = extensions;
         self
     }
 
+    /// Inspect or preview a command, returning its versioned JSON result.
     pub fn query(&self, query: Query) -> Result<Value> {
         crate::runtime::check()?;
         let args = query.arguments(self)?;
@@ -285,16 +290,22 @@ impl Project {
         }
     }
 
+    /// Evaluate an operation or a resumed draft without committing it.
+    /// Re-evaluate after a stale response or after changing inputs.
     pub fn plan(&self, plan: Plan) -> Result<ProjectPlan> {
         crate::runtime::check()?;
         project::read(self, plan)
     }
 
+    /// Report initial file, document and package conflicts for add or update.
     pub fn conflicts(&self, operation: Operation) -> Result<Value> {
         crate::runtime::check()?;
         project::conflicts(self, operation)
     }
 
+    /// Rebuild the approved operation under an exclusive project lock.
+    /// A pending journal requires separate recovery. A package failure
+    /// can follow a successful file commit. Inspect the receipt before retrying.
     pub fn apply(&self, submission: Write) -> Result<ProjectReceipt> {
         crate::runtime::check()?;
         project::write(self, submission)

@@ -4,6 +4,7 @@ use super::decision::Decision;
 use super::index::{Claim, Scope};
 use super::model::{Field, Scalar};
 use crate::hash;
+use crate::questions::{DocumentQuestion as Question, Owner};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -16,22 +17,6 @@ pub enum Resolution {
 }
 
 pub type Answers = HashMap<String, Resolution>;
-
-#[derive(Serialize)]
-pub struct Owner {
-    pub id: String,
-    pub owner: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Question {
-    pub id: String,
-    pub conflict: Value,
-    pub allow_local: bool,
-    pub allow_registry: bool,
-    pub owners: Vec<Owner>,
-}
 
 fn claims(side: &[Claim<'_>]) -> Value {
     Value::Array(
