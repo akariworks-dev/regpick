@@ -22,6 +22,10 @@ test.skipIf(process.platform === "win32")(
       name: "regpick",
       version: "0.1.0",
       bin: { regpick: "bin/regpick.js" },
+      exports: {
+        ".": { default: "./dist/config.mjs" },
+        "./write": { default: "./dist/write.mjs" },
+      },
       files: ["dist", "bin"],
       private: true,
     };
@@ -31,7 +35,7 @@ test.skipIf(process.platform === "win32")(
     await writeFile(join(cwd, "bin/regpick.js"), "#!/usr/bin/env node\n", { mode: 0o755 });
     await writeFile(join(cwd, "README.md"), "Preview\n");
     await writeFile(join(cwd, "LICENSE"), "Test\n");
-    for (const name of ["config", "index", "write", "nativeHost"]) {
+    for (const name of ["config", "index", "write", "nativeHost", "typecheck7"]) {
       await writeFile(join(cwd, "dist", name + ".mjs"), "export {};\n");
     }
     await run("git", ["init", "-q"]);
@@ -66,6 +70,8 @@ test.skipIf(process.platform === "win32")(
     assert.deepEqual(JSON.parse(await readFile(join(cwd, "package.json"), "utf8")), pkg);
     await writeFile(notice, "Changed notice\n");
     await assert.rejects(pack(), /EEXIST/);
+    await writeFile(join(cwd, "dist/retired.mjs"), "export const unused = true;\n");
+    await assert.rejects(pack(), /Unreferenced files in dist: retired\.mjs/);
   },
   30000,
 );

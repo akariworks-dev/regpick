@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { chmod, cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, posix, relative, sep } from "node:path";
 import { execa } from "execa";
 import { filename } from "./manifest.mjs";
 
@@ -42,12 +42,47 @@ export async function archive(temp, cwd, name, version, program, required) {
   return { name: packed.filename, bytes, digest };
 }
 
+// A direct pack can see files from an earlier build. Follow the emitted ESM
+// and declaration imports, including lazy SDK and compiler modules, once.
+async function checkBindings(dist, pkg) {
+  const { default: ts } = await import("typescript");
+  const files = new Set();
+  for (const entry of await readdir(dist, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory()) continue;
+    assert.ok(entry.isFile(), "Unexpected package link " + entry.name);
+    const name = relative(dist, join(entry.parentPath, entry.name)).split(sep).join("/");
+    if (!/^licenses\/[^/]+\/(?:LICENSE|THIRD_PARTY_NOTICES)(?:\.md)?$/.test(name)) files.add(name);
+  }
+  // The launcher, extension host and TS 7 helper start by path.
+  const used = new Set();
+  for (const name of ["index", "nativeHost", "typecheck7"]) {
+    used.add(name + ".mjs");
+    const declaration = name + ".d.mts";
+    if (files.has(declaration)) used.add(declaration);
+  }
+  for (const entry of Object.values(pkg.exports)) {
+    if (typeof entry === "string") continue; // JSON
+    for (const path of Object.values(entry)) used.add(path.replace(/^\.\/dist\//, ""));
+  }
+  for (const name of used) {
+    assert.ok(files.delete(name), "Missing packaged module " + name);
+    const source = await readFile(join(dist, name), "utf8");
+    for (const { fileName } of ts.preProcessFile(source, true, true).importedFiles) {
+      if (!fileName.startsWith(".")) continue;
+      const path = posix.join(posix.dirname(name), fileName);
+      used.add(name.endsWith(".d.mts") ? path.replace(/\.mjs$/, ".d.mts") : path);
+    }
+  }
+  assert.equal(files.size, 0, "Unreferenced files in dist: " + [...files].join(", "));
+}
+
 export async function rootArchive(temp, root, pkg) {
   const npm = join(temp, "regpick");
   await mkdir(npm);
   for (const entry of [...pkg.files, "README.md", "LICENSE"]) {
     await cp(join(root, entry), join(npm, entry), { recursive: true });
   }
+  await checkBindings(join(npm, "dist"), pkg);
   await writeFile(join(npm, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
   return archive(temp, npm, pkg.name, pkg.version, pkg.bin.regpick, [
     "LICENSE",
