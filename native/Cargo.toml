@@ -24,19 +24,19 @@ oxc_span = "0.165"
 pathdiff = "0.2"
 same-file = "1"
 strum = { version = "0.28", features = ["derive"] }
-tempfile = "3"
+tempfile.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["native-tls-no-alpn", "system-proxy", "gzip"] }
-tokio = { version = "1", features = ["rt", "macros", "process", "io-util", "sync", "time"] }
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
+tokio.workspace = true
+futures-util.workspace = true
 uuid = { version = "1", features = ["v4"] }
-hex = "0.4"
-indexmap = { version = "2", features = ["serde"] }
+hex.workspace = true
+indexmap.workspace = true
 path-clean = "1"
-regex = "1"
-serde = { version = "1", features = ["derive", "rc"] }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sha2 = "0.11"
-url = "2"
+url.workspace = true
 cssparser = "0.38.0"
 ryu-js = "1"
 jsonc-parser = { version = "0.35.0", features = ["serde"] }
@@ -50,4 +50,4 @@ winsafe = { version = "0.0.29", features = ["kernel"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32", default-features = false, features = ["event", "signal"] }
-rustix = { version = "1", features = ["fs", "process", "system"] }
+rustix = { workspace = true, features = ["fs", "process", "system"] }
