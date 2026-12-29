@@ -3,10 +3,9 @@
 use crate::cli::field;
 use crate::error::Result;
 use crate::{output, prompt};
-use regpick_core::interaction::file_diff;
-use regpick_core::interaction::{Change, File};
-use regpick_core::interaction::{FileAnswer as Answer, FileIndex as Question, FileSelection};
-use regpick_core::interaction::{Kind, Request};
+use regpick_core::interaction::{
+    Change, File, FileAnswer as Answer, FileIndex as Question, FileSelection, Kind, ReviewContext,
+};
 use std::collections::{HashSet, VecDeque};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -76,14 +75,14 @@ fn choose(kind: Kind, change: &Change, j: usize, count: usize) -> Result<Choice>
     let title = format!(
         "Conflict in {} ({} from {})",
         f.description(),
-        change.item.name,
+        change.name(),
         change.source
     );
     prompt::select(&title, &options)
 }
 
 pub fn files(
-    request: &Request<'_>,
+    request: &ReviewContext<'_>,
     changes: &[Change],
     pending: &VecDeque<Question>,
 ) -> Result<FileSelection> {
@@ -123,7 +122,7 @@ fn select_group(changes: &[Change], pending: &VecDeque<Question>) -> Result<Vec<
             let c = &changes[i];
             (
                 c.files[j].description(),
-                format!("{} from {}", c.item.name, c.source),
+                format!("{} from {}", c.name(), c.source),
             )
         })
         .collect();
@@ -146,7 +145,7 @@ fn select_group(changes: &[Change], pending: &VecDeque<Question>) -> Result<Vec<
 }
 
 fn review_group(
-    request: &Request<'_>,
+    request: &ReviewContext<'_>,
     changes: &[Change],
     selected: &[Question],
 ) -> Result<Option<Answer>> {
@@ -201,8 +200,8 @@ fn review_group(
     }
 }
 
-pub(crate) fn show_diff(request: &Request<'_>, file: &File) -> Result<()> {
-    let patch = file_diff(&request.args.root, file)?;
+pub(crate) fn show_diff(request: &ReviewContext<'_>, file: &File) -> Result<()> {
+    let patch = request.diff(file)?;
     crate::terminal::plan::diff(file, patch.as_deref());
     Ok(())
 }

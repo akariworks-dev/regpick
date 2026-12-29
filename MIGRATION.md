@@ -350,6 +350,11 @@ needed for this choice. Keep synchronous public functions synchronous.
   chooses its implementation. A preview or machine request cannot enter
   a transaction, including recovery, or invoke a standalone writer. The
   embedding API retains separate `Project` readers and a reviewed writer.
+- Interactive hosts receive a borrowed `Proposal` and `ReviewContext`.
+  Their decisions distinguish cancellation, application, caching private
+  originals and package execution. The core denies unnameable types and
+  private signatures at compile time. The standalone command tests,
+  embedded decision tests and 24 pseudo-terminal tests passed.
 
 ## Test ownership and release evidence
 

@@ -20,25 +20,25 @@ use std::sync::Arc;
 #[derive(Debug)]
 pub struct File {
     pub path: String,
-    pub resolved: PathBuf,
+    pub(crate) resolved: PathBuf,
     external: bool,
-    pub before: Option<Digest>,
-    pub base: Base,
-    pub incoming: Digest,
-    pub original: Option<Digest>,
-    pub directive: Option<Arc<str>>,
-    pub transforms: Vec<bool>,
-    pub needs_installation_commit: bool,
-    pub content: Arc<str>,
-    pub action: Action,
-    pub merged: Option<Arc<str>>,
+    pub(crate) before: Option<Digest>,
+    pub(crate) base: Base,
+    pub(crate) incoming: Digest,
+    pub(crate) original: Option<Digest>,
+    pub(crate) directive: Option<Arc<str>>,
+    pub(crate) transforms: Vec<bool>,
+    pub(crate) needs_installation_commit: bool,
+    pub(crate) content: Arc<str>,
+    pub(crate) action: Action,
+    pub(crate) merged: Option<Arc<str>>,
     pub issue: Option<Issue>,
     pub locations: Option<Box<merge::Locations>>,
-    pub suggestion: Option<Box<super::jsx::Suggestion>>,
+    pub(crate) suggestion: Option<Box<super::jsx::Suggestion>>,
 }
 
 impl File {
-    pub fn new(
+    pub(crate) fn new(
         path: String,
         location: Location,
         before: Option<Digest>,
@@ -64,7 +64,7 @@ impl File {
         }
     }
 
-    pub fn read(&self, root: &Path, limit: usize) -> Result<Option<String>> {
+    pub(crate) fn read(&self, root: &Path, limit: usize) -> Result<Option<String>> {
         let location = locate_with(root, &self.path, || Ok(self.external))?;
         let changed = || {
             Error::validation(format!(
@@ -153,6 +153,10 @@ impl File {
         }
     }
 
+    pub fn is_merged(&self) -> bool {
+        self.merged.is_some()
+    }
+
     pub fn conflict(&self) -> bool {
         self.action == Action::Conflict && self.merged.is_none()
     }
@@ -170,7 +174,7 @@ impl File {
         }
     }
 
-    pub fn planned(&self) -> &Arc<str> {
+    pub(crate) fn planned(&self) -> &Arc<str> {
         self.merged.as_ref().unwrap_or(&self.content)
     }
 
@@ -178,7 +182,7 @@ impl File {
         self.merged.is_some() || matches!(self.action, Action::Create | Action::Replace)
     }
 
-    pub fn target(&self, changed: bool) -> Target {
+    pub(crate) fn target(&self, changed: bool) -> Target {
         let write = changed && self.writes();
         Target {
             path: self.path.clone(),
@@ -194,7 +198,7 @@ impl File {
         }
     }
 
-    pub fn conflict_id(&self, kind: Kind, source: &str, component: &str) -> String {
+    pub(crate) fn conflict_id(&self, kind: Kind, source: &str, component: &str) -> String {
         let prefix = if kind == Kind::Add {
             "regpick.add.conflict.v1"
         } else {
@@ -243,16 +247,26 @@ impl File {
 
 pub struct Change {
     pub source: String,
-    pub key: String,
-    pub item: Item,
+    pub(crate) key: String,
+    pub(crate) item: Item,
     pub files: Vec<File>,
     pub detached: Vec<String>,
-    pub previous: bool,
-    pub record: Record,
-    pub packages: Packages,
+    pub(crate) previous: bool,
+    pub(crate) record: Record,
+    pub(crate) packages: Packages,
     pub registry_dependencies: Option<Value>,
     pub changed: bool,
-    pub root: bool,
+    pub(crate) root: bool,
+}
+
+impl Change {
+    pub fn name(&self) -> &str {
+        &self.item.name
+    }
+
+    pub fn portable_bases(&self) -> bool {
+        self.record.portable_bases == Some(true)
+    }
 }
 
 fn difference(values: &[String], previous: &[String]) -> Vec<String> {

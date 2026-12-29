@@ -18,7 +18,7 @@ use crate::{output, prompt};
 use conflicts::show_diff;
 use regpick_core::interaction::{
     Change, Confirm, DocumentAnswer, DocumentReview, FileIndex, FileSelection, Interaction, Kind,
-    Notice, Packages, Prepared, Request,
+    Notice, PackageChoice, Packages, Proposal, ReviewContext, ReviewDecision,
 };
 use std::collections::VecDeque;
 
@@ -167,9 +167,15 @@ impl Interaction for Terminal {
         prompt::confirm(&format!("File {name} already exists. Overwrite?"), false).unwrap_or(false)
     }
 
-    fn packages(&self, manager: &str, packages: &Packages) -> Result<bool> {
+    fn packages(&self, manager: &str, packages: &Packages) -> Result<PackageChoice> {
         output::line!("Required packages: {}", required(packages));
-        prompt::confirm(&format!("Install dependencies using {manager}?"), true)
+        Ok(
+            if prompt::confirm(&format!("Install dependencies using {manager}?"), true)? {
+                PackageChoice::Install
+            } else {
+                PackageChoice::Skip
+            },
+        )
     }
     fn components(&self, options: &[(&str, &str)]) -> Result<Vec<usize>> {
         prompt::multiselect(
@@ -184,7 +190,7 @@ impl Interaction for Terminal {
             let mut conflicts = 0;
             let mut missing = 0;
             for file in updates.iter().flat_map(|c| &c.files) {
-                merges += usize::from(file.merged.is_some());
+                merges += usize::from(file.is_merged());
                 conflicts += usize::from(file.conflict());
                 missing += usize::from(
                     file.issue == Some(regpick_core::interaction::MergeIssue::MissingBase),
@@ -202,7 +208,7 @@ impl Interaction for Terminal {
         }
         let labels = updates
             .iter()
-            .map(|c| format!("{} ({})", c.item.name, c.source))
+            .map(|c| format!("{} ({})", c.name(), c.source))
             .collect::<Vec<_>>();
         prompt::multiselect(
             "Select components to update, including their required dependencies",
@@ -211,7 +217,7 @@ impl Interaction for Terminal {
                 let files = &change.files;
                 let hint = if guided && files.iter().any(|f| f.conflict()) {
                     "Review file conflicts"
-                } else if guided && files.iter().any(|f| f.merged.is_some()) {
+                } else if guided && files.iter().any(|f| f.is_merged()) {
                     "Includes automatic merges"
                 } else {
                     ""
@@ -222,7 +228,7 @@ impl Interaction for Terminal {
     }
     fn files(
         &self,
-        request: &Request<'_>,
+        request: &ReviewContext<'_>,
         changes: &[Change],
         pending: &VecDeque<FileIndex>,
     ) -> Result<FileSelection> {
@@ -231,16 +237,16 @@ impl Interaction for Terminal {
     fn document(&self, review: DocumentReview<'_>) -> Result<DocumentAnswer> {
         documents::ask(review)
     }
-    fn review(&self, request: &Request<'_>, plan: &Prepared) -> Result<bool> {
+    fn review(&self, request: &ReviewContext<'_>, plan: &Proposal<'_>) -> Result<ReviewDecision> {
         let mut changes = 0;
         let mut private = false;
         let mut writes = vec![];
-        for change in plan.session.changes.iter().filter(|c| c.changed) {
+        for change in plan.changed() {
             changes += 1;
-            output::line!("{} ({})", field(&change.item.name), field(&change.source));
+            output::line!("{} ({})", field(change.name()), field(&change.source));
             for file in change.files.iter().filter(|f| f.writes()) {
                 output::line!("  {} {}", file.action(), field(&file.path));
-                private |= change.record.portable_bases != Some(true);
+                private |= !change.portable_bases();
                 writes.push(file);
             }
         }
@@ -276,9 +282,9 @@ impl Interaction for Terminal {
                         show_diff(request, f)?;
                     }
                 }
-                "save" => return Ok(true),
-                "apply" => return Ok(false),
-                _ => return Err(prompt::cancelled("Update cancelled.")),
+                "save" => return Ok(ReviewDecision::ApplyAndCacheOriginals),
+                "apply" => return Ok(ReviewDecision::Apply),
+                _ => return Ok(ReviewDecision::Cancel),
             }
         }
     }

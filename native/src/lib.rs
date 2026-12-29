@@ -46,6 +46,7 @@
 //! worker and [`runtime::Cancellation::scope`]. Load executable project
 //! code only after establishing trust and providing [`extensions::Extensions`].
 #![forbid(unsafe_code)]
+#![deny(unnameable_types, private_interfaces, private_bounds)]
 mod atomic;
 mod bases;
 mod cache;

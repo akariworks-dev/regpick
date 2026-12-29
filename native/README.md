@@ -132,6 +132,13 @@ interactions. Construct a `commands::Invocation` with a canonical
 review have separate result types. The adapter rejects conflicting command
 and writer intent before recovery. `Project` callers never need an invocation.
 
+An [interactive host](src/interaction.rs) receives a borrowed proposal.
+Use `ReviewContext::diff` to request a checked diff. A guided review returns
+`ReviewDecision::Cancel`, `Apply` or `ApplyAndCacheOriginals`. A separate
+`PackageChoice::Skip` skips the interactive installation after the project
+was approved. A denied SDK installation permission blocks a required
+installation and the entire reviewed write.
+
 The API is synchronous. In a Tokio application use `spawn_blocking`. To
 stop an operation, run it inside `Cancellation::scope` on the worker
 and call `cancel()` on a cloned token. Signal handlers and pipe monitoring

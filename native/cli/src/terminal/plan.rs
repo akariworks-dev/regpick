@@ -6,10 +6,7 @@ use crate::prompt;
 use indexmap::IndexSet;
 use regpick_core::commands::{SHADCN, qualified};
 use regpick_core::hash;
-use regpick_core::interaction::File;
-use regpick_core::interaction::MergeIssue as Issue;
-use regpick_core::interaction::Prepared;
-use regpick_core::interaction::{Kind, Request};
+use regpick_core::interaction::{File, Kind, MergeIssue as Issue, Proposal, ReviewContext};
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -127,21 +124,18 @@ pub fn diff(file: &File, patch: Option<&str>) {
     }
 }
 
-fn summary(plan: &Prepared) -> Option<String> {
+fn summary(plan: &Proposal<'_>) -> Option<String> {
     let mut guidance = IndexSet::new();
     let (mut blocked, mut missing) = (0, 0);
     for f in plan
-        .session
-        .changes
-        .iter()
-        .filter(|c| c.changed)
+        .changed()
         .flat_map(|c| &c.files)
         .filter(|f| f.conflict())
     {
         blocked += 1;
         missing += usize::from(f.issue == Some(Issue::MissingBase));
         guidance.insert(match f.issue {
-            Some(Issue::Text(regpick_core::interaction::Conflict::Overlap)) if plan.session.candidate.is_some()=>"This candidate is read-only. Review these edits with the registry author.",
+            Some(Issue::Text(regpick_core::interaction::Conflict::Overlap)) if plan.candidate.is_some()=>"This candidate is read-only. Review these edits with the registry author.",
             Some(Issue::Text(regpick_core::interaction::Conflict::Overlap))=>"Run regpick update in a terminal to keep the local file, accept the registry file, skip the component or cancel. You can also edit the file and preview again.",
             Some(issue)=>issue.guidance(),
             None=>"Review both versions with --diff. For updates, try --merge --diff to check for independent edits.",
@@ -221,7 +215,7 @@ pub fn conflicts(result: &Value) {
     output::line!("Initial review only. No changes applied.");
 }
 
-pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
+pub fn preview(request: &ReviewContext<'_>, plan: &Proposal<'_>, result: &Value) {
     super::typecheck::render(&result["typecheck"]);
     if let Some(rows) = result["provenance"]
         .as_array()
@@ -230,12 +224,12 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
         origins(rows);
     }
     super::documents::render_report(result);
-    for path in &plan.session.skipped {
+    for path in plan.skipped {
         output::line!("skip     {}", field(path));
     }
-    if let Some(id) = &plan.session.candidate {
+    if let Some(id) = plan.candidate {
         output::line!("Read-only registry candidate {id}");
-        for dep in &plan.session.external {
+        for dep in plan.external {
             let label = format!("External {} [{:.12}]", text(dep, "name"), text(dep, "id"));
             if dep["status"] == "retained" {
                 output::line!("{label} kept installed. Registry revision not checked.");
@@ -256,7 +250,7 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
             }
             "no_updates" => {
                 let scope = &result["scope"];
-                let checked = count(plan.session.changes.len(), "component");
+                let checked = count(plan.changes.len(), "component");
                 let n = scope["registries"].as_u64().unwrap_or_default();
                 let unit = if n == 1 { "registry" } else { "registries" };
                 output::line!(
@@ -273,30 +267,22 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
     if let Some(id) = result["planId"].as_str().filter(|_| blocked.is_none()) {
         output::line!("Plan ID {id}");
     }
-    for warning in &plan.resolution.warnings {
+    for warning in plan.warnings {
         output::line!("{}", prompt::text(&warning.describe()));
     }
     output::line!("Preview only. No project files or dependencies will be changed.");
     let rows = result["components"].as_array().expect("components");
-    for (change, c) in plan.session.changes.iter().filter(|c| c.changed).zip(rows) {
-        let source = if request.args.explain {
-            registry(&change.source, &change.item.name)
+    for (change, c) in plan.changed().zip(rows) {
+        let source = if request.explain {
+            registry(&change.source, change.name())
         } else {
             field(&change.source)
         };
         let version = c["availableVersion"]
             .as_str()
             .or_else(|| c["currentVersion"].as_str())
-            .unwrap_or(if request.args.explain {
-                "unknown"
-            } else {
-                "0.0.0"
-            });
-        output::line!(
-            "{} @ {} ({source})",
-            field(&change.item.name),
-            field(version)
-        );
+            .unwrap_or(if request.explain { "unknown" } else { "0.0.0" });
+        output::line!("{} @ {} ({source})", field(change.name()), field(version));
         if c["portableBases"] == true {
             output::line!("  Save verified registry originals in .regpick/bases.");
         }
@@ -325,7 +311,7 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
             output::line!("  {:10} {}", f.action(), field(&f.description()));
             if let Some(patch) = row.get("diff") {
                 diff(f, patch.as_str());
-            } else if f.action() == "sync" && request.report_positions() {
+            } else if f.action() == "sync" && request.report_positions {
                 locations(f);
                 output::line!(
                     "    Your file already includes the registry edits. No source write needed."
@@ -344,7 +330,7 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
             output::line!("  untrack    {} (keep on disk)", field(file));
         }
     }
-    let packages = &plan.resolution.packages;
+    let packages = plan.packages;
     for name in &packages.dependencies {
         output::line!("  dependency {}", field(name));
     }
@@ -353,10 +339,10 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
     }
     if let Some(message) = blocked {
         output::line!("{message}");
-        if !request.args.check {
+        if !request.check {
             output::line!("Preview complete. No changes applied.");
         }
-    } else if !request.args.check
+    } else if !request.check
         && !matches!(
             result["typecheck"]["status"].as_str(),
             Some("failed" | "incomplete")

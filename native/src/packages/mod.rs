@@ -120,7 +120,7 @@ pub struct Issue {
     #[serde(skip_serializing_if = "Option::is_none")]
     declared: Option<String>,
     requirements: Vec<Requirement>,
-    pub reason: Reason,
+    pub(crate) reason: Reason,
 }
 
 impl Issue {

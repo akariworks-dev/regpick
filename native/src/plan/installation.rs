@@ -116,6 +116,18 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    pub(super) fn proposal(&self) -> crate::interaction::Proposal<'_> {
+        crate::interaction::Proposal {
+            id: self.id,
+            changes: &self.session.changes,
+            skipped: &self.session.skipped,
+            candidate: self.session.candidate.as_deref(),
+            external: &self.session.external,
+            packages: &self.resolution.packages,
+            warnings: &self.resolution.warnings,
+        }
+    }
+
     pub fn build(session: Session, request: &Request<'_>) -> Result<Self> {
         Self::prepare(session, request, None)
     }

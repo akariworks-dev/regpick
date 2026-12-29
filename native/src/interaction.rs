@@ -8,16 +8,64 @@ pub use crate::merge::Issue as MergeIssue;
 pub use crate::packages::Issue as PackageIssue;
 pub use crate::packages::Packages;
 pub use crate::plan::change::{Change, File};
-pub use crate::plan::installation::Prepared;
-pub use crate::plan::preview::file_diff;
-pub use crate::plan::request::{Kind, Request};
-pub use regpick_merge::{Blocker, Conflict, LineChange, Review, Span};
+pub use crate::plan::request::Kind;
+pub use regpick_merge::{Blocker, Conflict, LineChange, Locations, Review, Span};
 use serde_json::Value;
 use std::path::Path;
 
 pub use crate::documents::Answer as DocumentAnswer;
 pub use crate::plan::conflicts::{Answer as FileAnswer, Question as FileIndex};
 use std::collections::VecDeque;
+
+/// Display settings and access to a checked diff for this project.
+/// The adapter cannot change the root used to read the original file.
+pub struct ReviewContext<'a> {
+    pub kind: Kind,
+    pub explain: bool,
+    pub check: bool,
+    pub report_positions: bool,
+    pub(crate) root: &'a Path,
+}
+
+impl ReviewContext<'_> {
+    pub fn diff(&self, file: &File) -> Result<Option<String>> {
+        crate::plan::preview::file_diff(self.root, file)
+    }
+}
+
+/// Borrowed review data. Session inputs, the next lockfile, backup paths
+/// and executable mutations stay private to the engine.
+pub struct Proposal<'a> {
+    pub id: Option<regpick_policy::Digest>,
+    pub changes: &'a [Change],
+    pub skipped: &'a [String],
+    pub candidate: Option<&'a str>,
+    pub external: &'a [Value],
+    pub packages: &'a Packages,
+    pub warnings: &'a [PackageIssue],
+}
+
+impl Proposal<'_> {
+    pub fn changed(&self) -> impl Iterator<Item = &Change> {
+        self.changes.iter().filter(|change| change.changed)
+    }
+}
+
+/// Only an explicit application decision may advance a guided update.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReviewDecision {
+    Cancel,
+    Apply,
+    ApplyAndCacheOriginals,
+}
+
+/// Interactive choice after approving the project. Skipping package
+/// commands still permits file changes, unlike a denied SDK permission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackageChoice {
+    Skip,
+    Install,
+}
 
 pub enum FileSelection {
     Single(FileAnswer),
@@ -59,7 +107,7 @@ pub enum Notice<'a> {
         label: &'a str,
         files: Vec<&'a str>,
     },
-    Preview(&'a Request<'a>, &'a Prepared, &'a Value),
+    Preview(&'a ReviewContext<'a>, &'a Proposal<'a>, &'a Value),
     Documents(&'a [Value], bool),
     SavedBases(usize),
     Merged(&'a str),
@@ -94,10 +142,10 @@ pub trait Interaction: std::fmt::Debug + Send + Sync {
     fn confirm(&self, _decision: Confirm) -> Result<()> {
         Err(unavailable())
     }
-    fn review(&self, _request: &Request<'_>, _plan: &Prepared) -> Result<bool> {
+    fn review(&self, _request: &ReviewContext<'_>, _plan: &Proposal<'_>) -> Result<ReviewDecision> {
         Err(unavailable())
     }
-    fn packages(&self, _manager: &str, _packages: &Packages) -> Result<bool> {
+    fn packages(&self, _manager: &str, _packages: &Packages) -> Result<PackageChoice> {
         Err(unavailable())
     }
     fn components(&self, _options: &[(&str, &str)]) -> Result<Vec<usize>> {
@@ -108,7 +156,7 @@ pub trait Interaction: std::fmt::Debug + Send + Sync {
     }
     fn files(
         &self,
-        _request: &Request<'_>,
+        _request: &ReviewContext<'_>,
         _changes: &[Change],
         _pending: &VecDeque<FileIndex>,
     ) -> Result<FileSelection> {
@@ -127,7 +175,7 @@ struct Silent;
 impl Interaction for Silent {}
 
 impl Invocation {
-    pub fn ui(&self) -> &dyn Interaction {
+    pub(crate) fn ui(&self) -> &dyn Interaction {
         self.interface.as_deref().unwrap_or(&Silent)
     }
 }

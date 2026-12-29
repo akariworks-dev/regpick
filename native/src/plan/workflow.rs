@@ -6,7 +6,7 @@ use super::preview;
 use super::request::{Kind, Mode, Request};
 use super::session::Session;
 use crate::error::{Error, Result};
-use crate::interaction::{Confirm, Notice};
+use crate::interaction::{Confirm, Notice, PackageChoice, ReviewDecision};
 use crate::invocation::Invocation;
 use crate::transaction::{self, Mutation};
 use serde_json::{Value, json};
@@ -42,7 +42,11 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
             // Locations belong to this checked plan only. Present them
             // before dropping it, without extending the JSON contract.
             if !args.machine {
-                args.ui().notify(Notice::Preview(&request, &plan, &report));
+                args.ui().notify(Notice::Preview(
+                    &request.review_context(),
+                    &plan.proposal(),
+                    &report,
+                ));
             }
             Ok(report)
         }
@@ -51,7 +55,16 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
             plan.check(&request)?;
             approve_documents(&request, &plan)?;
             let auto_base = if request.guided_update() && plan.session.reason(&request).is_none() {
-                args.ui().review(&request, &plan)?
+                match args
+                    .ui()
+                    .review(&request.review_context(), &plan.proposal())?
+                {
+                    ReviewDecision::Cancel => {
+                        return Err(Error::new("UserCancelled", "Update cancelled."));
+                    }
+                    ReviewDecision::Apply => false,
+                    ReviewDecision::ApplyAndCacheOriginals => true,
+                }
             } else {
                 request.auto_base()
             };
@@ -171,5 +184,5 @@ fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
             "New packages require approval. Review the plan with --dry-run, then pass --yes to install them or --yes --no-install to skip package installation.",
         ));
     }
-    args.ui().packages(manager, packages)
+    Ok(args.ui().packages(manager, packages)? == PackageChoice::Install)
 }

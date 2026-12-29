@@ -6,7 +6,7 @@ use regpick_core::{
     error::{Error, Result},
     interaction::{
         Change, Confirm, DocumentAnswer, DocumentReview, FileIndex, FileSelection, Interaction,
-        Prepared, Request, Resolution,
+        Proposal, Resolution, ReviewContext, ReviewDecision,
     },
     questions::{Member, Reason},
 };
@@ -33,7 +33,7 @@ impl Interaction for Reviewer {
 
     fn files(
         &self,
-        _: &Request<'_>,
+        _: &ReviewContext<'_>,
         changes: &[Change],
         pending: &VecDeque<FileIndex>,
     ) -> Result<FileSelection> {
@@ -59,13 +59,13 @@ impl Interaction for Reviewer {
         Ok(())
     }
 
-    fn review(&self, _: &Request<'_>, plan: &Prepared) -> Result<bool> {
+    fn review(&self, _: &ReviewContext<'_>, plan: &Proposal<'_>) -> Result<ReviewDecision> {
         self.plan.set(hex::encode(plan.id.unwrap())).unwrap();
         if let Some(path) = &self.edit {
             fs::write(path, "late editor change")?;
-            return Ok(false);
+            return Ok(ReviewDecision::Apply);
         }
-        Err(Error::new("UserCancelled", "Preview complete"))
+        Ok(ReviewDecision::Cancel)
     }
 }
 

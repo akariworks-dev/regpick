@@ -148,24 +148,6 @@ impl Plugins {
         self.host = None;
     }
 
-    pub fn used(
-        &self,
-        changes: &[crate::plan::change::Change],
-    ) -> impl Iterator<Item = &Definition> {
-        let mut used = HashSet::new();
-        for change in changes {
-            used.extend(change.item.origin.provider);
-            used.extend(change.item.resource_origins.iter().map(|(i, _)| *i));
-        }
-        if changes.iter().any(|c| !c.files.is_empty()) {
-            used.extend(self.transforms.iter().copied());
-        }
-        self.definitions
-            .iter()
-            .enumerate()
-            .filter_map(move |(i, p)| used.contains(&i).then_some(p))
-    }
-
     pub fn definitions(&self) -> &[Definition] {
         &self.definitions
     }

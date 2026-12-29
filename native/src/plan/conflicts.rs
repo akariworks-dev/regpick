@@ -137,10 +137,11 @@ pub(super) fn answers(request: &Request<'_>, session: &mut Session) -> Result<()
     let mut pending = questions(session);
     let mut answers = Resolutions::default();
     while let Some(&next) = pending.front() {
-        let selection = request
-            .args
-            .ui()
-            .files(request, &session.changes, &pending)?;
+        let selection =
+            request
+                .args
+                .ui()
+                .files(&request.review_context(), &session.changes, &pending)?;
         match selection {
             FileSelection::Single(answer) => {
                 pending.pop_front();

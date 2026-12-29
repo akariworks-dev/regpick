@@ -205,6 +205,16 @@ impl Request<'_> {
         })
     }
 
+    pub(super) fn review_context(&self) -> crate::interaction::ReviewContext<'_> {
+        crate::interaction::ReviewContext {
+            kind: self.kind,
+            root: &self.args.root,
+            explain: self.args.explain,
+            check: self.args.check,
+            report_positions: self.report_positions(),
+        }
+    }
+
     pub fn report_positions(&self) -> bool {
         self.kind == Kind::Update
             && self.merge()
