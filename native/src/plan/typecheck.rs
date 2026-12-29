@@ -1,11 +1,10 @@
 //! Type checking is a read-only observation of the proposed writes. Never
 //! reconstruct files from a diff or invoke an installer to complete a plan.
-use super::installation::Prepared;
+use super::installation::{Prepared, Unchanged};
 use super::request::Request;
 use crate::transaction::Mutation;
 use path_clean::PathClean;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 #[derive(Serialize)]
@@ -31,7 +30,7 @@ struct Check<'a> {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Diagnostic {
+pub(super) struct Diagnostic {
     code: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     file: Option<String>,
@@ -48,7 +47,10 @@ struct Diagnostic {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-enum Reply {
+pub(super) enum Reply {
+    // Only the planner can establish that there are no changes.
+    #[serde(skip_deserializing)]
+    NoChanges,
     Incomplete {
         reason: String,
     },
@@ -65,8 +67,13 @@ enum Reply {
 }
 
 impl Reply {
+    pub(super) fn passed(&self) -> bool {
+        matches!(self, Self::Passed { .. })
+    }
+
     fn valid(&self, count: usize) -> bool {
         match self {
+            Self::NoChanges => false,
             Self::Incomplete { reason } => !reason.is_empty(),
             Self::Passed {
                 checked_files,
@@ -86,18 +93,20 @@ impl Reply {
     }
 }
 
-fn incomplete(reason: &str) -> Value {
-    json!({"status":"incomplete","reason":reason})
+fn incomplete(reason: &str) -> Reply {
+    Reply::Incomplete {
+        reason: reason.into(),
+    }
 }
 
-pub fn check(request: &Request<'_>, plan: &Prepared) -> Value {
+pub(super) fn check(request: &Request<'_>, plan: &Prepared) -> Reply {
     let session = &plan.session;
     if !session.skipped.is_empty() {
         return incomplete("Review skipped files first.");
     }
-    if let Some(reason) = session.reason(request) {
-        return if reason == "no_updates" {
-            json!({"status":"no_changes"})
+    if let Some(reason) = plan.unchanged {
+        return if reason == Unchanged::UpToDate {
+            Reply::NoChanges
         } else {
             incomplete("No components were selected for checking.")
         };
@@ -163,7 +172,7 @@ pub fn check(request: &Request<'_>, plan: &Prepared) -> Value {
         .start(root)
         .and_then(|mut host| host.call::<Reply>(&input))
     {
-        Ok(reply) if reply.valid(input.sources.len()) => json!(reply),
+        Ok(reply) if reply.valid(input.sources.len()) => reply,
         _ => incomplete(
             "Cannot run the TypeScript adapter. Check Node.js and the Regpick installation.",
         ),

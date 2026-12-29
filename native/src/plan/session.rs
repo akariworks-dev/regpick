@@ -503,20 +503,6 @@ impl Session {
         })
     }
 
-    pub fn reason(&self, request: &Request<'_>) -> Option<&'static str> {
-        if self.changes.iter().any(|change| change.changed) {
-            return None;
-        }
-        if request.kind == Kind::Update && self.previous.state.components.is_empty() {
-            return Some("no_components");
-        }
-        if self.changes.is_empty() {
-            Some("no_selection")
-        } else {
-            Some("no_updates")
-        }
-    }
-
     pub fn select_updates(&mut self, request: &Request<'_>) -> Result<()> {
         if request.kind != Kind::Update
             || request.mode != Mode::Apply
@@ -524,7 +510,7 @@ impl Session {
             || request.args.approved
             || request.args.all
             || request.expected.is_some()
-            || self.reason(request).is_some()
+            || !self.changes.iter().any(|change| change.changed)
         {
             return Ok(());
         }

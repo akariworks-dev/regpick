@@ -139,6 +139,10 @@ For a subset, use `Update { components: Some(names), ..Update::default() }`.
 An empty selection is an error. Optional settings preserve an explicit
 `Some(false)` across replay. For candidate registries and typechecking use
 the read-only `project.query(Query::Update(UpdatePreview { … }))`.
+Set `typecheck` to `Some(Typecheck::Default)` for the project tsconfig,
+`Some(Typecheck::Project(file))` for a named file or `None` to skip it.
+Only a complete successful check permits a requested compiler preview
+to display a plan ID.
 
 Use `project.conflicts(request)` to inspect an add or update. The typed
 `ConflictReview` exposes `counts()`, `conflicts()` and `unverified_packages()`.

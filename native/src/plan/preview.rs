@@ -80,12 +80,14 @@ pub fn preview(request: &Request<'_>, plan: &Prepared) -> Result<Value> {
     };
     let mut result = json!({"schemaVersion":1,"command":request.kind.name(),"status":status,"components":components,
         "skipped":session.skipped,"packages":plan.resolution.packages,"warnings":plan.resolution.warnings});
-    if request.args.typecheck {
-        result["typecheck"] = super::typecheck::check(request, plan);
-    }
+    let checked = request.args.typecheck.then(|| {
+        let reply = super::typecheck::check(request, plan);
+        result["typecheck"] = json!(reply);
+        reply.passed()
+    });
     plan.documents.attach(&mut result, request.args.diff);
-    if let Some(reason) = session.reason(request) {
-        result["reason"] = reason.into();
+    if let Some(reason) = plan.unchanged {
+        result["reason"] = json!(reason);
     }
     if request.kind == Kind::Update {
         let sources = session
@@ -112,10 +114,6 @@ pub fn preview(request: &Request<'_>, plan: &Prepared) -> Result<Value> {
             result["candidateId"] = json!(id);
             result["externalDependencies"] = json!(session.external);
         }
-        let checked = request
-            .args
-            .typecheck
-            .then(|| result["typecheck"]["status"] == "passed");
         if let Some(id) = plan.id
             && regpick_policy::review_plan(
                 false,

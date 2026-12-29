@@ -347,3 +347,100 @@ fn conflict_review_keeps_only_disputed_package_owners_and_separates_warnings() {
     }
     assert!(!root.join(regpick_core::LOCKFILE).exists());
 }
+
+#[test]
+fn typecheck_flags_map_to_explicit_read_only_settings() {
+    use regpick_core::Typecheck;
+    for (wire, expected) in [
+        (json!({}), None),
+        (json!({"typecheck": false}), None),
+        (json!({"typecheck": true}), Some(Typecheck::Default)),
+        (
+            json!({"typecheck": "ui.json"}),
+            Some(Typecheck::Project("ui.json".into())),
+        ),
+    ] {
+        let options: UpdatePreview = serde_json::from_value(wire).unwrap();
+        assert_eq!(options.typecheck, expected);
+    }
+    assert!(serde_json::from_value::<UpdatePreview>(json!({"typecheck":null})).is_err());
+    assert!(
+        serde_json::from_value::<Operation>(json!({"kind":"update","typecheck":true})).is_err()
+    );
+}
+
+#[test]
+fn only_complete_compiler_evidence_exposes_an_update_id() {
+    use regpick_core::{
+        Http, Typecheck,
+        extensions::{ExtensionHost, Extensions},
+    };
+    use serde_json::Value;
+
+    struct Compiler;
+    impl ExtensionHost for Compiler {
+        fn invoke(
+            &mut self,
+            request: &Value,
+            _: Option<&Http>,
+        ) -> regpick_core::error::Result<Value> {
+            assert_eq!(request["method"], "typecheck");
+            assert_eq!(request["sources"].as_array().unwrap().len(), 1);
+            let mut answer =
+                json!({"status":"passed","checkedFiles":1,"diagnosticCount":0,"diagnostics":[]});
+            match request["config"].as_str().unwrap() {
+                "tsconfig.json" => (),
+                "wrong-count" => answer["checkedFiles"] = 2.into(),
+                "unexpected-diagnostic" => answer["diagnostics"] = json!([{"code":1}]),
+                "no-changes" => answer = json!({"status":"no_changes"}),
+                _ => panic!("unexpected compiler configuration"),
+            }
+            Ok(answer)
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let project = Project::open(root, Network::Offline)
+        .unwrap()
+        .with_extensions(Extensions::new(|_| Ok(Box::new(Compiler))));
+    let registry = |content: &str| {
+        fs::write(
+            root.join("ui.json"),
+            json!([
+                {"name":"a","files":[{"target":"a.ts","content":content}]}
+            ])
+            .to_string(),
+        )
+        .unwrap()
+    };
+    registry("one");
+    let add = ready(project.plan(Add::new("ui.json", ["a"])).unwrap());
+    assert!(matches!(
+        project.apply(add, WriteConsent::ProjectOnly).unwrap(),
+        ProjectReceipt::Applied { .. }
+    ));
+    let preview = |typecheck| {
+        project
+            .query(Query::Update(UpdatePreview {
+                typecheck,
+                ..Default::default()
+            }))
+            .unwrap()
+    };
+    let current = preview(Some(Typecheck::Default));
+    assert_eq!(current["typecheck"]["status"], "no_changes");
+    assert!(current.get("planId").is_none());
+    registry("two");
+    let unchecked = preview(None);
+    let checked = preview(Some(Typecheck::Default));
+    assert!(unchecked["planId"].is_string());
+    assert_eq!(checked["typecheck"]["status"], "passed");
+    assert_eq!(checked["planId"], unchecked["planId"]);
+    for input in ["wrong-count", "unexpected-diagnostic", "no-changes"] {
+        let result = preview(Some(Typecheck::Project(input.into())));
+        assert_eq!(result["typecheck"]["status"], "incomplete", "{result}");
+        assert!(result.get("planId").is_none());
+    }
+    assert_eq!(fs::read_to_string(root.join("a.ts")).unwrap(), "one");
+}

@@ -103,8 +103,20 @@ impl Originals {
     }
 }
 
+/// Why no component needs a write, after selection and conflict resolution.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub(super) enum Unchanged {
+    #[serde(rename = "no_components")]
+    EmptyProject,
+    #[serde(rename = "no_selection")]
+    EmptySelection,
+    #[serde(rename = "no_updates")]
+    UpToDate,
+}
+
 pub struct Prepared {
     pub session: Session,
+    pub(super) unchanged: Option<Unchanged>,
     pub next: State,
     pub targets: Vec<Target>,
     pub documents: Documents,
@@ -234,8 +246,18 @@ impl Prepared {
             .iter()
             .flat_map(|change| change.files.iter().map(|f| f.target(change.changed)))
             .collect();
+        let unchanged = changed.is_empty().then(|| {
+            if request.kind == Kind::Update && session.previous.state.components.is_empty() {
+                Unchanged::EmptyProject
+            } else if session.changes.is_empty() {
+                Unchanged::EmptySelection
+            } else {
+                Unchanged::UpToDate
+            }
+        });
         let mut prepared = Self {
             session,
+            unchanged,
             next,
             targets,
             documents: Documents::default(),
@@ -246,7 +268,7 @@ impl Prepared {
             execution: Execution::None,
         };
         let session = &mut prepared.session;
-        if changed.is_empty() {
+        if prepared.unchanged.is_some() {
             if request.mode == Mode::Apply && request.save_base {
                 prepared.originals = Originals::collect(root, session)?;
             }
@@ -495,7 +517,7 @@ impl Prepared {
             self.originals.save(root, request.save_base)?;
             self.session.inputs.verify(root)?;
         }
-        if self.session.reason(request).is_some() {
+        if self.unchanged.is_some() {
             return required.verify(root);
         }
         let operation = match request.kind {

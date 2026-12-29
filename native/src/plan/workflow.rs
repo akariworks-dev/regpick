@@ -1,7 +1,7 @@
 //! Terminal choices adapt a session before it is turned into a reviewed
 //! proposal. A JSON command never asks questions or enters the writer.
 use super::conflicts::answers;
-use super::installation::Prepared;
+use super::installation::{Prepared, Unchanged};
 use super::preview;
 use super::request::{Kind, Mode, Request};
 use super::session::Session;
@@ -56,7 +56,7 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
         Mode::Apply => {
             plan.check(&request)?;
             approve_documents(&request, &plan)?;
-            let auto_base = if request.guided_update() && plan.session.reason(&request).is_none() {
+            let auto_base = if request.guided_update() && plan.unchanged.is_none() {
                 match args
                     .ui()
                     .review(&request.review_context(), &plan.proposal())?
@@ -71,10 +71,10 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
                 request.auto_base()
             };
             let commands = approve(&request, &plan)?;
-            let message = match plan.session.reason(&request) {
-                Some("no_components") => "No components tracked.",
-                Some("no_selection") => "No components selected.",
-                Some(_) => "Everything is up to date.",
+            let message = match plan.unchanged {
+                Some(Unchanged::EmptyProject) => "No components tracked.",
+                Some(Unchanged::EmptySelection) => "No components selected.",
+                Some(Unchanged::UpToDate) => "Everything is up to date.",
                 None => "Done.",
             };
             let lock = lock.expect("apply lock");
@@ -83,10 +83,7 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
                 lock,
                 commands.then_some(transaction::PackageIo::Terminal),
             )?;
-            if args.save_base
-                && plan.session.reason(&request).is_some()
-                && !plan.session.changes.is_empty()
-            {
+            if args.save_base && plan.unchanged.is_some() && !plan.session.changes.is_empty() {
                 args.ui()
                     .notify(Notice::SavedBases(plan.originals.private_count()));
             }
@@ -100,7 +97,7 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
             {
                 args.ui().notify(Notice::Merged(&file.path));
             }
-            if auto_base && plan.session.reason(&request).is_none() {
+            if auto_base && plan.unchanged.is_none() {
                 match plan.cache_writes(lock) {
                     Ok(0) => {}
                     Ok(count) => args.ui().notify(Notice::Cached(count)),
@@ -163,7 +160,7 @@ fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
         } else if request.kind == Kind::Update
             && !request.filtered()
             && !args.all
-            && plan.session.reason(request).is_none()
+            && plan.unchanged.is_none()
         {
             args.ui().confirm(Confirm::Update)?;
         }

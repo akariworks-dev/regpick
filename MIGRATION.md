@@ -386,6 +386,10 @@ needed for this choice. Keep synchronous public functions synchronous.
   optional resumable draft directly. Package ownership storage scales
   with the disputed packages and their distinct owners. Tests cover
   duplicated dependency declarations, warnings and redacted drafts.
+- The planner computes the reason for an unchanged selection once, when
+  constructing the new state. The compiler adapter can report passed,
+  failed or incomplete. Only the planner can report no changes. The
+  approval policy consumes the typed result before JSON serialization.
 
 ## Test ownership and release evidence
 

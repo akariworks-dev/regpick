@@ -14,16 +14,33 @@ use std::path::PathBuf;
 
 use crate::json::{name, present};
 
-#[derive(Deserialize)]
-#[serde(untagged)]
+/// Check proposed writes with the default tsconfig or a specific file.
+/// Omit this option to skip the compiler entirely.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Typecheck {
-    Default(bool),
+    Default,
     Project(String),
+}
+
+fn typecheck<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Typecheck>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Setting {
+        Enabled(bool),
+        Project(String),
+    }
+    Ok(match Setting::deserialize(d)? {
+        Setting::Enabled(false) => None,
+        Setting::Enabled(true) => Some(Typecheck::Default),
+        Setting::Project(file) => Some(Typecheck::Project(file)),
+    })
 }
 
 /// Options for a read-only update query. Candidates and typechecking
 /// cannot be supplied to a reviewed [update](crate::Update).
-#[derive(Default, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UpdatePreview {
     #[serde(deserialize_with = "present")]
@@ -38,13 +55,13 @@ pub struct UpdatePreview {
     pub explain: bool,
     #[serde(deserialize_with = "present")]
     pub candidate: Option<String>,
-    #[serde(deserialize_with = "present")]
+    #[serde(deserialize_with = "typecheck")]
     pub typecheck: Option<Typecheck>,
 }
 
 /// Each command accepts only its own inputs. In particular no query
 /// contains consent, a plan ID or a switch to enable writing.
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(
     tag = "command",
     content = "options",
@@ -79,7 +96,7 @@ pub enum Query {
         overwrite: bool,
         #[serde(default)]
         diff: bool,
-        #[serde(default, deserialize_with = "present")]
+        #[serde(default, deserialize_with = "typecheck")]
         typecheck: Option<Typecheck>,
     },
     Track {
@@ -220,10 +237,7 @@ impl Query {
             }
         };
         args.preview = args.command.previewable();
-        args.typecheck = matches!(
-            check,
-            Some(Typecheck::Default(true) | Typecheck::Project(_))
-        );
+        args.typecheck = check.is_some();
         if let Some(Typecheck::Project(file)) = check {
             args.tsconfig = Some(file);
         }
