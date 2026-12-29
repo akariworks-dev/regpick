@@ -1,5 +1,6 @@
 //! Exercise exactly what an external Rust caller can access. No argument
 //! parser, terminal, process protocol, JS host or fault hooks.
+use regpick_core::error::ErrorCode;
 use regpick_core::{
     Answer, Decision, Execution, Operation, PackageConsent, PackageOutcome, Plan, Project,
     ProjectPlan, ProjectReceipt, ProjectReference, Query, Selection, Write, WriteConsent,
@@ -63,7 +64,7 @@ fn native_plan_and_write_need_no_host_or_argument_parser() {
             .scope(|| session.apply(approved(reference.clone())))
             .unwrap_err()
             .code,
-        "UserCancelled"
+        ErrorCode::UserCancelled
     );
     assert!(!root.join("--yes.ts").exists());
 
@@ -135,7 +136,7 @@ fn native_plan_and_write_need_no_host_or_argument_parser() {
     )
     .unwrap();
     let error = session.plan(add()).unwrap_err();
-    assert_eq!(error.code, "ConfigError");
+    assert_eq!(error.code, ErrorCode::ConfigError);
     assert!(error.message.contains("extension host"));
 }
 
@@ -154,7 +155,7 @@ fn project_and_physical_targets_must_have_lossless_json_paths() {
         let Err(error) = Project::open(path, true) else {
             panic!("accepted a non-UTF-8 physical root");
         };
-        assert_eq!(error.code, "ValidationError");
+        assert_eq!(error.code, ErrorCode::ValidationError);
     }
 
     let project = Project::open(root, true).unwrap();
@@ -167,7 +168,7 @@ fn project_and_physical_targets_must_have_lossless_json_paths() {
     )
     .unwrap();
     let error = project.plan(add()).unwrap_err();
-    assert_eq!(error.code, "ValidationError");
+    assert_eq!(error.code, ErrorCode::ValidationError);
     assert!(error.message.contains("UTF-8"));
     assert_eq!(fs::read_to_string(file).unwrap(), "local");
     assert!(!root.join("b.ts").exists());
@@ -187,7 +188,7 @@ fn malformed_declarative_requests_cannot_broaden_the_operation() {
         let operation = serde_json::from_value(request).unwrap();
         assert_eq!(
             session.plan(Plan::new(operation)).unwrap_err().code,
-            "ValidationError"
+            ErrorCode::ValidationError
         );
     }
     for request in [

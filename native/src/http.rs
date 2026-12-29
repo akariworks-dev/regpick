@@ -1,6 +1,6 @@
 //! Conditional HTTP reads with the npm-compatible project cache.
 use crate::cache::{Cache, Kind};
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use chrono::Utc;
 use fields::Cached;
 use futures_util::{StreamExt, stream::FuturesUnordered};
@@ -85,17 +85,17 @@ impl Http {
         // Unlike Fetch, reqwest can turn userinfo into Basic authorization.
         // Check before consulting the cache or constructing the request.
         let initial = url::Url::parse(url)
-            .map_err(|_| Error::new("NetworkError", "Invalid registry URL."))?;
+            .map_err(|_| Error::new(ErrorCode::NetworkError, "Invalid registry URL."))?;
         if transport::has_userinfo(&initial) {
             return Err(Error::new(
-                "NetworkError",
+                ErrorCode::NetworkError,
                 "Registry URLs cannot contain credentials.",
             ));
         }
         let kind = if json { "JSON" } else { "text" };
         let fail = |reason: &str| {
             Error::new(
-                "NetworkError",
+                ErrorCode::NetworkError,
                 format!("Failed to fetch {kind} from: {url}. {reason}"),
             )
         };

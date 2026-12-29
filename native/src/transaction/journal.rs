@@ -1,7 +1,7 @@
 //! The npm CLI's v5 journal and backup layout. Journal paths never select
 //! the project root, and backup names are derived from digests only.
 use crate::atomic;
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::hash::{self, digest, hash};
 use crate::json::unique;
 use crate::lock::ProjectLock;
@@ -100,7 +100,7 @@ pub fn physical(root: &Path, file: &str) -> Result<PathBuf> {
     // A path read from a journal is a recovery failure, not a bad CLI
     // argument. Preserve genuine filesystem errors for the operator.
     let location = locate(root, file).map_err(|e| {
-        if e.code == "ValidationError" {
+        if e.code == ErrorCode::ValidationError {
             invalid()
         } else {
             e

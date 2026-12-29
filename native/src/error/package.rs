@@ -1,6 +1,6 @@
 //! Only package commands started after publication get recovery advice.
 //! Never replay argv, arbitrary subprocess messages or environment values.
-use super::{Error, Guidance};
+use super::{Error, ErrorCode};
 use crate::paths::{JOURNAL, LOCKFILE};
 use std::fmt;
 use std::io;
@@ -15,7 +15,7 @@ pub(super) struct PackageFailure {
 
 impl Error {
     fn with_command(mut self, command: &str, reason: String) -> Self {
-        self.guidance = Guidance::Package(Box::new(PackageFailure {
+        self.package_failure = Some(Box::new(PackageFailure {
             command: crate::error::field(command),
             reason,
             unlock_warning: None,
@@ -23,19 +23,22 @@ impl Error {
         self
     }
 
-    pub fn package_command(command: &str, outcome: io::Result<ExitStatus>) -> Self {
+    pub(crate) fn package_command(command: &str, outcome: io::Result<ExitStatus>) -> Self {
         let reason = match outcome {
             Err(error) => io_reason(error).into(),
             Ok(status) => exit_reason(status),
         };
-        Self::new("InstallError", format!("Failed to execute {command}"))
-            .with_command(command, reason)
+        Self::new(
+            ErrorCode::InstallError,
+            format!("Failed to execute {command}"),
+        )
+        .with_command(command, reason)
     }
 
     /// The files and lockfile are already committed when this step runs.
     /// Preserve the underlying cancellation while reporting partial success.
     pub(crate) fn during_packages(self, command: &str) -> Self {
-        if self.code == "UserCancelled" {
+        if self.code == ErrorCode::UserCancelled {
             self.with_command(command, " (interrupted).".into())
         } else {
             self
@@ -113,7 +116,8 @@ mod tests {
         assert!(diagnostic.contains("regpick doctor"));
         assert!(!diagnostic.contains("private"));
         let warning = "Cannot unlock project.";
-        let failure = failure.with_unlock_warning(warning);
+        let failure = failure.hint("generic hint").with_unlock_warning(warning);
+        assert!(failure.is_package_failure());
         assert_eq!(
             failure.report()["error"],
             json!({"code":"InstallError","message":"Failed to execute npm Cannot unlock project."})
@@ -136,9 +140,10 @@ mod tests {
         assert!(diagnostic.contains(r#""custom\nmanager""#));
         assert!(!diagnostic.contains("noisy"));
         let planned = Error::new(
-            "InstallError",
+            ErrorCode::InstallError,
             "Cannot prepare installation commands for npm",
         );
+        assert!(!planned.is_package_failure());
         assert_eq!(
             planned.to_string(),
             "[InstallError] Cannot prepare installation commands for npm"

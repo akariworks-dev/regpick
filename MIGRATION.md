@@ -360,6 +360,10 @@ needed for this choice. Keep synchronous public functions synchronous.
   rebuilding the dependency graph. A local group can omit later members
   made inactive by keeping a file. Protocol tests include both cases and
   the installed-worker suite exercises a shared dependency.
+- Rust callers match `error::ErrorCode`. A test checks every serialized
+  variant against the published v1 JSON schema. The CLI maps child status
+  to an exit code. The writer recognizes package failure evidence recorded
+  after publication independently of terminal guidance.
 
 ## Test ownership and release evidence
 

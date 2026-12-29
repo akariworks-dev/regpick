@@ -1,7 +1,7 @@
 use super::guard::Batch;
 use super::journal::{self, Journal, invalid, physical};
 use crate::atomic;
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::hash::{self, digest};
 use crate::interaction::{Interaction, Notice};
 use crate::json::unique;
@@ -238,7 +238,7 @@ fn changed(path: &str) -> Error {
 }
 
 fn recovery_failure(cause: Error) -> Error {
-    if cause.code == "UserCancelled" {
+    if cause.code == ErrorCode::UserCancelled {
         return cause;
     }
     Error::file(format!(

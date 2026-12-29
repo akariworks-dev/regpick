@@ -1,7 +1,7 @@
 //! Stable, iterative DFS. Each node enters the stack at most once and each
 //! edge is examined once, including back edges and missing dependencies.
 //! Names and edge lists are borrowed from the manifest or the v5 snapshot.
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::paths::source_id;
 use crate::selection::unresolved;
 use crate::state::{Record, State};
@@ -128,7 +128,7 @@ impl<'a> Walk<'a> {
     pub fn reject_cycle(&self) -> Result<()> {
         if let Some(cycle) = &self.cycle {
             return Err(Error::new(
-                "RegistryError",
+                ErrorCode::RegistryError,
                 format!(
                     "Cyclic registry dependency detected: {}",
                     cycle.join(" -> ")
@@ -153,7 +153,7 @@ impl<'a> Walk<'a> {
                 })
                 .collect::<Vec<_>>();
             return Err(Error::new(
-                "RegistryError",
+                ErrorCode::RegistryError,
                 format!(
                     "Missing registry dependencies in {source}: {}",
                     labels.join(", ")

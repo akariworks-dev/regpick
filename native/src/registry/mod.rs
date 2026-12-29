@@ -5,7 +5,7 @@ mod model;
 pub mod shadcn;
 pub mod validate;
 use crate::config::Config;
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::graph::Graph;
 use crate::http::Http;
 use crate::inputs::Inputs;
@@ -22,7 +22,7 @@ use std::sync::Arc;
 use url::Url;
 
 fn error(message: impl Into<String>) -> Error {
-    Error::new("RegistryError", message)
+    Error::new(ErrorCode::RegistryError, message)
 }
 
 pub struct Manifest {

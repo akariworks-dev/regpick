@@ -5,7 +5,7 @@ pub mod fixtures;
 mod manager;
 mod registry;
 mod transform;
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::extensions::{Extensions, Host};
 use crate::inputs::{Inputs, Module};
 use serde::{Deserialize, Serialize};
@@ -60,7 +60,7 @@ pub struct Plugins {
 }
 
 fn error(message: impl Into<String>) -> Error {
-    Error::new("PluginError", message)
+    Error::new(ErrorCode::PluginError, message)
 }
 
 impl Plugins {

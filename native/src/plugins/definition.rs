@@ -1,7 +1,7 @@
 //! Validate metadata and callable names at the same boundary for inline
 //! config, loadable modules and the public plugin fixture helpers.
 use super::{Definition, Kind, error};
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::packages::reserved_manager;
 use crate::registry::Resource;
 use serde::Deserialize;
@@ -111,7 +111,7 @@ pub(super) fn validate_inline(file: &Path, layer: &Value) -> Result<()> {
     {
         if !entry.is_string() && serde_json::from_value::<Definition>(entry.clone()).is_err() {
             return Err(Error::new(
-                "ConfigError",
+                ErrorCode::ConfigError,
                 format!(
                     "Invalid config in {}, plugins[{i}]. {}",
                     file.display(),

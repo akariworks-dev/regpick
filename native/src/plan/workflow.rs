@@ -5,7 +5,7 @@ use super::installation::Prepared;
 use super::preview;
 use super::request::{Kind, Mode, Request};
 use super::session::Session;
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::interaction::{Confirm, Notice, PackageChoice, ReviewDecision};
 use crate::invocation::Invocation;
 use crate::transaction::{self, Mutation};
@@ -60,7 +60,7 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
                     .review(&request.review_context(), &plan.proposal())?
                 {
                     ReviewDecision::Cancel => {
-                        return Err(Error::new("UserCancelled", "Update cancelled."));
+                        return Err(Error::new(ErrorCode::UserCancelled, "Update cancelled."));
                     }
                     ReviewDecision::Apply => false,
                     ReviewDecision::ApplyAndCacheOriginals => true,

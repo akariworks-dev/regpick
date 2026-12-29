@@ -262,7 +262,7 @@ mod tests {
         fs::write(&file, "other").unwrap();
         assert!(lock.verify().is_err());
         let error = lock.finish(Ok(())).unwrap_err();
-        assert_eq!(error.code, "FileSystemError");
+        assert_eq!(error.code, crate::error::ErrorCode::FileSystemError);
         assert_eq!(error.message, UNLOCK_FAILED);
         assert_eq!(fs::read_to_string(file).unwrap(), "other");
     }

@@ -1,6 +1,7 @@
 //! The embedded adapter bypasses the CLI parser. Its read-only intent must
 //! still win over approval, even for commands without a preview mode.
 use regpick_core::commands::{self, Command, Invocation};
+use regpick_core::error::ErrorCode;
 use std::fs;
 
 #[test]
@@ -27,7 +28,7 @@ fn read_only_intent_precedes_writers_and_recovery() {
                 ..Invocation::default()
             };
             let error = commands::run(&args).unwrap_err();
-            assert_eq!(error.code, "ValidationError");
+            assert_eq!(error.code, ErrorCode::ValidationError);
         }
     }
     assert_eq!(root.read_dir().unwrap().count(), 1);
@@ -41,7 +42,10 @@ fn read_only_intent_precedes_writers_and_recovery() {
         preview: true,
         ..Invocation::default()
     };
-    assert_eq!(commands::run(&args).unwrap_err().code, "ValidationError");
+    assert_eq!(
+        commands::run(&args).unwrap_err().code,
+        ErrorCode::ValidationError
+    );
     assert_eq!(fs::read_to_string(journal).unwrap(), "pending");
 }
 

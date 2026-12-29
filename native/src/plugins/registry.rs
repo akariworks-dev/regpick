@@ -2,13 +2,13 @@
 //! and a resource may claim individual values on allowed document paths.
 use super::Plugins;
 use crate::documents::claims::{self, ResourceClaim as Claim};
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::http::Http;
 use crate::registry::{Manifest, Origin, entries};
 use serde_json::{Value, json};
 
 fn invalid(message: impl Into<String>) -> Error {
-    Error::new("RegistryError", message)
+    Error::new(ErrorCode::RegistryError, message)
 }
 
 pub(super) fn inline_items(name: &str, text: &str) -> Result<Vec<Value>> {

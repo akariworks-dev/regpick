@@ -1,5 +1,5 @@
 use super::{Packages, valid};
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::inputs::Inputs;
 use crate::invocation::Invocation;
 use crate::transaction::{Mutation, PackageCommand, Target};
@@ -107,7 +107,7 @@ pub fn prepare(
     }
     if !plan.all().all(valid) {
         return Err(Error::new(
-            "InstallError",
+            ErrorCode::InstallError,
             "Invalid dependency specification in registry",
         ));
     }
@@ -138,7 +138,7 @@ pub fn prepare(
     }
     if !MANAGERS.iter().any(|(name, _)| *name == manager) {
         return Err(Error::new(
-            "InstallError",
+            ErrorCode::InstallError,
             format!("Package manager plugin not found for {manager}"),
         ));
     }

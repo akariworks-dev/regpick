@@ -4,7 +4,7 @@ use super::change::{Change, File, Materialized};
 use super::destination;
 use super::request::{Kind, Mode, Request};
 use crate::config::{Config, OverwritePolicy};
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::graph::Graph;
 use crate::imports::Aliases;
 use crate::inputs::Inputs;
@@ -239,7 +239,7 @@ impl Planner<'_, '_> {
         for name in &roots {
             if !manifest.items.contains_key(name) {
                 return Err(Error::new(
-                    "RegistryError",
+                    ErrorCode::RegistryError,
                     format!("Cannot update {name}: missing from {}.", manifest.source),
                 ));
             }

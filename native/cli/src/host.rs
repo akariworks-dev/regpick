@@ -1,6 +1,6 @@
 //! The JavaScript boundary is a private Node entry point from the same
 //! installation. Never search the consumer project for this executable code.
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::runtime;
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use regpick_core::Http;
@@ -27,7 +27,7 @@ struct Host {
 
 fn unavailable() -> Error {
     Error::new(
-        "ConfigError",
+        ErrorCode::ConfigError,
         "Cannot run the JavaScript adapter. Check Node.js and the Regpick installation.",
     )
 }
@@ -44,12 +44,12 @@ impl From<Failure> for Error {
         let code = match error.code.as_str() {
             "UserCancelled" => {
                 runtime::Cancellation::current().cancel();
-                "UserCancelled"
+                ErrorCode::UserCancelled
             }
-            "PluginError" => "PluginError",
-            "RegistryError" => "RegistryError",
-            "InstallError" => "InstallError",
-            _ => "ConfigError",
+            "PluginError" => ErrorCode::PluginError,
+            "RegistryError" => ErrorCode::RegistryError,
+            "InstallError" => ErrorCode::InstallError,
+            _ => ErrorCode::ConfigError,
         };
         Error::new(code, error.message)
     }
@@ -168,9 +168,8 @@ impl Host {
         let mut error = unavailable();
         if let Ok(Ok(status)) = tokio::time::timeout(SHUTDOWN, self.child.wait()).await
             && let Some(code) = status.code().and_then(|code| u8::try_from(code).ok())
-            && code != 0
         {
-            error.exit = code.into();
+            error.child_status = std::num::NonZeroU8::new(code);
         }
         error
     }

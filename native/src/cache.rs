@@ -1,7 +1,7 @@
 //! Project-scoped cache shared with the npm CLI. Names never contain URLs,
 //! credentials or source paths. An HTTP cache entry cannot act as a base.
 mod payload;
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::hash::{self, hash};
 use crate::paths::metadata;
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -56,7 +56,7 @@ fn home() -> Result<PathBuf> {
         let path = PathBuf::from(value);
         if !path.is_absolute() {
             return Err(Error::new(
-                "ConfigError",
+                ErrorCode::ConfigError,
                 "REGPICK_CACHE_DIR must be an absolute path.",
             ));
         }

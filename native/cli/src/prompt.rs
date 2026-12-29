@@ -1,7 +1,7 @@
 //! Terminal adapter. No prompts run in pipelines, JSON output or previews
 //! that already have a complete selection. Labels are inert terminal text;
 //! actual values are typed IDs and never parsed back from the display.
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use regex::Regex;
 use std::io::{self, IsTerminal};
 use std::sync::LazyLock;
@@ -15,7 +15,7 @@ pub fn guided() -> bool {
 }
 
 pub fn cancelled(message: impl Into<String>) -> Error {
-    Error::new("UserCancelled", message)
+    Error::new(ErrorCode::UserCancelled, message)
 }
 
 // console switches to raw mode for one key at a time. A Ctrl-C typed

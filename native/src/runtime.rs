@@ -1,7 +1,7 @@
 //! The planner and writer are synchronous. Only network requests and
 //! child pipes need an event loop. Construct it on first use and keep all
 //! asynchronous work scoped to the calling command.
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
@@ -63,7 +63,7 @@ impl Cancellation {
 }
 
 fn cancelled() -> Error {
-    Error::new("UserCancelled", "Operation cancelled.")
+    Error::new(ErrorCode::UserCancelled, "Operation cancelled.")
 }
 
 pub fn check() -> Result<()> {
@@ -120,7 +120,10 @@ mod tests {
             started.recv_timeout(Duration::from_secs(5)).unwrap();
             assert!(check().is_ok());
             signal.cancel();
-            assert_eq!(client.join().unwrap().unwrap_err().code, "UserCancelled");
+            assert_eq!(
+                client.join().unwrap().unwrap_err().code,
+                ErrorCode::UserCancelled
+            );
             assert!(run(async { Ok(()) }).is_ok());
             signal.scope(|| {
                 assert!(run(async { Ok(()) }).is_err());

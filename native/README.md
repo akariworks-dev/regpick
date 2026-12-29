@@ -139,6 +139,11 @@ Use `ReviewContext::diff` to request a checked diff. A guided review returns
 was approved. A denied SDK installation permission blocks a required
 installation and the entire reviewed write.
 
+Match `error::ErrorCode` for structured failures. A planning error such as
+`InstallError` can occur before any writes. A reviewed writer returns
+`ProjectReceipt::PackagesFailed` when a package command fails after publication.
+Consult that receipt before deciding how to recover.
+
 The API is synchronous. In a Tokio application use `spawn_blocking`. To
 stop an operation, run it inside `Cancellation::scope` on the worker
 and call `cancel()` on a cloned token. Signal handlers and pipe monitoring

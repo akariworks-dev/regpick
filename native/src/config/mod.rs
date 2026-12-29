@@ -3,7 +3,7 @@
 pub mod settings;
 
 use crate::atomic;
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::hash::digest;
 use crate::inputs::Inputs;
 use crate::invocation::Invocation;
@@ -130,7 +130,7 @@ impl Default for Config {
 }
 
 fn error(message: impl Into<String>) -> Error {
-    Error::new("ConfigError", message)
+    Error::new(ErrorCode::ConfigError, message)
 }
 
 fn local(dir: &Path) -> Result<Option<PathBuf>> {

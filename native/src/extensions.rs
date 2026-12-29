@@ -1,7 +1,7 @@
 //! Capability for executable configuration, extension callbacks and the
 //! optional project type checker. Native applications start with no host.
 //! The caller explicitly provides one for trusted projects.
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::http::Http;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -23,7 +23,7 @@ impl Extensions {
     }
 
     pub(crate) fn start(self, root: &Path) -> Result<Host> {
-        let start = self.0.ok_or_else(|| Error::new("ConfigError",
+        let start = self.0.ok_or_else(|| Error::new(ErrorCode::ConfigError,
             "This project requires an executable extension host. Enable it only for trusted projects."))?;
         start(root).map(Host)
     }
@@ -41,7 +41,7 @@ impl Host {
         request: &impl Serialize,
         http: Option<&Http>,
     ) -> Result<T> {
-        let invalid = |_| Error::new("ConfigError", "Invalid extension message.");
+        let invalid = |_| Error::new(ErrorCode::ConfigError, "Invalid extension message.");
         let request = serde_json::to_value(request).map_err(invalid)?;
         let value = self.0.invoke(&request, http)?;
         serde_json::from_value(value).map_err(invalid)

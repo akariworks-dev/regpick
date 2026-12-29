@@ -3,7 +3,7 @@
 use regpick_core::{
     Answer, Decision, LOCKFILE, Operation, Plan, Project, ProjectPlan, Selection,
     commands::{self, Command, Invocation},
-    error::{Error, Result},
+    error::{Error, ErrorCode, Result},
     interaction::{
         Change, Confirm, DocumentAnswer, DocumentReview, FileIndex, FileSelection, Interaction,
         Proposal, Resolution, ReviewContext, ReviewDecision,
@@ -202,9 +202,9 @@ fn command_and_project_bind_the_same_manual_choices_and_reject_late_edits() {
         let err = guide(&root, ui.clone());
         assert_eq!(ui.plan.get(), Some(&id), "{err:?}");
         if edit.is_none() {
-            assert_eq!(err.code, "UserCancelled");
+            assert_eq!(err.code, ErrorCode::UserCancelled);
         } else {
-            assert_ne!(err.code, "UserCancelled");
+            assert_ne!(err.code, ErrorCode::UserCancelled);
         }
         assert_eq!(fs::read(root.join(LOCKFILE)).unwrap(), lock);
         for file in ["a.ts", "b.ts", "c.ts", "tokens.json"] {

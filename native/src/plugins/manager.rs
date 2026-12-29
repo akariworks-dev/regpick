@@ -1,7 +1,7 @@
 //! Run detection once against the planned writes. Capture the underlying
 //! filesystem probes separately, so a later change invalidates approval.
 use super::{Definition, Kind, Plugins, error};
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::extensions::Host;
 use crate::inputs::Inputs;
 use crate::packages::{Execution, Packages};
@@ -89,7 +89,7 @@ impl Manager<'_> {
         let name = &self.definition.name;
         let invalid = || {
             Error::new(
-                "InstallError",
+                ErrorCode::InstallError,
                 format!("Cannot prepare installation commands for {name}"),
             )
         };

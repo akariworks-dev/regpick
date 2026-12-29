@@ -5,7 +5,7 @@ mod ranges;
 pub(crate) use execution::reserved_manager;
 pub use execution::{Execution, prepare, validate_targets};
 
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::inputs::Inputs;
 use crate::registry::Item;
 use crate::state::Record;
@@ -216,7 +216,7 @@ impl Declared {
             if name == "the planned package.json" {
                 Error::validation("Expected valid JSON in the planned package.json.")
             } else {
-                Error::new("JsonError", format!("Failed to read JSON: {name}"))
+                Error::new(ErrorCode::JsonError, format!("Failed to read JSON: {name}"))
             }
         })?;
         let root = value.as_object().ok_or_else(invalid)?;

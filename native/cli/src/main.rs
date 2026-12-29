@@ -127,6 +127,12 @@ fn install_signals() -> Result<()> {
         .map_err(|_| error::Error::file("Could not install the cancellation handler."))
 }
 
+fn failure_exit(error: &error::Error) -> ExitCode {
+    error
+        .child_status
+        .map_or(ExitCode::FAILURE, |code| ExitCode::from(code.get()))
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1).peekable();
     if args.next_if(|arg| arg == "--regpick-npm-v1").is_some() {
@@ -138,7 +144,7 @@ fn main() -> ExitCode {
             } else {
                 output::error!("{}", error.message);
             }
-            return output::finish(error.exit);
+            return output::finish(failure_exit(&error));
         }
     }
     dispatch(args.collect())
@@ -178,12 +184,12 @@ fn dispatch(raw: Vec<std::ffi::OsString>) -> ExitCode {
         Err(error) => {
             if json {
                 output::json(&error.report());
-            } else if error.code == "UserCancelled" {
+            } else if error.code == error::ErrorCode::UserCancelled {
                 output::error!("{}", prompt::text(&error.message));
             } else {
                 output::error!("{}", prompt::text(&error.to_string()));
             }
-            error.exit
+            failure_exit(&error)
         }
     };
     output::finish(status)
