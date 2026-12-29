@@ -22,6 +22,9 @@ CPU, Linux libc and npm configuration before reinstalling with
 `--include=optional`. An installed consumer needs no local Rust compiler.
 The standalone executable handles JSON projects directly. Use Node.js
 for executable JS or TS configuration, plugins and compiler checks.
+Use UTF-8 arguments. The candidate npm launcher refuses U+FFFD in an
+argument because Node also uses this character for undecodable bytes.
+Pass literal U+FFFD names through the native CLI or SDK.
 
 Use Node.js 24 or newer. Try `npx regpick@latest demo` to run the CLI
 from npm's cache. npm downloads the CLI and its dependencies on first use.
@@ -928,12 +931,14 @@ for freshness and cleanup rules.
 
 Install `regpick` in your project and use the read-only client in an ES module.
 Create the project directory first. The client resolves `cwd` when constructed,
-including any existing directory symlinks.
+including any existing directory symlinks. Omit `cwd` for the current directory.
+The candidate SDK throws `TypeError` if the project path cannot be represented
+as UTF-8.
 
 ```js
 import { createRegpick } from "regpick";
 
-const regpick = createRegpick({ cwd: process.cwd() });
+const regpick = createRegpick();
 const plan = await regpick.plan({ registry: "ui", components: ["button"] });
 if (plan.status === "error") throw new Error(plan.error.message);
 console.log(plan.components, plan.packages);

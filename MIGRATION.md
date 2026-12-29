@@ -349,6 +349,15 @@ needed for this choice. Keep synchronous public functions synchronous.
   always check the supplied name. Where the volume accepts such entries,
   Unix tests also exercise the process working directory and a link with
   a UTF-8 name that resolves to a non-UTF-8 directory.
+- With both directories present, the JS reader previously followed a
+  valid alias to an invalid name and previewed the other project's
+  registry. SDK constructors now check the physical directory bytes before
+  decoding them. They resolve a single root per client. On POSIX, parent
+  steps follow links and a missing component before `..` remains an
+  error. The npm launcher refuses U+FFFD in arguments because Node has
+  already decoded them. A literal U+FFFD works through the native CLI
+  and SDK. All three entry points produced the same add preview for that
+  directory without changing either project.
 - Command adapters use `commands::run` for project reports. The command
   chooses its implementation. A preview or machine request cannot enter
   a transaction, including recovery, or invoke a standalone writer. The

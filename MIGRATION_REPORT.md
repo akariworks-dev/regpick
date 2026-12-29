@@ -173,6 +173,12 @@ Project roots must be representable as UTF-8 both as supplied and after
 resolving links. The engine returns `ValidationError` on an invalid name.
 Replacing malformed input with U+FFFD could select another directory.
 A literal U+FFFD in a valid project name remains usable.
+SDK constructors check the physical directory bytes and throw `TypeError`
+for an invalid path encoding. The npm launcher refuses arguments containing
+U+FFFD because Node may have substituted it for invalid bytes. Use the
+native CLI or SDK when supplying that character intentionally. Omit `cwd`
+in the SDK to preserve the inherited working directory. Callers must
+provide lossless strings for explicit paths.
 
 1. The private v1 envelope and public `schemaVersion: 1` are independent.
    The SDK snapshots project inputs. It reports a generic `ValidationError`

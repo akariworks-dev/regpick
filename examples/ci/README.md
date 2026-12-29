@@ -495,7 +495,7 @@ with Regpick 0.45.0 or later.
 import { openProject } from "regpick";
 import { reviewProvenance, summarizeProvenance } from "regpick/review";
 
-const plan = await openProject({ cwd: process.cwd() }).plan({ kind: "update" }, { explain: true });
+const plan = await openProject().plan({ kind: "update" }, { explain: true });
 if (!("view" in plan)) throw new Error("Review the update locally");
 const origins = reviewProvenance(plan.view);
 const artifact = summarizeProvenance(plan.view);

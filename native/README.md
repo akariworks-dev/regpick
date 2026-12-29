@@ -78,6 +78,14 @@ directly. A direct release executable cannot evaluate JS configuration,
 plugins or compiler checks. Use the npm entry point for those operations.
 See [release verification and promotion](../.github/release/README.md).
 
+Use UTF-8 paths. Node converts malformed argument bytes to U+FFFD before
+launching JavaScript. The npm launcher rejects ambiguous arguments with
+`ValidationError`. For a literal U+FFFD use the native CLI, the SDK or
+run the command from the project directory without passing its name.
+The SDK checks the directory bytes before decoding them. Its constructors
+throw `TypeError` for a malformed project directory. Omit `cwd` to use
+the current directory without first converting it to a JS string.
+
 ## Reproducible merge decisions
 
 Each of the three texts is limited to 1 MiB and 20,000 lines. Each side
