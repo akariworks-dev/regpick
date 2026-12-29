@@ -3,6 +3,7 @@
 pub use crate::merge::Issue;
 pub use crate::packages::Reason as PackageReason;
 pub use regpick_merge::Conflict;
+use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 
 /// One resource in a [conflict review](crate::ConflictReview).
@@ -124,6 +125,30 @@ pub struct DocumentQuestion {
     pub allow_registry: bool,
     /// Only owners in the current selection are available to skip.
     pub owners: Vec<Owner>,
+}
+
+/// Only one kind of question is active in a draft. Skipping owners can
+/// change which shared documents need review after the file decisions.
+#[derive(Debug)]
+pub enum DraftQuestions {
+    Files(Vec<FileQuestion>),
+    Documents(Vec<DocumentQuestion>),
+}
+
+// Keep v1 drafts readable by existing collectors. The documents round
+// carries an empty file list, without storing a second vector in Rust.
+impl Serialize for DraftQuestions {
+    fn serialize<S: Serializer>(&self, output: S) -> Result<S::Ok, S::Error> {
+        let mut fields = output.serialize_map(None)?;
+        match self {
+            Self::Files(files) => fields.serialize_entry("questions", files)?,
+            Self::Documents(documents) => {
+                fields.serialize_entry("questions", &[] as &[FileQuestion])?;
+                fields.serialize_entry("documents", documents)?;
+            }
+        }
+        fields.end()
+    }
 }
 
 #[cfg(test)]

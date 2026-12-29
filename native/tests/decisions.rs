@@ -8,7 +8,7 @@ use regpick_core::{
         Change, Confirm, DocumentAnswer, DocumentReview, FileIndex, FileSelection, Interaction,
         Proposal, Resolution, ReviewContext, ReviewDecision,
     },
-    questions::{Member, Reason, ResourceConflict},
+    questions::{DraftQuestions, Member, Reason, ResourceConflict},
 };
 use serde_json::json;
 use std::{
@@ -165,7 +165,11 @@ fn planned(root: &Path, group: &[usize; 2]) -> String {
     let draft = report.draft.expect("expected file choices");
     assert_eq!(json!(draft), json!(project.plan(plan).unwrap()));
     assert_eq!(json!(draft)["status"], "needs_decision");
-    let ids: Vec<_> = draft.questions.iter().map(|q| q.id.clone()).collect();
+    let DraftQuestions::Files(files) = &draft.questions else {
+        panic!("expected file choices")
+    };
+    assert!(json!(draft).get("documents").is_none());
+    let ids: Vec<_> = files.iter().map(|q| q.id.clone()).collect();
     assert_eq!(ids.len(), 3);
     let remaining = (0..ids.len()).find(|i| !group.contains(i)).unwrap();
     let next = draft
@@ -177,13 +181,19 @@ fn planned(root: &Path, group: &[usize; 2]) -> String {
     let ProjectPlan::NeedsDecision(draft) = project.plan(next).unwrap() else {
         panic!("expected document choice")
     };
-    assert_eq!(draft.documents.len(), 1);
+    let DraftQuestions::Documents(documents) = &draft.questions else {
+        panic!("expected a document choice")
+    };
+    assert_eq!(json!(draft)["questions"], json!([]));
+    assert_eq!(json!(draft)["documents"], json!(documents));
     assert!(
         !serde_json::to_string(&draft)
             .unwrap()
             .contains("never publish")
     );
-    let document = &draft.documents[0];
+    let [document] = documents.as_slice() else {
+        panic!("expected one document")
+    };
     assert!(document.allow_registry);
     assert_eq!(document.conflict.path, "tokens.json");
     // The identical value existed before add, so it was never managed.

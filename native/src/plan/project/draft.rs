@@ -5,7 +5,7 @@ use super::super::request::{Kind, Request};
 use super::super::session::Session;
 use super::{Decision, Operation, ProjectDraft, Replay};
 use crate::hash;
-use crate::questions::{DocumentQuestion as Question, FileQuestion};
+use crate::questions::{DocumentQuestion as Question, DraftQuestions};
 use serde_json::{Value, json};
 
 pub(super) struct Draft(Value);
@@ -58,18 +58,20 @@ impl Draft {
         mut self,
         request: Operation,
         answers: Vec<Decision>,
-        questions: Vec<FileQuestion>,
-        documents: Vec<Question>,
+        questions: DraftQuestions,
     ) -> ProjectDraft {
+        let documents: &[Question] = match &questions {
+            DraftQuestions::Files(_) => &[],
+            DraftQuestions::Documents(members) => members,
+        };
         ProjectDraft {
-            draft_id: self.id(&answers, &documents),
+            draft_id: self.id(&answers, documents),
             replay: Replay {
                 version: 1,
                 request,
                 answers,
             },
             questions,
-            documents,
         }
     }
 }

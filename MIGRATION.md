@@ -51,6 +51,11 @@ The draft has either file questions or shared document questions. Pass
 selected IDs to `project.resolve`. Review each new round before continuing.
 Keep every recorded decision in order when storing the resulting reference.
 
+Rust callers now match `&draft.questions` on `DraftQuestions::Files` or
+`DraftQuestions::Documents` from `regpick_core::questions`. The separate
+`draft.documents` field is gone in Rust. The SDK keeps the v1 JSON shape,
+including an empty `questions` list when `documents` is present.
+
 ### Review a release
 
 Pass one policy object to `regpick/review`. Collect the target digest and
@@ -107,6 +112,14 @@ and exhaustive switches **before** the producer. The 0.99.1 reader reports
 originals is needed. If a changed diagnosis makes a draft or approval
 stale, plan again and review the new question. Reusing the old answer by
 path would bypass the review.
+
+### Create a registry or plugin
+
+The generated `package.json` pins `devDependencies.regpick` to the CLI
+version that created the project. During private testing, install the
+[matching pair of local archives](native/README.md#install-or-test-a-build)
+in that project before running its tests. The public registry does not
+contain this alpha build.
 
 ## Baseline audit
 

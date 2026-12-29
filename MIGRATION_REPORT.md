@@ -185,6 +185,9 @@ The unpublished Rust API has intentional pre-1.0 changes. In the
 the offline boolean. `Project::plan` takes any of the four declarative
 operations directly. `UpdatePreview` keeps candidate and compiler options
 on the read path. `Project::apply` takes a reference and a named `WriteConsent`.
+`ProjectDraft` stores one `DraftQuestions` enum. A Rust host handles
+files or shared document members in each round. The serializer preserves
+the v1 wire fields and the draft ID still covers the active members.
 The wire envelope belongs to the CLI. Rust hosts match `error::ErrorCode`
 and use `ReviewDecision` to cancel an interactive proposal explicitly.
 Release collectors supply a roster of `ReviewProject` values and a typed

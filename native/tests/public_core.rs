@@ -5,7 +5,7 @@ use regpick_core::{
     Add, Answer, ConflictRequest, Execution, Network, Operation, PackageOutcome, Plan, Project,
     ProjectPlan, ProjectReceipt, ProjectReference, Query, Remove, Selection, Track, Update,
     UpdatePreview, WriteConsent,
-    questions::{ConflictCounts, Diff, Issue, PackageReason, ResourceConflict},
+    questions::{ConflictCounts, Diff, DraftQuestions, Issue, PackageReason, ResourceConflict},
     runtime::Cancellation,
 };
 use serde_json::json;
@@ -85,7 +85,12 @@ fn native_plan_and_write_need_no_host_or_argument_parser() {
     let ProjectPlan::NeedsDecision(draft) = session.plan(update).unwrap() else {
         panic!("expected conflict")
     };
-    let question = &draft.questions[0];
+    let DraftQuestions::Files(files) = &draft.questions else {
+        panic!("expected a file decision")
+    };
+    let [question] = files.as_slice() else {
+        panic!("expected one file")
+    };
     assert_eq!(question.path, "a,b.ts");
     assert_eq!(question.diff, Diff::Omitted);
     assert!(matches!(question.issue, Some(Issue::Text(_))));
@@ -306,6 +311,13 @@ fn rust_inputs_require_named_fields_even_when_parsed_separately() {
     rejects::<Answer>(json!({"local":null}));
     rejects::<Answer>(json!(0));
     let id = "a".repeat(64);
+    rejects::<Selection>(json!([id, "local"]));
+    rejects::<Selection>(json!([[id], "local"]));
+    rejects::<Selection>(json!({"id":id,"ids":[id],"choice":"local"}));
+    assert_eq!(
+        serde_json::from_value::<Selection>(json!({"ids":[id],"choice":"local"})).unwrap(),
+        Selection::group([&id], Answer::Local)
+    );
     let resume = json!({"draftId":id,"answers":[{"id":id,"choice":"local"}]});
     let request = json!({"kind":"update"});
     rejects::<Plan>(json!([request, [], resume, {}]));

@@ -6,7 +6,7 @@ use crate::error::{Error, Result};
 use crate::hash;
 use crate::invocation::{Invocation, project::Project};
 use crate::packages::Execution;
-use crate::questions::{DocumentQuestion, FileQuestion};
+use crate::questions::DraftQuestions;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -160,9 +160,8 @@ pub struct Replay {
 pub struct ProjectDraft {
     pub draft_id: String,
     pub replay: Replay,
-    pub questions: Vec<FileQuestion>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub documents: Vec<DocumentQuestion>,
+    #[serde(flatten)]
+    pub questions: DraftQuestions,
 }
 
 impl ProjectDraft {

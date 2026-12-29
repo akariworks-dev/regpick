@@ -183,7 +183,10 @@ Match `questions::ResourceConflict` on each resource. Use `review.draft`
 to make the first choices when a draft is present.
 
 A `ProjectPlan::NeedsDecision` contains a draft with stable IDs, available
-choices and redacted CSS or JSON metadata. Use `Selection::single(id, choice)`
+choices and redacted CSS or JSON metadata. Match `&draft.questions` on
+`questions::DraftQuestions::Files(files)` or `questions::DraftQuestions::Documents(members)`.
+Borrow the questions so the draft can still be consumed by `resume`.
+Use `Selection::single(id, choice)`
 or `Selection::group(ids, choice)` and pass `draft.resume([selection])?` to
 `project.plan`. Only a ready plan has a `ProjectReference`. Inspect the
 returned `ProjectReceipt` before reporting success or retrying. Use

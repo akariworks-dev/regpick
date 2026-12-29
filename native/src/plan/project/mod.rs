@@ -16,6 +16,7 @@ use crate::error::{Error, Result};
 use crate::invocation::Invocation;
 use crate::invocation::project::Project;
 use crate::packages::Execution;
+use crate::questions::DraftQuestions;
 pub use contract::{
     Decision, Plan, ProjectDraft, ProjectPlan, ProjectReference, Replay, Selection,
 };
@@ -58,13 +59,14 @@ pub(crate) fn conflicts(project: &Project, request: ConflictRequest) -> Result<C
     let plan = Prepared::build(session, &request)?;
     let report = Report::build(request.kind, &plan);
     let draft = draft.and_then(|draft| {
-        let members = if documents {
-            plan.documents.questions
+        let questions = if !remaining.is_empty() {
+            DraftQuestions::Files(remaining)
+        } else if documents && !plan.documents.questions.is_empty() {
+            DraftQuestions::Documents(plan.documents.questions)
         } else {
-            vec![]
+            return None;
         };
-        (!remaining.is_empty() || !members.is_empty())
-            .then(|| draft.response(op, plan.session.decisions, remaining, members))
+        Some(draft.response(op, plan.session.decisions, questions))
     });
     Ok(report.review(draft))
 }
@@ -193,8 +195,7 @@ fn evaluate(args: Invocation, input: Plan, writer: Option<&Approval<'_>>) -> Res
         let draft = draft.expect("file draft").response(
             input.request,
             session.decisions,
-            remaining,
-            vec![],
+            DraftQuestions::Files(remaining),
         );
         return Ok(Evaluation::Preview(ProjectPlan::NeedsDecision(draft)));
     }
@@ -223,8 +224,7 @@ fn evaluate(args: Invocation, input: Plan, writer: Option<&Approval<'_>>) -> Res
             let draft = draft.expect("document draft").response(
                 input.request,
                 session.decisions,
-                vec![],
-                pending,
+                DraftQuestions::Documents(pending),
             );
             return Ok(Evaluation::Preview(ProjectPlan::NeedsDecision(draft)));
         }
