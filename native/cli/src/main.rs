@@ -130,7 +130,8 @@ fn render(value: &Value) {
 }
 
 fn install_signals() -> Result<()> {
-    ctrlc::set_handler(runtime::interrupt)
+    let signal = runtime::Cancellation::current();
+    ctrlc::set_handler(move || signal.cancel())
         .map_err(|_| error::Error::file("Could not install the cancellation handler."))
 }
 

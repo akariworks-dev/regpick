@@ -120,6 +120,9 @@ impl Query {
 
 /// Reusable, synchronous API. Every operation observes the current files.
 /// Opening a project never runs extensions or writes project state.
+/// Call from a synchronous thread or a blocking worker such as Tokio's
+/// `spawn_blocking`. I/O uses an internal current-thread runtime.
+/// Use [`crate::runtime::Cancellation::scope`] to cancel one operation.
 pub struct Project {
     pub(crate) root: PathBuf,
     offline: bool,
@@ -145,6 +148,7 @@ impl Project {
     }
 
     pub fn query(&self, query: Query) -> Result<Value> {
+        crate::runtime::check()?;
         let command = query.command;
         let args = query.arguments(self);
         match command {
@@ -158,14 +162,17 @@ impl Project {
     }
 
     pub fn plan(&self, plan: Plan) -> Result<Value> {
+        crate::runtime::check()?;
         project::read(self, plan)
     }
 
     pub fn conflicts(&self, operation: Operation) -> Result<Value> {
+        crate::runtime::check()?;
         project::conflicts(self, operation)
     }
 
     pub fn apply(&self, submission: Write) -> Result<Value> {
+        crate::runtime::check()?;
         project::write(self, submission)
     }
 }

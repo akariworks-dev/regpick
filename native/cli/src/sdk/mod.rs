@@ -60,12 +60,13 @@ fn receive<T: DeserializeOwned>() -> Result<Envelope<T>> {
     }
     // A disconnected parent withdraws permission to continue the operation.
     // The usual runtime cancellation path also stops and reaps children.
+    let signal = runtime::Cancellation::current();
     std::thread::Builder::new()
         .name("regpick-sdk-cancellation".into())
-        .spawn(|| {
+        .spawn(move || {
             let mut byte = [0];
             let _ = io::stdin().lock().read(&mut byte);
-            runtime::interrupt();
+            signal.cancel();
         })?;
     Ok(message)
 }

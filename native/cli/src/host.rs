@@ -43,7 +43,7 @@ impl From<Failure> for Error {
     fn from(error: Failure) -> Self {
         let code = match error.code.as_str() {
             "UserCancelled" => {
-                runtime::interrupt();
+                runtime::Cancellation::current().cancel();
                 "UserCancelled"
             }
             "PluginError" => "PluginError",

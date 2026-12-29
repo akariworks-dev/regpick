@@ -89,6 +89,13 @@ rejects operations that require JS. Interactive commands pass an optional
 `Interaction` implementation. The planner validates its answers. The core
 has no dependency on the terminal library or signal handlers.
 
+The API is synchronous. In a Tokio application use `spawn_blocking`. To
+stop an operation, run it inside `Cancellation::scope` on the worker
+and call `cancel()` on a cloned token. Signal handlers and pipe monitoring
+are installed in the binary only. A cancelled operation can leave a
+journal for recovery. Cancellation cannot undo committed writes or
+actions already taken by an external process.
+
 1. `cli` converts arguments to a command and checks its options. `start`
    and `prompt` use [cliclack](https://docs.rs/cliclack/0.5.8/cliclack/) for
    input, selections and confirmations. The planner owns the meaning of each
