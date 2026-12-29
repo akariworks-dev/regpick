@@ -5,6 +5,12 @@ import { createInterface } from "node:readline";
 import { execa } from "execa";
 
 type Action =
+  | "SIGINT"
+  | "SIGTERM"
+  | "storageFull"
+  | "denyUnlock"
+  | "denyPublication"
+  | "directoryFull"
   | "exit"
   | "pause"
   | "replaceLock"
@@ -16,9 +22,9 @@ export function interruptAfter(stop: string, action: Action = "exit", staged = f
   return { stop, action, staged };
 }
 
-const driver = ["--exact", "atomic::failures::recovery_cli", "--nocapture"];
+export const driver = ["--exact", "atomic::failures::recovery_cli", "--nocapture"];
 
-function testCommand(args: string[], interrupt: ReturnType<typeof interruptAfter>) {
+export function testCommand(args: string[], interrupt: ReturnType<typeof interruptAfter>) {
   const file = process.env.REGPICK_TEST_WRITER;
   assert(file, "Missing Rust test writer");
   return { file, env: { REGPICK_NATIVE_CRASH_TEST: JSON.stringify({ args, interrupt }) } };
@@ -49,6 +55,7 @@ export async function pauseCli<T>(
   during: () => Promise<T>,
   crash = false,
   staged = false,
+  envOverrides: NodeJS.ProcessEnv = {},
 ) {
   const { file, env } = testCommand(
     [...command, "--cwd", cwd],
@@ -56,7 +63,7 @@ export async function pauseCli<T>(
   );
   const child = spawn(file, driver, {
     cwd,
-    env: { ...process.env, ...env },
+    env: { ...process.env, ...envOverrides, ...env },
     timeout: 20_000,
     killSignal: "SIGKILL",
   });

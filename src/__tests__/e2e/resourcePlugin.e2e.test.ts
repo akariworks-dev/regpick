@@ -1,7 +1,6 @@
 import { useProject } from "../helpers/project.js";
 import { offlineProject, ready } from "../helpers/sdk.js";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { execa } from "execa";
 import { cp, mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
@@ -9,9 +8,8 @@ import { createRegpick, openProject } from "@/config.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
 import { createRegistryJsonSchema } from "@/registry/jsonSchema.js";
 import { readResult } from "../helpers/jsonResult.js";
-import { interruptAfter } from "../helpers/interrupt.js";
+import { interruptAfter, runInterrupted } from "../helpers/interrupt.js";
 
-const bin = path.resolve("dist/index.mjs");
 const example = path.resolve("examples/resource-plugin");
 const registry = "./registry.json";
 const config = "regpick.config.json";
@@ -215,12 +213,11 @@ it("checks duplicate CSS claims during both validation and planning", async () =
 });
 
 it("recovers both documents without executing a missing resource module", async () => {
-  await write("interrupt.mjs", interruptAfter(json));
-  const result = await execa(
-    process.execPath,
-    ["--import", "./interrupt.mjs", bin, "add", registry, "button", "--offline", "--yes"],
-    { cwd, reject: false },
-  );
+  const stopAt = interruptAfter(json);
+  const result = await runInterrupted(stopAt, ["add", registry, "button", "--offline", "--yes"], {
+    cwd,
+    reject: false,
+  });
   expect(result.exitCode, result.stderr).toBe(86);
   expect(await read(css)).toContain("--radius: 8px;");
   expect(await read(json)).toContain('"radius": 8');
@@ -249,15 +246,11 @@ it("retries a mixed removal after interrupted restores without losing the review
   };
   const before = await snapshot();
   async function interrupt(stop: string, ...args: string[]) {
-    await write("interrupt.mjs", interruptAfter(stop));
-    const result = await execa(
-      process.execPath,
-      ["--import", "./interrupt.mjs", bin, ...args, "--yes"],
-      {
-        cwd,
-        reject: false,
-      },
-    );
+    const stopAt = interruptAfter(stop);
+    const result = await runInterrupted(stopAt, [...args, "--yes"], {
+      cwd,
+      reject: false,
+    });
     expect(result.exitCode, result.stderr).toBe(86);
   }
 

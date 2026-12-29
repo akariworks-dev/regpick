@@ -1,15 +1,12 @@
 import { useProject } from "../helpers/project.js";
 import { offlineProject, ready } from "../helpers/sdk.js";
-import { execa } from "execa";
 import { mkdir, symlink } from "node:fs/promises";
-import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { openProject } from "@/config.js";
 import { summarizeUpdate } from "@/review.js";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
-import { interruptAfter } from "../helpers/interrupt.js";
+import { interruptAfter, runInterrupted } from "../helpers/interrupt.js";
 
-const bin = path.resolve("dist/index.mjs");
 const workspace = useProject();
 const { read, write, attempt: run } = workspace;
 let cwd: string;
@@ -260,18 +257,14 @@ it.each(["add", "update", "remove"] as const)(
     }
     const before = await read(sheet);
     const lock = kind !== "add" ? await read(LOCKFILE_NAME) : undefined;
-    await write("interrupt.mjs", interruptAfter(kind === "add" ? sheet : LOCKFILE_NAME));
+    const stopAt = interruptAfter(kind === "add" ? sheet : LOCKFILE_NAME);
     const args =
       kind === "add"
         ? ["add", "@acme", "button", "card", "--offline"]
         : kind === "update"
           ? ["update", "--offline"]
           : ["remove", "@acme/button", "@acme/card"];
-    const crash = await execa(
-      process.execPath,
-      ["--import", "./interrupt.mjs", bin, ...args, "--yes"],
-      { cwd, reject: false },
-    );
+    const crash = await runInterrupted(stopAt, [...args, "--yes"], { cwd, reject: false });
     expect(crash.exitCode, crash.stderr).toBe(86);
     const journal = JSON.parse(await read(JOURNAL_NAME));
     expect(journal.backups.filter((file: { path: string }) => file.path === sheet)).toHaveLength(1);

@@ -89,6 +89,8 @@ fn abandoned(marker: &str, host: &str) -> bool {
 }
 
 fn release(dir: &Path, marker: &str) -> std::io::Result<()> {
+    #[cfg(feature = "test-support")]
+    crate::testing::fail_if(dir, crate::testing::Fault::DenyUnlock)?;
     fs::remove_file(dir.join(marker))?;
     fs::remove_dir(dir)
 }

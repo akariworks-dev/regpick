@@ -34,6 +34,11 @@ jobs:
       - run: npm ci
       - name: Type check, lint and build
         run: npm run build
+      - name: Prepare the Rust test writer and isolated migration reference
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+          npm run test:reference
       - name: Run unit and end-to-end tests against the build
         run: npm test
         env:

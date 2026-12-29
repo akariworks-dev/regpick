@@ -1,4 +1,4 @@
-//! Test-only counterpart of src/__tests__/helpers/interrupt.ts. The same
+//! Test-only counterpart of verification/probes/cli.ts. The same
 //! fixture can stop either writer at a completed publication. No CLI flag,
 //! environment variable or branch for this protocol exists in a normal build.
 use regpick_core::{
@@ -88,6 +88,7 @@ pub(crate) fn fail_if(path: &Path, at: Fault) -> std::io::Result<()> {
         *pending = None;
         Err(match at {
             Fault::StorageFull | Fault::DirectoryFull => std::io::ErrorKind::StorageFull.into(),
+            Fault::DenyUnlock => std::io::Error::other("private unlock diagnostic"),
             Fault::DenyPublication => std::io::ErrorKind::PermissionDenied.into(),
         })
     })

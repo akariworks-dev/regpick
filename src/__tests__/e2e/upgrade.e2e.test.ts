@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
-import { interruptAfter } from "../helpers/interrupt.js";
+import { interruptAfter, runInterrupted } from "../helpers/interrupt.js";
 import { readResult } from "../helpers/jsonResult.js";
 
 const bin = path.resolve("bin/regpick.js");
@@ -92,12 +92,8 @@ it.each(["dependency", "duplicate name"])(
 
     // Restore the original to exercise an approved update without overriding an edit.
     await write(target, original);
-    await write("interrupt.mjs", interruptAfter(LOCKFILE_NAME));
-    const interrupted = await execa(
-      process.execPath,
-      ["--import", "./interrupt.mjs", bin, ...update, "--yes"],
-      options,
-    );
+    const stopAt = interruptAfter(LOCKFILE_NAME);
+    const interrupted = await runInterrupted(stopAt, [...update, "--yes"], options);
     expect(interrupted.exitCode, interrupted.stderr).toBe(86);
     expect(await read(target)).toBe(incoming);
     expect(await readdir(cwd)).toContain(JOURNAL_NAME);

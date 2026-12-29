@@ -10,6 +10,7 @@ use std::path::Path;
 pub enum Fault {
     StorageFull,
     DenyPublication,
+    DenyUnlock,
     DirectoryFull,
 }
 

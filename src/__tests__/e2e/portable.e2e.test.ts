@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
-import { interruptAfter } from "../helpers/interrupt.js";
+import { interruptAfter, runInterrupted } from "../helpers/interrupt.js";
 import { readResult } from "../helpers/jsonResult.js";
 import { computeHash } from "@/core/hash.js";
 import { BASE_DIRECTORY, JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
@@ -195,12 +195,11 @@ it("rolls back a merge if its new portable original disappears before publicatio
   await manifest(incoming);
   const before = await read(LOCKFILE_NAME);
   const base = path.join(cwd, basePath(incoming));
-  await write("interrupt.mjs", interruptAfter("commit_files", { base, edit: "missing" }));
-  const result = await execa(
-    process.execPath,
-    ["--import", "./interrupt.mjs", bin, "update", "--merge", "--yes"],
-    { cwd, reject: false },
-  );
+  const stopAt = interruptAfter("commit_files", { base, edit: "missing" });
+  const result = await runInterrupted(stopAt, ["update", "--merge", "--yes"], {
+    cwd,
+    reject: false,
+  });
   expect(result.exitCode).toBe(1);
   expect(result.stderr).toMatch(/missing portable base.*card.ts/i);
   expect(await read("card.ts")).toBe(local.replace("14", "16"));
@@ -220,13 +219,13 @@ it.each(["corrupt", "journal"] as const)(
     await write("card.ts", original);
     const journal = path.join(cwd, JOURNAL_NAME);
     const base = path.join(cwd, basePath(original));
-    await write(
-      "interrupt.mjs",
-      interruptAfter(computeHash(original), edit === "journal" ? { journal } : { base, edit }),
+    const stopAt = interruptAfter(
+      computeHash(original),
+      edit === "journal" ? { journal } : { base, edit },
     );
-    const result = await execa(
-      process.execPath,
-      ["--import", "./interrupt.mjs", bin, "track", "registry.json", "card", "--portable", "--yes"],
+    const result = await runInterrupted(
+      stopAt,
+      ["track", "registry.json", "card", "--portable", "--yes"],
       { cwd, reject: false },
     );
     expect(result.exitCode).toBe(1);

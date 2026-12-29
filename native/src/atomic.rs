@@ -192,12 +192,15 @@ pub fn remove(
     verify: impl Fn() -> Result<()>,
 ) -> Result<()> {
     verify()?;
-    if crate::paths::canonical(path)? != path
-        || permissions
-            .is_some_and(|bits| !fs::symlink_metadata(path).is_ok_and(|m| mode(&m) == bits))
-    {
+    if crate::paths::canonical(path)? != path {
         return Err(Error::file(format!(
             "Removal target changed: {}",
+            path.display()
+        )));
+    }
+    if permissions.is_some_and(|bits| !fs::symlink_metadata(path).is_ok_and(|m| mode(&m) == bits)) {
+        return Err(Error::file(format!(
+            "Permissions changed while removing: {}",
             path.display()
         )));
     }

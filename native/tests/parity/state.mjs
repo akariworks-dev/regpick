@@ -93,7 +93,7 @@ test(
   async (t) => {
     const { tsImport } = await import("tsx/esm/api");
     const { interruptAfter } = await tsImport(
-      "../../../src/__tests__/helpers/interrupt.ts",
+      "../../../verification/legacy/interrupt.ts",
       import.meta.url,
     );
     for (const step of [

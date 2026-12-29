@@ -143,6 +143,15 @@ needed for this choice. Keep synchronous public functions synchronous.
   0.99.0 and 0.99.1. `getMergeLimit` reads the optional size or complexity
   detail without changing the existing `FileQuestion` declaration.
 
+- Stage 7 progress. Rust tests now enumerate pairs of replacements across
+  repeated braces and blank lines, competing text histories, Unicode and
+  exact work boundaries. State tests reject duplicate keys, corrupt metadata,
+  invalid digests and truncated files without modifying the input. The
+  project tests use the same libtest drivers as model replay. Real fsync,
+  permission, alias, signal, concurrent editor and unlock failures are tested
+  at explicit boundaries. The 0.99.1 reference is used only for legacy
+  comparisons, including a crash between hard link and unlink.
+
 ## Test ownership and release evidence
 
 - Rust tests own algorithms, properties, protocol invariants, real file

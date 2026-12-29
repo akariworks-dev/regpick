@@ -9,7 +9,6 @@ import {
   readFile,
   readdir,
   realpath,
-  rename,
   rm,
   symlink,
   writeFile,
@@ -72,7 +71,6 @@ try {
   await writeFile(join(work, "src/review.ts"), 'export * from "../dist/sdk/review.mjs";');
   await writeFile(join(work, "src/pluginTests.ts"), 'export * from "../dist/sdk/pluginTests.mjs";');
   const cli = join(work, "dist/index.mjs");
-  await rename(cli, join(work, "dist/npm-cli.mjs"));
   await copyFile(join(import.meta.dirname, "upstream-entry.mjs"), cli);
   await copyFile(
     join(import.meta.dirname, "upstream-command.mjs"),
@@ -119,25 +117,13 @@ try {
     .split("\n")
     .filter(Boolean);
   const native = calls.filter((kind) => kind === "rust").length;
-  const interrupts = calls.filter((kind) => kind === "interrupt").length;
   const commands = calls.filter((kind) => kind === "command").length;
-  const node = calls.filter((kind) => kind === "node").length;
-  assert.equal(native + commands + interrupts + node, calls.length, "Unexpected test driver");
+  assert.equal(native + commands, calls.length, "Unexpected test driver");
   if (process.argv.length === 2) {
     assert.ok(native > 0, "Expected calls to the Rust CLI");
     assert.ok(commands > 0, "Expected calls to the Rust command handler");
-    assert.ok(interrupts > 0, "Expected interruptions of the Rust writer");
   }
-  console.log(
-    "CLI processes • Rust " +
-      native +
-      " • Rust command results " +
-      commands +
-      " • Rust with interruption " +
-      interrupts +
-      " • Node with test preloads " +
-      node,
-  );
+  console.log("CLI processes • Rust " + native + " • Rust command results " + commands);
 } finally {
   await rm(work, { force: true, recursive: true, maxRetries: 3 });
 }

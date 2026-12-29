@@ -1,13 +1,11 @@
 import { mkdir, readFile, symlink, unlink } from "node:fs/promises";
-import { execa } from "execa";
-import path from "node:path";
 import { expect, it } from "vitest";
 import { openProject } from "@/config.js";
 import { openWriter } from "@/write.js";
 import { computeHash } from "@/core/hash.js";
 import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "@/domain/models/state.js";
 import { readResult } from "../helpers/jsonResult.js";
-import { interruptAfter } from "../helpers/interrupt.js";
+import { interruptAfter, runInterrupted } from "../helpers/interrupt.js";
 import { useProject } from "../helpers/project.js";
 
 const workspace = useProject();
@@ -198,12 +196,11 @@ it("keeps a blocker out of the removal journal and recovers the original lockfil
   await write("owned.ts", "card");
   await save({ card: component("card", "ui/card.ts", "owned.ts"), panel });
   const before = await read(LOCKFILE_NAME);
-  await write("stop.mjs", interruptAfter(LOCKFILE_NAME));
-  const stopped = await execa(
-    process.execPath,
-    ["--import", "./stop.mjs", path.resolve("bin/regpick.js"), "remove", "card", "--yes"],
-    { cwd: workspace.cwd, reject: false },
-  );
+  const stopAt = interruptAfter(LOCKFILE_NAME);
+  const stopped = await runInterrupted(stopAt, ["remove", "card", "--yes"], {
+    cwd: workspace.cwd,
+    reject: false,
+  });
   expect(stopped.exitCode, stopped.stderr).toBe(86);
   expect(JSON.parse(await read(JOURNAL_NAME))).toMatchObject({
     command: "remove",
