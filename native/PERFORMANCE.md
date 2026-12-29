@@ -263,6 +263,12 @@ timestamp. Review runs check serialized results and Markdown against the
 previous API before collecting samples. The synchronous review helpers
 include bridge validation and worker startup in every call.
 
+For a change to the review worker, pass `--previous /path/to/other/node_modules/regpick`
+along with `--installed` to `scripts/benchmark-review.mjs`. Use a second
+installation with the same native SDK contract. The comparison rotates
+all three builds, checks the two native results directly and reports
+the other native timing under `previous`. The `baseline` stays at 0.99.1.
+
 Use a separate run for whole-tree memory, builds and installs. Keep the
 platform archive hashes and raw samples with the results. `--native` on the
 registry script and an optional binary path on the three native scripts
