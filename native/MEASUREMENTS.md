@@ -1,10 +1,27 @@
 # Measurements after the Rust migration
 
-The comparison uses the [verified build of `ee1158f`](https://github.com/akariworks-dev/regpick/actions/runs/52612420038)
+The main comparison uses the [verified build of `ee1158f`](https://github.com/akariworks-dev/regpick/actions/runs/52612420038)
 and the published `regpick@0.99.1` from the isolated
 [reference lockfile](../verification/legacy/package-lock.json). The candidate
 is the unpublished `0.100.0-alpha.0`. [The measurement tools](https://github.com/akariworks-dev/regpick/tree/e98b89f8ae3667a0dbb5b820deeee3ca67262f75)
-changed after that build. The engine, SDK and package inputs stayed the same.
+changed after that build. The engine, SDK and package inputs stayed the same
+for the main run.
+
+## Findings
+
+- For 1,000 components, the npm launcher checked an update in 190 ms
+  against 935 ms for 0.99.1. In a separate 30-run series those medians
+  were 217 and 566 ms. Direct execution avoids Node startup.
+- A 1,000-file SDK plan took 57 ms against 162 ms. A one-file plan
+  took 11.5 ms against 8.6 ms. Both projects took less time to apply.
+- CLI memory savings narrowed when TypeScript ran in a separate
+  process. With the compiler and ten transforms, sampled peak memory
+  across processes was 243 MiB through npm against 235 MiB in 0.99.1.
+- The universal JS package shrank by 78%. With the Linux x64 engine
+  and common dependencies, a fresh install transferred 8.83 times
+  as many archive bytes.
+- Synchronous SDK review remained slower than in-process JS. A
+  follow-up will measure the changed worker separately.
 
 ## What was measured
 
@@ -27,8 +44,8 @@ changed after that build. The engine, SDK and package inputs stayed the same.
 [Reproduction commands](PERFORMANCE.md#entry-points-for-the-final-measurement-pass)
 and [individual observations](measurements/ee1158f-linux-x64.jsonl)
 are separate from the [complexity analysis](PERFORMANCE.md#where-the-work-goes).
-The observations store times in ms to three decimal places and memory in
-KiB. Archive records include SHA-256 digests. Session records give the
+The compact data stores durations in ms to three decimal places and
+memory in KiB. Archive records include SHA-256 digests. Session records give the
 one-minute load averages at the start and end of each run.
 
 ## Local commands
@@ -61,6 +78,170 @@ and compiler work reduced the relative gain. For context, a separate
 30-run calibration through the same driver measured 4.25 ms for `/bin/true`
 and 36.68 ms for an empty Node command. The latter reached 830 ms once.
 All observations were retained. No constant has been subtracted.
+
+### Startup and latency spread
+
+A separate run repeated each local command 30 times for 1,000 components.
+Values are **median / empirical p95 / max** in ms. The p95 is the 29th
+ordered result. The spread between runs, especially for the reference,
+is a reason to compare participants within the same series.
+
+| Operation    |                   Direct |                 Launcher |                  Reference |
+| ------------ | -----------------------: | -----------------------: | -------------------------: |
+| Version      |     9.23 / 21.04 / 22.25 | 101.78 / 212.12 / 362.30 |   150.42 / 390.86 / 574.48 |
+| Add preview  |  53.40 / 240.23 / 243.45 | 151.77 / 267.39 / 380.57 |   400.47 / 793.42 / 916.24 |
+| Update check | 105.45 / 376.82 / 378.09 | 217.36 / 475.55 / 546.31 | 565.63 / 913.72 / 1,004.06 |
+| Validate     |   26.32 / 51.37 / 123.13 | 130.14 / 166.35 / 184.55 |   489.44 / 704.20 / 740.36 |
+
+### Scaling with the registry
+
+Each cell gives the median for **1,000 / 5,000 / 10,000** components
+in ms, using six runs per size. The ordinary registry has disjoint
+chains of five components. The shared import case redirects all but
+two components through the same dependency to one provider. The wide
+root lists every other component as a direct dependency. The workspace
+cases retain one local edit per ten files.
+
+| Operation                         |                         Direct |                       Launcher |                      Reference |
+| --------------------------------- | -----------------------------: | -----------------------------: | -----------------------------: |
+| Add preview                       |        58.55 / 311.77 / 856.70 |       159.48 / 445.78 / 857.24 |   798.05 / 1,132.05 / 2,115.53 |
+| Update check                      |     103.57 / 813.93 / 1,276.84 |     190.43 / 708.70 / 1,360.36 |   934.67 / 2,090.69 / 2,913.43 |
+| Validate                          |         25.58 / 79.45 / 166.89 |       128.16 / 177.71 / 279.76 |     489.08 / 947.05 / 1,483.70 |
+| Shared transitive imports         |         26.18 / 86.30 / 189.29 |       126.56 / 196.41 / 371.49 |  505.75 / 3,871.18 / 15,873.83 |
+| Wide root                         |        22.51 / 130.47 / 166.78 |       112.23 / 228.00 / 277.58 |   455.83 / 1,493.36 / 1,475.64 |
+| Workspace merge preview           |     125.50 / 710.21 / 1,760.61 |     218.44 / 770.41 / 1,909.51 | 1,440.10 / 3,597.82 / 7,532.62 |
+| With transforms                   |   458.63 / 1,054.24 / 1,994.12 |   583.41 / 1,034.38 / 2,106.28 | 1,687.46 / 4,358.64 / 7,376.21 |
+| With transforms and type checking | 1,509.21 / 2,918.31 / 3,540.19 | 1,751.36 / 3,046.54 / 3,809.53 | 2,588.67 / 6,834.74 / 7,650.60 |
+
+At 10,000 components, shared import validation took 371 ms through npm
+against 15.87 s in the reference. Direct peak RSS grew from 12.27 to
+37.05 MiB between the smallest and largest such fixtures. All imports
+in this case can share one reverse walk. Constructing the graph and
+visiting this one group takes expected O(V + E + F + I) time and
+O(V + E + F + I) space for V vertices, E edges, F files and I imports
+with bounded paths and component names.
+Other provider groups and diagnostics can require additional walks.
+See [import validation](PERFORMANCE.md#where-the-work-goes) for the
+general bound. Three input sizes cannot establish an asymptotic bound.
+
+The 5,000-component update is an example of run-to-run variation.
+The direct command ranged from 556 to 1,029 ms and the launcher from
+606 to 1,134 ms. The launcher still invokes that same native executable.
+The ordering of these two medians does not show that the extra process
+speeds up an update.
+
+## Nested projects and remote registries
+
+A separate run used the same two catalogs, 1,000 files, 100 edits and
+a nested project without the pnpm link or NodeNext resolution. Each
+value is the median of six commands in ms. The workspace configuration
+changes more than one variable, so subtracting the pnpm
+results would not isolate package manager overhead.
+
+| Operation                         |   Direct | Launcher | Reference |
+| --------------------------------- | -------: | -------: | --------: |
+| Workspace status                  |    37.17 |   109.16 |    332.90 |
+| Workspace merge preview           |   114.51 |   226.82 |  1,096.53 |
+| With transforms                   |   351.40 |   502.65 |  1,118.79 |
+| With transforms and type checking | 1,707.18 | 1,974.61 |  2,528.95 |
+
+The loopback server added 20 ms per response for 1,000 components.
+The last two columns count requests and the maximum number in flight.
+Both counts matched across all six trials of every implementation.
+Times are medians in ms.
+
+| Operation        |   Direct | Launcher | Reference | Requests | Peak |
+| ---------------- | -------: | -------: | --------: | -------: | ---: |
+| Validate inline  |    72.60 |   157.31 |    442.30 |        1 |    1 |
+| Validate split   | 2,853.68 | 3,049.81 |  3,469.29 |    1,001 |    8 |
+| Fill cache       | 4,506.28 | 4,218.94 |  4,245.06 |    1,001 |    8 |
+| Validate warm    |    45.05 |   138.53 |    782.16 |        0 |    0 |
+| Validate offline |    52.40 |   171.77 |    988.54 |        0 |    0 |
+
+The split registry needs a manifest followed by at least 125 waves of
+file requests at this concurrency. Even without local work that costs
+about 2.52 s in simulated latency. Cache fill times overlap. Avoiding
+the requests entirely had a much larger effect than changing engines.
+
+## Memory across processes
+
+GNU time's maximum RSS can obscure the cost of the JS launcher and a
+simultaneously running compiler. A read-only cgroup hierarchy prevented
+creating a separate memory cgroup per command. Two additional Linux passes
+read `Pss` from `/proc/<pid>/smaps_rollup` for the 1,000-component pnpm
+workload. PSS apportions shared pages between processes. The sampler
+adds the values in one sweep and keeps the largest observed sum, excluding
+GNU time and the test harness. Timings from these passes are excluded
+from the latency tables.
+
+Each cell gives **largest process RSS / sampled tree PSS** in MiB.
+The first number uses the original six runs. The second uses six new
+runs in private POSIX sessions with a 2 ms pause after each sweep.
+The median elapsed time per nonempty sample for the three merge
+workloads ranged from 12.9 to 19.6 ms, including scanning and the pause.
+Processes can change between reads, so these samples can miss short peaks.
+
+| Operation                         |          Direct |        Launcher |       Reference |
+| --------------------------------- | --------------: | --------------: | --------------: |
+| Update check                      |   18.87 / 16.65 |   35.08 / 41.04 |   80.31 / 64.75 |
+| Workspace merge preview           |   19.76 / 18.00 |   35.08 / 42.83 |   82.83 / 72.34 |
+| With transforms                   |   66.93 / 74.03 |   65.37 / 92.65 |  106.23 / 91.86 |
+| With transforms and type checking | 203.66 / 221.38 | 209.37 / 242.78 | 246.40 / 234.53 |
+
+In the last row the launcher used three processes at once. Its tree
+was slightly larger than the reference even though no single process
+reached the reference peak. A cross-check using recursive process
+enumeration with 5 ms between sweeps gave 217.84, 239.63 and 233.99 MiB
+for that row. Both samplers missed some short commands, especially direct
+startup. The data uses `null` for a missing reading.
+
+## Reviewed updates
+
+One component owns the requested number of short files. A fresh temporary
+project and v5 state are recreated before each attempt. The SDK times
+`plan`, one grouped answer when applicable and `apply` individually.
+The CLI checks an approval with `--expect-plan`. No packages are installed.
+Each case checks the full proposal, approval, final bytes and hashes.
+The installation timestamp must be valid but can differ across trials.
+
+The median of five first calls on a one-file update was 19.70 ms to
+import and open the new SDK, 52.91 ms to plan and 26.78 ms to apply.
+The old SDK took 71.25, 37.27 and 88.73 ms respectively. Both SDKs are
+loaded in each fresh JS process, with the candidate first. The next table
+uses subsequent calls in a shared JS process, each with a new worker on
+the native side. CLI measurements always start new processes.
+
+Each cell gives **plan ms / apply ms**, using 30 observations at one
+file and five each at 100 and 1,000. The SDK and CLI do different work
+at their boundaries. Within each row they use the same ready plan ID.
+
+| Files |              SDK |        SDK 0.99.1 |           Direct |          Launcher |        CLI 0.99.1 |
+| ----: | ---------------: | ----------------: | ---------------: | ----------------: | ----------------: |
+|     1 |    11.51 / 24.06 |      8.63 / 45.87 |    14.01 / 30.53 |   115.68 / 140.50 |   214.96 / 295.25 |
+|   100 |   17.16 / 170.09 |    24.35 / 425.55 |   16.35 / 251.74 |   112.45 / 371.19 | 199.55 / 1,232.89 |
+| 1,000 | 57.14 / 2,942.64 | 161.79 / 6,767.18 | 67.62 / 3,347.55 | 161.20 / 4,705.43 | 543.76 / 6,249.16 |
+
+The one-file SDK plan was slower in the native build. The empirical
+95th percentile of the 30 repeated plans was 27.91 ms (reference 33.64).
+For the apply calls it was 62.25 ms (reference 87.12). The 29th ordered
+sample is a noisy indicator of the tail. A longer run on a quiet host
+would be needed to set a latency target.
+
+For explicit SDK decisions, each project has the listed number of edited
+files. One grouped `registry` answer covers all of them. The comparison
+checks the draft and ordered answers in addition to the ready reference.
+
+| Files | Decisions | Plan ms | Resolve ms | Apply ms | 0.99.1 plan / resolve / apply ms |
+| ----: | --------: | ------: | ---------: | -------: | -------------------------------: |
+|   100 |         1 |   18.22 |      21.42 |   353.51 |         21.69 / 26.34 / 1,098.81 |
+|   100 |       100 |   16.92 |      20.71 |   304.18 |           27.28 / 28.13 / 719.62 |
+| 1,000 |     1,000 |   45.90 |      66.85 | 4,045.00 |       133.69 / 172.94 / 5,653.26 |
+
+These are six trials per cell. Timing a write also measures storage
+latency, re-evaluation under the lock, staging and recovery preparation.
+Comparing two runs with different answers does not isolate a per-answer
+cost. The grouped decision here requires one call to `resolve`, regardless
+of the number of submitted IDs.
 
 ## Merges and refusals
 
@@ -126,8 +307,8 @@ lock tracked only the new file. Six runs per size, in ms.
 
 ## Synchronous SDK review
 
-The synchronous review calls were slower than the previous in-process
-implementation. The roster has five profiles and 12 revisions per
+In the first build the synchronous review calls were slower than
+the previous in-process implementation. The roster has five profiles and 12 revisions per
 project. The full operation evaluates readiness and renders all rows
 as Markdown. Collection instead reads a synthetic update and doctor
 result with one tracked file per component. Each value is the median
@@ -140,12 +321,12 @@ of six calls in ms after checking equivalence.
 |                 10,000 | 1,438.57 |    204.69 |      2,007.81 |            244.79 |  558.87 |          94.07 |
 
 A separate profile of 10,000 projects counted 23,324,045 input bytes and
-3,214,079 reply bytes for evaluation alone. A median 959 ms elapsed inside
-`spawnSync`, including the pipes and the child process. The parent also
+3,214,079 reply bytes for evaluation alone. Across 12 evaluation calls,
+a median 959 ms elapsed inside `spawnSync`, including the pipes and the child process. The parent also
 copies evidence without invoking JSON hooks, serializes it and validates
 the worker result. Rendering starts another worker.
 
-## Download size
+## Download and installation
 
 The universal tarball shrank from 330,117 to 73,884 bytes (−77.6%).
 The installed native release also needs **one** platform archive.
@@ -159,6 +340,25 @@ Only sizes were measured on all five targets. Runtime results use Linux x64.
 | macOS x64       |         14.191 |                6.016 |              6.086 |
 | macOS arm64     |         13.630 |                5.766 |              5.837 |
 | Windows x64     |         16.426 |                6.254 |              6.325 |
+
+A local npm registry served the exact tarballs including `jiti@2.7.0`
+and `semver@7.8.6`. Ten alternating pairs on Linux x64 installed into
+empty projects with scripts, audit and funding messages disabled.
+The repeat used the preceding install's npm cache. Each lockfile was
+then exercised with `npm ci --offline` and checked for the expected CLI
+version. The new lock listed all five platform alternatives and installed
+only Linux x64. Installed size sums regular package files, excluding the
+generated npm lock and links.
+
+| Version         | Cold archive bytes |  Cold ms | Repeat ms | Installed bytes |
+| --------------- | -----------------: | -------: | --------: | --------------: |
+| 0.99.1          |            791,003 | 1,033.53 |    741.07 |       3,020,789 |
+| 0.100.0-alpha.0 |          6,984,496 |   857.22 |    867.44 |      18,796,000 |
+
+Both repeat installs made zero requests. The candidate needed 8.83 times
+the archive bytes on an empty cache. Cold ranges overlapped and a loopback
+registry has no meaningful download distance. These times do not predict
+an install from the public registry.
 
 ## Build and edit cost
 
