@@ -467,6 +467,10 @@ needed for this choice. Keep synchronous public functions synchronous.
   while the last worker was still using the project. The six cases now
   use the existing 15-second integration timeout. Their assertions, the
   default for other tests and the engine's work limits are unchanged.
+- On the [Node 24 and 26 runners](https://github.com/akariworks-dev/regpick/actions/runs/52524441372),
+  the shell test skipped Zsh when `/bin/zsh` was missing. The Ubuntu
+  jobs now provide Zsh and check for both supported shells before the
+  suite runs. Local tests still exercise each available shell.
 - Rechecked the [implementation](https://github.com/akariworks-dev/regpick/commit/8fe18dd556185ecd77902ebc9c286bafc225f23f)
   against the five npm releases from 0.96.12 through 0.99.1. All 20 v5
   round trips and 30 review comparisons passed. In both directions each

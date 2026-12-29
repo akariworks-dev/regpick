@@ -36,6 +36,9 @@ release in `verification/legacy`.
 For the full local suite on Linux, first install the
 [pinned Verus toolchain](../native/README.md), Python 3, Git, pnpm 10,
 Yarn 1 and Bun 1.4 and make the executables available on `PATH`.
+The completion tests also use `/bin/bash` and `/bin/zsh`. If a shell is
+absent its interactive check is skipped locally. Both Node jobs in CI
+provide both shells.
 
 ```bash
 npm ci --prefix website
