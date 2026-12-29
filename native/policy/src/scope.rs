@@ -1,5 +1,5 @@
 //! Scope a dependency-ordered proposal after an interactive choice.
-//! Edges are packed in one flat array. Row i ends at rows[i].end.
+//! Edges are packed in one flat array. Row `i` ends at `rows[i].end`.
 //! Providers outside the proposed changes are handled by state validation.
 use vstd::prelude::*;
 

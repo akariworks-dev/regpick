@@ -1,4 +1,4 @@
-//! Load only <checked-name>.json next to the index. Neither the index nor
+//! Load only `<checked-name>.json` next to the index. Neither the index nor
 //! the item is allowed to supply a URL or an alternate path to its content.
 use super::super::{Item, Variables, decode, schema};
 use crate::error::{Error, Result};
