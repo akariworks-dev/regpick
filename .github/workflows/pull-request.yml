@@ -77,17 +77,13 @@ jobs:
 
   package:
     needs: bindings
-    name: Packed CLI (${{ matrix.os }}, Node ${{ matrix.node }})
+    name: Packed CLI (${{ matrix.os }}, Node 24)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, macos-15, macos-15-intel]
-        node: [24]
-        include:
-          - os: ubuntu-24.04
-            node: "24.0.0"
+        os: [ubuntu-22.04, ubuntu-22.04-arm, windows-latest, macos-15, macos-15-intel]
     env:
       HUSKY: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -112,13 +108,15 @@ jobs:
         run: |
           node native/pack.mjs --only platform --out dist-preview
           tar -xzf dist-preview/regpick-*.tgz --strip-components=1 package/dist
-      # Test the packed CLI on the exact minimum supported runtime.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: matrix.node != 24
-        with:
-          node-version: ${{ matrix.node }}
+      - name: Check the Linux ABI of the distributed binary
+        if: runner.os == 'Linux'
+        run: |
+          required=$(readelf --version-info --wide target/release/regpick | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
+          echo "Highest required version is $required"
+          test -n "$required"
+          test "$(printf '%s\n' "$required" GLIBC_2.35 | sort -V | tail -1)" = GLIBC_2.35
       - name: Install additional package managers outside the checkout
-        if: matrix.os == 'ubuntu-24.04' && matrix.node == 24
+        if: matrix.os == 'ubuntu-22.04'
         run: |
           npm install --prefix "$RUNNER_TEMP/package-managers" pnpm@10.34.10 yarn@1.22.22 bun@1.4.5
           echo "$RUNNER_TEMP/package-managers/node_modules/.bin" >> "$GITHUB_PATH"
@@ -132,7 +130,7 @@ jobs:
           fi
           npm run test:package -- npm --native-types --archive dist-preview/regpick-*.tgz "${extra[@]}"
       - name: Replay the published walkthroughs with the candidate CLI and SDK
-        if: matrix.os == 'ubuntu-24.04' && matrix.node == 24
+        if: matrix.os == 'ubuntu-22.04'
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
         run: |
@@ -146,7 +144,6 @@ jobs:
         run: cargo test --workspace --locked --release
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.node == 24
         with:
           name: regpick-part-${{ matrix.os }}
           path: dist-preview/*-regpick-*.tgz*
@@ -178,6 +175,32 @@ jobs:
           path: dist-preview/*
           if-no-files-found: error
           retention-days: 14
+
+  minimum:
+    name: Install the combined artifact on Ubuntu 24.04 with Node 24.0.0
+    needs: artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HUSKY: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:reference
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: regpick-npm
+          path: dist-preview
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.0.0"
+      - run: npm run test:package -- npm --native-types --archive dist-preview/regpick-*.tgz
 
   docs:
     name: Documentation
