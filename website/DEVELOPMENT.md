@@ -52,22 +52,21 @@ targets they handled. This is a preview, even with `--yes`. Add `--diff` to see
 patches. Use `update --explain --json` to include local plugin metadata in
 JSON. Default previews keep the previous result shape.
 The [two-project example](../examples/pilot/plugin-review.mjs) demonstrates
-how plugin versions affect approvals. Both features are experimental in 0.45.0.
+how plugin versions affect approvals.
 
-For a local count of repeated HTTP reads, run one command from the checkout
-with the optional diagnostics script.
+For repeated HTTP reads, run the loopback tests after building the CLI
+and installing the reference with `npm run test:reference`.
 
 ```bash
-node --import ./scripts/count-http.mjs bin/regpick.js update --check --json --cwd /path/to/project
+node --test --test-name-pattern="overlapping plugin GETs|HTTP bodies and concurrent" native/tests/parity/registry.mjs
 ```
 
-The script writes three counts to stderr when the process exits. `requests` counts
-GETs through Node's Undici client, including redirects and plugin requests.
-`unique` counts distinct targets including query strings. `overlapping` counts
-requests started while another GET for the same target was still pending.
-The script keeps target hashes in memory and prints only counts. Ordinary CLI
-results and errors can still contain private details. Matching targets alone
-do not establish that responses can be shared.
+The fixture server observes requests from the Rust client, including
+plugin calls through `ctx.getText`. It waits for concurrent arrivals before
+responding, checks distinct query strings and verifies a subsequent read
+gets the new response. A separate case checks the limit of eight in-flight
+requests. Node's Undici diagnostics cannot observe this Rust traffic.
+Use controlled test data. Real CLI output can contain private details.
 
 After installing the website dependencies, run `npm run test:guides` from the repository root to build the manual and exercise its examples against the documented npm release. Pass `-- --archive /absolute/path/to/regpick-VERSION.tgz` to check a local candidate.
 
@@ -184,12 +183,17 @@ moves one installed package aside. `doctor` still passes while Node fails
 to load it. After checking both imports, each test uses a fresh cache and
 the portable original to merge a new height while retaining the local label.
 
-To run just the installation tests from the repository root, install the
-CLI in a temporary directory. The fixture loads the [example plugin](../examples/resource-plugin/radius.mjs).
+To run just the installation tests from the repository root, use a
+clean commit and install both preview archives into an empty tools
+directory. This keeps the interrupted writer on the pinned npm release
+and tests recovery with the native candidate. The fixture loads the
+[example plugin](../examples/resource-plugin/radius.mjs).
 
 ```bash
 tools=$(mktemp -d)
-npm install --prefix "$tools" --ignore-scripts --no-fund --no-audit regpick@0.99.1
+npm run test:reference
+npm run pack:preview -- "$tools/candidate"
+npm install --prefix "$tools" --ignore-scripts --no-fund --no-audit "$tools/candidate"/*.tgz
 node verification/first-install.mjs "$tools"
 ```
 

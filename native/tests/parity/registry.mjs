@@ -35,6 +35,48 @@ test("list resolves registry aliases, inline metadata and nested references", (t
   compare("list", "lib");
 });
 
+test("overlapping plugin GETs retain query strings and a later read observes a new response", async (t) => {
+  const { cwd, write } = project(t);
+  const hits = [];
+  const pending = [];
+  const origin = await fixtureServer(t, (req, res) => {
+    hits.push(req.url);
+    if (hits.length > 3) return res.end("later");
+    // All three requests must arrive before any body is released.
+    pending.push(() => res.end(req.url.endsWith("a") ? "first" : "other"));
+    if (pending.length === 3) pending.reverse().forEach((finish) => finish());
+  });
+  write(
+    "regpick.config.mjs",
+    `export default { plugins: [{
+      type: "source", name: "reads", version: "1", scheme: "fixture", apiVersion: 1,
+      async load(_, ctx) {
+        const get = key => ctx.getText("${origin}/file?private=" + key);
+        const first = await Promise.all([get("a"), get("a"), get("b")]);
+        const name = [...first, await get("a")].join("-");
+        return JSON.stringify([{ name, files: [] }]);
+      }
+    }] }`,
+  );
+  const { stdout, stderr } = await promisify(execFile)(
+    native,
+    ["list", "fixture://catalog", "--json"],
+    {
+      cwd,
+      timeout: 8000,
+    },
+  );
+  assert.equal(stderr, "");
+  assert.doesNotMatch(stdout, /private=/);
+  assert.equal(JSON.parse(stdout).components[0].name, "first-first-other-later");
+  assert.deepEqual(hits.slice(0, 3).sort(), [
+    "/file?private=a",
+    "/file?private=a",
+    "/file?private=b",
+  ]);
+  assert.deepEqual(hits.slice(3), ["/file?private=a"]);
+});
+
 test("HTTP bodies and concurrent plugin callbacks share an eight-request bound and preserve order", async (t) => {
   const { write, cwd } = project(t);
   const names = Array.from({ length: 19 }, (_, i) => "entry" + i);
