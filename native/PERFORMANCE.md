@@ -136,8 +136,9 @@ compiler and arbitrary plugin or package commands have separate costs.
 
 ## Measurement plan after migration
 
-Performance runs are separate from correctness and package promotion. No
-timing or memory result below is a release claim. The [pre-cutover
+See [the results and individual samples](MEASUREMENTS.md) for the separate
+post-migration pass. Performance runs are independent of correctness and
+package promotion. The [pre-cutover
 measurements](https://github.com/akariworks-dev/regpick/blob/47df0faf4553d0f2a429ab6aeecac03a9480793c/native/PERFORMANCE.md)
 used different entry points and limits. Do not mix them with a new run.
 

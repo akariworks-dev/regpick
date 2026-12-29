@@ -746,6 +746,11 @@ lists the checks by layer and distinguishes local experiments from CI.
 - Installed-package tests own binary selection, native startup, cross-version
   projects, npm launchers, manager integration and host-specific behavior.
 
-Performance measurements are deferred until correctness, safety, distribution
-and the single-engine cutover are complete. No elapsed time threshold is an
-acceptance test for a merge result.
+## Measurements after the cutover
+
+The [separate measurement pass](native/MEASUREMENTS.md) uses the verified
+`ee1158f` packages for the direct CLI, npm launcher and SDK. The comparison
+checks plans and outcomes before recording performance. The measurements
+include both a faster installed update check and a slower synchronous
+review API. No elapsed time threshold is an acceptance test for a merge
+result.

@@ -1,0 +1,149 @@
+{"suite":"system","revision":"ee1158f4f15fb6f59aaec33e0bb1e3df8aa019c1","os":"Debian GNU/Linux 13 (trixie)","kernel":"6.18.64","arch":"x86_64","cpu":"AMD EPYC 9V74 80-Core Processor","cpuMax":"400000 100000","memoryMax":17179869184,"filesystem":"overlayfs","tools":{"node":"v24.22.3","npm":"11.19.1","pnpm":"10.34.10","typescript":"6.0.3","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)","cargo":"cargo 1.100.1 (3acc79c0c 2026-11-05)","gnuTime":"time\t1.9-0.2","python":"3.12.14"},"libc":"glibc 2.41","openssl":"OpenSSL 3.5.7 9 Jun 2026 (Library: OpenSSL 3.5.7 9 Jun 2026)"}
+{"suite":"archive","package":"@artur-wojtowicz/regpick-darwin-arm64","version":"0.100.0-alpha.0","compressed":6046272,"files":4,"unpacked":14864014,"sha256":"43a155b166850cfbc0c722a7205df734732f938573e8b6604d4a71de4526f4c6","executable":14292432,"executableSha256":"bc785453b0bad4a75076b2d5c69960243fb0403c5ef218766825f28d1a8d7a39","downloadWithJS":6120156}
+{"suite":"archive","package":"@artur-wojtowicz/regpick-darwin-x64","version":"0.100.0-alpha.0","compressed":6308171,"files":4,"unpacked":15451705,"sha256":"cf9e8ed6af31414929388822170a8f6179e2ecfebd1b2047bba0c85322cd5eb9","executable":14880128,"executableSha256":"aa91233be729115ae96597b52151bf62e97e1731a61811e55143b1f5eb56cfbb","downloadWithJS":6382055}
+{"suite":"archive","package":"@artur-wojtowicz/regpick-linux-arm64-gnu","version":"0.100.0-alpha.0","compressed":6168604,"files":4,"unpacked":15087220,"sha256":"4f2a0eeb3540ac95911ee23217fa40766ffad2139fc0ecac3a6b752e02506ad1","executable":14523440,"executableSha256":"adc2480faf275f7a9aaac253ea6c6658ff62043d193914b572559f812a69740f","downloadWithJS":6242488}
+{"suite":"archive","package":"@artur-wojtowicz/regpick-linux-x64-gnu","version":"0.100.0-alpha.0","compressed":6449726,"files":4,"unpacked":16638479,"sha256":"3e698edea9932553f468d9a53ef34b662c293f50a100db2c45e97a1682e49f4c","executable":16074704,"executableSha256":"e9a236345344a035d93c6ba8a2ea0c71b519ba155060ab9692d5bb7c59b2b96a","downloadWithJS":6523610}
+{"suite":"archive","package":"@artur-wojtowicz/regpick-win32-x64-msvc","version":"0.100.0-alpha.0","compressed":6558122,"files":4,"unpacked":17764021,"sha256":"dfb7c925a39d9672067016837e0bc19cb637e6235d68f6c3b7c2dff6a0320cda","executable":17223680,"executableSha256":"6af92ab4f1e889c714f7057017ea6b742082e512e0ee2e4ecc7f7cf950f9cde8","downloadWithJS":6632006}
+{"suite":"archive","package":"regpick","version":"0.100.0-alpha.0","compressed":73884,"files":45,"unpacked":287571,"sha256":"c432636c8c745d1850b15e5894fe01489f1566ea777d9e705522b298cb04384f"}
+{"suite":"archive","package":"regpick","version":"0.99.1","compressed":330117,"files":112,"unpacked":1150839,"sha256":"33cb6bf56a285494c3acbbd13ad7734d8342e899b44efbd5cd53630adfd42a1f"}
+{"suite":"backups","case":"remove 1 MiB","entry":"native","ms":[32.189,31.91,38.452,31.707,53.995,32.416],"rssKiB":[9448,9452,9304,9432,9752,9448]}
+{"suite":"backups","case":"remove 1 MiB","entry":"launcher","ms":[113.521,112.126,100.398,101.983,146.24,106.128],"rssKiB":[35912,35788,36048,35788,35920,36044]}
+{"suite":"backups","case":"remove 1 MiB","entry":"reference","ms":[208.247,194.432,221.131,181.536,1032.422,255.202],"rssKiB":[53692,53712,53420,53776,54184,53900]}
+{"suite":"backups","case":"recover 1 MiB","entry":"native","ms":[17.907,23.487,23.622,25.965,26.27,34.498],"rssKiB":[9180,9232,9496,9124,9308,9180]}
+{"suite":"backups","case":"recover 1 MiB","entry":"launcher","ms":[722.633,132.616,107.893,133.883,112.744,146.744],"rssKiB":[35916,35788,36044,35916,35664,35920]}
+{"suite":"backups","case":"recover 1 MiB","entry":"reference","ms":[290.122,213.051,205.958,213.059,195.492,195.111],"rssKiB":[51288,51456,50948,51332,51440,51440]}
+{"suite":"backups","case":"remove 64 MiB","entry":"native","ms":[337.186,470.053,559.669,477.29,801.823,415.011],"rssKiB":[9560,9572,9752,9756,9640,9456]}
+{"suite":"backups","case":"remove 64 MiB","entry":"launcher","ms":[465.201,607.202,1074.194,614.535,436.252,551.954],"rssKiB":[35920,35920,35788,35908,35664,35920]}
+{"suite":"backups","case":"remove 64 MiB","entry":"reference","ms":[1451.836,1533.527,1207.323,966.824,1222.887,1543.899],"rssKiB":[116612,115808,116588,115680,116368,117332]}
+{"suite":"backups","case":"recover 64 MiB","entry":"native","ms":[414.507,254.75,391.809,888.717,664.49,389.43],"rssKiB":[9308,9344,9204,9176,9564,9564]}
+{"suite":"backups","case":"recover 64 MiB","entry":"launcher","ms":[724.349,562.348,506.51,704.022,541.806,380.671],"rssKiB":[36176,35792,35792,36048,35920,35920]}
+{"suite":"backups","case":"recover 64 MiB","entry":"reference","ms":[1103.539,559.713,1279.05,1394.448,597.391,564.793],"rssKiB":[115396,115384,115068,115736,117328,116208]}
+{"suite":"bases","case":"doctor portable 1 MiB","entry":"native","ms":[19.113,13.501,15.343,13.5,14.472,14.969],"rssKiB":[9432,9328,9452,9456,9680,9260]}
+{"suite":"bases","case":"doctor portable 1 MiB","entry":"launcher","ms":[106.569,107.408,458.167,156.711,117.79,108.724],"rssKiB":[36144,35916,35920,35916,35920,36044]}
+{"suite":"bases","case":"doctor portable 1 MiB","entry":"reference","ms":[186.634,168.18,185.455,219.221,225.788,190.536],"rssKiB":[50120,50256,49736,50128,49992,50000]}
+{"suite":"bases","case":"doctor portable 64 MiB","entry":"native","ms":[66.517,157.372,152.802,105.536,114.427,84.538],"rssKiB":[9772,9232,9392,9428,9424,9260]}
+{"suite":"bases","case":"doctor portable 64 MiB","entry":"launcher","ms":[227.541,316.703,186.05,408.303,167.565,181.908],"rssKiB":[35792,35920,35916,35920,36048,35916]}
+{"suite":"bases","case":"doctor portable 64 MiB","entry":"reference","ms":[1244.943,836.879,847.809,427.013,431.749,686.599],"rssKiB":[244176,244044,244172,244304,244172,244304]}
+{"suite":"bases","case":"update portable 64 MiB","entry":"native","ms":[219.137,192.663,184.956,290.69,443.492,189.414],"rssKiB":[11524,11564,11452,11528,11564,11520]}
+{"suite":"bases","case":"update portable 64 MiB","entry":"launcher","ms":[491.22,271.021,597.652,740.959,307.09,426.41],"rssKiB":[35664,35920,35788,35920,35788,36040]}
+{"suite":"bases","case":"update portable 64 MiB","entry":"reference","ms":[1425.034,1344.386,1361.882,1824.059,1161.616,1031.07],"rssKiB":[441012,441424,441420,441376,441536,441560]}
+{"suite":"bases","case":"doctor private 1 MiB","entry":"native","ms":[19.252,18.337,16.681,19.364,17.924,17.148],"rssKiB":[9460,9320,9460,9640,9328,9456]}
+{"suite":"bases","case":"doctor private 1 MiB","entry":"launcher","ms":[135.209,105.889,116.606,106.034,109.895,113.231],"rssKiB":[36044,35792,35924,36044,35920,35788]}
+{"suite":"bases","case":"doctor private 1 MiB","entry":"reference","ms":[421.515,203.184,186.812,175.605,179.36,198.029],"rssKiB":[52772,52716,52884,52728,52676,52604]}
+{"suite":"bases","case":"doctor private 64 MiB","entry":"native","ms":[150.128,118.421,114.238,126.866,137.623,195.242],"rssKiB":[9556,9448,9456,9448,9448,9428]}
+{"suite":"bases","case":"doctor private 64 MiB","entry":"launcher","ms":[470.849,246.426,193.45,299.798,209.372,513.881],"rssKiB":[35920,36044,36172,36048,35788,36048]}
+{"suite":"bases","case":"doctor private 64 MiB","entry":"reference","ms":[793.817,930.251,1671.038,968.984,888.643,1034.342],"rssKiB":[446556,446472,446068,446416,446708,446548]}
+{"suite":"bases","case":"update private 64 MiB","entry":"native","ms":[526.048,204.459,232.164,247.765,240.259,228.338],"rssKiB":[10468,10580,10816,10584,10664,10600]}
+{"suite":"bases","case":"update private 64 MiB","entry":"launcher","ms":[370.952,341.194,302.32,309.604,438.002,449.323],"rssKiB":[35916,35912,36048,35792,35920,36044]}
+{"suite":"bases","case":"update private 64 MiB","entry":"reference","ms":[1282.365,1565.298,1389.813,1362.146,941.258,1283.345],"rssKiB":[445292,445260,445852,445088,445844,445168]}
+{"suite":"build","case":"js-fresh","ms":[13238.067,17240.731,13067.419,17802.97,16268.666],"rssKiB":[693888,695044,693856,691068,691188],"load1":[0.67,4.198,3.613,3.778,4.131]}
+{"suite":"build","case":"js-rebuild","ms":[17283.919,18979.23,17106.931,17516.341,18426.447],"rssKiB":[695292,694396,694528,696068,696188],"load1":[0.795,3.573,3.21,3.415,3.726]}
+{"suite":"build","case":"rust-fresh","ms":[198494.454,206406.538,187141.874,198061.446,201388.637],"rssKiB":[1136152,1138092,1138804,1138576,1139760],"load1":[1.059,3.083,3.087,3.094,3.909]}
+{"suite":"build","case":"rust-cli-rebuild","ms":[70812.464,71856.776,67300.832,68789.8,71169.619],"rssKiB":[633368,644116,641368,634820,642460],"load1":[3.844,4.019,4.009,4.061,4.468]}
+{"suite":"build","case":"rust-policy-rebuild","ms":[112549.241,112676.64,104389.095,100047.424,112138.419],"rssKiB":[1134984,1131820,1140036,1137924,1132088],"load1":[3.996,4.048,4.028,4.093,4.129]}
+{"suite":"choices","case":1000,"entry":"native","ms":[54.068,41.082,44.301,48.181,45.62,219.835]}
+{"suite":"choices","case":1000,"entry":"launcher","ms":[636.602,161.055,141.408,123.067,151.521,130.444]}
+{"suite":"choices","case":2000,"entry":"native","ms":[82.935,82.672,68.595,69.725,80.603,85.951]}
+{"suite":"choices","case":2000,"entry":"launcher","ms":[194.885,152.096,168.216,245.892,149.82,154.65]}
+{"suite":"choices","case":4000,"entry":"native","ms":[826.448,166.36,232.294,185.556,196.361,327.793]}
+{"suite":"choices","case":4000,"entry":"launcher","ms":[272.08,245.072,365.924,444.392,360.473,309.139]}
+{"suite":"dev-local","case":"build-setup","ms":[108389.946],"rssKiB":[1259872],"load1":[1.533]}
+{"suite":"dev-local","case":"check-setup","ms":[44591.169],"rssKiB":[571672],"load1":[2.965]}
+{"suite":"dev-local","case":"test-setup","ms":[6825.947],"rssKiB":[221220],"load1":[2.615]}
+{"suite":"dev-local","case":"check-unchanged","ms":[239.198,470.69,551.602,225.961,198.72],"rssKiB":[73368,73292,72716,72628,73288],"load1":[2.486,2.058,2.117,1.931,1.562]}
+{"suite":"dev-local","case":"build-unchanged","ms":[292.437,216.837,289.963,206.757,229.108],"rssKiB":[73352,73180,72868,72984,72604],"load1":[2.486,1.973,2.027,1.931,1.562]}
+{"suite":"dev-local","case":"test-unchanged","ms":[968.717,409.646,457.609,679.731,376.613],"rssKiB":[51812,52008,51832,52244,51980],"load1":[2.486,1.973,2.027,1.931,1.562]}
+{"suite":"dev-local","case":"check-cli","ms":[549.746,422.057,1466.976,434.478,1093.236],"rssKiB":[188812,188812,188516,188572,188592],"load1":[2.486,1.897,2.027,1.787,1.562]}
+{"suite":"dev-local","case":"build-cli","ms":[2652.872,2841.384,2154.59,2477.569,2796.098],"rssKiB":[1259744,1260968,1257644,1258204,1262064],"load1":[2.367,1.897,2.027,1.724,1.562]}
+{"suite":"dev-local","case":"check-policy","ms":[2781.388,2691.157,2594.342,4954.236,3097.224],"rssKiB":[351064,350368,350340,351256,351192],"load1":[2.367,1.973,2.027,1.931,1.517]}
+{"suite":"dev-local","case":"build-policy","ms":[7845.129,6397.35,6293.228,7267.326,7058.56],"rssKiB":[1258616,1260256,1259712,1255388,1262544],"load1":[2.257,1.973,1.945,1.856,1.517]}
+{"suite":"dev-local","case":"test-merge","ms":[910.185,2358.66,948.955,1718.332,1917.477],"rssKiB":[119660,119324,119276,119432,119272],"load1":[2.156,1.897,2.11,1.724,1.518]}
+{"suite":"dev","case":"build-setup","ms":[109186.419],"rssKiB":[1201032],"load1":[1.571]}
+{"suite":"dev","case":"check-setup","ms":[48029.831],"rssKiB":[554448],"load1":[3.063]}
+{"suite":"dev","case":"test-setup","ms":[7047.586],"rssKiB":[221356],"load1":[2.852]}
+{"suite":"dev","case":"check-unchanged","ms":[308.118,216.855,228.241,326.044,260.463],"rssKiB":[72704,73180,73300,72716,72880],"load1":[2.704,1.896,1.545,1.635,1.491]}
+{"suite":"dev","case":"build-unchanged","ms":[261.919,203.68,812.444,215.863,331.991],"rssKiB":[72908,72988,72692,72592,72684],"load1":[2.704,1.896,1.545,1.635,1.491]}
+{"suite":"dev","case":"test-unchanged","ms":[420.737,375.301,597.685,401.261,485.197],"rssKiB":[51836,52372,52012,52208,52012],"load1":[2.567,1.896,1.545,1.635,1.491]}
+{"suite":"dev","case":"check-cli","ms":[2587.559,1303.556,2473.96,3249.883,1978.175],"rssKiB":[268604,268356,268720,268444,268488],"load1":[2.567,1.803,1.742,1.5,1.491]}
+{"suite":"dev","case":"build-cli","ms":[9008.934,7182.652,6175.289,6253.37,7284.572],"rssKiB":[1196776,1197688,1197772,1198044,1197528],"load1":[2.567,1.803,1.742,1.46,1.452]}
+{"suite":"dev","case":"check-policy","ms":[14145.633,9918.312,10516.698,10481.688,11733.837],"rssKiB":[552964,554508,553484,551964,552364],"load1":[2.486,1.896,1.682,1.635,1.656]}
+{"suite":"dev","case":"build-policy","ms":[33314.621,29831.486,29198.596,25413.784,32572.424],"rssKiB":[1195624,1200188,1192796,1195500,1194520],"load1":[2.304,1.838,1.577,1.537,1.555]}
+{"suite":"dev","case":"test-merge","ms":[2250.887,2308.404,2241.7,2401.626,2380.517],"rssKiB":[194300,196008,188980,191340,193636],"load1":[2.234,1.679,1.561,1.423,1.701]}
+{"suite":"local-1000","case":"CLI startup","entry":"native","ms":[49.365,241.102,14.692,9.633,11.278,12.078],"rssKiB":[5532,5520,5528,5716,5580,5740],"size":1000}
+{"suite":"local-1000","case":"CLI startup","entry":"launcher","ms":[229.93,181.038,785.402,105.506,110.242,116.862],"rssKiB":[36176,35920,35920,36048,35920,35796],"size":1000}
+{"suite":"local-1000","case":"CLI startup","entry":"reference","ms":[297.848,329.678,189.178,170.315,167.049,179.112],"rssKiB":[45904,45900,46160,46288,45900,45904],"size":1000}
+{"suite":"local-1000","case":"list (local)","entry":"native","ms":[18.499,44.112,23.286,17.289,14.672,15.753],"rssKiB":[10948,10704,10708,10704,10576,10712],"size":1000}
+{"suite":"local-1000","case":"list (local)","entry":"launcher","ms":[125.018,624.333,171.035,111.386,123.115,115.342],"rssKiB":[36048,36432,35912,35920,36048,36172],"size":1000}
+{"suite":"local-1000","case":"list (local)","entry":"reference","ms":[220.832,332.511,268.013,207.562,310.862,242.73],"rssKiB":[57588,58856,58316,58576,56544,58532],"size":1000}
+{"suite":"local-1000","case":"add --dry-run (local)","entry":"native","ms":[92.495,70.239,48.393,47.39,58.961,58.146],"rssKiB":[19456,19768,19696,19384,19444,19388],"size":1000}
+{"suite":"local-1000","case":"add --dry-run (local)","entry":"launcher","ms":[158.194,152.625,160.758,156.927,170.088,164.127],"rssKiB":[35920,36176,35920,35920,35920,35656],"size":1000}
+{"suite":"local-1000","case":"add --dry-run (local)","entry":"reference","ms":[1095.283,523.271,422.55,1072.824,428.523,1087.976],"rssKiB":[71580,70552,72228,72656,72340,71676],"size":1000}
+{"suite":"local-1000","case":"update --check (local)","entry":"native","ms":[126.319,81.649,149.284,102.64,104.508,96.212],"rssKiB":[19500,19136,19372,19272,19012,19372],"size":1000,"planId":"98ff0aee9458d57b784b38c1fe8ece01a8caec1d11cbf9f2f903694cd254890a"}
+{"suite":"local-1000","case":"update --check (local)","entry":"launcher","ms":[181.976,175.603,190.562,232.721,214.722,190.295],"rssKiB":[35792,35788,36048,36048,35792,36048],"size":1000}
+{"suite":"local-1000","case":"update --check (local)","entry":"reference","ms":[520.072,577.435,1169.345,699.995,1338.067,1489.756],"rssKiB":[84544,82736,81736,77480,77264,83732],"size":1000}
+{"suite":"local-1000","case":"doctor (local)","entry":"native","ms":[140.863,47.214,37.574,40.275,138.171,46.31],"rssKiB":[12728,12652,12608,12600,12600,12404],"size":1000}
+{"suite":"local-1000","case":"doctor (local)","entry":"launcher","ms":[150.608,193.929,190.281,147.711,497.301,157.969],"rssKiB":[35916,35792,35788,35920,35664,35792],"size":1000}
+{"suite":"local-1000","case":"doctor (local)","entry":"reference","ms":[629.573,545.121,1258.023,506.957,477.13,534.776],"rssKiB":[66448,65904,66020,65400,66852,65900],"size":1000}
+{"suite":"local-1000","case":"validate (local)","entry":"native","ms":[28.48,23.003,28.16,20.901,31.427,19.249],"rssKiB":[12380,12112,12248,12284,12056,12252],"size":1000}
+{"suite":"local-1000","case":"validate (local)","entry":"launcher","ms":[124.126,122.304,132.187,135.655,137.881,110.707],"rssKiB":[35916,35792,36044,36048,36048,35916],"size":1000}
+{"suite":"local-1000","case":"validate (local)","entry":"reference","ms":[515.355,939.781,462.809,434.127,843.404,448.34],"rssKiB":[79224,80048,85016,82232,81408,85220],"size":1000}
+{"suite":"local-1000","case":"validate (shared transitive imports)","entry":"native","ms":[23.785,28.65,22.608,26.131,26.223,32.543],"rssKiB":[12760,12368,12624,12432,12560,12560],"size":1000}
+{"suite":"local-1000","case":"validate (shared transitive imports)","entry":"launcher","ms":[107.392,511.735,118.226,118.2,604.521,134.902],"rssKiB":[35788,35920,35916,35792,36044,35792],"size":1000}
+{"suite":"local-1000","case":"validate (shared transitive imports)","entry":"reference","ms":[512.988,487.513,565.98,519.49,498.503,440.646],"rssKiB":[82084,73664,78564,77088,81088,77672],"size":1000}
+{"suite":"local-1000","case":"validate (wide root)","entry":"native","ms":[23.637,21.513,30.683,23.502,21.384,21.443],"rssKiB":[12240,12176,12300,12340,12340,12240],"size":1000}
+{"suite":"local-1000","case":"validate (wide root)","entry":"launcher","ms":[119.606,109.496,251.232,105.14,102.779,114.971],"rssKiB":[35792,35664,36044,36044,35920,35920],"size":1000}
+{"suite":"local-1000","case":"validate (wide root)","entry":"reference","ms":[459.609,421.423,452.051,446.536,478.82,531.515],"rssKiB":[76328,85064,80488,84332,84980,85676],"size":1000}
+{"suite":"local-1000","case":"workspace status","entry":"native","ms":[40.379,46.312,48.381,39.448,47.581,49.068],"rssKiB":[12180,12376,12240,12376,12400,12272],"size":1000}
+{"suite":"local-1000","case":"workspace status","entry":"launcher","ms":[130.239,132.901,137.918,134.011,134.018,134.707],"rssKiB":[35920,35916,35920,35916,35792,35920],"size":1000}
+{"suite":"local-1000","case":"workspace status","entry":"reference","ms":[458.413,542.77,504.871,504.493,718.672,439.362],"rssKiB":[63768,63932,64084,64664,64488,66556],"size":1000}
+{"suite":"local-1000","case":"workspace merge","entry":"native","ms":[128.907,126.669,129.869,124.33,98.318,107.37],"rssKiB":[20236,20236,20484,20164,20236,20484],"size":1000,"planId":"2501e0641636f71e290cc71de9f695c4c538250515a121f76dad14aa9b982530"}
+{"suite":"local-1000","case":"workspace merge","entry":"launcher","ms":[252.905,284.611,217.588,215.479,204.963,219.298],"rssKiB":[36048,35916,35784,35920,35920,35920],"size":1000}
+{"suite":"local-1000","case":"workspace merge","entry":"reference","ms":[1526.92,1289.008,1429.004,972.725,1543.389,1451.195],"rssKiB":[84824,84812,84244,85752,84684,86852],"size":1000}
+{"suite":"local-1000","case":"merge + 10 transforms","entry":"native","ms":[435.056,463.851,402.458,750.123,843.484,453.404],"rssKiB":[68356,68408,65468,68656,68896,68776],"size":1000,"planId":"40815c26549eef3882bfc31862ac8d10f72cd95d61fd3c52698986cfb6dc01e6"}
+{"suite":"local-1000","case":"merge + 10 transforms","entry":"launcher","ms":[490.617,538.484,828.729,842.614,628.346,518.936],"rssKiB":[65224,68768,64684,68732,68656,65204],"size":1000}
+{"suite":"local-1000","case":"merge + 10 transforms","entry":"reference","ms":[1724.141,1650.774,2884.926,2776.898,1476.578,1481.645],"rssKiB":[108564,107748,107192,111848,108996,110588],"size":1000}
+{"suite":"local-1000","case":"merge + transforms + TS","entry":"native","ms":[1718.75,1324.499,1172.919,2484.569,1442.837,1575.593],"rssKiB":[208828,206560,208260,207712,211676,209680],"size":1000,"planId":"40815c26549eef3882bfc31862ac8d10f72cd95d61fd3c52698986cfb6dc01e6"}
+{"suite":"local-1000","case":"merge + transforms + TS","entry":"launcher","ms":[1908.403,1745.435,1627.491,1757.289,1916.956,1560.584],"rssKiB":[207808,214520,214272,215608,207256,221348],"size":1000}
+{"suite":"local-1000","case":"merge + transforms + TS","entry":"reference","ms":[2502.817,2549.751,2627.583,3684.865,3619.869,2195.601],"rssKiB":[257580,247244,249168,249220,256680,255416],"size":1000}
+{"suite":"merge","case":"sparse","entry":"native","ms":[22.325,19.794,19.198,31.922,19.383,17.096],"rssKiB":[12216,12212,12152,12148,12536,12112],"outcome":"merge","round":[0,1,2,3,4,5],"planId":"4d4f2a63f27a6bea99984d77a10de06658bfdd6fc4e568fba94ee414783e3aa5"}
+{"suite":"merge","case":"sparse","entry":"reference","ms":[214.865,238.131,757.408,247.856,209.088,251.598],"rssKiB":[59544,59456,59724,59592,59288,59544],"outcome":"merge","round":[0,1,2,3,4,5],"planId":"4d4f2a63f27a6bea99984d77a10de06658bfdd6fc4e568fba94ee414783e3aa5"}
+{"suite":"merge","case":"sparse","entry":"launcher","ms":[102.337,109.372,116.155,97.542,100.209,129.568],"rssKiB":[35788,36048,35916,36048,36048,35916],"outcome":"merge","round":[0,1,2,3,4,5],"planId":"4d4f2a63f27a6bea99984d77a10de06658bfdd6fc4e568fba94ee414783e3aa5"}
+{"suite":"merge","case":"many","entry":"native","ms":[58.212,51.896,89.552,82.096,80.387,84.965],"rssKiB":[12176,12220,12404,12288,12228,12260],"outcome":"merge","round":[0,1,2,3,4,5],"planId":"6e9d82c667a1a376d30b98e97b7fe7cd101f22bc109c55650ade565a38e34c26"}
+{"suite":"merge","case":"many","entry":"reference","ms":[1177.748,739.243,1343.603,887.585,1375.655,802.534],"rssKiB":[71956,76528,68024,78692,69188,68204],"outcome":"too_large","round":[0,1,2,3,4,5],"planId":"ff988c127c363fbc5783af73155cdd549be193959144549cd66b92ad4545e91f"}
+{"suite":"merge","case":"many","entry":"launcher","ms":[208.27,153.996,133.733,182.565,330.84,263.7],"rssKiB":[36048,36048,35920,35788,35796,36172],"outcome":"merge","round":[0,1,2,3,4,5],"planId":"6e9d82c667a1a376d30b98e97b7fe7cd101f22bc109c55650ade565a38e34c26"}
+{"suite":"merge","case":"repeated","entry":"native","ms":[146.935,69.666,57.155,88.857,65.794,67.174],"rssKiB":[11620,11556,11524,11796,11616,11556],"outcome":"merge","round":[0,1,2,3,4,5],"planId":"64084d192131980bee8289c1643343a46e3752486bbf5ff5e87dbddd3bf04bcd"}
+{"suite":"merge","case":"repeated","entry":"reference","ms":[894.048,1493.896,826.45,1548.971,754.319,1159.456],"rssKiB":[86224,67712,86024,65824,86988,68772],"outcome":"too_large","round":[0,1,2,3,4,5],"planId":"3a7f99fc417c8d83d6c22c84396842e2b1bbb6e23e8e6a6e2c2d89d8064f2987"}
+{"suite":"merge","case":"repeated","entry":"launcher","ms":[263.991,238.098,166.666,196.588,168.896,182.503],"rssKiB":[35920,35920,35920,35788,35788,35792],"outcome":"merge","round":[0,1,2,3,4,5],"planId":"64084d192131980bee8289c1643343a46e3752486bbf5ff5e87dbddd3bf04bcd"}
+{"suite":"merge","case":"incoming","entry":"native","ms":[77.889,68.075,54.399,70.954,58.677,58.245],"rssKiB":[12092,12224,12056,12292,12088,12152],"outcome":"merge","round":[0,1,2,3,4,5],"planId":"afaa85810384d4cec55758c744e21b93501e8eda971f538fd0b50c9ce1b65772"}
+{"suite":"merge","case":"incoming","entry":"reference","ms":[716.552,836.562,766.862,1293.253,768.169,880.161],"rssKiB":[74996,74248,76304,76636,78380,66568],"outcome":"too_large","round":[0,1,2,3,4,5],"planId":"5d550b9ce0be5342d0fa8e228f75c13a67512587a8b676d7267efc514422e840"}
+{"suite":"merge","case":"incoming","entry":"launcher","ms":[163.229,614.728,156.285,317.971,163.915,186.744],"rssKiB":[35920,36044,35788,36044,35920,35920],"outcome":"merge","round":[0,1,2,3,4,5],"planId":"afaa85810384d4cec55758c744e21b93501e8eda971f538fd0b50c9ce1b65772"}
+{"suite":"merge","case":"edit-limit","entry":"native","ms":[29.479,24.507,39.659,21.179,22.148,30.259],"rssKiB":[11664,11676,11488,11680,11636,11808],"outcome":"too_complex","round":[0,1,2,3,4,5],"planId":"8ce745b43ba08683ecc17f4321e3b34226915954448cee26842ef349d20964ed"}
+{"suite":"merge","case":"edit-limit","entry":"reference","ms":[727.775,727.793,661.246,689.384,725.787,610.343],"rssKiB":[66628,66740,68116,67184,67876,67556],"outcome":"too_large","round":[0,1,2,3,4,5],"planId":"41cc54162653080755f50f81e0988b02d2064a1cacd99b84d1240d55d65296f7"}
+{"suite":"merge","case":"edit-limit","entry":"launcher","ms":[132.054,149.316,536.143,112.251,142.085,109.7],"rssKiB":[35788,36048,35920,35792,35788,35916],"outcome":"too_complex","round":[0,1,2,3,4,5],"planId":"8ce745b43ba08683ecc17f4321e3b34226915954448cee26842ef349d20964ed"}
+{"suite":"review","case":"evaluate","size":100,"entry":"sdk","ms":[12.569,15.764,17.145,14.921,18.518,13.033]}
+{"suite":"review","case":"evaluate","size":100,"entry":"sdk-0.99.1","ms":[1.959,7.019,1.804,2.109,2.599,1.321]}
+{"suite":"review","case":"full","size":100,"entry":"sdk","ms":[22.314,23.892,23.741,25.12,25.21,21.672],"markdownBytes":10393}
+{"suite":"review","case":"full","size":100,"entry":"sdk-0.99.1","ms":[5.221,4.943,4.215,3.821,3.869,1.916],"markdownBytes":10393}
+{"suite":"review","case":"evaluate","size":1000,"entry":"sdk","ms":[107.238,98.323,105.523,105.989,95.349,106.625]}
+{"suite":"review","case":"evaluate","size":1000,"entry":"sdk-0.99.1","ms":[15.182,16.549,17.624,15.419,17.165,14.812]}
+{"suite":"review","case":"full","size":1000,"entry":"sdk","ms":[127.792,131.722,130.874,126.783,957.527,146.838],"markdownBytes":100844}
+{"suite":"review","case":"full","size":1000,"entry":"sdk-0.99.1","ms":[23.508,25.054,18.738,17.395,40.894,28.436],"markdownBytes":100844}
+{"suite":"review","case":"evaluate","size":10000,"entry":"sdk","ms":[1467.878,1416.558,1203.302,1108.44,1536.995,1460.587]}
+{"suite":"review","case":"evaluate","size":10000,"entry":"sdk-0.99.1","ms":[198.899,207.358,202.023,612.726,196.513,214.248]}
+{"suite":"review","case":"full","size":10000,"entry":"sdk","ms":[2191.196,2130.623,1885.006,1674.05,2255.556,1277.638],"markdownBytes":1014345}
+{"suite":"review","case":"full","size":10000,"entry":"sdk-0.99.1","ms":[250.091,260.414,245.442,239.842,244.13,207.832],"markdownBytes":1014345}
+{"suite":"review","case":"collect","size":100,"entry":"sdk","ms":[31.68,35.466,24.314,40.461,27.752,19.706]}
+{"suite":"review","case":"collect","size":100,"entry":"sdk-0.99.1","ms":[2.857,3.004,2.469,2.417,2.046,1.649]}
+{"suite":"review","case":"collect","size":1000,"entry":"sdk","ms":[59.135,64.13,58.54,70.625,73.73,73.423]}
+{"suite":"review","case":"collect","size":1000,"entry":"sdk-0.99.1","ms":[16.331,15.822,8.52,8.97,9.774,9.592]}
+{"suite":"review","case":"collect","size":10000,"entry":"sdk","ms":[941.714,578.277,543.156,567.583,550.152,525.241]}
+{"suite":"review","case":"collect","size":10000,"entry":"sdk-0.99.1","ms":[165.783,93.445,94.693,86.719,95.032,85.192]}
+{"suite":"timer","case":"no-op","entry":"true","ms":[19.183,7.438,3.854,3.978,3.933,4.347,5.097,4.557,4.487,4.048,5.379,4.004,3.377,4.345,7.187,3.656,3.475,4.931,3.889,4.158,3.569,5.059,3.343,3.791,3.503,10.367,5.768,4.358,3.844,4.49],"rssKiB":[384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384]}
+{"suite":"timer","case":"no-op","entry":"node-eval","ms":[31.06,39.881,35.18,32.167,31.245,31.969,34.362,34.837,36.359,51.442,76.041,31.364,41.296,39.734,46.156,40.021,39.968,31.915,29.024,37.004,31.527,28.499,33.174,29.133,207.645,138.11,830.47,98.718,39.202,39.625],"rssKiB":[25668,25548,25676,25548,25552,25676,25552,25680,25552,25552,25552,25552,25548,25544,25552,25552,25552,25676,25552,25676,25680,25552,25676,25676,25552,25548,25552,25668,25548,25548]}
+{"suite":"session","file":"timer.json","utc":"2026-12-29T22:53:30.854743+00:00","seconds":2.66,"load1":[1.438,1.403]}
+{"suite":"session","file":"review.jsonl","utc":"2026-12-29T22:53:33.518412+00:00","seconds":40.99,"load1":[1.403,1.521]}
+{"suite":"session","file":"local-1000.json","utc":"2026-12-29T22:54:14.509678+00:00","seconds":114.383,"load1":[1.521,1.817]}
+{"suite":"session","file":"merge.json","utc":"2026-12-29T22:57:11.598835+00:00","seconds":33.781,"load1":[2.081,1.774]}
+{"suite":"session","file":"bases.jsonl","utc":"2026-12-29T22:57:45.382452+00:00","seconds":47.232,"load1":[1.774,1.604]}
+{"suite":"session","file":"backups.jsonl","utc":"2026-12-29T22:58:32.615581+00:00","seconds":65.747,"load1":[1.604,1.643]}
+{"suite":"session","file":"choices.jsonl","utc":"2026-12-29T22:59:38.363263+00:00","seconds":18.081,"load1":[1.643,1.574]}

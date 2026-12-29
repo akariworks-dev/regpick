@@ -537,10 +537,11 @@ answers, explicit consent and recovery statuses as other callers.
 ## Final performance work
 
 [The benchmark plan](native/PERFORMANCE.md#measurement-plan-after-migration)
-is separate from this migration. Use the same reviewed build for the direct
-CLI, npm launcher and SDK. Check outputs, plan IDs and written bytes before
-comparing cold and warm runs. Measure graph and import scale, merge and
-refusal cases, original storage, transaction and recovery costs, compiler
-and plugin overhead, process-tree memory, startup, clean and incremental
-builds and installed package sizes. The scripts use an isolated published
-reference. No new benchmark results are claimed in this report.
+runs separately after the single-engine cutover. The
+[results](native/MEASUREMENTS.md) use the same verified release binary for
+the CLI, npm launcher and SDK. The data includes the 0.99.1 comparison,
+build times, the size of the native distribution, and
+measurements of both successful operations and refusals. Each fixture
+checks its output before comparing performance. Times on a shared Linux
+host cannot establish latency on other platforms or predict the old
+clock-dependent merge verdict.

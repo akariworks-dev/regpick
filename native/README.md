@@ -474,4 +474,4 @@ on every supported OS and architecture.
 Help, completions and starter templates are checked-in data under
 [assets](assets/). Update those files directly and rerun their contract and
 consumer tests. See [performance and complexity](PERFORMANCE.md) for cost
-bounds and the deferred measurement plan.
+bounds and [measurements](MEASUREMENTS.md) for the installed CLI and SDK.
