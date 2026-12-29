@@ -1,10 +1,12 @@
 // Check machine replies against the same schemas the CLI reader uses.
 // Only Rust can decide whether a reference is still applicable.
+import { isDeepStrictEqual } from "node:util";
 import { Schema as S } from "effect";
+import { failureFields } from "@/contract/resultFields.js";
 import { conflictFields, resourceConflict, resultSchema } from "@/contract/results.js";
 import { sha256 } from "@/core/digest.js";
 import { reference, replay } from "./contract.js";
-import { decodeReply, failure, invalid, matches, object } from "./reply.js";
+import { decodeReply, invalid, matches } from "./reply.js";
 import type { ReadCommand } from "./inputs.js";
 import type { ProjectRequest } from "@/sdk/project.js";
 
@@ -14,18 +16,16 @@ export type ProjectCall =
   | { method: "conflicts"; input: ProjectRequest }
   | { reference: { planId: string }; consent: unknown };
 
-const report = matches(resultSchema());
-const isReference = matches(reference);
-const execution = matches(
-  S.Union([
-    S.Struct({ kind: S.Literals(["none", "offline"]), commands: S.Tuple([]) }),
-    S.Struct({
-      kind: S.Literal("install"),
-      manager: S.String,
-      commands: S.Array(S.Struct({ command: S.String, args: S.Array(S.String) })),
-    }),
-  ]),
-);
+const view = resultSchema();
+const report = matches(view);
+const execution = S.Union([
+  S.Struct({ kind: S.Literals(["none", "offline"]), commands: S.Tuple([]) }),
+  S.Struct({
+    kind: S.Literal("install"),
+    manager: S.String,
+    commands: S.Array(S.Struct({ command: S.String, args: S.Array(S.String) })),
+  }),
+]);
 const draft = S.Struct({
   status: S.Literal("needs_decision"),
   draftId: sha256,
@@ -55,7 +55,27 @@ const draft = S.Struct({
     ),
   ),
 });
-const isDraft = matches(draft);
+const stale = S.Struct({ status: S.Literal("stale") });
+const plan = matches(
+  S.Union([
+    stale,
+    draft,
+    S.Struct({ status: S.Literals(["unchanged", "blocked"]), view }),
+    S.Struct({ status: S.Literal("ready"), ref: reference, view, execution }),
+  ]),
+);
+const receipt = matches(
+  S.Union([
+    stale,
+    S.Struct({ status: S.Literal("recovery_required") }),
+    S.Struct({ status: S.Literal("packages_failed"), planId: sha256, error: failureFields }),
+    S.Struct({
+      status: S.Literal("applied"),
+      planId: sha256,
+      packages: S.Literals(["installed", "deferred", "none"]),
+    }),
+  ]),
+);
 const conflicts = matches(
   S.Struct({ version: S.Literal(1), ...conflictFields, draft: S.optionalKey(draft) }),
 );
@@ -64,40 +84,32 @@ export function projectReply(bytes: Uint8Array, request: ProjectCall) {
   const reply = decodeReply(bytes);
   if ("error" in reply) return { schemaVersion: 1, status: "error", error: reply.error };
   const v = reply.value;
-  if (!object(v) || typeof v.status !== "string") throw invalid();
   if ("reference" in request) {
-    if (v.status === "recovery_required" || v.status === "stale") return v;
-    if (v.planId !== request.reference.planId) throw invalid();
-    if (
-      v.status === "applied" &&
-      (v.packages === "installed" || v.packages === "deferred" || v.packages === "none")
-    )
-      return v;
-    if (v.status === "packages_failed" && failure(v.error)) return v;
+    if (receipt(v) && (!("planId" in v) || v.planId === request.reference.planId)) return v;
   } else if (request.method === "query") {
     const command = request.input.command === "candidate" ? "update" : request.input.command;
-    if (v.command === command && report(v)) return v;
+    if (report(v) && "command" in v && v.command === command) return v;
   } else if (request.method === "conflicts") {
-    if (conflicts(v) && (!v.draft || v.draft.replay.request.kind === request.input.kind)) return v;
-  } else {
-    const kind = request.input.request.kind;
+    if (conflicts(v) && (!v.draft || isDeepStrictEqual(v.draft.replay.request, request.input)))
+      return v;
+  } else if (plan(v)) {
+    const operation = request.input.request;
     if (v.status === "stale") return v;
+    // The Rust worker echoes the caller's full operation, including explicit
+    // false options. Compare arrays in order and objects by field name.
     if (v.status === "needs_decision") {
-      if (!isDraft(v) || v.replay.request.kind !== kind) throw invalid();
+      if (!isDeepStrictEqual(v.replay.request, operation)) throw invalid();
       return v;
     }
-    const view = v.view;
-    if (object(view) && view.command === kind && report(view)) {
-      if (v.status === "unchanged" || (v.status === "blocked" && kind === "track")) return v;
-      if (
-        v.status === "ready" &&
-        isReference(v.ref) &&
-        v.ref.request.kind === kind &&
-        (!("planId" in view) || view.planId === v.ref.planId) &&
-        execution(v.execution)
-      )
-        return v;
-    }
+    if (!("command" in v.view) || v.view.command !== operation.kind) throw invalid();
+    if (v.status === "blocked" && operation.kind !== "track") throw invalid();
+    if (
+      v.status === "ready" &&
+      (!isDeepStrictEqual(v.ref.request, operation) ||
+        ("planId" in v.view && v.view.planId !== v.ref.planId))
+    )
+      throw invalid();
+    return v;
   }
   throw invalid();
 }

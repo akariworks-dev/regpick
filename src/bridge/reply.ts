@@ -7,14 +7,14 @@ import { parseUniqueJson } from "@/core/uniqueJson.js";
 import type { RegpickFailure } from "@/sdk/client.js";
 
 type Reply = { value: unknown } | { error: RegpickFailure["error"] };
-export const object = (value: unknown): value is Record<string, unknown> =>
+const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 export function matches<A>(schema: S.Codec<A, A>) {
   const decode = S.decodeUnknownOption(schema, { onExcessProperty: "error" });
   return (value: unknown): value is A => Option.isSome(decode(value));
 }
 
-export const failure = matches(failureFields);
+const failure = matches(failureFields);
 export const invalid = () => new Error("Invalid Regpick worker response.");
 
 export function decodeReply(bytes: Uint8Array): Reply {

@@ -43,8 +43,15 @@ it("refuses a receipt for another plan or a different channel", () => {
     projectReply(encoded({ version: 1, value }), { reference: { planId }, consent: {} });
   const receipt = { status: "applied", planId, packages: "none" };
   expect(decode(receipt)).toEqual(receipt);
+  const error = { code: "InstallError", message: "Failed" };
+  const failed = { status: "packages_failed", planId, error };
+  expect(decode(failed)).toEqual(failed);
   for (const value of [
     { ...receipt, packages: "unknown" },
+    { ...receipt, error },
+    { ...failed, packages: "installed" },
+    { status: "recovery_required", planId },
+    { status: "stale", packages: "none" },
     { ...receipt, planId: "0".repeat(64) },
     { status: "packages_failed", planId },
     { status: "ready", planId },
@@ -53,6 +60,34 @@ it("refuses a receipt for another plan or a different channel", () => {
     expect(() => decode(value)).toThrow();
   for (const method of [query, { method: "conflicts", input }, plan] as const)
     expect(() => projectReply(encoded({ version: 1, value: receipt }), method)).toThrow();
+});
+
+it("requires the same operation in the returned draft regardless of key order", () => {
+  const decision = (request: unknown) => ({
+    status: "needs_decision",
+    draftId: planId,
+    replay: { version: 1, request, answers: [] },
+    questions: [{ id: planId, component: "a", source: "r", path: "a.ts" }],
+  });
+  const read = (request: unknown) =>
+    projectReply(encoded({ version: 1, value: decision(request) }), plan);
+  expect(read({ components: ["a"], registry: "r", kind: "add" })).toEqual(decision(input));
+  for (const changed of [{ registry: "s" }, { components: ["b"] }, { overwrite: true }]) {
+    const different = { ...input, ...changed };
+    expect(() => read(different)).toThrow("Invalid Regpick worker response.");
+    const value = {
+      status: "reviewed",
+      version: 1,
+      total: 0,
+      conflicts: [],
+      unverifiedPackages: [],
+      counts: { file: 0, package: 0, "json-property": 0, "css-variable": 0 },
+      draft: decision(different),
+    };
+    expect(() =>
+      projectReply(encoded({ version: 1, value }), { method: "conflicts", input }),
+    ).toThrow("Invalid Regpick worker response.");
+  }
 });
 
 it("does not expose malformed views, question IDs or plan references as typed responses", () => {
@@ -84,6 +119,9 @@ it("does not expose malformed views, question IDs or plan references as typed re
   for (const value of [
     { ...ready, view: { schemaVersion: 1 } },
     { ...ready, ref: { version: 1, planId } },
+    { ...ready, ref: { ...ref, request: { ...input, overwrite: true } } },
+    { ...ready, status: "unchanged" },
+    { status: "stale", ref },
     { ...ready, ref: { ...ref, answers: [{ id: planId, choice: "force" }] } },
     { ...ready, ref: { ...ref, planId: "invalid" } },
     { ...ready, execution: { kind: "install", commands: [] } },
