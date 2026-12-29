@@ -224,3 +224,99 @@ impl State {
         Ok(owners)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::fs;
+
+    #[test]
+    fn v5_preserves_extensions_missing_evidence_and_verified_empty_lists() {
+        let project = tempfile::tempdir().unwrap();
+        let data = json!({
+            "lockfileVersion":5,
+            "custom":{"schema":"foreign"},
+            "components":{
+                "alias":{
+                    "installedAt":"today","source":"./registry","name":"button",
+                    "files":[{"path":"a.ts","custom":{"v":1}}],
+                    "dependencies":[],"custom":true,
+                    "cssVariables":[{"path":"style.css","selector":":root","name":"--color",
+                      "value":"red","managed":true,"custom":1}],
+                    "jsonProperties":[{"path":"data.json","pointer":"/enabled","value":false,
+                      "managed":false,"custom":"preserve"}]
+                },
+                "card":{"installedAt":"today","source":"./registry","name":"card",
+                  "files":[{"path":"card.ts","hash":"a".repeat(64)}],"registryDependencies":[]}
+            }
+        });
+        let bytes = format!("{data}\n");
+        let root = project.path();
+        fs::write(root.join(LOCKFILE), &bytes).unwrap();
+        let Snapshot { state, hash } = State::load(root).unwrap();
+        assert_eq!(hash, Some(digest(bytes)));
+        assert_eq!(
+            state.index(root).unwrap()[&(source_id(root, "./registry").unwrap(), "button")],
+            "alias"
+        );
+        assert_eq!(state.components["alias"].registry_dependencies, None);
+        assert_eq!(state.components["card"].registry_dependencies, Some(vec![]));
+        assert_eq!(serde_json::to_value(state).unwrap(), data);
+    }
+
+    #[test]
+    fn only_a_missing_lockfile_allows_an_empty_initial_state() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let path = root.join(LOCKFILE);
+        let empty = State::load(root).unwrap();
+        assert!(empty.hash.is_none() && empty.state.components.is_empty());
+        let reject = |bytes: &[u8]| {
+            fs::write(&path, bytes).unwrap();
+            assert!(
+                State::load(root).is_err(),
+                "{}",
+                String::from_utf8_lossy(bytes)
+            );
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        };
+        for raw in [
+            b"".as_slice(),
+            br#"{"lockfileVersion":5,"components":{},"components":{}}"#,
+            br#"{"lockfileVersion":5,"components":{"card":{},"c\u0061rd":{}}}"#,
+            br#"{"lockfileVersion":5,"components":{},"extra":[{"a":1,"a":2}]}"#,
+            b"{\"lockfileVersion\":5,\"components\":{},\"note\":\"\xff\"}",
+            br#"{"lockfileVersion":5,"components":{}"#,
+            br#"{"lockfileVersion":6,"components":{}}"#,
+        ] {
+            reject(raw);
+        }
+        let mut invalid = vec![
+            json!({"name":"   "}),
+            json!({"source":"  "}),
+            json!({"registryDependencies":["card",""]}),
+            json!({"registryDependencies":null}),
+            json!({"files":[{"path":""}]}),
+        ];
+        for hash in [
+            Value::Null,
+            json!(123),
+            json!(""),
+            json!("a".repeat(63)),
+            json!("A".repeat(64)),
+            json!("z".repeat(64)),
+            json!("b".repeat(65)),
+        ] {
+            invalid.push(json!({"files":[{"path":"a.ts","hash":hash,"extra":true}]}));
+        }
+        for change in invalid {
+            let mut item = json!({"name":"card","installedAt":"now","files":[]});
+            item.as_object_mut()
+                .unwrap()
+                .extend(change.as_object().unwrap().clone());
+            let data = json!({"lockfileVersion":5,"custom":true,"components":{"card":item}});
+            reject(&serde_json::to_vec(&data).unwrap());
+        }
+    }
+}

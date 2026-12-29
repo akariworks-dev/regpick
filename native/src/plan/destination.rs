@@ -124,3 +124,64 @@ pub fn plan<'a>(
     check_directories(destinations.iter().map(PathBuf::as_path))?;
     Ok(writes)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn manifest_targets_mapped_types_and_basenames_share_containment() {
+        let cwd = tempfile::tempdir().unwrap();
+        let root = cwd.path();
+        let item: Item =
+            serde_json::from_value(json!({"name":"check","title":"Check","type":"registry:icon"}))
+                .unwrap();
+        let mut file: File =
+            serde_json::from_value(json!({"path":"check.ts","target":"src\\ui\\check.ts"}))
+                .unwrap();
+        let mut config = Config::default();
+        assert_eq!(
+            path(root, &config, &item, &file).unwrap(),
+            "src/ui/check.ts"
+        );
+        config.registry.prefer_manifest_target = false;
+        assert_eq!(
+            path(root, &config, &item, &file).unwrap(),
+            "src/components/ui/check.ts"
+        );
+        file.target = None;
+        file.kind = "toString".into();
+        assert_eq!(path(root, &config, &item, &file).unwrap(), "src/check.ts");
+        file.kind.clear();
+        for source in [r"..\..\..\check.tsx", r"icons/nested\check.tsx"] {
+            file.path = Some(source.into());
+            assert_eq!(
+                path(root, &config, &item, &file).unwrap(),
+                "src/components/ui/icons/check.tsx"
+            );
+        }
+        for source in [".", "..", "icons/..", r"icons\."] {
+            file.path = Some(source.into());
+            assert!(
+                path(root, &config, &item, &file)
+                    .unwrap_err()
+                    .message
+                    .contains("Missing output filename")
+            );
+        }
+        file.path = Some("check.ts".into());
+        for target in ["../outside", r"a\..\..\outside"] {
+            config.registry.prefer_manifest_target = true;
+            file.target = Some(format!("{target}/check.ts"));
+            assert!(path(root, &config, &item, &file).is_err());
+            config.registry.prefer_manifest_target = false;
+            config
+                .resolve
+                .targets
+                .insert(item.kind.clone(), target.into());
+            file.target = Some("inside.ts".into());
+            assert!(path(root, &config, &item, &file).is_err());
+        }
+    }
+}
