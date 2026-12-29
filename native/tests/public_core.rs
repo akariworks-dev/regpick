@@ -285,6 +285,59 @@ fn operation_constructors_keep_v1_presence_and_selection_order() {
 }
 
 #[test]
+fn rust_inputs_require_named_fields_even_when_parsed_separately() {
+    fn rejects<T: serde::de::DeserializeOwned>(input: serde_json::Value) {
+        assert!(
+            serde_json::from_str::<T>(&input.to_string()).is_err(),
+            "{input}"
+        );
+        assert!(
+            serde_json::from_value::<T>(input.clone()).is_err(),
+            "{input}"
+        );
+    }
+    // [] is not an explicit request to update every component.
+    rejects::<Update>(json!([]));
+    rejects::<UpdatePreview>(json!([]));
+    let positional = json!(["ui.json", ["button"]]);
+    rejects::<Add>(positional.clone());
+    rejects::<Track>(positional.clone());
+    rejects::<Remove>(positional);
+    rejects::<Answer>(json!({"local":null}));
+    rejects::<Answer>(json!(0));
+    let id = "a".repeat(64);
+    let resume = json!({"draftId":id,"answers":[{"id":id,"choice":"local"}]});
+    let request = json!({"kind":"update"});
+    rejects::<Plan>(json!([request, [], resume, {}]));
+    assert!(
+        serde_json::from_value::<Plan>(
+            json!({"request":request,"answers":[],"resume":resume,"display":{}})
+        )
+        .is_ok()
+    );
+    assert_eq!(
+        serde_json::from_str::<Update>("{}").unwrap(),
+        Update::default()
+    );
+    let update: Update = serde_json::from_str(r#"{"reviewDocuments":false}"#).unwrap();
+    assert_eq!(json!(update), json!({"reviewDocuments":false}));
+    for raw in [
+        r#"{"merge":false,"mer\u0067e":true}"#,
+        r#"{"merge":null}"#,
+        r#"{"mergee":true}"#,
+    ] {
+        assert!(serde_json::from_str::<Update>(raw).is_err());
+        assert!(serde_json::from_str::<UpdatePreview>(raw).is_err());
+    }
+    for choice in [Answer::Local, Answer::Registry, Answer::SkipComponent] {
+        assert_eq!(
+            serde_json::from_value::<Answer>(json!(choice)).unwrap(),
+            choice
+        );
+    }
+}
+
+#[test]
 fn the_query_decoder_requires_string_tags_and_named_options() {
     use serde::Deserialize;
 

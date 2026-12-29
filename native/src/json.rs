@@ -1,5 +1,8 @@
 //! Parse decoded keys before constructing a map. Duplicate keys at any depth
 //! invalidate state even if the second spelling uses a Unicode escape.
+mod record;
+pub(crate) use record::{named, record};
+
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};

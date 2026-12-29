@@ -1,5 +1,4 @@
 //! Read-only plans, replayable answers and the reference for a reviewed write.
-mod record;
 
 use super::super::conflicts::Answer;
 use super::Operation;
@@ -22,12 +21,14 @@ pub(super) struct Display {
     pub explain: bool,
 }
 
-/// A stable choice shared by file and shared-document conflicts.
-/// Field order is canonical for the operation digest.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Decision {
-    pub choice: Answer,
-    pub id: String,
+crate::json::record! {
+    /// A stable choice shared by file and shared-document conflicts.
+    /// Field order is canonical for the operation digest.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    pub struct Decision {
+        pub choice: Answer,
+        pub id: String,
+    }
 }
 
 /// Answer one question or a group of simultaneously active questions.
@@ -35,11 +36,7 @@ pub struct Decision {
 #[serde(untagged, deny_unknown_fields)]
 pub enum Selection {
     Single(Decision),
-    Group {
-        ids: Vec<String>,
-        #[serde(deserialize_with = "record::choice")]
-        choice: Answer,
-    },
+    Group { ids: Vec<String>, choice: Answer },
 }
 
 impl Selection {
@@ -66,22 +63,24 @@ pub(super) struct Resume {
 }
 
 fn resume<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<Resume>, D::Error> {
-    record::named(d).map(Some)
+    crate::json::named(d).map(Some)
 }
 
-/// A request plus optional presentation settings or a resumed draft.
-/// Display options affect only this read and never grant write permission.
-#[must_use]
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Plan {
-    pub(super) request: Operation,
-    #[serde(default)]
-    pub(super) answers: Vec<Decision>,
-    #[serde(default, deserialize_with = "resume")]
-    pub(super) resume: Option<Resume>,
-    #[serde(deserialize_with = "record::named")]
-    pub(super) display: Display,
+crate::json::record! {
+    input
+    /// A request plus optional presentation settings or a resumed draft.
+    /// Display options affect only this read and never grant write permission.
+    #[must_use]
+    #[derive(Debug)]
+    pub struct Plan {
+        pub(super) request: Operation,
+        #[serde(default)]
+        pub(super) answers: Vec<Decision>,
+        #[serde(default, deserialize_with = "resume")]
+        pub(super) resume: Option<Resume>,
+        #[serde(deserialize_with = "crate::json::named")]
+        pub(super) display: Display,
+    }
 }
 
 impl<T: Into<Operation>> From<T> for Plan {
@@ -134,15 +133,16 @@ impl Plan {
     }
 }
 
-/// Persist the entire reference, including its ordered answers, for a
-/// later [Project::apply]. No external data or permission is trusted.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectReference {
-    pub version: u8,
-    pub request: Operation,
-    pub answers: Vec<Decision>,
-    pub plan_id: String,
+crate::json::record! {
+    /// Persist the entire reference, including its ordered answers, for a
+    /// later [Project::apply]. No external data or permission is trusted.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    pub struct ProjectReference {
+        pub version: u8,
+        pub request: Operation,
+        pub answers: Vec<Decision>,
+        pub plan_id: String,
+    }
 }
 
 /// Request and decisions used to recreate the questions in a draft.

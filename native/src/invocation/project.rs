@@ -40,25 +40,34 @@ fn typecheck<'de, D: serde::Deserializer<'de>>(
     })
 }
 
-/// Options for a read-only update query. Candidates and typechecking
-/// cannot be supplied to a reviewed [update](crate::Update).
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct UpdatePreview {
-    #[serde(deserialize_with = "present")]
-    pub registry: Option<String>,
-    #[serde(deserialize_with = "present")]
-    pub components: Option<Vec<String>>,
-    pub exclude: Vec<String>,
-    pub merge: bool,
-    pub portable: bool,
-    pub overwrite: bool,
-    pub diff: bool,
-    pub explain: bool,
-    #[serde(deserialize_with = "present")]
-    pub candidate: Option<String>,
-    #[serde(deserialize_with = "typecheck")]
-    pub typecheck: Option<Typecheck>,
+crate::json::record! {
+    input
+    /// Options for a read-only update query. Candidates and typechecking
+    /// cannot be supplied to a reviewed [update](crate::Update).
+    #[derive(Debug, Default)]
+    pub struct UpdatePreview {
+        #[serde(default, deserialize_with = "present")]
+        pub registry: Option<String>,
+        /// Omit to inspect all matching components. An empty list is invalid.
+        #[serde(default, deserialize_with = "present")]
+        pub components: Option<Vec<String>>,
+        #[serde(default)]
+        pub exclude: Vec<String>,
+        #[serde(default)]
+        pub merge: bool,
+        #[serde(default)]
+        pub portable: bool,
+        #[serde(default)]
+        pub overwrite: bool,
+        #[serde(default)]
+        pub diff: bool,
+        #[serde(default)]
+        pub explain: bool,
+        #[serde(default, deserialize_with = "present")]
+        pub candidate: Option<String>,
+        #[serde(default, deserialize_with = "typecheck")]
+        pub typecheck: Option<Typecheck>,
+    }
 }
 
 /// Each command accepts only its own inputs. In particular no query

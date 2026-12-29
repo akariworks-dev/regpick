@@ -291,6 +291,8 @@ test("the project pipes require named decisions and string tags before applying 
     assert.equal(result.error?.code, "ValidationError", JSON.stringify(result));
     assert.equal(result.value, undefined);
   }
+  await reject("read", { method: "query", input: ["update", {}] });
+  await reject("read", { method: "plan", input: [op, [], { draftId, answers: [answer] }, {}] });
   for (const fields of [
     { display: [false, false] },
     { resume: [draftId, [answer]] },

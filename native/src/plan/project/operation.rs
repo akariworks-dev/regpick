@@ -61,26 +61,23 @@ fn names(items: impl IntoIterator<Item = impl Into<String>>) -> Vec<String> {
     items.into_iter().map(Into::into).collect()
 }
 
-/// Install components from a registry.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Add {
-    pub registry: String,
-    pub components: Vec<String>,
-    #[serde(default, deserialize_with = "present")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub portable: Option<bool>,
-    #[serde(default, deserialize_with = "present")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub overwrite: Option<bool>,
-    /// Override the policy for caching originals, including an explicit opt-out.
-    #[serde(default, deserialize_with = "present")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub save_base: Option<bool>,
-    /// Ask about conflicting CSS and JSON members after file choices.
-    #[serde(default, deserialize_with = "present")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub review_documents: Option<bool>,
+crate::json::record! {
+    /// Install components from a registry.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    pub struct Add {
+        pub registry: String,
+        pub components: Vec<String>,
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub portable: Option<bool>,
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub overwrite: Option<bool>,
+        /// Override the policy for caching originals, including an explicit opt-out.
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub save_base: Option<bool>,
+        /// Ask about conflicting CSS and JSON members after file choices.
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub review_documents: Option<bool>,
+    }
 }
 
 impl Add {
@@ -106,37 +103,30 @@ impl From<Add> for Operation {
     }
 }
 
-/// Update tracked components. The default selects the entire project.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Update {
-    #[serde(default, deserialize_with = "present")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub registry: Option<String>,
-    /// Omit to select all matching components. An empty list is invalid.
-    #[serde(default, deserialize_with = "present")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub components: Option<Vec<String>>,
-    #[serde(default, deserialize_with = "present")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub exclude: Option<Vec<String>>,
-    #[serde(default, deserialize_with = "present")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub merge: Option<bool>,
-    #[serde(default, deserialize_with = "present")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub portable: Option<bool>,
-    #[serde(default, deserialize_with = "present")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub overwrite: Option<bool>,
-    /// Override the policy for caching originals, including an explicit opt-out.
-    #[serde(default, deserialize_with = "present")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub save_base: Option<bool>,
-    /// Ask about conflicting CSS and JSON members after file choices.
-    #[serde(default, deserialize_with = "present")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub review_documents: Option<bool>,
+crate::json::record! {
+    /// Update tracked components. The default selects the entire project.
+    #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+    pub struct Update {
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub registry: Option<String>,
+        /// Omit to select all matching components. An empty list is invalid.
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub components: Option<Vec<String>>,
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub exclude: Option<Vec<String>>,
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub merge: Option<bool>,
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub portable: Option<bool>,
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub overwrite: Option<bool>,
+        /// Override the policy for caching originals, including an explicit opt-out.
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub save_base: Option<bool>,
+        /// Ask about conflicting CSS and JSON members after file choices.
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub review_documents: Option<bool>,
+    }
 }
 
 impl From<Update> for Operation {
@@ -145,19 +135,18 @@ impl From<Update> for Operation {
     }
 }
 
-/// Record existing files after verifying them against their registry.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Track {
-    pub registry: String,
-    pub components: Vec<String>,
-    #[serde(default, deserialize_with = "present")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub portable: Option<bool>,
-    /// Use a historical Git revision as the basis for verification.
-    #[serde(default, deserialize_with = "present")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub from: Option<String>,
+crate::json::record! {
+    /// Record existing files after verifying them against their registry.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    pub struct Track {
+        pub registry: String,
+        pub components: Vec<String>,
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub portable: Option<bool>,
+        /// Use a historical Git revision as the basis for verification.
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub from: Option<String>,
+    }
 }
 
 impl Track {
@@ -181,14 +170,14 @@ impl From<Track> for Operation {
     }
 }
 
-/// Stop tracking the selected components and remove eligible managed files.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Remove {
-    #[serde(default, deserialize_with = "present")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub registry: Option<String>,
-    pub components: Vec<String>,
+crate::json::record! {
+    /// Stop tracking the selected components and remove eligible managed files.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    pub struct Remove {
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub registry: Option<String>,
+        pub components: Vec<String>,
+    }
 }
 
 impl Remove {

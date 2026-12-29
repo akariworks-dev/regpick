@@ -89,17 +89,9 @@ struct Envelope<T> {
 #[derive(Deserialize)]
 #[serde(tag = "method", rename_all = "camelCase", deny_unknown_fields)]
 enum Request {
-    Query {
-        #[serde(deserialize_with = "object")]
-        input: Query,
-    },
-    Plan {
-        #[serde(deserialize_with = "object")]
-        input: Plan,
-    },
-    Conflicts {
-        input: ConflictRequest,
-    },
+    Query { input: Query },
+    Plan { input: Plan },
+    Conflicts { input: ConflictRequest },
 }
 
 #[derive(Serialize)]

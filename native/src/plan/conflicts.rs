@@ -12,12 +12,20 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 pub type Question = (usize, usize);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, strum::EnumString, strum::IntoStaticStr)]
+#[strum(serialize_all = "kebab-case")]
+#[serde(into = "&'static str")]
 pub enum Answer {
     Local,
     Registry,
     SkipComponent,
+}
+
+impl<'de> Deserialize<'de> for Answer {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error as _;
+        String::deserialize(d)?.parse().map_err(D::Error::custom)
+    }
 }
 
 pub(super) fn questions(session: &Session) -> VecDeque<Question> {

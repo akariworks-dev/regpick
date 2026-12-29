@@ -160,6 +160,12 @@ Set `typecheck` to `Some(Typecheck::Default)` for the project tsconfig,
 Only a complete successful check permits a requested compiler preview
 to display a plan ID.
 
+When loading JSON, deserialize a tagged `Operation` or the expected input
+type. An empty object `{}` is a valid standalone `Update` for the whole
+project. An array `[]` is invalid. All project requests use named fields,
+even when read separately from the SDK envelope. An `Answer` is a string
+such as `"local"`. Only `Project::apply` takes write consent.
+
 Use `project.conflicts(request)` to inspect an add or update. For a
 dynamic `Operation` use `ConflictRequest::try_from(operation)?`. Tracking
 and removal have previews through `project.plan(request)`. The typed
