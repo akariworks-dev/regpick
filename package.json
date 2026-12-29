@@ -79,6 +79,8 @@
     "fmt": "oxfmt",
     "lint": "oxlint --deny typescript/no-explicit-any src verification",
     "typecheck": "tsc --noEmit",
+    "check": "node scripts/check.mjs",
+    "check:release": "node scripts/check.mjs --release",
     "test": "vitest run",
     "verify:formal": "node verification/run.mjs",
     "test:ui": "vitest --ui",
