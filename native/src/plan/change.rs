@@ -226,9 +226,13 @@ impl File {
 
     pub fn description(&self) -> String {
         if self.has_overlap()
-            && let Some(review) = self.locations.as_ref().and_then(|l| l.review.as_ref())
+            && let Some(sites) = &self.locations
         {
-            return format!("{} ({})", self.path, review.reason);
+            return format!(
+                "{} ({})",
+                self.path,
+                merge::overlap_reason(sites.review.as_ref())
+            );
         }
         self.issue.map_or_else(
             || self.path.clone(),

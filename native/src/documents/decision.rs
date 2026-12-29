@@ -2,10 +2,7 @@ use super::Resolution;
 use super::edit::Observation;
 use super::index::{Member, Scope};
 use super::model::{Field, Scalar};
-use crate::cli::field;
 use crate::error::{Error, Result};
-use crate::output;
-use crate::prompt;
 use regpick_policy::{MemberAction, MemberDecision, MemberFacts, decide_member};
 use serde_json::{Value, json};
 
@@ -151,74 +148,30 @@ impl Decision<'_, '_> {
         }
     }
 
-    pub fn ask(&self, scope: Scope<'_>) -> Result<Answer> {
-        #[derive(Clone, PartialEq, Eq)]
-        enum Choice<'a> {
-            Local,
-            Registry,
-            Skip(&'a str),
-            Abort,
+    pub fn ask(
+        &self,
+        scope: Scope<'_>,
+        ui: &dyn crate::interaction::Interaction,
+        id: &str,
+    ) -> Result<Answer> {
+        let question = self.question(scope, id.to_owned());
+        let next = ui.document(crate::interaction::DocumentReview {
+            question: &question,
+            path: self.path,
+            key: self.key.key(),
+            owners: self.member.owners(),
+            structured: self.structured(),
+            local: self.local.raw,
+            incoming: question.allow_registry.then(|| self.incoming()),
+        })?;
+        let valid = match &next {
+            Answer::Choose(Resolution::Local) => question.allow_local,
+            Answer::Choose(Resolution::Registry) => question.allow_registry,
+            Answer::Skip(key) => question.owners.iter().any(|entry| entry.owner == *key),
+        };
+        if !valid {
+            return Err(Error::validation("Unavailable document conflict answer."));
         }
-        let owners = self.member.owners();
-        output::line!(
-            "{} · {} · Owners: {}",
-            field(self.path),
-            field(&self.key.key()),
-            field(&owners.join(", "))
-        );
-        let structured = self.structured();
-        let mut choices = vec![];
-        if self.member.disagreement {
-            output::line!(
-                "Owners require different values. Select compatible components together."
-            );
-        } else {
-            let value = if structured {
-                "(object or array)"
-            } else {
-                self.local.raw.unwrap_or("(missing)")
-            };
-            output::line!("Local: {}", field(value));
-            choices.push((
-                Choice::Local,
-                if self.local.raw.is_some() {
-                    "Keep local value"
-                } else {
-                    "Keep missing"
-                },
-                "Leave this member unmanaged",
-            ));
-            if structured {
-                output::line!("A scalar cannot replace a local object or array.");
-            } else if self.local.missing_parent {
-                output::line!("Create the missing parent object before restoring this property.");
-            } else {
-                output::line!("Registry: {}", field(&self.incoming()));
-                choices.push((
-                    Choice::Registry,
-                    "Accept registry value",
-                    "Regpick will manage this member",
-                ));
-            }
-        }
-        let labels = owners
-            .iter()
-            .filter(|o| scope.affected(o))
-            .map(|&o| (o, format!("Skip component {o}")))
-            .collect::<Vec<_>>();
-        choices.extend(labels.iter().map(|(owner, label)| {
-            (
-                Choice::Skip(owner),
-                label.as_str(),
-                "Also skip components that require it",
-            )
-        }));
-        choices.push((Choice::Abort, "Cancel", "Leave all project files untouched"));
-        match prompt::select("Resolve shared document conflict", &choices)? {
-            Choice::Abort => Err(prompt::cancelled("Shared document changes cancelled.")),
-            Choice::Skip(owner) => Ok(Answer::Skip(owner.to_owned())),
-            Choice::Registry => Ok(Answer::Choose(Resolution::Registry)),
-            Choice::Local => Ok(Answer::Choose(Resolution::Local)),
-        }
+        Ok(next)
     }
 }

@@ -398,10 +398,7 @@ fn initialize(args: &Invocation, lock: &crate::lock::ProjectLock) -> Result<Valu
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     if before.is_some()
         && !args.force
-        && (args.approved
-            || !crate::prompt::interactive()
-            || !crate::prompt::confirm(&format!("File {name} already exists. Overwrite?"), false)
-                .unwrap_or(false))
+        && (args.approved || !args.interactive || !args.ui().replace_config(&name))
     {
         return Ok(json!({"message":format!("Skipped overwriting {name}")}));
     }

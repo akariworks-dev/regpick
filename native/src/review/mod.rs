@@ -1,6 +1,6 @@
 //! Validate the trusted roster before running any checkout. Snapshot all
 //! CI summaries first so a config module cannot rewrite a later observation.
-use crate::output;
+use crate::interaction::Notice;
 mod assess;
 mod checkout;
 mod markdown;
@@ -237,7 +237,7 @@ pub fn run(args: &Invocation) -> Result<(String, bool)> {
     for (i, mut row) in rows.into_iter().enumerate() {
         let index = i + 1;
         if let Some(warning) = row.warning {
-            output::error!("Review row {index}: {warning}");
+            args.ui().notify(Notice::ReviewRow(index, warning));
         }
         if let Origin::Checkout { root, registry } = row.origin {
             let (source, summary) = checkout::collect(index, &root, &registry, &candidate, args);

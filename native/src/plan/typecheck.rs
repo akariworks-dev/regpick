@@ -2,8 +2,6 @@
 //! reconstruct files from a diff or invoke an installer to complete a plan.
 use super::installation::Prepared;
 use super::request::Request;
-use crate::cli::field;
-use crate::output;
 use crate::transaction::Mutation;
 use path_clean::PathClean;
 use serde::{Deserialize, Serialize};
@@ -169,32 +167,5 @@ pub fn check(request: &Request<'_>, plan: &Prepared) -> Value {
         _ => incomplete(
             "Cannot run the TypeScript adapter. Check Node.js and the Regpick installation.",
         ),
-    }
-}
-
-pub fn render(result: &Value) {
-    match result["status"].as_str() {
-        Some("no_changes") => output::line!(
-            "TypeScript check skipped. No changes proposed. Run your project's type check for local edits."
-        ),
-        Some(status @ ("passed" | "failed")) => {
-            output::line!(
-                "TypeScript check {status}. Proposed files checked in memory: {}. Diagnostics: {}.",
-                result["checkedFiles"],
-                result["diagnosticCount"]
-            );
-            for d in result["diagnostics"].as_array().into_iter().flatten() {
-                if let Some(path) = d["file"].as_str() {
-                    output::text(format_args!(
-                        "{}:{}:{} ",
-                        field(path),
-                        d["line"],
-                        d["column"]
-                    ));
-                }
-                output::line!("TS{}", d["code"]);
-            }
-        }
-        _ => {}
     }
 }

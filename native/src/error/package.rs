@@ -17,7 +17,7 @@ impl Error {
     pub fn package_command(command: &str, outcome: io::Result<ExitStatus>) -> Self {
         let mut failure = Self::new("InstallError", format!("Failed to execute {command}"));
         failure.guidance = Guidance::Package(Box::new(PackageFailure {
-            command: crate::cli::field(command),
+            command: crate::error::field(command),
             reason: match outcome {
                 Err(error) => io_reason(error).into(),
                 Ok(status) => exit_reason(status),

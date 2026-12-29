@@ -1,10 +1,10 @@
 //! Human-readable inspection. Inline identifiers are quoted individually
 //! so a project path cannot insert an extra finding or a terminal escape.
+use super::validate::missing_dependency;
 use crate::cli::field;
 use crate::output;
 use crate::packages::Issue;
 use crate::prompt::label;
-use crate::registry::validate::missing_dependency;
 use serde_json::Value;
 
 fn text(v: &Value, key: &str) -> String {

@@ -8,9 +8,7 @@ use crate::error::{Error, Result};
 use crate::graph::Graph;
 use crate::imports::Aliases;
 use crate::inputs::Inputs;
-use crate::output;
 use crate::paths::source_id;
-use crate::prompt;
 use crate::registry::candidate::Candidate;
 use crate::registry::shadcn;
 use crate::registry::{Manifest, Reader};
@@ -85,14 +83,15 @@ fn choose(manifest: &Manifest, request: &Request<'_>) -> Result<Vec<String>> {
         if !request.interactive {
             return Err(Error::validation("Specify components to install."));
         }
-        let picked = prompt::multiselect(
-            "Which components would you like to install?",
-            true,
-            manifest
-                .items
-                .values()
-                .map(|item| (item.name.as_str(), item.description.as_str())),
-        )?;
+        let options = manifest
+            .items
+            .values()
+            .map(|item| (item.name.as_str(), item.description.as_str()))
+            .collect::<Vec<_>>();
+        let picked = request.args.ui().components(&options)?;
+        if picked.is_empty() || picked.iter().any(|&i| i >= options.len()) {
+            return Err(Error::validation("Invalid component selection."));
+        }
         let picked = HashSet::<_>::from_iter(picked);
         return Ok(manifest
             .items
@@ -539,50 +538,31 @@ impl Session {
             .iter()
             .enumerate()
             .filter(|(_, c)| c.changed)
-            .map(|(i, c)| (i, format!("{} ({})", c.item.name, c.source)))
             .collect::<Vec<_>>();
-        let guided = request.guided_update();
-        if guided {
-            let mut merges = 0;
-            let mut conflicts = 0;
-            let mut missing = 0;
-            for file in updates.iter().flat_map(|(i, _)| &self.changes[*i].files) {
-                merges += usize::from(file.merged.is_some());
-                conflicts += usize::from(file.conflict());
-                missing += usize::from(file.issue == Some(crate::merge::Issue::MissingBase));
-            }
-            output::line!(
-                "Available updates for {} component(s). {merges} automatic merge(s), {conflicts} file conflict(s).",
-                updates.len()
-            );
-            if missing > 0 {
-                output::line!(
-                    "Missing verified originals for {missing} file(s). Run regpick doctor --bases to investigate before replacing local edits."
-                );
-            }
+        let options = updates
+            .iter()
+            .map(|&(_, change)| change)
+            .collect::<Vec<_>>();
+        let picks = request
+            .args
+            .ui()
+            .updates(&options, request.guided_update())?;
+        let roots = picks
+            .into_iter()
+            .map(|index| {
+                updates
+                    .get(index)
+                    .map(|(i, _)| *i)
+                    .ok_or_else(|| Error::validation("Invalid update selection."))
+            })
+            .collect::<Result<HashSet<_>>>()?;
+        if roots.is_empty() {
+            return Err(Error::validation("Select at least one update."));
         }
-        let picks = prompt::multiselect(
-            "Select components to update, including their required dependencies",
-            true,
-            updates.iter().map(|(i, name)| {
-                let files = &self.changes[*i].files;
-                let hint = if guided && files.iter().any(|f| f.conflict()) {
-                    "Review file conflicts"
-                } else if guided && files.iter().any(|f| f.merged.is_some()) {
-                    "Includes automatic merges"
-                } else {
-                    ""
-                };
-                (name.as_str(), hint)
-            }),
-        )?;
-        for change in &mut self.changes {
-            change.root = false;
+        for (i, change) in self.changes.iter_mut().enumerate() {
+            change.root = roots.contains(&i);
         }
-        for index in picks {
-            self.changes[updates[index].0].root = true;
-        }
-        self.prune(request.kind, &HashSet::new())
+        self.prune(request, &HashSet::new())
     }
 
     /// Keep the smallest dependency-closed set containing every remaining
@@ -601,15 +581,13 @@ impl Session {
         Ok(removed)
     }
 
-    pub fn prune(&mut self, kind: Kind, skipped: &HashSet<String>) -> Result<()> {
+    pub fn prune(&mut self, request: &Request<'_>, skipped: &HashSet<String>) -> Result<()> {
         let removed = self.remove_skipped(skipped)?;
         if !removed.is_empty() {
-            let label = if kind == Kind::Update {
-                "updates"
-            } else {
-                "components"
-            };
-            output::line!("Skipped {label}: {}", prompt::label(&removed.join(", ")));
+            request
+                .args
+                .ui()
+                .notify(crate::interaction::Notice::Skipped(request.kind, &removed));
         }
         Ok(())
     }

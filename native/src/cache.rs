@@ -204,3 +204,41 @@ impl Cache {
         Ok(count)
     }
 }
+
+pub fn run(args: &crate::invocation::Invocation) -> Result<serde_json::Value> {
+    let store = Cache::new(&args.root)?;
+    match args.words.as_slice() {
+        [op] if op == "list" && !args.approved && !args.http_only => Ok(
+            serde_json::json!({"schemaVersion":1,"command":"cache","operation":"list","status":"ok","entries":store.list()?}),
+        ),
+        [op] if op == "clean" && !args.machine => {
+            let entries: Vec<_> = store
+                .list()?
+                .into_iter()
+                .filter(|e| !args.http_only || e.name.starts_with("http-"))
+                .collect();
+            if !args.approved && !entries.is_empty() {
+                if !args.interactive {
+                    let flag = if args.http_only { " --http-only" } else { "" };
+                    return Err(Error::validation(format!(
+                        "Review cache list, then run cache clean{flag} --yes in a non-interactive terminal."
+                    )));
+                }
+                let bases = entries
+                    .iter()
+                    .filter(|e| e.name.starts_with("base-"))
+                    .count();
+                args.ui().confirm(crate::interaction::Confirm::Clean {
+                    bases,
+                    entries: entries.len(),
+                })?;
+            }
+            let count = store.clean(&entries)?;
+            Ok(serde_json::json!({"message": format!("Removed cached entries: {count}")}))
+        }
+        [op] if op == "list" || op == "clean" => Err(Error::validation(
+            "Use cache list [--json] or cache clean [--http-only] [--yes].",
+        )),
+        _ => Err(Error::validation("Expected cache list or cache clean.")),
+    }
+}

@@ -1,13 +1,12 @@
 mod approval;
 pub mod change;
-mod conflicts;
+pub(crate) mod conflicts;
 pub mod destination;
 pub mod installation;
 mod jsx;
 pub mod preview;
 pub(crate) mod project;
 pub mod remove;
-pub mod render;
 pub mod request;
 mod scope;
 pub mod session;

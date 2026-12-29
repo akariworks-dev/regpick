@@ -1,15 +1,13 @@
 //! Terminal choices adapt a session before it is turned into a reviewed
 //! proposal. A JSON command never asks questions or enters the writer.
-use super::conflicts::{answers, show_diff};
+use super::conflicts::answers;
 use super::installation::Prepared;
 use super::preview;
 use super::request::{Kind, Mode, Request};
 use super::session::Session;
-use crate::cli::field;
 use crate::error::{Error, Result};
+use crate::interaction::{Confirm, Notice};
 use crate::invocation::Invocation;
-use crate::output;
-use crate::prompt;
 use crate::transaction::{self, Mutation};
 use serde_json::{Value, json};
 
@@ -44,7 +42,7 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
             // Locations belong to this checked plan only. Present them
             // before dropping it, without extending the JSON contract.
             if !args.machine {
-                super::render::preview(&request, &plan, &report);
+                args.ui().notify(Notice::Preview(&request, &plan, &report));
             }
             Ok(report)
         }
@@ -53,7 +51,7 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
             plan.check(&request)?;
             approve_documents(&request, &plan)?;
             let auto_base = if request.guided_update() && plan.session.reason(&request).is_none() {
-                review(&request, &plan)?
+                args.ui().review(&request, &plan)?
             } else {
                 request.auto_base()
             };
@@ -74,7 +72,8 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
                 && plan.session.reason(&request).is_some()
                 && !plan.session.changes.is_empty()
             {
-                output::line!("Saved merge bases: {}", plan.originals.private_count());
+                args.ui()
+                    .notify(Notice::SavedBases(plan.originals.private_count()));
             }
             for file in plan
                 .session
@@ -84,16 +83,13 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
                 .flat_map(|c| &c.files)
                 .filter(|f| f.merged.is_some())
             {
-                output::line!("Merged {}", field(&file.path));
+                args.ui().notify(Notice::Merged(&file.path));
             }
             if auto_base && plan.session.reason(&request).is_none() {
                 match plan.cache_writes(lock) {
                     Ok(0) => {}
-                    Ok(count) => output::line!("Saved private originals for {count} file(s)."),
-                    Err(e) => output::error!(
-                        "Could not cache private originals. {}",
-                        prompt::text(&e.message)
-                    ),
+                    Ok(count) => args.ui().notify(Notice::Cached(count)),
+                    Err(e) => args.ui().notify(Notice::CacheFailure(&e.message)),
                 }
             }
             Ok(json!({"message":message}))
@@ -103,7 +99,10 @@ fn execute(request: Request<'_>, lock: Option<&crate::lock::ProjectLock>) -> Res
 
 fn approve_documents(request: &Request<'_>, plan: &Prepared) -> Result<()> {
     let confirmed = request.args.approved || request.expected.is_some();
-    plan.documents.show(request.interactive && !confirmed);
+    request.args.ui().notify(Notice::Documents(
+        &plan.documents.changes,
+        request.interactive && !confirmed,
+    ));
     if !confirmed
         && plan
             .targets
@@ -115,65 +114,9 @@ fn approve_documents(request: &Request<'_>, plan: &Prepared) -> Result<()> {
                 "Review changes to shared CSS or JSON with --diff and use --yes to approve them.",
             ));
         }
-        prompt::approve(
-            "Apply these changes to shared CSS or JSON?",
-            false,
-            "Shared document changes cancelled.",
-        )?;
+        request.args.ui().confirm(Confirm::Documents)?;
     }
     Ok(())
-}
-
-fn review(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
-    let mut changes = 0;
-    let mut private = false;
-    let mut writes = vec![];
-    for change in plan.session.changes.iter().filter(|c| c.changed) {
-        changes += 1;
-        output::line!("{} ({})", field(&change.item.name), field(&change.source));
-        for file in change.files.iter().filter(|f| f.writes()) {
-            output::line!("  {} {}", file.action(), field(&file.path));
-            private |= change.record.portable_bases != Some(true);
-            writes.push(file);
-        }
-    }
-    let mut options = vec![];
-    if !writes.is_empty() {
-        options.push(("diff", "Show planned file diffs", ""));
-    }
-    options.push(("cancel", "Cancel update", ""));
-    if private {
-        options.push((
-            "save",
-            "Apply and save private originals for future merges",
-            "",
-        ));
-    }
-    options.push((
-        "apply",
-        if private {
-            "Apply without saving private originals"
-        } else {
-            "Apply update"
-        },
-        "",
-    ));
-    let question = format!(
-        "Update {changes} component(s), write {} source file(s) and update the lockfile?",
-        writes.len()
-    );
-    loop {
-        match prompt::select(&question, &options)? {
-            "diff" => {
-                for f in &writes {
-                    show_diff(request, f)?;
-                }
-            }
-            "save" => return Ok(true),
-            "apply" => return Ok(false),
-            _ => return Err(prompt::cancelled("Update cancelled.")),
-        }
-    }
 }
 
 fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
@@ -182,65 +125,40 @@ fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
     if let Some(id) = request.expected
         && !yes
     {
-        prompt::approve(
-            &format!("Apply reviewed plan {}?", hex::encode(id)),
-            false,
-            "Update cancelled.",
-        )?;
+        args.ui().confirm(Confirm::Reviewed(id))?;
     }
     for warning in &plan.resolution.warnings {
-        output::line!("{}", prompt::text(&warning.describe()));
+        args.ui().notify(Notice::Warning(&warning.describe()));
     }
     for change in plan.session.changes.iter().filter(|c| c.changed) {
         for path in &change.detached {
-            output::line!("No longer tracked, left on disk: {}", field(path));
+            args.ui().notify(Notice::Detached(path));
         }
     }
     if request.interactive && !yes && request.expected.is_none() && !request.guided_update() {
         let mut count = 0;
         for t in &plan.targets {
             if t.resource == "file" && matches!(t.mutation, Mutation::Write(_)) {
-                output::line!("{}", field(&t.path));
+                args.ui().notify(Notice::Writing(&t.path));
                 count += 1;
             }
         }
         if request.kind == Kind::Add && count > 0 {
-            prompt::approve(
-                &format!(
-                    "Write {count} file{} as listed?",
-                    if count == 1 { "" } else { "s" }
-                ),
-                true,
-                "User cancelled",
-            )?;
+            args.ui().confirm(Confirm::Add(count))?;
         } else if request.kind == Kind::Update
             && !request.filtered()
             && !args.all
             && plan.session.reason(request).is_none()
         {
-            prompt::approve(
-                "Apply the selected updates and update the lockfile?",
-                false,
-                "Update cancelled.",
-            )?;
+            args.ui().confirm(Confirm::Update)?;
         }
     }
-    let packages = plan
-        .resolution
-        .packages
-        .all()
-        .map(field)
-        .collect::<Vec<_>>()
-        .join(", ");
-    if args.no_install && !packages.is_empty() {
-        output::line!(
-            "Skipped package installation (--no-install). Required packages: {packages}. Run regpick doctor to review undeclared dependencies."
-        );
+    let packages = &plan.resolution.packages;
+    if args.no_install && packages.all().next().is_some() {
+        args.ui().notify(Notice::NoInstall(packages));
     }
     if matches!(plan.execution, crate::packages::Execution::Offline) {
-        output::line!(
-            "Offline mode skipped package installation. Run regpick doctor to review undeclared dependencies."
-        );
+        args.ui().notify(Notice::Offline);
     }
     let crate::packages::Execution::Install { manager, .. } = &plan.execution else {
         return Ok(false);
@@ -253,6 +171,5 @@ fn approve(request: &Request<'_>, plan: &Prepared) -> Result<bool> {
             "New packages require approval. Review the plan with --dry-run, then pass --yes to install them or --yes --no-install to skip package installation.",
         ));
     }
-    output::line!("Required packages: {packages}");
-    prompt::confirm(&format!("Install dependencies using {manager}?"), true)
+    args.ui().packages(manager, packages)
 }

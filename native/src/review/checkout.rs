@@ -6,9 +6,9 @@ use super::model::{
 use crate::error::Result;
 use crate::hash;
 use crate::inspect;
+use crate::interaction::Notice;
 use crate::invocation::Invocation;
 use crate::merge::Issue;
-use crate::output;
 use crate::plan::{installation::Prepared, request::Request, session::Session, typecheck};
 use crate::selection::{SHADCN, qualified};
 use crate::transaction::Mutation;
@@ -195,7 +195,7 @@ pub fn collect(
     update.extensions = options.extensions;
     doctor.extensions = options.extensions;
     let mut observed=observe(&update).unwrap_or_else(|e|{
-        output::error!("Review row {index}: Preview failed. Check the installed registry and run regpick help update in the checkout.");
+        options.ui().notify(Notice::ReviewRow(index,"Preview failed. Check the installed registry and run regpick help update in the checkout."));
         let outcome=if e.details.as_ref().and_then(|d|d["conflicts"].as_array()).is_some_and(|v|!v.is_empty()){
             Outcome::DependencyConflict
         }else{Outcome::Failed};
@@ -210,9 +210,10 @@ pub fn collect(
             observed.summary.bases = bases;
         }
         Err(_) => {
-            output::error!(
-                "Review row {index}: Project inspection failed. Run regpick doctor --bases in the checkout."
-            );
+            options.ui().notify(Notice::ReviewRow(
+                index,
+                "Project inspection failed. Run regpick doctor --bases in the checkout.",
+            ));
             observed.summary.candidate.doctor.status = Doctor::Failed;
         }
     }

@@ -1,12 +1,12 @@
 //! Terminal-only presentation. File positions come from the alignment
 //! used by the planner. Suggestions and diffs are never writer inputs.
-use super::change::File;
-use super::installation::Prepared;
-use super::request::{Kind, Request};
 use crate::cli::{count, field};
 use crate::hash::hash;
 use crate::merge::Issue;
 use crate::output;
+use crate::plan::change::File;
+use crate::plan::installation::Prepared;
+use crate::plan::request::{Kind, Request};
 use crate::prompt;
 use crate::selection::{SHADCN, qualified};
 use indexmap::IndexSet;
@@ -92,8 +92,14 @@ fn origins(rows: &[Value]) {
 fn locations(file: &File) {
     if let Some(edits) = &file.locations {
         output::line!("    Compared with the verified original");
-        output::line!("      Local      {}", edits.local);
-        output::line!("      Registry   {}", edits.registry);
+        output::line!(
+            "      Local      {}",
+            super::merge::describe(edits.local.as_deref())
+        );
+        output::line!(
+            "      Registry   {}",
+            super::merge::describe(edits.incoming.as_deref())
+        );
     }
 }
 
@@ -103,8 +109,10 @@ pub fn diff(file: &File, patch: Option<&str>) {
         "merge" => output::line!("    Proposed merge (local → merged)"),
         "conflict" => {
             output::line!("    Comparison only (local → registry). This file needs a decision.");
-            if let Some(review) = file.locations.as_ref().and_then(|l| l.review.as_ref()) {
-                output::line!("{}", review.detail);
+            if file.has_overlap()
+                && let Some(sites) = &file.locations
+            {
+                output::line!("{}", super::merge::explain(sites.review.as_ref()));
             }
         }
         _ => {}
@@ -221,7 +229,7 @@ pub fn preview(request: &Request<'_>, plan: &Prepared, result: &Value) {
     {
         origins(rows);
     }
-    crate::documents::render_report(result);
+    super::documents::render_report(result);
     for path in &plan.session.skipped {
         output::line!("skip     {}", field(path));
     }

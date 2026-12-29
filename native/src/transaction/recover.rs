@@ -3,12 +3,13 @@ use super::journal::{self, Journal, invalid, physical};
 use crate::atomic;
 use crate::error::{Error, Result};
 use crate::hash::{self, digest};
+use crate::interaction::{Interaction, Notice};
 use crate::json::unique;
 use crate::lock::ProjectLock;
-use crate::output;
 use crate::paths::{JOURNAL, LOCKFILE, file_hash, read_regular};
 use regpick_policy::{Digest, LockUndo, Recovery, Restore, Step, recover, restore};
 use std::path::Path;
+use std::sync::Arc;
 
 /// Commands bound to an existing approval must not change its inputs by
 /// implicitly recovering an older operation.
@@ -19,8 +20,9 @@ pub enum Pending {
 }
 
 impl Pending {
-    fn acquire(self, root: &Path) -> Result<ProjectLock> {
-        let lock = ProjectLock::acquire(root)?;
+    fn acquire(self, root: &Path, interface: Option<Arc<dyn Interaction>>) -> Result<ProjectLock> {
+        let mut lock = ProjectLock::acquire(root)?;
+        lock.interface = interface;
         let ready = match self {
             Self::Recover => recover_pending(&lock),
             Self::Reject => Ok(()),
@@ -41,11 +43,11 @@ impl Pending {
             // Keep all demo state in the temporary directory even
             // when TMPDIR points to a real project.
             let parent = args.root.parent().ok_or_else(invalid)?;
-            let mut isolated = Self::Reject.acquire(&args.root)?;
+            let mut isolated = Self::Reject.acquire(&args.root, args.interface.clone())?;
             isolated.backup_dir = parent.to_owned();
             isolated
         } else {
-            self.acquire(&args.root)?
+            self.acquire(&args.root, args.interface.clone())?
         };
         let result = run(&lock);
         lock.finish(result)
@@ -72,7 +74,7 @@ pub fn begin(root: &Path, reviewed: bool) -> Result<ProjectLock> {
     } else {
         Pending::Recover
     };
-    policy.acquire(root)
+    policy.acquire(root, None)
 }
 
 fn recover_pending(lock: &ProjectLock) -> Result<()> {
@@ -103,21 +105,22 @@ fn recover_pending(lock: &ProjectLock) -> Result<()> {
         Recovery::WarnPackages => "warn_deps_incomplete",
         Recovery::Cleanup => "cleanup_journal",
     };
-    output::line!("Previous incomplete operation detected. Recovering ({name})...");
+    let notify = |event| {
+        if let Some(ui) = &lock.interface {
+            ui.notify(event)
+        }
+    };
+    notify(Notice::Recovering(name));
     let expected = match action {
         Recovery::Rollback(undo) => {
             if entry.has_external_files {
-                output::line!(
-                    "Review files outside the project manually. Recovery leaves them in place."
-                );
+                notify(Notice::ExternalFiles);
             }
             rollback(lock, &entry, revision, current, undo).map_err(recovery_failure)?;
             before
         }
         Recovery::WarnPackages => {
-            output::line!(
-                "Component files and lockfile were saved. Dependency installation may be incomplete. Check your package manager before retrying."
-            );
+            notify(Notice::IncompletePackages);
             Some(after)
         }
         Recovery::Cleanup => Some(after),
@@ -126,7 +129,7 @@ fn recover_pending(lock: &ProjectLock) -> Result<()> {
     entry
         .clear(lock, revision, expected)
         .map_err(recovery_failure)?;
-    output::line!("Recovery completed.");
+    notify(Notice::Recovered);
     Ok(())
 }
 

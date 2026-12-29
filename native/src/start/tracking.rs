@@ -68,7 +68,7 @@ pub fn guide(mut args: Invocation) -> Result<Option<Invocation>> {
     }
     loop {
         let report = track::run(&args)?;
-        track::render(&report);
+        crate::terminal::track::render(&report);
         if report["status"] == "already_tracked" {
             return Ok(None);
         }

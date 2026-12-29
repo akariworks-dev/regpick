@@ -62,6 +62,7 @@ impl Command {
 pub struct Invocation {
     pub command: Command,
     pub extensions: crate::extensions::Extensions,
+    pub interface: Option<std::sync::Arc<dyn crate::interaction::Interaction>>,
     pub root: PathBuf,
     pub words: Vec<String>,
     pub select: Vec<String>,

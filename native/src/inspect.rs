@@ -1,5 +1,3 @@
-use crate::output;
-mod render;
 use crate::documents::{Documents, Scope};
 use crate::error::Result;
 use crate::invocation::Invocation;
@@ -7,7 +5,6 @@ use crate::layout::{Access, Layout};
 use crate::paths::{JOURNAL, WRITER, metadata};
 use crate::state::State;
 use regpick_policy::{Status, status};
-pub use render::{bases as render_bases, render};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -141,12 +138,8 @@ pub(crate) fn snapshot(args: &Invocation) -> Result<(Value, Option<regpick_polic
             && let Some((total, head)) =
                 crate::bases::inventory(root, &snapshot, audit.tree.as_ref())
         {
-            let note = head
-                .map(|n| n.to_string())
-                .unwrap_or_else(|| "unknown".into());
-            output::line!(
-                "Portable base files outside the current lockfile: {total}. Present in Git HEAD: {note}. Other revisions may need them. Review .regpick/bases before committing."
-            );
+            args.ui()
+                .notify(crate::interaction::Notice::UnclaimedBases(total, head));
         }
     }
     Ok((result, snapshot.hash))

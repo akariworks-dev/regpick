@@ -2,7 +2,7 @@
 //! An abandoned marker is removable only after positive evidence of a dead
 //! process on this host. Never recursively delete a project lock.
 use crate::error::{Error, Result};
-use crate::output;
+use crate::interaction::{Interaction, Notice};
 use crate::paths::{JOURNAL, WRITER, metadata};
 use same_file::Handle;
 use std::path::{Path, PathBuf};
@@ -17,6 +17,7 @@ pub struct ProjectLock {
     identity: Handle,
     owner: Option<MarkerId>,
     project: Handle,
+    pub(crate) interface: Option<std::sync::Arc<dyn Interaction>>,
 }
 
 // Windows cannot reliably rename a directory containing an open file.
@@ -143,6 +144,7 @@ impl ProjectLock {
         let lock = Self {
             root: root.into(),
             backup_dir: std::env::temp_dir(),
+            interface: None,
             directory,
             marker,
             identity,
@@ -236,8 +238,10 @@ const UNLOCK_FAILED: &str = "Cannot unlock project. Check for other writers and 
 
 impl Drop for ProjectLock {
     fn drop(&mut self) {
-        if self.unlock().is_err() {
-            output::error!("{UNLOCK_FAILED}");
+        if self.unlock().is_err()
+            && let Some(ui) = &self.interface
+        {
+            ui.notify(Notice::UnlockFailure(UNLOCK_FAILED));
         }
     }
 }

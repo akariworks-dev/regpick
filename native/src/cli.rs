@@ -223,6 +223,7 @@ pub fn parse(raw: &[String]) -> Result<Invocation> {
         select: names("select")?,
         exclude: names("exclude")?,
         extensions: crate::extensions::Extensions::new(crate::host::start),
+        interface: Some(std::sync::Arc::new(crate::terminal::Terminal)),
         interactive: crate::prompt::interactive(),
         guided: crate::prompt::guided(),
         approved: args.has("yes"),
@@ -264,67 +265,7 @@ pub fn count(n: usize, label: &str) -> String {
     format!("{n} {label}{}", if n == 1 { "" } else { "s" })
 }
 
-/// Human fields must not inject terminal control codes or forge a second row.
-pub fn field(s: &str) -> String {
-    if !s
-        .chars()
-        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
-    {
-        return s.into();
-    }
-    let quoted = serde_json::Value::String(s.into()).to_string();
-    let mut result = String::new();
-    for c in quoted.chars() {
-        if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') {
-            result.push_str(&format!("\\u{:04x}", c as u32));
-        } else {
-            result.push(c);
-        }
-    }
-    result
-}
-
-pub fn remove(args: &Invocation) -> Result<serde_json::Value> {
-    if args.machine && !args.preview {
-        return Err(Error::validation(
-            "Use remove --dry-run with --json to preview changes.",
-        ));
-    }
-    let filter = crate::plan::remove::selection(args)?;
-    crate::transaction::Pending::Recover.preview_or_write(args, args.preview, |lock| {
-        remove_selected(args, &filter, lock)
-    })
-}
-
-fn remove_selected(
-    args: &Invocation,
-    filter: &crate::selection::Filter<'_>,
-    lock: Option<&crate::lock::ProjectLock>,
-) -> Result<serde_json::Value> {
-    let plan = crate::plan::remove::RemovalPlan::prepare(args, filter)?;
-    let Some(lock) = lock else {
-        return Ok(plan.report());
-    };
-    render_remove(&plan.report());
-    if !args.approved && !crate::prompt::interactive() {
-        return Err(Error::validation(
-            "Review remove --dry-run, then use --yes to remove components in a non-interactive terminal.",
-        ));
-    }
-    if !args.approved {
-        crate::prompt::approve(
-            "Remove the selected components and delete only the files marked for deletion?",
-            false,
-            "Removal cancelled.",
-        )?;
-    }
-    let count = plan.components.len();
-    plan.commit(lock)?;
-    Ok(
-        serde_json::json!({"message":format!("Removed {count} component{}.",if count==1{""}else{"s"})}),
-    )
-}
-
+pub use crate::error::field;
 pub fn render_remove(report: &serde_json::Value) {
     for component in report["components"].as_array().expect("removal") {
         output::line!(
@@ -340,52 +281,8 @@ pub fn render_remove(report: &serde_json::Value) {
             );
         }
     }
-    crate::documents::render_report(report);
+    crate::terminal::documents::render_report(report);
     output::line!("Packages and unselected components will stay installed.");
-}
-
-pub fn cache(args: &Invocation) -> Result<serde_json::Value> {
-    let store = crate::cache::Cache::new(&args.root)?;
-    match args.words.as_slice() {
-        [op] if op == "list" && !args.approved && !args.http_only => Ok(
-            serde_json::json!({"schemaVersion":1,"command":"cache","operation":"list","status":"ok","entries":store.list()?}),
-        ),
-        [op] if op == "clean" && !args.machine => {
-            let entries: Vec<_> = store
-                .list()?
-                .into_iter()
-                .filter(|e| !args.http_only || e.name.starts_with("http-"))
-                .collect();
-            if !args.approved && !entries.is_empty() {
-                if !crate::prompt::interactive() {
-                    let flag = if args.http_only { " --http-only" } else { "" };
-                    return Err(Error::validation(format!(
-                        "Review cache list, then run cache clean{flag} --yes in a non-interactive terminal."
-                    )));
-                }
-                let bases = entries
-                    .iter()
-                    .filter(|e| e.name.starts_with("base-"))
-                    .count();
-                if bases > 0 {
-                    output::line!(
-                        "This removes {bases} private merge originals. Use cache clean --http-only to keep them."
-                    );
-                }
-                crate::prompt::approve(
-                    &format!("Delete {} cached entries for this project?", entries.len()),
-                    false,
-                    "Cache cleanup cancelled.",
-                )?;
-            }
-            let count = store.clean(&entries)?;
-            Ok(serde_json::json!({"message": format!("Removed cached entries: {count}")}))
-        }
-        [op] if op == "list" || op == "clean" => Err(Error::validation(
-            "Use cache list [--json] or cache clean [--http-only] [--yes].",
-        )),
-        _ => Err(Error::validation("Expected cache list or cache clean.")),
-    }
 }
 
 pub fn render_cache(value: &serde_json::Value) {

@@ -2,21 +2,18 @@
 //! emitted by init. Inherited values are displayed but never copied back.
 use super::{Config, Reference, error, local, parse, wrapper};
 use crate::atomic;
-use crate::cli::field;
 use crate::documents::JsonEditor;
+use crate::error::field;
 use crate::error::{Error, Result};
 use crate::hash::digest;
 use crate::inputs::Inputs;
 use crate::invocation::Invocation;
-use crate::output;
 use crate::paths::read_regular;
-use crate::prompt;
 use crate::selection::identifier;
 use crate::transaction;
 use regex::Regex;
 use serde_json::{Value, json};
-use std::fmt::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use url::Url;
 
@@ -45,25 +42,31 @@ fn label(value: Option<&Value>, missing: &str) -> String {
     }
 }
 
-fn show(args: &Invocation, registry: bool, key: Option<&str>) -> Result<String> {
+/// Redacted data, suitable for a caller without a terminal.
+pub enum Settings {
+    Preview,
+    Saved,
+    Aliases {
+        origin: Option<PathBuf>,
+        entries: Vec<(String, String)>,
+    },
+    Value {
+        origin: Option<PathBuf>,
+        value: Value,
+    },
+}
+
+fn show(args: &Invocation, registry: bool, key: Option<&str>) -> Result<Settings> {
     let root = &args.root;
     let (mut config, _, path) = Config::read(root, &mut Inputs::new(args.extensions), None)?;
-    let origin = path.map_or_else(
-        || "built-in defaults".to_owned(),
-        |p| field(&p.to_string_lossy()),
-    );
-    let mut output = format!("Configuration: {origin}\n");
     for url in config.registry.sources.values_mut() {
         *url = display(url);
     }
     if registry && key.is_none() {
-        if config.registry.sources.is_empty() {
-            output.push_str("No registry aliases. Try regpick registry add ui ./registry.json\n");
-        }
-        for (alias, source) in &config.registry.sources {
-            writeln!(output, "{} → {}", field(alias), field(source)).unwrap();
-        }
-        return Ok(output);
+        return Ok(Settings::Aliases {
+            origin: path,
+            entries: config.registry.sources.into_iter().collect(),
+        });
     }
     let visible = if registry {
         json!(config.registry.sources)
@@ -98,16 +101,14 @@ fn show(args: &Invocation, registry: bool, key: Option<&str>) -> Result<String> 
             }
             item
         }
+        .clone()
     } else {
-        &visible
+        visible
     };
-    writeln!(
-        output,
-        "{}",
-        serde_json::to_string_pretty(value).expect("configuration")
-    )
-    .unwrap();
-    Ok(output)
+    Ok(Settings::Value {
+        origin: path,
+        value,
+    })
 }
 
 fn literal<'a>(
@@ -214,12 +215,16 @@ impl<'a> Edit<'a> {
         })
     }
 
-    fn apply(&self, args: &Invocation) -> Result<String> {
+    fn apply(&self, args: &Invocation) -> Result<Settings> {
         transaction::Pending::Reject
             .preview_or_write(args, args.preview, |lock| self.update(args, lock))
     }
 
-    fn update(&self, args: &Invocation, lock: Option<&crate::lock::ProjectLock>) -> Result<String> {
+    fn update(
+        &self,
+        args: &Invocation,
+        lock: Option<&crate::lock::ProjectLock>,
+    ) -> Result<Settings> {
         let root = &args.root;
         let file = local(root)?.unwrap_or_else(|| root.join("regpick.config.json"));
         let previous = read_regular(&file)
@@ -257,27 +262,22 @@ impl<'a> Edit<'a> {
             .ok_or_else(invalid)?;
         super::defaults(&mut next, json!(Config::default()));
         serde_json::from_value::<Config>(next).map_err(|_| invalid())?;
-        output::line!("{}", field(&file.to_string_lossy()));
-        output::line!(
-            "{}: {} → {}",
-            self.key,
-            label(old.as_ref(), "(no local value)"),
-            label(self.value.as_ref(), "(remove local override)")
-        );
+        args.ui().notify(crate::interaction::Notice::Setting {
+            file: &file,
+            key: self.key,
+            before: &label(old.as_ref(), "(no local value)"),
+            after: &label(self.value.as_ref(), "(remove local override)"),
+        });
         let Some(lock) = lock else {
-            return Ok("Preview only. No configuration written.\n".into());
+            return Ok(Settings::Preview);
         };
         if !args.approved {
-            if !prompt::interactive() {
+            if !args.interactive {
                 return Err(Error::validation(
                     "Preview with --dry-run, then use --yes to write in a non-interactive terminal.",
                 ));
             }
-            prompt::approve(
-                "Apply this configuration change?",
-                false,
-                "Configuration unchanged.",
-            )?;
+            args.ui().confirm(crate::interaction::Confirm::Settings)?;
         }
         atomic::publish(
             &file,
@@ -289,11 +289,11 @@ impl<'a> Edit<'a> {
                 inputs.verify(root)
             },
         )?;
-        Ok("Saved local configuration.\n".into())
+        Ok(Settings::Saved)
     }
 }
 
-pub fn run(args: &Invocation) -> Result<String> {
+pub fn run(args: &Invocation) -> Result<Settings> {
     let registry = args.command == crate::invocation::Command::Registry;
     let read = if registry { "list" } else { "show" };
     let readonly = !args.approved && !args.preview;

@@ -2,6 +2,7 @@ use crate::config::Config;
 use crate::documents::{Documents, Scope};
 use crate::error::{Error, Result};
 use crate::inputs::Inputs;
+use crate::invocation::Invocation;
 use crate::layout::{Access, Layout};
 use crate::paths::{protected, slashes, source_id};
 use crate::selection::Filter;
@@ -15,11 +16,11 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-pub fn preview(args: &crate::invocation::Invocation) -> Result<Value> {
+pub fn preview(args: &Invocation) -> Result<Value> {
     Ok(RemovalPlan::prepare(args, &selection(args)?)?.report())
 }
 
-pub fn selection(args: &crate::invocation::Invocation) -> Result<Filter<'_>> {
+pub fn selection(args: &Invocation) -> Result<Filter<'_>> {
     if args.words.is_empty() || args.words.iter().any(|s| s.trim().is_empty()) {
         return Err(Error::validation(
             "Expected remove <component> [components...].",
@@ -187,7 +188,7 @@ fn stale() -> Error {
 }
 
 impl RemovalPlan {
-    pub fn prepare(args: &crate::invocation::Invocation, filter: &Filter<'_>) -> Result<Self> {
+    pub fn prepare(args: &Invocation, filter: &Filter<'_>) -> Result<Self> {
         let root = &args.root;
         if filter.names.is_empty() {
             return Err(Error::validation("Specify components to remove."));
@@ -370,4 +371,42 @@ impl RemovalPlan {
         }
         .commit(lock)
     }
+}
+
+pub fn run(args: &Invocation) -> Result<serde_json::Value> {
+    if args.machine && !args.preview {
+        return Err(Error::validation(
+            "Use remove --dry-run with --json to preview changes.",
+        ));
+    }
+    let filter = selection(args)?;
+    crate::transaction::Pending::Recover.preview_or_write(args, args.preview, |lock| {
+        remove_selected(args, &filter, lock)
+    })
+}
+
+fn remove_selected(
+    args: &Invocation,
+    filter: &Filter<'_>,
+    lock: Option<&crate::lock::ProjectLock>,
+) -> Result<serde_json::Value> {
+    let plan = RemovalPlan::prepare(args, filter)?;
+    let Some(lock) = lock else {
+        return Ok(plan.report());
+    };
+    args.ui()
+        .notify(crate::interaction::Notice::Removal(&plan.report()));
+    if !args.approved && !args.interactive {
+        return Err(Error::validation(
+            "Review remove --dry-run, then use --yes to remove components in a non-interactive terminal.",
+        ));
+    }
+    if !args.approved {
+        args.ui().confirm(crate::interaction::Confirm::Remove)?;
+    }
+    let count = plan.components.len();
+    plan.commit(lock)?;
+    Ok(
+        serde_json::json!({"message":format!("Removed {count} component{}.",if count==1{""}else{"s"})}),
+    )
 }

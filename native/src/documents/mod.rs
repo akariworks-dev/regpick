@@ -1,7 +1,6 @@
 //! One immutable snapshot and at most one checked write per document.
 //! The readers supply evidence. Verified policy determines which edits
 //! are authorized. Inspection and conflict reports never enter a writer.
-use crate::output;
 mod css;
 mod decision;
 mod edit;
@@ -12,13 +11,13 @@ mod json;
 pub mod model;
 pub(crate) use json::Editor as JsonEditor;
 
-use crate::cli::field;
 use crate::error::{Error, Result};
 use crate::hash::digest;
 use crate::layout::Layout;
 use crate::state::State;
 use crate::transaction::{Mutation, Target};
-use decision::{Answer, Decision};
+pub use decision::Answer;
+use decision::Decision;
 use edit::Observation;
 pub use index::{Review, Scope};
 use model::Field;
@@ -147,7 +146,7 @@ impl Documents {
                             applied += 1;
                             decision = question.resolve(*choice);
                         }
-                        Review::Interactive => match question.ask(scope)? {
+                        Review::Interactive(ui) => match question.ask(scope, ui, &id)? {
                             Answer::Choose(answer) => {
                                 result.decisions.push(json!({"id":id,"choice":answer}));
                                 decision = question.resolve(answer);
@@ -196,7 +195,7 @@ impl Documents {
                 }
                 result.changes.push(row);
             }
-            if scope.review() == Review::Conflicts || matches!(scope, Scope::Inspect) {
+            if matches!(scope.review(), Review::Conflicts) || matches!(scope, Scope::Inspect) {
                 continue;
             }
             let mutation = if edited {
@@ -275,32 +274,5 @@ impl Documents {
                 .into();
                 c
             })
-    }
-
-    pub fn show(&self, diff: bool) {
-        render(self.changes.iter(), diff);
-    }
-}
-
-pub fn render<'a>(rows: impl IntoIterator<Item = &'a Value>, diff: bool) {
-    for row in rows {
-        let text = |key: &str| field(row[key].as_str().unwrap_or_default());
-        let key = if row["pointer"].is_string() {
-            text("pointer")
-        } else {
-            format!("{} {}", text("selector"), text("name"))
-        };
-        output::line!("  {} {} {}", text("action"), text("path"), key);
-        if diff && let Some(patch) = row["diff"].as_str() {
-            output::line!("{}", crate::prompt::text(patch));
-        }
-    }
-}
-
-pub fn render_report(report: &Value) {
-    for name in ["cssVariables", "jsonProperties"] {
-        if let Some(rows) = report[name].as_array() {
-            render(rows.iter(), true);
-        }
     }
 }

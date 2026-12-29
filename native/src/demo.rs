@@ -47,7 +47,7 @@ fn step(root: &Path, words: &[&str]) -> Result<Value> {
         Command::Track => plan::track::run(&args)?,
         Command::Update => plan::workflow::run(&args)?,
         Command::Status => inspect::inspect(&args)?,
-        Command::Remove => cli::remove(&args)?,
+        Command::Remove => plan::remove::run(&args)?,
         _ => return Err(Error::validation("Invalid demo step.")),
     };
     crate::render(&report);

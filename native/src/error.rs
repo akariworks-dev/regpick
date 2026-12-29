@@ -94,3 +94,23 @@ impl From<std::io::Error> for Error {
         Self::file(error.to_string())
     }
 }
+
+/// Quote control characters in single-line diagnostics, including external process names.
+pub fn field(s: &str) -> String {
+    if !s
+        .chars()
+        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+    {
+        return s.into();
+    }
+    let quoted = serde_json::Value::String(s.into()).to_string();
+    let mut result = String::new();
+    for c in quoted.chars() {
+        if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') {
+            result.push_str(&format!("\\u{:04x}", c as u32));
+        } else {
+            result.push(c);
+        }
+    }
+    result
+}

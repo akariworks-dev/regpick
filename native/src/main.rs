@@ -17,6 +17,7 @@ mod http;
 mod imports;
 mod inputs;
 mod inspect;
+mod interaction;
 mod invocation;
 mod json;
 mod layout;
@@ -37,6 +38,7 @@ mod sdk;
 mod selection;
 mod start;
 mod state;
+mod terminal;
 mod transaction;
 
 use cli::{Command, field, verdict::Verdict};
@@ -116,16 +118,18 @@ fn run(raw: &[String]) -> Result<Outcome> {
         Command::Validate => registry::validate::validate(&args)?,
         Command::List => registry::list(&args)?,
         Command::Pack => pack::pack(&args)?,
-        Command::Cache => cli::cache(&args)?,
+        Command::Cache => cache::run(&args)?,
         Command::Init => config::init(&args)?,
-        Command::Create => return create::run(&args).map(Outcome::text),
+        Command::Create => return terminal::create::run(&args).map(Outcome::text),
         Command::Demo => return demo::run().map(Outcome::text),
         Command::Config | Command::Registry => {
-            return config::settings::run(&args).map(Outcome::text);
+            return config::settings::run(&args)
+                .map(terminal::settings::render)
+                .map(Outcome::text);
         }
         Command::Add | Command::Update | Command::Conflicts => plan::workflow::run(&args)?,
         Command::Track => plan::track::run(&args)?,
-        Command::Remove => cli::remove(&args)?,
+        Command::Remove => plan::remove::run(&args)?,
         Command::Status | Command::Doctor => inspect::inspect(&args)?,
         Command::Review => {
             let (text, ok) = review::run(&args)?;
@@ -148,23 +152,23 @@ fn run(raw: &[String]) -> Result<Outcome> {
 fn render(value: &Value) {
     if let Some(message) = value["message"].as_str() {
         output::line!("{}", field(message));
-        registry::validate::render_build(&value["build"], true);
+        terminal::validate::render_build(&value["build"], true);
         return;
     }
     match value["command"].as_str() {
-        Some("conflicts") => plan::render::conflicts(value),
-        Some("validate") => registry::validate::render(value),
-        Some("list") => registry::render(value),
+        Some("conflicts") => terminal::plan::conflicts(value),
+        Some("validate") => terminal::validate::render(value),
+        Some("list") => terminal::list::render(value),
         Some(command @ ("track" | "remove")) => {
             output::line!("Preview only. No project files will be changed.");
             if command == "track" {
-                plan::track::render(value);
+                terminal::track::render(value);
             } else {
                 cli::render_remove(value);
             }
         }
         Some("cache") => cli::render_cache(value),
-        Some("doctor" | "status") => inspect::render(value),
+        Some("doctor" | "status") => terminal::inspect::render(value),
         _ if value["status"] == "help" => {
             output::line!("{}", value["usage"].as_str().expect("usage text"))
         }

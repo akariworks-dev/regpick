@@ -8,12 +8,12 @@ use crate::state::{Record, State};
 use indexmap::{IndexMap, IndexSet};
 use std::collections::HashSet;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub enum Review<'a> {
     Resolved(&'a super::Answers),
     Strict,
     Conflicts,
-    Interactive,
+    Interactive(&'a dyn crate::interaction::Interaction),
 }
 
 #[derive(Clone, Copy)]
@@ -109,7 +109,7 @@ impl Member<'_> {
                         field.key()
                     )));
                 }
-                if !old && claim.value != first.value && review != Review::Strict {
+                if !old && claim.value != first.value && !matches!(review, Review::Strict) {
                     self.disagreement = true;
                 } else if claim.value != first.value || (old && claim.managed != first.managed) {
                     conflict = true;
