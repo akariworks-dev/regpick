@@ -1,7 +1,12 @@
 //! Tracking and removal have no package execution. They bind every file
 //! inspected, including existing owners and files that the writer leaves alone.
 use super::{Canonical, Next, Rows, inputs, project, relative, target};
-use crate::plan::{project::Operation, remove::RemovalPlan, session::Session, track::Verified};
+use crate::plan::{
+    project::Operation,
+    remove::{Inspection as RemovalInspection, RemovalPlan},
+    session::Session,
+    track::{Inspection, Verified},
+};
 use crate::transaction::Mutation;
 use regpick_policy::Digest;
 use serde::Serialize;
@@ -37,39 +42,36 @@ impl Tracking {
         }
     }
 
-    pub fn id(self, root: &Path, op: &Operation, report: &Value, verified: &Verified) -> Digest {
+    pub fn id(
+        self,
+        root: &Path,
+        op: &Operation,
+        inspection: &Inspection,
+        verified: &Verified,
+    ) -> Digest {
         // Field declaration order matches canonical JSON. Only dynamic
         // objects require sorting. Display diffs never enter an approval.
         #[derive(Serialize)]
-        struct Evidence<'a, T, U> {
+        struct Evidence<'a, T> {
             candidates: Canonical<'a>,
             command: &'static str,
-            commit: &'a Value,
-            components: T,
+            commit: &'a Option<String>,
+            components: Canonical<'a>,
             config: Canonical<'a>,
             format: &'static str,
             inputs: Canonical<'a>,
             next: Next<'a>,
             previous: Option<String>,
             request: Canonical<'a>,
-            targets: U,
+            targets: T,
         }
         let plan = &verified.plan;
         let session = &plan.session;
-        let components = report["components"]
-            .as_array()
-            .expect("classified components");
         let evidence = Evidence {
             candidates: Canonical(&Value::Array(self.candidates)),
             command: "track",
-            commit: &report["commit"],
-            components: Rows(components, |c: &Value| {
-                let mut item = c.clone();
-                for f in item["files"].as_array_mut().expect("tracked files") {
-                    f.as_object_mut().expect("tracked file").swap_remove("diff");
-                }
-                item
-            }),
+            commit: &inspection.commit,
+            components: Canonical(&inspection.components),
             config: Canonical(&project(session)),
             format: "regpick.operation.v1",
             inputs: Canonical(&inputs(&session.inputs, root)),
@@ -88,14 +90,26 @@ impl Tracking {
     }
 }
 
-pub(in crate::plan) fn removal(root: &Path, op: &Operation, plan: &RemovalPlan) -> Digest {
+pub(in crate::plan) fn removal(
+    root: &Path,
+    op: &Operation,
+    plan: &RemovalPlan,
+    inspected: &RemovalInspection,
+) -> Digest {
+    // Field order is canonical. Borrow the already materialized rows.
+    #[derive(Serialize)]
+    struct Observations<'a> {
+        result: Canonical<'a>,
+        root: &'a Path,
+        snapshots: Canonical<'a>,
+    }
     #[derive(Serialize)]
     struct Evidence<'a> {
         command: &'static str,
         deletions: Canonical<'a>,
         format: &'static str,
         inputs: Canonical<'a>,
-        inspection: Canonical<'a>,
+        inspection: Observations<'a>,
         next: Next<'a>,
         previous: Option<String>,
         request: Canonical<'a>,
@@ -113,21 +127,17 @@ pub(in crate::plan) fn removal(root: &Path, op: &Operation, plan: &RemovalPlan) 
             targets.push(target(root, file));
         }
     }
-    let mut report = plan.report();
-    report
-        .as_object_mut()
-        .expect("removal preview")
-        .swap_remove("schemaVersion");
-    let mut inspection = json!({"root":root});
-    inspection["result"] = report;
-    inspection["snapshots"] = Value::Array(plan.snapshots(root));
     let next = plan.next(plan.previous.state.clone());
     crate::hash::json_digest(&Evidence {
         command: "remove",
         deletions: Canonical(&Value::Array(deletions)),
         format: "regpick.operation.v1",
         inputs: Canonical(&inputs(&plan.inputs, root)),
-        inspection: Canonical(&inspection),
+        inspection: Observations {
+            result: Canonical(&inspected.0),
+            root,
+            snapshots: Canonical(&Value::Array(plan.snapshots(root))),
+        },
         next: Next(&next),
         previous: plan.previous.hash.map(hex::encode),
         request: Canonical(&json!(op)),

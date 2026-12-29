@@ -314,7 +314,13 @@ test("tracking binds originals and removal binds every inspected file, including
   };
   const op = { kind: "track", registry, components: ["a"] };
   await compare(op, "blocked", { diff: true });
-  for (const name of names) write(name + ".ts", name + "\n");
+  write("a.ts", "a\n");
+  for (const components of [["a", "b"], ["b", "a"]]) {
+    const mixed = await compare({ ...op, components }, "blocked", { diff: true });
+    assert.equal(mixed.view.status, "unverified");
+    assert.equal("ref" in mixed, false);
+  }
+  for (const name of ["b", "c"]) write(name + ".ts", name + "\n");
   const ready = await compare(op, "ready");
   assert.equal((await writer.apply(ready.ref, deny)).status, "applied");
   await compare(op, "unchanged");

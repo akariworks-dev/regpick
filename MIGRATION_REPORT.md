@@ -153,7 +153,7 @@ also covers import grouping, transaction guards and fallback rehashing.
 ### What Verus covers
 
 The direct check with Verus `0.2026.12.27.fb52791` and `--no-cheating`
-reported 221 verified and zero errors. Cargo Verus also checked the pinned
+reported 222 verified and zero errors. Cargo Verus also checked the pinned
 `vstd` sources separately. Those library checks are excluded from the
 project count. CI verifies the executable policy with the pinned archive.
 The flag rejects assumptions, admissions and external bodies in the project

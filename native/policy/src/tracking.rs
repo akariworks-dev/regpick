@@ -56,6 +56,29 @@ pub fn evidence(
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tracking { NoFiles, PathsChanged, Unverified, AlreadyTracked, Record }
 
+/// Fold a component into a batch starting at AlreadyTracked. A blocker
+/// survives every later component, including one with a verified original.
+pub fn track_batch(prior: Tracking, item: Tracking) -> (outcome: Tracking)
+    ensures
+        (outcome == Tracking::AlreadyTracked) ==
+            (prior == Tracking::AlreadyTracked && item == Tracking::AlreadyTracked),
+        (outcome == Tracking::Record) == (
+            (prior == Tracking::Record || prior == Tracking::AlreadyTracked)
+            && (item == Tracking::Record || item == Tracking::AlreadyTracked)
+            && (prior == Tracking::Record || item == Tracking::Record)
+        ),
+        prior != Tracking::AlreadyTracked && prior != Tracking::Record ==> outcome == prior,
+        (prior == Tracking::AlreadyTracked || prior == Tracking::Record)
+            && item != Tracking::AlreadyTracked && item != Tracking::Record ==> outcome == item,
+{
+    match (prior, item) {
+        (Tracking::AlreadyTracked, _) => item,
+        (Tracking::Record, Tracking::AlreadyTracked) => prior,
+        (Tracking::Record, _) => item,
+        _ => prior,
+    }
+}
+
 pub fn track_record(
     existing: bool, files: usize, paths_changed: bool, verified: usize,
 ) -> (outcome: Tracking)

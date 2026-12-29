@@ -364,6 +364,10 @@ needed for this choice. Keep synchronous public functions synchronous.
   variant against the published v1 JSON schema. The CLI maps child status
   to an exit code. The writer recognizes package failure evidence recorded
   after publication independently of terminal guidance.
+- A Verus-checked fold keeps the first tracking blocker across the whole
+  selection. The engine classifies the batch before rendering CLI or SDK
+  output. Approval borrows the inspection rows without copying display
+  diffs. The v1 SDK round trips and all 125 three-item combinations passed.
 
 ## Test ownership and release evidence
 

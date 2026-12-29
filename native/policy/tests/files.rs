@@ -1,6 +1,29 @@
 use regpick_policy::{Action, Base, Removal, Status, classify, remove_file, same, status};
 
 #[test]
+fn tracking_requires_a_verified_batch_in_every_order() {
+    use regpick_policy::{Tracking::*, track_batch};
+    let items = [AlreadyTracked, Record, NoFiles, PathsChanged, Unverified];
+    for a in items {
+        for b in items {
+            for c in items {
+                let batch = [a, b, c];
+                let outcome = batch.into_iter().fold(AlreadyTracked, track_batch);
+                let blocked = batch
+                    .into_iter()
+                    .find(|i| !matches!(i, AlreadyTracked | Record));
+                let expected = blocked.unwrap_or(if batch.contains(&Record) {
+                    Record
+                } else {
+                    AlreadyTracked
+                });
+                assert_eq!(outcome, expected, "{batch:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn equality_checks_every_byte() {
     let a = [0; 32];
     assert!(same(&a, &a));

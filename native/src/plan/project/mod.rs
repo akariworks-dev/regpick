@@ -83,35 +83,39 @@ fn metadata_plan(
     let (id, view) = if matches!(op, Operation::Track { .. }) {
         let request = Request::parse(args)?;
         let mut evidence = approval::Tracking::default();
-        let track::TrackingPlan { report, ready } = track::prepare(&request, |session| {
+        let (inspection, outcome) = track::prepare(&request, |session| {
             evidence.capture(session, args.from.is_some())
         })?;
-        let Some(verified) = ready else {
+        let track::Outcome::Ready(verified) = &outcome else {
             if writer.is_some() {
                 return Ok(Evaluation::Stale);
             }
-            return Ok(Evaluation::Preview(if report["status"] == "unverified" {
-                ProjectPlan::Blocked { view: report }
-            } else {
-                ProjectPlan::Unchanged { view: report }
-            }));
+            let report = inspection.report(&outcome);
+            return Ok(Evaluation::Preview(
+                if matches!(outcome, track::Outcome::Unverified) {
+                    ProjectPlan::Blocked { view: report }
+                } else {
+                    ProjectPlan::Unchanged { view: report }
+                },
+            ));
         };
-        let id = evidence.id(&args.root, &op, &report, &verified);
+        let id = evidence.id(&args.root, &op, &inspection, verified);
         if let Some(writer) = writer {
             return writer.commit(Some(id), &crate::packages::Execution::None, |lock, _| {
                 verified.commit(lock)
             });
         }
-        (id, report)
+        (id, inspection.report(&outcome))
     } else {
         let plan = RemovalPlan::prepare(args, &super::remove::selection(args)?)?;
-        let id = approval::removal(&args.root, &op, &plan);
+        let inspection = plan.inspection();
+        let id = approval::removal(&args.root, &op, &plan, &inspection);
         if let Some(writer) = writer {
             return writer.commit(Some(id), &crate::packages::Execution::None, |lock, _| {
                 plan.commit(lock)
             });
         }
-        (id, plan.report())
+        (id, inspection.report())
     };
     Ok(Evaluation::Preview(ProjectPlan::Ready {
         reference: ProjectReference {

@@ -61,6 +61,20 @@ pub struct RemovalPlan {
     pub(super) inputs: Inputs,
 }
 
+/// The v1 approval binds the inspection before adding the CLI envelope.
+/// Move the same rows into the response after computing the approval.
+pub(super) struct Inspection(pub(super) Value);
+
+impl Inspection {
+    pub fn report(mut self) -> Value {
+        self.0
+            .as_object_mut()
+            .expect("removal inspection")
+            .shift_insert(0, "schemaVersion".into(), 1.into());
+        self.0
+    }
+}
+
 /// Never cascade removal, including through a record with unknown edges.
 fn check_dependents(root: &Path, state: &State, selected: &IndexSet<String>) -> Result<()> {
     let mut removed = HashMap::new();
@@ -302,10 +316,14 @@ impl RemovalPlan {
         })
     }
 
+    pub(super) fn inspection(&self) -> Inspection {
+        let mut data = json!({"command":"remove","status":"preview","components":self.components});
+        self.documents.attach(&mut data, false);
+        Inspection(data)
+    }
+
     pub fn report(&self) -> Value {
-        let mut report = json!({"schemaVersion":1,"command":"remove","status":"preview","components":self.components});
-        self.documents.attach(&mut report, false);
-        report
+        self.inspection().report()
     }
 
     pub(super) fn snapshots(&self, root: &Path) -> Vec<Value> {
