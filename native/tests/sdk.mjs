@@ -8,9 +8,11 @@ import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import * as npm from "../../dist/config.mjs";
-import * as npmReview from "../../dist/review.mjs";
-import { openWriter as npmWriter } from "../../dist/write.mjs";
+import {
+  sdk as npm,
+  review as npmReview,
+  openWriter as npmWriter,
+} from "../../verification/legacy/index.mjs";
 import { buildSdk } from "../sdk/build.mjs";
 import { native, project, fixtureServer } from "./parity/project.mjs";
 

@@ -58,8 +58,11 @@ fn request(step: &str, operation: &str) -> String {
 fn execute(project: &Path, step: &str, operation: &str, npm: bool) {
     let mut command = if npm {
         let mut cmd = Command::new("node");
-        cmd.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/regpick.js"))
-            .args(["init", "--yes"]);
+        cmd.arg(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../verification/legacy/node_modules/regpick/bin/regpick.js"),
+        )
+        .args(["init", "--yes"]);
         cmd
     } else {
         let mut cmd = Command::new(std::env::current_exe().unwrap());

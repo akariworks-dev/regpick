@@ -81,6 +81,7 @@
     "verify:formal": "node --import tsx verification/verify.ts",
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",
+    "test:reference": "npm ci --prefix verification/legacy --ignore-scripts --no-bin-links --no-audit --no-fund",
     "test:integration": "vitest run src/__tests__/e2e",
     "benchmark:review": "node scripts/benchmark-review.mjs",
     "benchmark:registry": "node scripts/benchmark-registry.mjs",

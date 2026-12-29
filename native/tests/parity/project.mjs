@@ -1,4 +1,4 @@
-// Compare public process behaviour against the checked-out npm CLI. Both
+// Compare public process behaviour against the pinned npm 0.99.1 CLI. Both
 // commands see the same project and cache. No registry network is required.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseRegpickResult } from "../../../dist/result.mjs";
 
-const bin = fileURLToPath(new URL("../../../bin/regpick.js", import.meta.url));
+import { bin, parseRegpickResult as parseLegacy } from "../../../verification/legacy/index.mjs";
 const native =
   process.env.REGPICK_NATIVE_BIN ??
   fileURLToPath(
@@ -52,6 +52,8 @@ function project(t) {
     const actual = run(native, ...args, "--json");
     const report = parseRegpickResult(actual.stdout);
     assert.equal(report.status, "parsed", actual.stdout);
+    assert.equal(parseLegacy(actual.stdout).status, "parsed", actual.stdout);
+    assert.equal(parseRegpickResult(expected.stdout).status, "parsed", expected.stdout);
     assert.deepEqual(JSON.parse(actual.stdout), JSON.parse(expected.stdout), args.join(" "));
     assert.equal(actual.status, expected.status, actual.stderr);
     assert.equal(actual.stderr, "");
