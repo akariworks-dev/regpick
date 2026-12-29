@@ -5,7 +5,7 @@ use super::{Command, Invocation};
 use crate::error::{Error, Result};
 use crate::extensions::Extensions;
 use crate::plan::project::{
-    self, Operation, Plan, ProjectPlan, ProjectReceipt, ProjectReference, WriteConsent,
+    self, ConflictRequest, Plan, ProjectPlan, ProjectReceipt, ProjectReference, WriteConsent,
 };
 use crate::{inspect, plan, registry};
 use serde::Deserialize;
@@ -323,7 +323,18 @@ impl Project {
     }
 
     /// Report initial file, document and package conflicts for add or update.
-    pub fn conflicts(&self, operation: impl Into<Operation>) -> Result<crate::ConflictReview> {
+    ///
+    /// ```compile_fail
+    /// # use regpick_core::{Project, Remove};
+    /// # fn inspect(project: &Project) {
+    /// // Removal has no interactive choices. Use project.plan for this request.
+    /// project.conflicts(Remove::new(["button"])).unwrap();
+    /// # }
+    /// ```
+    pub fn conflicts(
+        &self,
+        operation: impl Into<ConflictRequest>,
+    ) -> Result<crate::ConflictReview> {
         crate::runtime::check()?;
         project::conflicts(self, operation.into())
     }

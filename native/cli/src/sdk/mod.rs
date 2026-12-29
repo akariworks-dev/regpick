@@ -6,7 +6,9 @@ pub mod review;
 use crate::error::{Error, Result};
 use crate::{output, runtime};
 use regpick_core::extensions::Extensions;
-use regpick_core::{Network, Operation, Plan, Project, ProjectReference, Query, WriteConsent};
+use regpick_core::{
+    ConflictRequest, Network, Plan, Project, ProjectReference, Query, WriteConsent,
+};
 use serde::de::{self, DeserializeOwned, MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -94,7 +96,7 @@ struct Envelope<T> {
 enum Request {
     Query(#[serde(deserialize_with = "object")] Query),
     Plan(#[serde(deserialize_with = "object")] Plan),
-    Conflicts(#[serde(deserialize_with = "object")] Operation),
+    Conflicts(#[serde(deserialize_with = "object")] ConflictRequest),
 }
 
 #[derive(Serialize)]

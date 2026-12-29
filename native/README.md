@@ -144,7 +144,9 @@ Set `typecheck` to `Some(Typecheck::Default)` for the project tsconfig,
 Only a complete successful check permits a requested compiler preview
 to display a plan ID.
 
-Use `project.conflicts(request)` to inspect an add or update. The typed
+Use `project.conflicts(request)` to inspect an add or update. For a
+dynamic `Operation` use `ConflictRequest::try_from(operation)?`. Tracking
+and removal have previews through `project.plan(request)`. The typed
 `ConflictReview` exposes `counts()`, `conflicts()` and `unverified_packages()`.
 Match `questions::ResourceConflict` on each resource. Use `review.draft`
 to make the first choices when a draft is present.

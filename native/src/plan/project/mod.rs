@@ -22,7 +22,7 @@ pub use contract::{
 use draft::Draft;
 use files::Files;
 use members::Members;
-pub use operation::{Add, Operation, Remove, Track, Update};
+pub use operation::{Add, ConflictRequest, Operation, Remove, Track, Update};
 use writer::Approval;
 pub(crate) use writer::write;
 pub use writer::{PackageOutcome, ProjectReceipt, WriteConsent};
@@ -45,10 +45,8 @@ fn installation<'a>(args: &'a Invocation, op: &Operation) -> Result<Request<'a>>
     Ok(request)
 }
 
-pub(crate) fn conflicts(project: &Project, op: Operation) -> Result<ConflictReview> {
-    if matches!(op, Operation::Track(_) | Operation::Remove(_)) {
-        return Err(Error::validation("Expected add or update."));
-    }
+pub(crate) fn conflicts(project: &Project, request: ConflictRequest) -> Result<ConflictReview> {
+    let op = Operation::from(request);
     let args = op.arguments(project, &Default::default())?;
     let mut request = installation(&args, &op)?;
     request.mode = Mode::Conflicts;

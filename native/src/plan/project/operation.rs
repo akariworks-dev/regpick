@@ -1,7 +1,7 @@
 //! Declarative inputs for reviewed plans. Preserve field presence and ordering
 //! during v1 replay, including explicit false values and optional exclusions.
 use super::contract::Display;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::invocation::{
     Invocation,
     project::{Project, Query, UpdatePreview},
@@ -18,6 +18,43 @@ pub enum Operation {
     Update(Update),
     Track(Track),
     Remove(Remove),
+}
+
+/// A request that can produce interactive file or shared-member conflicts.
+/// Pass [Add] or [Update] directly. Use [Self::try_from] for a dynamic [Operation].
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "Operation")]
+pub struct ConflictRequest(Operation);
+
+impl From<Add> for ConflictRequest {
+    fn from(request: Add) -> Self {
+        Self(Operation::Add(request))
+    }
+}
+
+impl From<Update> for ConflictRequest {
+    fn from(request: Update) -> Self {
+        Self(Operation::Update(request))
+    }
+}
+
+impl TryFrom<Operation> for ConflictRequest {
+    type Error = Error;
+
+    fn try_from(request: Operation) -> Result<Self> {
+        match request {
+            Operation::Add(_) | Operation::Update(_) => Ok(Self(request)),
+            Operation::Track(_) | Operation::Remove(_) => {
+                Err(Error::validation("Expected add or update."))
+            }
+        }
+    }
+}
+
+impl From<ConflictRequest> for Operation {
+    fn from(request: ConflictRequest) -> Self {
+        request.0
+    }
 }
 
 fn names(items: impl IntoIterator<Item = impl Into<String>>) -> Vec<String> {

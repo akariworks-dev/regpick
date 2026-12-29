@@ -419,6 +419,9 @@ needed for this choice. Keep synchronous public functions synchronous.
   schema from their method tag. The data channel no longer casts an
   unchecked value to the requested result. Rebuilding the public CLI
   schema and generated TypeScript declarations produced no change.
+- `Project::conflicts` accepts add or update requests directly. A negative
+  compilation test keeps removal outside that API. The same restriction
+  applies to dynamic operations and the project reader protocol.
 
 ## Test ownership and release evidence
 

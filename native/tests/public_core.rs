@@ -2,9 +2,9 @@
 //! parser, terminal, process protocol, JS host or fault hooks.
 use regpick_core::error::ErrorCode;
 use regpick_core::{
-    Add, Answer, Execution, Network, Operation, PackageOutcome, Plan, Project, ProjectPlan,
-    ProjectReceipt, ProjectReference, Query, Remove, Selection, Track, Update, UpdatePreview,
-    WriteConsent,
+    Add, Answer, ConflictRequest, Execution, Network, Operation, PackageOutcome, Plan, Project,
+    ProjectPlan, ProjectReceipt, ProjectReference, Query, Remove, Selection, Track, Update,
+    UpdatePreview, WriteConsent,
     questions::{ConflictCounts, Diff, Issue, PackageReason, ResourceConflict},
     runtime::Cancellation,
 };
@@ -443,4 +443,23 @@ fn only_complete_compiler_evidence_exposes_an_update_id() {
         assert!(result.get("planId").is_none());
     }
     assert_eq!(fs::read_to_string(root.join("a.ts")).unwrap(), "one");
+}
+
+#[test]
+fn dynamic_conflict_requests_use_the_same_two_operations_as_rust_callers() {
+    for op in [Operation::from(add()), Operation::from(Update::default())] {
+        let request = ConflictRequest::try_from(op.clone()).unwrap();
+        assert_eq!(json!(request), json!(op));
+        assert_eq!(Operation::from(request), op);
+    }
+    for op in [
+        Operation::from(Track::new("ui.json", ["button"])),
+        Operation::from(Remove::new(["button"])),
+    ] {
+        assert!(serde_json::from_value::<ConflictRequest>(json!(op)).is_err());
+        assert_eq!(
+            ConflictRequest::try_from(op).unwrap_err().code,
+            ErrorCode::ValidationError
+        );
+    }
 }
