@@ -57,7 +57,7 @@ needed for this choice. Keep synchronous public functions synchronous.
 4. [x] Split out Rust Core. Compile and drive it without the terminal or machine
    transport. Keep business decisions out of argument parsing, prompts and the
    JS host. Enforce dependency direction. Depends on 2 and 3.
-5. [ ] Move remaining review, readiness, plugin and SDK decisions into the
+5. [x] Move remaining review, readiness, plugin and SDK decisions into the
    library. Check JSON schemas, public subpaths, types, config callbacks and
    the existing TypeScript compiler integration. Depends on 4.
 6. [ ] Check safety and compatibility. Cover concurrent writers, aliases,
@@ -105,13 +105,24 @@ needed for this choice. Keep synchronous public functions synchronous.
   checks pre-cancellation, stale answers, rejection of malformed inputs
   and a complete conflict resolution through the public Rust API.
 
-- Stage 5 progress. All 13 synchronous `regpick/review` exports now
+- Stage 5. All 13 synchronous `regpick/review` exports now
   have Rust implementations. Native checkout review and imported artifacts
   use the same evidence checks. The staged SDK passed 67 review and
   readiness cases, 16 SDK integration cases and the three public Rust
   review tests. Verus checked `compare_revision`, `release_passes` and
-  readiness with an explicit approval gate. Plugin and production entry
-  point work remains.
+  readiness with an explicit approval gate. Plugin descriptors and fixtures
+  now use the same Rust manifest and resource validators. The 99 plugin,
+  config and project cases passed. Query options are command-specific in the
+  core, with malformed requests rejected on a direct reader pipe. The 774
+  interoperability cases and 18 terminal tests passed again. Regenerating
+  config, registry and result schemas and TypeScript declarations produced
+  no changes. The compiler integration, exports, build, typecheck and lint
+  passed. The release entry points change at cutover in stages 7 and 8.
+- Stage 6 progress. `npm run test:reference` installs the external 0.99.1
+  release with its own integrity-pinned lock in `verification/legacy`. It
+  cannot provide a binary on the project's PATH. All 83 comparison cases,
+  both directions of result parsing, the 16 SDK cases and interrupted
+  native writes recovered by published 0.99.1 passed.
 
 ## Test ownership and release evidence
 
