@@ -94,7 +94,9 @@ their JS API. All 13 synchronous review functions call Rust. The added
 v1 `FileQuestion` declaration.
 
 1. The private v1 envelope and public `schemaVersion: 1` are independent.
-   The worker receives project data on stdin. The SDK rejects malformed
+   The SDK snapshots project inputs. It reports a generic `ValidationError`
+   if a getter throws or the data cannot be cloned. The worker receives
+   project data on stdin. The SDK rejects malformed
    UTF-8, duplicate keys, wrong versions, mismatched command views, invalid
    references, altered replay requests and contradictory receipts. A receipt
    with a plan ID must match the submitted ID. The SDK never parses terminal text.
@@ -122,7 +124,8 @@ v1 `FileQuestion` declaration.
 5. The migration keeps lockfile v5, `.regpick`, portable and private
    originals, supported journals, configuration, registries and review
    artifacts. No destructive format upgrade runs. Bidirectional tests cover
-   0.99.1 and this candidate. Older unsupported formats remain refusals.
+   0.99.1 and this candidate in CI. A separate local check covered four
+   earlier v5 releases too. Older unsupported formats remain refusals.
    Finish a real interrupted operation with the originating version when
    possible. Preserve damaged journals and backups for inspection.
 
@@ -186,17 +189,31 @@ removal. That figure and subsequent suite sizes overlap and must not be added.
 | Check | Evidence on Linux x64 |
 | --- | --- |
 | Cargo | 122 passed in the workspace with npm recovery enabled. These include the Rust documentation example, core without a terminal, public embedding, fault injection, real locks, streaming and property tests. The two ignored libtest drivers run explicitly from the command tests and models. |
-| Vitest | 861 passed across 57 files, including 184 fast checks. Public contracts, plugins, compiler integration and E2E behavior through the Rust entry points. |
-| Process and terminal | 85 differential cases, 24 SDK and staging cases and 24 pseudo-terminal tests passed. Real subprocesses, exit codes, cancellation and redirected streams are exercised. |
+| Vitest | 862 passed across 57 files, including 186 fast checks. Public contracts, plugins, compiler integration and E2E behavior through the Rust entry points. |
+| Process and terminal | 86 CLI comparison and integration cases, 24 SDK and staging cases and 24 pseudo-terminal tests passed. Real subprocesses, exit codes, cancellation and redirected streams are exercised. |
 | [Bounded models](verification/models) | 24 models, 2,090 states and 294 action variants. All 165 negative controls were caught. Overlay and program coverage also ran with TypeScript 7.0.2. These are finite explorations with [Rust and process replay](verification/probes). |
 | Installed users | Local, global and npx installs with scripts disabled, a standalone executable with empty PATH, and deliberate missing, corrupt and mismatched native artifacts. Project integration covered npm, pnpm, Yarn and Bun. |
-| Compatibility | Strict declarations and schemas against 0.96.12, 0.97.0, 0.98.0, 0.99.0 and 0.99.1. Project round trips, interrupted writes, review artifacts and cross-applied approvals with 0.99.1. |
-| Release and guides | Eight offline release tests. Installed starter projects, examples and the Git tracking walkthrough with shadcn 4.24.1. Chromium checked three isolated projects with historical and synthetic updates. The separate pilot exposed a lost accessible name despite a passing compile, and checked a repair. |
+| Compatibility | Strict declarations and schemas against 0.96.12, 0.97.0, 0.98.0, 0.99.0 and 0.99.1. A separate local run passed all 20 v5 project round trips across these releases, both directions and both original storage modes. The same five versions passed 60 interrupted writes with recovery in the other CLI and a second run to check idempotence. All 30 CLI and SDK review comparisons passed across the same releases. |
+| Release and guides | Eight offline release tests and six package reporting fixtures. Installed starter projects, examples and the Git tracking walkthrough with shadcn 4.24.1. Chromium checked three isolated projects with historical and synthetic updates. The separate pilot exposed a lost accessible name despite a passing compile, and checked a repair. |
 
 Reproduce the daily path with `npm ci` and `npm run check`. The [full
 suite](scripts/check.mjs) uses `npm run check:release` with the tools in
 the [development guide](website/DEVELOPMENT.md). Run both after changing
 the boundary. The release suite checks only the host on which it runs.
+
+The [cross-version checks](MIGRATION.md#evidence-by-stage) ran outside the
+normal CI matrix for four earlier releases. The interrupted writes used
+a local registry, one replacement, one new file and a v5 lockfile.
+They do not establish compatibility with arbitrary damaged journals
+or all historical versions.
+
+A [separate replay](MIGRATION.md#evidence-by-stage) of the reported
+nondeterministic merge case used 20,000 lines with 1,000 upstream edits
+and one independent local edit. All 12 CLI and 12 SDK previews chose
+`merge` with the same plan ID. Only the approved command changed the
+target and lockfile. Its output preserved both sets of edits. Tests
+also force work exhaustion and a simulated watchdog without relying on
+processor speed.
 
 Notable regressions caught during migration include a published starter
 left behind after directory sync failed, a historical shadcn config

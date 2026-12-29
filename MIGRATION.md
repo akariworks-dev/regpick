@@ -282,6 +282,51 @@ needed for this choice. Keep synchronous public functions synchronous.
   the required Node version. It reported no unreachable source modules
   or unused runtime dependencies.
 
+- The final adapter review reproduced two problems with values supplied
+  to the SDK. Clone errors could expose function source and a throwing
+  getter could impersonate an engine error. Readers and writers now
+  return a stable `ValidationError` before dispatch. The JS adapter no
+  longer needs a class hierarchy duplicating the Rust error codes.
+
+- A separate Cargo project depended only on `regpick-core` at runtime.
+  Its dependency tree excluded the CLI, terminal and signal handlers
+  and did not activate test support. The five tests from
+  [public_core.rs](native/tests/public_core.rs) and
+  [decisions.rs](native/tests/decisions.rs) also passed in this consumer
+  with an empty PATH. They are already counted in the workspace total.
+
+- A separate replay at exactly 20,000 lines changed every twentieth
+  line upstream and the second line locally. Four previews ran at a
+  time, twelve via the SDK and twelve via the standalone CLI, including
+  requests with and without a diff. All 24 returned `merge` and one
+  plan ID. The target and lockfile stayed byte-identical until the
+  approved `--expect-plan` write. Its result matched all 1,001 edits.
+
+- The [SDK round-trip fixture](native/tests/sdk.mjs) also ran locally
+  against all five npm releases pinned by SHA-256 in
+  [the compatibility check](scripts/test-compatibility.mjs). Each isolated
+  installation used the reference lockfile's `jiti` and `semver`. All
+  20 combinations passed (five versions × two directions × private or
+  portable originals). They covered a cross-applied tracking plan,
+  `doctor`, a merge, a resolved conflict, removal and retention of
+  unknown v5 fields. The regular CI fixture runs both directions with
+  0.99.1. The four additional releases were a separate local check.
+
+- The same five releases also passed 60 process interruptions on Linux.
+  The [older writer hook](verification/legacy/interrupt.ts) and the
+  [Rust test driver](native/cli/src/atomic/failures.rs) stopped `add` after
+  `write_journal`, replacement, creation, `commit_files`, lockfile
+  publication or `commit_lockfile`. In each direction the other CLI ran
+  `init --yes` twice. All 120 invocations succeeded. Before the final
+  journal step they restored the exact prior CRLF lockfile and original
+  content. After that step they retained the new files. A second run
+  did not change the result. The interruption hooks are test-only.
+
+- The [review command comparisons](native/tests/parity/review.mjs) and
+  two SDK review fixtures passed against the same five npm versions.
+  All 30 cases agreed on the results under test, including artifact
+  handling, exit status, revision approvals, redaction and Markdown.
+
 ## Test ownership and release evidence
 
 - Rust tests own algorithms, properties, protocol invariants, real file
