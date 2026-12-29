@@ -233,6 +233,15 @@ needed for this choice. Keep synchronous public functions synchronous.
   now uses only the pinned npm release as the old reference. The manual
   scripts passed syntax checks. No new benchmark has been run.
 
+- Native embedders can now read typed file and document questions,
+  including IDs, reasons, owner choices and patch availability. V1 JSON
+  remains unchanged. Cargo passed 119 workspace tests with npm recovery,
+  including a compiled example that plans in a disposable project. Rustdoc
+  and Clippy passed with warnings denied. Consolidating workspace dependency
+  settings left the full and core-only Cargo feature trees identical.
+  The TypeScript write sample compiled against the candidate installation.
+  All three MPL 2.0 crate source archives matched the locked checksums.
+
 ## Test ownership and release evidence
 
 - Rust tests own algorithms, properties, protocol invariants, real file

@@ -1,0 +1,276 @@
+# Regpick migration report
+
+The native CLI and JavaScript SDK use one Rust engine. This branch is a
+pre-1.0 candidate. The published npm `0.99.1` is still the TypeScript
+release. This work has not published packages, tagged a release or merged
+into main.
+
+[Migration log](MIGRATION.md) · [Rust guide](native/README.md) ·
+[Development checks](website/DEVELOPMENT.md) · [Release procedure](.github/release/README.md)
+
+## Architecture
+
+```text
+standalone executable    npm CLI                  JavaScript / TypeScript SDK
+         │                  │                               │
+         │              verified launcher              verified v1 pipes
+         └──────────────────┴──────────────┬────────────────┘
+                                           ▼
+                                 regpick-cli (regpick)
+                               terminal, signals, protocol
+                                           │
+Rust callers ────────────────────────────► regpick-core
+                                           │    │
+                                           │    └──► regpick-merge
+                                           │                │
+                                           └────────┬───────┘
+                                                    ▼
+                                              regpick-policy
+                                          executable Verus rules
+```
+
+The arrows show calls and crate dependencies. The CLI can also supply an
+optional `ExtensionHost` to the core. That host runs trusted JS configuration,
+plugins and the project's compiler in a separate Node process. JSON projects
+using local registries can be inspected, planned and changed with the native
+executable alone. Git and dependency installation need their own tools.
+
+- [`regpick-core`](native/src/lib.rs) owns registry and shadcn interpretation,
+  dependency closure, project state, planning, conflict decisions, approvals,
+  originals, transactions, recovery and review. A Rust caller can use
+  `Project` with no terminal, Node host or argument parser. Plans, questions,
+  selections, references, consent and receipts are Rust types. Command views
+  and query reports use the versioned JSON contract.
+- [`regpick-cli`](native/cli/src/main.rs) owns dispatch, terminal rendering,
+  `cliclack` prompts, interrupts and the four [machine entry points](native/cli/src/sdk).
+  The core provides a synchronous API and an optional interaction interface.
+  A lazy current-thread Tokio runtime drives network and child I/O. A file
+  fetch window holds at most eight pending or completed requests. The planner
+  consumes them in input order. A blocking caller can scope a cancellation
+  token to an operation. Async hosts should use a blocking worker.
+- [`regpick-merge`](native/merge/src/lib.rs) interns lines, limits search
+  work and renders optional patches. [`regpick-policy`](native/policy/src/lib.rs)
+  supplies rules compiled into the shipping binary. The merge crate and the
+  core both call these functions directly.
+- A [versioned subprocess](MIGRATION.md#sdk-boundary-decision) reuses the
+  native executable, can isolate process failures, and accepts cancellation
+  via EOF. It costs process startup and JSON copies. Synchronous review
+  calls block the JS thread. There is no N-API addon or second protocol
+  crate to publish. The extension host is a separate capability.
+
+## Cutover and remaining JavaScript
+
+The [cutover](https://github.com/akariworks-dev/regpick/commit/6d5aae5afbdd816ebb719f42c1b8df2bc57b0846)
+removed the TypeScript domain, command handlers, filesystem writer, planning,
+merge, transaction and recovery implementations. It removed the engine
+switch, the parallel SDK build and implementation-specific mocks. The
+root no longer depends on Clack, Babel's parser and types, PostCSS, defu
+or nano-spawn for engine behavior. The [source graph test](src/__tests__/architecture.test.ts)
+checks adapter boundaries. The [external 0.99.1 reference](verification/legacy)
+has a separate lockfile, no installed bin links and no production import.
+A missing or incompatible binary produces a diagnostic. Nothing retries a
+write through the previous engine.
+
+JavaScript retains the npm launcher, public TypeScript declarations, capture
+of caller-owned values, JSON and protocol validation, JS module loading,
+plugin callbacks, the compiler overlay and test and release tooling. The
+runtime npm dependencies are `jiti` and `semver`. Bundled libraries and
+the native dependency tree have separate notices. JS can supply data to
+the core. All Regpick decisions about which changes to authorize, apply
+or recover are in Rust. Executable configuration is arbitrary user code and
+has the invoking user's operating system privileges.
+
+## Contracts and data safety
+
+The CLI supports help, status, doctor, list, validate, conflicts, add,
+update, track, remove, cache, review, init, config, registry, create,
+completion, pack and demo. The [CLI guide](website/CLI.md) documents
+outputs and exit behavior. The public exports include `regpick`,
+`regpick/write`, `regpick/plugin`, `regpick/review`, `regpick/result` and
+the existing schema and metadata subpaths. `createRegpick`, `openProject`,
+`openWriter`, planning, conflict review, resolution and application retain
+their JS API. All 13 synchronous review functions call Rust. The added
+`getMergeLimit(question)` reads optional diagnostics without changing the
+v1 `FileQuestion` declaration.
+
+1. The private v1 envelope and public `schemaVersion: 1` are independent.
+   The worker receives project data on stdin. The SDK rejects malformed
+   UTF-8, duplicate keys, wrong versions, mismatched command views, invalid
+   references and receipts for another plan. It never parses terminal text.
+   The CLI result schema and generated public result types share one source.
+   Config and registry schemas are checked against the Rust implementation.
+2. `Project::plan` returns a preview or a draft. The caller resumes a draft
+   with explicit IDs and choices. The [file and document questions](native/src/questions.rs)
+   carry typed fields. Shared document questions omit private values. A
+   ready reference contains `version`, `request`, `answers` and `planId`.
+   Retain all four. An ID alone cannot reconstruct a manual decision.
+3. The [reviewed writer](native/src/plan/project/writer.rs) acquires the
+   project lock, refuses pending journals, rebuilds the operation and checks
+   the complete digest and independent project and package permissions.
+   A stale plan cannot apply. A known mismatch calls for a new preview.
+   Unattended CLI use of `--expect-plan` still requires write approval.
+   A plan ID establishes equality under the digest assumption. It grants
+   no permission.
+4. The [transaction layer](native/src/transaction) checks target identities,
+   journal and lockfile revisions and backups around publication. Recovery
+   distinguishes a pre-commit interruption from an already published
+   lockfile. A third file version stops the conflicting restore. An interrupted
+   package manager can leave committed files and a `packages_failed` receipt.
+   A retry with a pending journal yields `recovery_required`. Inspect the
+   state after losing a worker or its final response. Do not retry blindly.
+5. The migration keeps lockfile v5, `.regpick`, portable and private
+   originals, supported journals, configuration, registries and review
+   artifacts. No destructive format upgrade runs. Bidirectional tests cover
+   0.99.1 and this candidate. Older unsupported formats remain refusals.
+   Finish a real interrupted operation with the originating version when
+   possible. Preserve damaged journals and backups for inspection.
+
+## Determinism and cost
+
+Each merge input permits 1 MiB and 20,000 lines. Each side permits 2,048
+insertions and deletions combined. Completed size and edit refusals retain
+the v1 `too_large` discriminator. The SDK and terminal distinguish size
+from complexity. The two sides share 16,777,216 frontier-cell and recursive
+input units. Budget exhaustion or a cooperative 30-second emergency stop
+aborts the analysis without an approvable plan. Display diffs have a
+separate budget. The clock cannot turn an incomplete search into a
+reviewable conflict.
+
+Reachable dependency traversal takes O(V + E) time and O(V) additional
+space. Sorting K decisions uses O(K log K) time and O(K) pointers. For N
+and M lines and insertion/deletion distance D, the bounded line search
+uses O((N + M)(D + 1)) comparisons and O(N + M) auxiliary space. Storage
+of the proposal itself, JSON transport, compiler programs and filesystem
+backups have separate costs. [The detailed analysis](native/PERFORMANCE.md)
+also covers import grouping, transaction guards and fallback rehashing.
+
+## Verification and trust boundaries
+
+### What Verus covers
+
+The direct check with Verus `0.2026.12.27.fb52791` and `--no-cheating`
+reported 221 verified and zero errors. Cargo Verus also checked the pinned
+`vstd` sources separately. Those library checks are excluded from the
+project count. CI verifies the executable policy with the pinned archive.
+The flag rejects assumptions, admissions and external bodies in the project
+proofs. The meaningful guarantees are the individual contracts.
+
+| Production rule | Scope of the guarantee |
+| --- | --- |
+| [Files](native/policy/src/files.rs), [answers](native/policy/src/choices.rs) and [shared members](native/policy/src/members.rs) | Classification from observed hashes, preservation or replacement under a selected choice, and which JSON or CSS changes require a decision. |
+| [Selection](native/policy/src/scope.rs) | Feasible requests retain their dependency closure. Skipped components cannot be silently reintroduced. The input graph must describe the proposal. |
+| [Text alignment](native/policy/src/extreme.rs) and [three-way composition](native/policy/src/three_way.rs) | Exact bounded distance on completion, extremal longest alignments, certain versus ambiguous matches, script reconstruction and agreement of the considered alternatives. Unchanged-side identities hold on line IDs. |
+| [Review and application](native/policy/src/review.rs) | Equality of observed and expected digests, write permissions, explicit package authorization and refusal when no current plan exists. |
+| [Recovery](native/policy/src/transaction/crash.rs) | For every finite prefix admitted by the model, completing recovery converges to the appropriate side of the lockfile commit point and is repeatable. A later unrecognized edit cannot be overwritten by rollback. |
+| [Paths](native/policy/src/paths.rs), [cache](native/policy/src/http.rs) and [readiness](native/policy/src/readiness.rs) | Decisions over supplied path evidence, parsed cache facts and approval evidence. Offline policy cannot request a fetch. |
+
+See the [proof boundaries](native/README.md#verify-the-executable-policy).
+The trusted inputs include correct line interning, byte encoding, observed
+hashes, graph construction, path identities and parsed metadata. The
+proofs assume Verus, its libraries and solver, and Rust compilation work as
+specified. They do not prove the hash function, the semantic intent of a
+merge, the JavaScript compiler or plugins, or filesystem and network I/O.
+The convergence theorem assumes distinct indexed files, intact backups,
+atomic publication and no intervening outside writes. Refusal after an
+outside edit is a separate property. An unrelated editor can still race
+a final filesystem operation. External destinations require manual recovery.
+Tests exercise real interruptions. Power-loss and storage failures can exceed this coverage.
+
+### What the tests cover
+
+The [test plan](MIGRATION.md#test-ownership-and-release-evidence) splits
+ownership by layer. The last transitional test run passed 774 cases before
+removal. That figure and subsequent suite sizes overlap and must not be added.
+
+| Check | Evidence on Linux x64 |
+| --- | --- |
+| Cargo | 119 passed in the workspace with npm recovery enabled. These include the Rust documentation example, core without a terminal, public embedding, fault injection, real locks, streaming and property tests. The two ignored libtest drivers run explicitly from the command tests and models. |
+| Vitest | 860 passed across 57 files, including 183 fast checks. Public contracts, plugins, compiler integration and E2E behavior through the Rust entry points. |
+| Process and terminal | 85 differential cases, 24 SDK and staging cases and 24 pseudo-terminal tests passed. Real subprocesses, exit codes, cancellation and redirected streams are exercised. |
+| [Bounded models](verification/models) | 24 models, 2,090 states and 294 action variants. All 165 negative controls were caught. Overlay and program coverage also ran with TypeScript 7.0.2. These are finite explorations with [Rust and process replay](verification/probes). |
+| Installed users | Local, global and npx installs with scripts disabled, a standalone executable with empty PATH, and deliberate missing, corrupt and mismatched native artifacts. Project integration covered npm, pnpm, Yarn and Bun. |
+| Compatibility | Strict declarations and schemas against 0.96.12, 0.97.0, 0.98.0, 0.99.0 and 0.99.1. Project round trips, interrupted writes, review artifacts and cross-applied approvals with 0.99.1. |
+| Release and guides | Eight offline release tests. Installed starter projects, examples and the Git tracking walkthrough with shadcn 4.24.1. Chromium checked three isolated projects with historical and synthetic updates. The separate pilot exposed a lost accessible name despite a passing compile, and checked a repair. |
+
+Reproduce the daily path with `npm ci` and `npm run check`. The [full
+suite](scripts/check.mjs) uses `npm run check:release` with the tools in
+the [development guide](website/DEVELOPMENT.md). Run both after changing
+the boundary. The release suite checks only the host on which it runs.
+
+Notable regressions caught during migration include a published starter
+left behind after directory sync failed, a historical shadcn config
+selecting revoked registry access, a missing historical compiler preset
+being taken from the working tree, and cancellation hiding a package
+failure after files were committed. Regression tests also protect linked
+staging paths, precise plan drift, refused restores, damaged originals,
+truncated lockfiles and changes to a plugin target while a prompt is open.
+
+## Distribution
+
+The checkout is private. [Staging](native/pack.mjs) produces one universal
+npm package and one native package per OS, CPU and, on Linux, libc. The
+root requests exact versions through `optionalDependencies`. npm users
+need Node 24 or newer. No local Rust compiler, build script, runtime
+download or PATH lookup is required. Use both archives for an unpublished
+local trial. See [installation](native/README.md#install-or-test-a-build).
+
+| Target | Build and test evidence |
+| --- | --- |
+| Linux x64 and arm64 | Candidate package installation passed on both Ubuntu 22.04 hosts. Distribution builds check the glibc 2.35 ceiling. They require OpenSSL 3. |
+| Windows x64 | Candidate installation and Rust filesystem tests passed with MSVC on a GitHub runner. |
+| macOS x64 and arm64 | Both jobs must pass for the same archive set. Confirmation is pending. |
+
+The launcher checks the package version, protocol, OS, CPU, libc and
+executable digest. These checks detect damage and mismatches. Authenticity
+still depends on the package source and npm integrity. An attacker able to
+rewrite both metadata and executable is outside that protection. Each
+native package includes its project license, third-party notices and
+links to the versioned crate sources. The Linux x64 notice listed all 252
+external Cargo packages in the target-specific dependency inventory. The source archives
+for `cssparser`, `cssparser-macros` and `dtoa-short` (MPL 2.0) matched
+their SHA-256 values in `Cargo.lock`. The [artifact gate](.github/release/artifacts.mjs) checks all six archives,
+executable modes, notices, digests and manifests before aggregation.
+
+The [manual release workflow](.github/workflows/release.yml) defaults to
+a read-only preflight. It requires the current main push, both successful
+workflow runs and the tested package set. A separate authorized promotion
+checks conflicts first, publishes and verifies native packages before the
+universal package and checks a clean install. Publication is not atomic
+across six npm names. A retry must reuse matching artifacts. These paths
+were tested offline with simulated npm and GitHub responses. No live
+publisher credentials were exercised.
+
+## Open issues and release blockers
+
+- The npm owner must confirm the proposed `@artur-wojtowicz` scope or
+  choose an owned alternative, reserve the five platform names and
+  configure publishing permissions for all six packages. Repository
+  write access does not establish npm publishing rights.
+- The checkout deliberately retains `0.99.1` for compatibility work.
+  Its public npm version is already taken. Prepare a new reviewed version,
+  synchronize Cargo and npm, review the changelog and license notices and
+  update the public documentation pins for that release.
+- The release workflow needs a successful **main** build of that new
+  version and a clean preflight. This PR cannot supply a main-branch
+  artifact or verify npm permissions. Validate the installed public
+  packages in an alpha release before making a 1.0 stability commitment.
+
+Linux musl, Windows ARM64 and other architectures are outside the five
+requested targets. Each would need its own ABI, package, resolver entry
+and installation and recovery tests. Local Linux builds may need newer
+system libraries than the CI builds. Plugin sandboxing, whole-system
+proofs, arbitrary external-editor exclusion and rollback of package manager
+side effects are outside the guarantees. There is no AI session store, undo
+service or MCP server. Automated clients use the same typed API, conflict
+answers, explicit consent and recovery statuses as other callers.
+
+## Final performance work
+
+[The benchmark plan](native/PERFORMANCE.md#measurement-plan-after-migration)
+is separate from this migration. Use the same reviewed build for the direct
+CLI, npm launcher and SDK. Check outputs, plan IDs and written bytes before
+comparing cold and warm runs. Measure graph and import scale, merge and
+refusal cases, original storage, transaction and recovery costs, compiler
+and plugin overhead, process-tree memory, startup, clean and incremental
+builds and installed package sizes. The scripts use an isolated published
+reference. No new benchmark results are claimed in this report.
