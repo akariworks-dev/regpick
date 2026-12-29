@@ -130,6 +130,45 @@ pub fn publish_from(
     verify: impl Fn() -> Result<()>,
     check: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
+    persist(path, stage, expected, permissions, verify, check)?;
+    sync_parent(path)
+}
+
+/// A published name can exist even if syncing its directory fails. Let
+/// the starter record the open handle before that last fallible step.
+pub fn create_tracked(
+    path: &Path,
+    bytes: &[u8],
+    verify: impl Fn() -> Result<()>,
+    record: impl FnOnce(same_file::Handle, u32),
+) -> Result<()> {
+    let (handle, permissions) = persist(
+        path,
+        |file| {
+            file.write_all(bytes)?;
+            // Obtain all fallible rollback evidence before publishing.
+            Ok((
+                same_file::Handle::from_file(file.try_clone()?)?,
+                mode(&file.metadata()?),
+            ))
+        },
+        None,
+        None,
+        verify,
+        || Ok(()),
+    )?;
+    record(handle, permissions);
+    sync_parent(path)
+}
+
+fn persist<T>(
+    path: &Path,
+    stage: impl FnOnce(&mut fs::File) -> Result<T>,
+    expected: Option<Digest>,
+    permissions: Option<u32>,
+    verify: impl Fn() -> Result<()>,
+    check: impl FnOnce() -> Result<()>,
+) -> Result<T> {
     let parent = path
         .parent()
         .ok_or_else(|| Error::file("Expected file path."))?;
@@ -158,7 +197,7 @@ pub fn publish_from(
         builder.permissions(fs::Permissions::from_mode(0o666));
     }
     let mut temp = Staged::new(builder.tempfile_in(parent)?);
-    stage(temp.file())?;
+    let evidence = stage(temp.file())?;
     #[cfg(unix)]
     if let Some(bits) = permissions {
         use std::os::unix::fs::PermissionsExt;
@@ -182,7 +221,7 @@ pub fn publish_from(
         }
         require_hash(path, expected, &changed)
     })?;
-    sync_parent(path)
+    Ok(evidence)
 }
 
 pub fn remove(

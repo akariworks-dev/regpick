@@ -70,10 +70,17 @@ fn files(kind: &str, name: &str) -> Result<Files> {
 
 // Keep the original directory handle alive across writes and rollback.
 // Never recursively remove a directory or discard edits made by a user.
+struct Created {
+    path: PathBuf,
+    hash: Digest,
+    permissions: u32,
+    handle: Handle,
+}
+
 struct Publishing<'a> {
     path: &'a Path,
     handle: Handle,
-    created: Vec<(PathBuf, Digest)>,
+    created: Vec<Created>,
     complete: bool,
 }
 impl<'a> Publishing<'a> {
@@ -92,10 +99,8 @@ impl<'a> Publishing<'a> {
         })
     }
 
-    fn verify(&self) -> Result<()> {
-        if crate::paths::canonical(self.path)? != self.path
-            || Handle::from_path(self.path)? != self.handle
-        {
+    fn verify(path: &Path, handle: &Handle) -> Result<()> {
+        if crate::paths::canonical(path)? != path || Handle::from_path(path)? != *handle {
             return Err(Error::file(
                 "The new project directory changed during creation.",
             ));
@@ -106,10 +111,26 @@ impl<'a> Publishing<'a> {
     fn write(&mut self, files: &Files) -> Result<()> {
         for (name, content) in files {
             let path = self.path.join(name);
-            atomic::publish(&path, content.as_bytes(), None, None, || self.verify())?;
-            self.created.push((path, digest(content)));
+            let (directory, identity) = (self.path, &self.handle);
+            atomic::create_tracked(
+                &path,
+                content.as_bytes(),
+                || {
+                    crate::runtime::check()?;
+                    Self::verify(directory, identity)
+                },
+                |handle, permissions| {
+                    self.created.push(Created {
+                        path: path.clone(),
+                        hash: digest(content),
+                        permissions,
+                        handle,
+                    });
+                },
+            )?;
         }
-        self.verify()?;
+        crate::runtime::check()?;
+        Self::verify(self.path, &self.handle)?;
         self.complete = true;
         Ok(())
     }
@@ -120,10 +141,16 @@ impl Drop for Publishing<'_> {
         if self.complete {
             return;
         }
-        for (file, hash) in &self.created {
-            let _ = atomic::remove(file, *hash, None, || self.verify());
+        for file in &self.created {
+            let _ = atomic::remove(&file.path, file.hash, Some(file.permissions), || {
+                Self::verify(self.path, &self.handle)?;
+                if Handle::from_path(&file.path)? != file.handle {
+                    return Err(Error::file("The starter file was replaced."));
+                }
+                Ok(())
+            });
         }
-        if self.verify().is_ok() {
+        if Self::verify(self.path, &self.handle).is_ok() {
             let _ = fs::remove_dir(self.path);
         }
     }
@@ -160,6 +187,22 @@ pub fn run(args: &Invocation, kind: &str, name: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rollback_keeps_a_concurrent_replacement_even_with_identical_bytes() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = crate::paths::canonical(root.path()).unwrap().join("demo");
+        let files = files("registry", "demo").unwrap();
+        let mut job = Publishing::start(&directory).unwrap();
+        fs::write(directory.join("label.ts"), "user").unwrap();
+        assert!(job.write(&files).is_err());
+        let target = directory.join("package.json");
+        fs::rename(&target, root.path().join("old")).unwrap();
+        fs::write(&target, &files["package.json"]).unwrap();
+        drop(job);
+        assert_eq!(fs::read_to_string(target).unwrap(), files["package.json"]);
+        assert!(!directory.join("regpick.config.json").exists());
+    }
+
     #[test]
     fn exclusive_directory_and_partial_publication() {
         let root = tempfile::tempdir().unwrap();

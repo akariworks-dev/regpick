@@ -126,6 +126,17 @@ class Terminal(unittest.TestCase):
         self.assertNotIn(b"panic", result.stderr)
         self.assertIn(b"FileSystemError", result.stderr)
 
+    def test_create_preview_declines_by_default_without_a_partial_starter(self):
+        status, log = self.run_cli(["create"], [
+            (b"What would you like to create?", b"\x1b[B\r"),
+            (b"Choose a plugin template", b"\x1b[B" * 2 + b"\r"),
+            (b"New project directory", b"my-tokens\r"),
+            (b"Create these files?", b"\r"),
+        ])
+        self.assertNotEqual(status, 0, log)
+        self.assertIn(b"tokens.json", log)
+        self.assertEqual(list(self.root.iterdir()), [])
+
     def test_create_refuses_a_directory_added_during_confirmation(self):
         target = self.root / "my-registry"
 
@@ -162,6 +173,29 @@ class Terminal(unittest.TestCase):
         self.assertNotEqual(status, 0, log)
         self.assertIn(b"changed", log)
         self.assertEqual(json.loads(target.read_text())["install"]["packageManager"], "bun")
+
+    def test_registry_edit_rejects_new_or_competing_config_at_confirmation(self):
+        config = self.root / "regpick.config.json"
+        for other in (False, True):
+            with self.subTest(other=other):
+                config.unlink(missing_ok=True)
+                target = self.root / "regpick.config.mjs" if other else config
+                if other:
+                    config.write_text("{}")
+
+                def concurrent_creation():
+                    target.write_text('{"install":{}}')
+                    return b"y\r"
+
+                status, log = self.run_cli(
+                    ["registry", "add", "ui", "./ui"],
+                    [(b"Apply this configuration change?", concurrent_creation)],
+                )
+                self.assertNotEqual(status, 0, log)
+                self.assertEqual(target.read_text(), '{"install":{}}')
+                if other:
+                    self.assertEqual(config.read_text(), "{}")
+                self.assertFalse((self.root / ".regpick-lock").exists())
 
     def test_removal_defaults_to_no_and_releases_writer(self):
         target = self.root / "file"
