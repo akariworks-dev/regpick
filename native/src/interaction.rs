@@ -148,9 +148,13 @@ pub trait Interaction: std::fmt::Debug + Send + Sync {
     fn packages(&self, _manager: &str, _packages: &Packages) -> Result<PackageChoice> {
         Err(unavailable())
     }
+    /// Return a nonempty selection of distinct zero-based indices.
+    /// The planner preserves registry order regardless of click order.
     fn components(&self, _options: &[(&str, &str)]) -> Result<Vec<usize>> {
         Err(unavailable())
     }
+    /// Select distinct indices into the displayed changes only. The
+    /// planner restores dependencies after validating the selection.
     fn updates(&self, _options: &[&Change], _guided: bool) -> Result<Vec<usize>> {
         Err(unavailable())
     }

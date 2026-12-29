@@ -75,6 +75,24 @@ impl<'a> Owners<'a> {
     }
 }
 
+/// Preserve offer order even if the host reports click order. One flag
+/// per option also rejects duplicate or out-of-range indices in O(n + k).
+fn selected(size: usize, picks: Vec<usize>, message: &'static str) -> Result<Vec<bool>> {
+    let invalid = || Error::validation(message);
+    if picks.is_empty() || picks.len() > size {
+        return Err(invalid());
+    }
+    let mut flags = vec![false; size];
+    for index in picks {
+        let slot = flags.get_mut(index).ok_or_else(invalid)?;
+        if *slot {
+            return Err(invalid());
+        }
+        *slot = true;
+    }
+    Ok(flags)
+}
+
 fn choose(manifest: &Manifest, request: &Request<'_>) -> Result<Vec<String>> {
     if request.args.all {
         return Ok(manifest.items.keys().cloned().collect());
@@ -88,17 +106,16 @@ fn choose(manifest: &Manifest, request: &Request<'_>) -> Result<Vec<String>> {
             .values()
             .map(|item| (item.name.as_str(), item.description.as_str()))
             .collect::<Vec<_>>();
-        let picked = request.args.ui().components(&options)?;
-        if picked.is_empty() || picked.iter().any(|&i| i >= options.len()) {
-            return Err(Error::validation("Invalid component selection."));
-        }
-        let picked = HashSet::<_>::from_iter(picked);
-        return Ok(manifest
-            .items
-            .keys()
-            .enumerate()
-            .filter(|(i, _)| picked.contains(i))
-            .map(|(_, n)| n.clone())
+        let flags = selected(
+            options.len(),
+            request.args.ui().components(&options)?,
+            "Invalid component selection.",
+        )?;
+        return Ok(options
+            .into_iter()
+            .zip(flags)
+            .filter(|(_, chosen)| *chosen)
+            .map(|((name, _), _)| name.to_owned())
             .collect());
     }
     let names: IndexSet<_> = request.names.iter().map(String::as_str).collect();
@@ -519,34 +536,21 @@ impl Session {
                 "Select updates by name or use --all or --yes in a non-interactive terminal.",
             ));
         }
-        let updates = self
+        let options = self
             .changes
             .iter()
-            .enumerate()
-            .filter(|(_, c)| c.changed)
-            .collect::<Vec<_>>();
-        let options = updates
-            .iter()
-            .map(|&(_, change)| change)
+            .filter(|change| change.changed)
             .collect::<Vec<_>>();
         let picks = request
             .args
             .ui()
             .updates(&options, request.guided_update())?;
-        let roots = picks
-            .into_iter()
-            .map(|index| {
-                updates
-                    .get(index)
-                    .map(|(i, _)| *i)
-                    .ok_or_else(|| Error::validation("Invalid update selection."))
-            })
-            .collect::<Result<HashSet<_>>>()?;
-        if roots.is_empty() {
+        if picks.is_empty() {
             return Err(Error::validation("Select at least one update."));
         }
-        for (i, change) in self.changes.iter_mut().enumerate() {
-            change.root = roots.contains(&i);
+        let mut flags = selected(options.len(), picks, "Invalid update selection.")?.into_iter();
+        for change in &mut self.changes {
+            change.root = change.changed && flags.next().expect("one flag per offered change");
         }
         self.prune(request, &HashSet::new())
     }

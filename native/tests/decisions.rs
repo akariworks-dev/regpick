@@ -21,14 +21,23 @@ use std::{
 #[derive(Debug, Default)]
 struct Reviewer {
     group: Vec<usize>,
+    picks: Option<Vec<usize>>,
     plan: OnceLock<String>,
     edit: Option<PathBuf>,
 }
 
 impl Interaction for Reviewer {
+    fn components(&self, options: &[(&str, &str)]) -> Result<Vec<usize>> {
+        assert_eq!(options.len(), 1);
+        Ok(self.picks.clone().unwrap())
+    }
+
     fn updates(&self, options: &[&Change], guided: bool) -> Result<Vec<usize>> {
         assert!(guided);
-        Ok((0..options.len()).collect())
+        Ok(self
+            .picks
+            .clone()
+            .unwrap_or_else(|| (0..options.len()).collect()))
     }
 
     fn files(
@@ -250,5 +259,44 @@ fn group_indices_must_be_nonempty_unique_increasing_and_current() {
         assert_eq!(fs::read(root.join(LOCKFILE)).unwrap(), before);
         assert_eq!(fs::read_to_string(root.join("a.ts")).unwrap(), "mine");
         assert!(!root.join(".regpick-journal.json").exists());
+    }
+}
+
+#[test]
+fn component_and_update_picks_must_be_nonempty_unique_and_in_bounds() {
+    for picks in [vec![0, 0], vec![], vec![1], vec![usize::MAX]] {
+        let project = tempfile::tempdir().unwrap();
+        let root = regpick_core::canonical(project.path()).unwrap();
+        let ui = Arc::new(Reviewer {
+            picks: Some(picks),
+            ..Default::default()
+        });
+        manifest(&root, "new", 1);
+        let error = commands::run(&Invocation {
+            root: root.clone(),
+            command: Command::Add,
+            words: vec!["lib.json".into()],
+            interactive: true,
+            offline: true,
+            interface: Some(ui.clone()),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert_eq!(error.message, "Invalid component selection.");
+        assert!(!root.join(LOCKFILE).exists());
+        assert!(!root.join("a.ts").exists());
+        install(&root);
+        let before = fs::read(root.join(LOCKFILE)).unwrap();
+        let error = guide(&root, ui.clone());
+        assert!(
+            matches!(
+                error.message.as_str(),
+                "Invalid update selection." | "Select at least one update."
+            ),
+            "{error:?}"
+        );
+        assert!(ui.plan.get().is_none());
+        assert_eq!(fs::read(root.join(LOCKFILE)).unwrap(), before);
+        assert_eq!(fs::read_to_string(root.join("a.ts")).unwrap(), "mine");
     }
 }

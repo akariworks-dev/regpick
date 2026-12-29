@@ -410,6 +410,11 @@ needed for this choice. Keep synchronous public functions synchronous.
   accepted a positional pair in place of the grant. The public JS writer
   already rejected it. The direct worker regression requires a validation
   error and a project directory containing only the original registry.
+- The interaction boundary checks both component and update selections
+  for empty, repeated and out-of-range indices. One flag per offered
+  option preserves registry order in O(n + k) time for k picks. This
+  replaces two update vectors plus a hash set. All 24 terminal cases
+  and the independent interactive-host tests passed.
 
 ## Test ownership and release evidence
 
