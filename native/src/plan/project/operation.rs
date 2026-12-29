@@ -4,7 +4,7 @@ use super::contract::Display;
 use crate::error::{Error, Result};
 use crate::invocation::{
     Invocation,
-    project::{Project, Query, UpdatePreview},
+    project::{Project, Query, UpdatePreview, UpdateSource},
 };
 use crate::json::present;
 use serde::{Deserialize, Serialize};
@@ -220,7 +220,10 @@ impl Operation {
                 typecheck: None,
             },
             Self::Update(u) => Query::Update(UpdatePreview {
-                registry: u.registry.clone(),
+                source: u
+                    .registry
+                    .clone()
+                    .map_or(UpdateSource::All, UpdateSource::Registry),
                 components: u.components.clone(),
                 exclude: u.exclude.clone().unwrap_or_default(),
                 merge: u.merge.unwrap_or_default(),

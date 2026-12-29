@@ -4,6 +4,7 @@ import { add, inspection, name, parse, removal, tracking, validation } from "./i
 import type { ReadCommand } from "./inputs.js";
 import type { CandidatePreview, RegpickResponse } from "@/sdk/client.js";
 import type { ConflictReview, ProjectPlan } from "@/sdk/project.js";
+import { RequestError } from "./result.js";
 import { request } from "./transport.js";
 
 // Validate JS values before JSON serialization could coerce or omit them.
@@ -69,6 +70,11 @@ export function readUpdatePreview<C extends keyof Updates>(
   return request<Updates[C]>(context, () => {
     const options = decode(previewRequest, input);
     const command = options.candidate === undefined ? kind : "candidate";
+    if (command === "candidate" && (!options.registry || !options.candidate))
+      throw new RequestError(
+        "ValidationError",
+        "A candidate preview requires both registry and candidate.",
+      );
     return { method: "query", input: { command, options } };
   });
 }

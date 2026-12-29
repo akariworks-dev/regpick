@@ -6,15 +6,13 @@ mod query;
 use super::{Command, Invocation};
 use crate::error::{Error, Result};
 use crate::extensions::Extensions;
+use crate::json::name;
 use crate::plan::project::{
     self, ConflictRequest, Plan, ProjectPlan, ProjectReceipt, ProjectReference, WriteConsent,
 };
 use crate::{inspect, plan, registry};
-use serde::Deserialize;
 use serde_json::Value;
 use std::path::PathBuf;
-
-use crate::json::{name, present};
 
 /// Check proposed writes with the default tsconfig or a specific file.
 /// Omit this option to skip the compiler entirely.
@@ -24,50 +22,33 @@ pub enum Typecheck {
     Project(String),
 }
 
-fn typecheck<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> std::result::Result<Option<Typecheck>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Setting {
-        Enabled(bool),
-        Project(String),
-    }
-    Ok(match Setting::deserialize(d)? {
-        Setting::Enabled(false) => None,
-        Setting::Enabled(true) => Some(Typecheck::Default),
-        Setting::Project(file) => Some(Typecheck::Project(file)),
-    })
+/// Which installed registries to preview. A candidate always replaces one
+/// specific registry for this query only.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum UpdateSource {
+    #[default]
+    All,
+    Registry(String),
+    Candidate {
+        registry: String,
+        path: String,
+    },
 }
 
-crate::json::record! {
-    input
-    /// Options for a read-only update query. Candidates and typechecking
-    /// cannot be supplied to a reviewed [update](crate::Update).
-    #[derive(Debug, Default)]
-    pub struct UpdatePreview {
-        #[serde(default, deserialize_with = "present")]
-        pub registry: Option<String>,
-        /// Omit to inspect all matching components. An empty list is invalid.
-        #[serde(default, deserialize_with = "present")]
-        pub components: Option<Vec<String>>,
-        #[serde(default)]
-        pub exclude: Vec<String>,
-        #[serde(default)]
-        pub merge: bool,
-        #[serde(default)]
-        pub portable: bool,
-        #[serde(default)]
-        pub overwrite: bool,
-        #[serde(default)]
-        pub diff: bool,
-        #[serde(default)]
-        pub explain: bool,
-        #[serde(default, deserialize_with = "present")]
-        pub candidate: Option<String>,
-        #[serde(default, deserialize_with = "typecheck")]
-        pub typecheck: Option<Typecheck>,
-    }
+/// Options for a read-only update query. Candidates and typechecking
+/// cannot be supplied to a reviewed [update](crate::Update).
+#[derive(Debug, Default)]
+pub struct UpdatePreview {
+    pub source: UpdateSource,
+    /// Omit to inspect all matching components. An empty list is invalid.
+    pub components: Option<Vec<String>>,
+    pub exclude: Vec<String>,
+    pub merge: bool,
+    pub portable: bool,
+    pub overwrite: bool,
+    pub diff: bool,
+    pub explain: bool,
+    pub typecheck: Option<Typecheck>,
 }
 
 /// Each command accepts only its own inputs. In particular no query
@@ -104,7 +85,6 @@ pub enum Query {
         bases: bool,
     },
     Update(UpdatePreview),
-    Candidate(UpdatePreview),
     Remove {
         registry: Option<String>,
         components: Vec<String>,
@@ -136,7 +116,6 @@ impl Query {
             ..Invocation::default()
         };
         let mut check = None;
-        let candidate_required = matches!(self, Self::Candidate(_));
         args.command = match self {
             Self::Status {} => Command::Status,
             Self::Doctor { bases } => {
@@ -198,9 +177,14 @@ impl Query {
                 args.bases = bases;
                 Command::Track
             }
-            Self::Update(options) | Self::Candidate(options) => {
-                if candidate_required && options.candidate.is_none() {
-                    return Err(Error::validation("A candidate and registry are required."));
+            Self::Update(options) => {
+                match options.source {
+                    UpdateSource::All => {}
+                    UpdateSource::Registry(registry) => args.registry = Some(registry),
+                    UpdateSource::Candidate { registry, path } => {
+                        args.registry = Some(registry);
+                        args.candidate = Some(path);
+                    }
                 }
                 args.words = options
                     .components
@@ -208,13 +192,11 @@ impl Query {
                     .transpose()?
                     .unwrap_or_default();
                 args.exclude = unique(options.exclude);
-                args.registry = options.registry;
                 args.merge = options.merge;
                 args.portable = options.portable;
                 args.overwrite = options.overwrite;
                 args.diff = options.diff;
                 args.explain = options.explain;
-                args.candidate = options.candidate;
                 check = options.typecheck;
                 Command::Update
             }

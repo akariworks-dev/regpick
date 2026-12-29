@@ -4,7 +4,7 @@ use regpick_core::error::ErrorCode;
 use regpick_core::{
     Add, Answer, ConflictRequest, Execution, Network, Operation, PackageOutcome, Plan, Project,
     ProjectPlan, ProjectReceipt, ProjectReference, Query, Remove, Selection, Track, Update,
-    UpdatePreview, WriteConsent,
+    UpdatePreview, UpdateSource, WriteConsent,
     questions::{ConflictCounts, Diff, DraftQuestions, Issue, PackageReason, ResourceConflict},
     runtime::Cancellation,
 };
@@ -192,6 +192,38 @@ fn project_and_physical_targets_must_have_lossless_json_paths() {
 }
 
 #[test]
+fn a_candidate_and_its_installed_registry_are_one_preview_source() {
+    for invalid in [
+        json!({"command":"candidate","options":{"registry":"lib.json"}}),
+        json!({"command":"candidate","options":{"candidate":"next.json"}}),
+        json!({"command":"update","options":{"candidate":"next.json"}}),
+        json!({"command":"candidate","options":{"candidate":null,"registry":"lib.json"}}),
+        json!({"command":"update","options":{"candidate":"next.json","registry":null}}),
+        json!({"command":"candidate","options":{"candidate":"next.json","registry":"lib.json","yes":true}}),
+    ] {
+        assert!(
+            serde_json::from_value::<Query>(invalid.clone()).is_err(),
+            "{invalid}"
+        );
+        assert!(
+            serde_json::from_str::<Query>(&invalid.to_string()).is_err(),
+            "{invalid}"
+        );
+    }
+    assert_eq!(
+        serde_json::from_str::<UpdatePreview>("{}").unwrap().source,
+        UpdateSource::All
+    );
+    let live: UpdatePreview = serde_json::from_str(r#"{"registry":"lib.json"}"#).unwrap();
+    assert_eq!(live.source, UpdateSource::Registry("lib.json".into()));
+    assert!(serde_json::from_str::<UpdatePreview>(r#"{"candidate":"next.json"}"#).is_err());
+    assert!(
+        serde_json::from_str::<UpdatePreview>(r#"{"registry":"one","reg\u0069stry":"two"}"#)
+            .is_err()
+    );
+}
+
+#[test]
 fn a_candidate_requires_tracked_components_even_when_the_lockfile_is_missing() {
     use sha2::{Digest, Sha256};
 
@@ -202,12 +234,22 @@ fn a_candidate_requires_tracked_components_even_when_the_lockfile_is_missing() {
         .query(Query::Update(UpdatePreview::default()))
         .unwrap();
     assert_eq!(live["reason"], "no_components");
-    let preview = || UpdatePreview {
-        registry: Some("lib.json".into()),
-        candidate: Some("next.json".into()),
-        ..Default::default()
+    let preview = || {
+        Query::Update(UpdatePreview {
+            source: UpdateSource::Candidate {
+                registry: "lib.json".into(),
+                path: "next.json".into(),
+            },
+            ..Default::default()
+        })
     };
-    for query in [Query::Update(preview()), Query::Candidate(preview())] {
+    let wire = |command| {
+        serde_json::from_value::<Query>(json!({
+            "command": command, "options": {"registry": "lib.json", "candidate": "next.json"}
+        }))
+        .unwrap()
+    };
+    for query in [preview(), wire("update"), wire("candidate")] {
         let error = session.query(query).unwrap_err();
         assert_eq!(error.code, ErrorCode::ValidationError);
         assert_eq!(
@@ -227,7 +269,10 @@ fn a_candidate_requires_tracked_components_even_when_the_lockfile_is_missing() {
             ..
         }
     ));
-    let current = session.query(Query::Candidate(preview())).unwrap();
+    let current = session.query(preview()).unwrap();
+    for command in ["candidate", "update"] {
+        assert_eq!(session.query(wire(command)).unwrap(), current);
+    }
     assert_eq!(current["reason"], "no_updates");
     assert_eq!(current["candidateId"], hex::encode(Sha256::digest(catalog)));
     assert_eq!(current["externalDependencies"], json!([]));
@@ -270,8 +315,11 @@ fn public_queries_reject_incomplete_selections_before_evaluating_config() {
             components: Some(vec![]),
             ..Default::default()
         }),
-        Query::Candidate(UpdatePreview {
-            registry: Some("ui".into()),
+        Query::Update(UpdatePreview {
+            source: UpdateSource::Candidate {
+                registry: "ui".into(),
+                path: " ".into(),
+            },
             ..Default::default()
         }),
         Query::Validate {

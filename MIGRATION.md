@@ -79,6 +79,13 @@ and `externalDependencies` directly. Compare the ID with the trusted
 artifact and check compiler results when requested. A candidate has no
 `planId`. Review a new plan against the installed registry before writing.
 
+For the [Rust API](native/README.md#embedding-the-engine), replace
+`Query::Candidate` with `Query::Update`. Set `UpdatePreview.source` to
+`UpdateSource::Candidate { registry, path }`. This replaces the two
+optional fields `registry` and `candidate`. Use `UpdateSource::Registry`
+or the default `UpdateSource::All` to inspect live sources. Both existing
+SDK command tags still work with their v1 fields.
+
 ### Review a release
 
 Pass one policy object to `regpick/review`. Collect the target digest and

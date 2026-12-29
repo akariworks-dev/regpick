@@ -188,7 +188,10 @@ The unpublished Rust API has intentional pre-1.0 changes. In the
 [embedding guide](native/README.md#embedding-the-engine), `Network` replaces
 the offline boolean. `Project::plan` takes any of the four declarative
 operations directly. `UpdatePreview` keeps candidate and compiler options
-on the read path. `Project::apply` takes a reference and a named `WriteConsent`.
+on the read path. `UpdateSource::Candidate` pairs an installed registry
+with its proposed replacement. Both SDK query tags decode to this same
+Rust value when given a candidate. `Project::apply` takes a reference and
+a named `WriteConsent`.
 `ProjectDraft` stores one `DraftQuestions` enum. A Rust host handles
 files or shared document members in each round. The serializer preserves
 the v1 wire fields and the draft ID still covers the active members.

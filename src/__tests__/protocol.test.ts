@@ -240,6 +240,27 @@ it("does not expose malformed views, question IDs or plan references as typed re
     expect(() => decode(value)).toThrow("Invalid Regpick worker response.");
 });
 
+it("names the required pair when a JavaScript caller omits one candidate field", async () => {
+  const project = openProject({ offline: true });
+  const client = createRegpick({ offline: true });
+  for (const result of [
+    // @ts-expect-error An installed registry alone is a live update.
+    project.previewCandidate({ registry: "lib.json" }),
+    // @ts-expect-error Both readers require the installed registry.
+    project.previewCandidate({ candidate: "next.json" }),
+    // @ts-expect-error The read-only client also validates plain JavaScript input.
+    client.planUpdate({ candidate: "next.json" }),
+  ]) {
+    await expect(result).resolves.toMatchObject({
+      status: "error",
+      error: {
+        code: "ValidationError",
+        message: expect.stringContaining("registry and candidate"),
+      },
+    });
+  }
+});
+
 it("binds candidate evidence to a candidate query, without an approval ID", () => {
   const decode = (command: "update" | "candidate", value: unknown) =>
     projectReply(encoded({ version: 1, value }), {

@@ -80,7 +80,7 @@ mod transaction;
 
 pub use hash::hash;
 pub use http::Http;
-pub use invocation::project::{Network, Project, Query, Typecheck, UpdatePreview};
+pub use invocation::project::{Network, Project, Query, Typecheck, UpdatePreview, UpdateSource};
 pub use packages::Execution;
 pub use paths::{LOCKFILE, canonical, project_root};
 pub use plan::conflicts::Answer;

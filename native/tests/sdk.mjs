@@ -242,6 +242,7 @@ test("data on the reader pipe cannot request a mutation", async (t) => {
       { command: "update", options: { exclude: null } },
       { command: "update", options: { candidate: "lib.json" } },
       { command: "candidate", options: { registry: "lib.json" } },
+      { command: "candidate", options: { candidate: "next.json" } },
     ].map((input) => ({ method: "query", input })),
   ]) {
     const reply = await exchange("read", { version: 1, cwd, offline: true, request });

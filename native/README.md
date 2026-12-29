@@ -164,10 +164,28 @@ For a subset, use `Update { components: Some(names), ..Update::default() }`.
 An empty selection is an error. Optional settings preserve an explicit
 `Some(false)` across replay. For candidate registries and typechecking use
 the read-only `project.query(Query::Update(UpdatePreview { … }))`.
-Set `typecheck` to `Some(Typecheck::Default)` for the project tsconfig,
+The default `UpdateSource::All` searches the installed registries. Choose
+`UpdateSource::Registry(registry)` to restrict the search. For a local
+candidate the registry and file path travel together.
+
+```rust
+use regpick_core::{Query, UpdatePreview, UpdateSource};
+
+let preview = project.query(Query::Update(UpdatePreview {
+    source: UpdateSource::Candidate {
+        registry: "ui.json".into(),
+        path: "next.json".into(),
+    },
+    ..Default::default()
+}))?;
+```
+
+A successful candidate preview carries its digest and installed scope.
+It never produces a plan ID. For any source set `typecheck` to
+`Some(Typecheck::Default)` for the project tsconfig,
 `Some(Typecheck::Project(file))` for a named file or `None` to skip it.
-Only a complete successful check permits a requested compiler preview
-to display a plan ID.
+When checking a live update, only a complete successful compiler check
+permits the requested preview to display a plan ID.
 
 When loading JSON, deserialize a tagged `Operation` or the expected input
 type. An empty object `{}` is a valid standalone `Update` for the whole
