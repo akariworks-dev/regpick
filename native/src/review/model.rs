@@ -61,7 +61,7 @@ pub enum Types {
     NotChecked,
 }
 
-#[derive(Default, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Default, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Counts {
     pub components: u64,
@@ -93,19 +93,19 @@ impl Counts {
     }
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct Health {
     pub status: Doctor,
     pub issues: u64,
     pub warnings: u64,
 }
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Scope {
     pub components: u64,
     pub registries: u64,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Revision {
     pub id: String,
     #[serde(deserialize_with = "nullable")]
@@ -163,6 +163,43 @@ impl Scope {
 }
 
 impl Candidate {
+    pub(super) fn classify(&self, id: Option<&str>, ambiguous: bool, minimum: u8) -> Outcome {
+        if !self.outcome.compared() {
+            return self.outcome;
+        }
+        if ambiguous || (id.is_some() && self.candidate_id.as_deref() != id) {
+            return Outcome::WrongCandidate;
+        }
+        if self.version < minimum {
+            return Outcome::NotChecked;
+        }
+        self.outcome
+    }
+
+    /// Versions 1 and 2 have no external revision list. A collector
+    /// requesting a candidate always requires v3 or newer evidence.
+    pub(super) fn legacy(mut input: Value) -> Option<Self> {
+        let version = input["version"].as_u64()?;
+        if !(1..=3).contains(&version)
+            || (version == 1 && input.get("doctor").is_some())
+            || (version < 3 && input.get("externalDependencies").is_some())
+        {
+            return None;
+        }
+        if version == 1 {
+            input["doctor"] = serde_json::json!(Health::default());
+            input.as_object_mut()?.swap_remove("scope");
+        }
+        if input.get("scope").is_some_and(Value::is_null) {
+            return None;
+        }
+        if version < 3 {
+            input["externalDependencies"] = Value::Array(vec![]);
+        }
+        let result: Self = serde_json::from_value(input).ok()?;
+        (result.common_valid() && (version < 3 || result.externals_valid())).then_some(result)
+    }
+
     pub(super) fn valid(&self) -> bool {
         let counts = &self.counts;
         if self.version != 3 || !self.common_valid() {

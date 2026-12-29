@@ -1,8 +1,10 @@
 //! Two passes over the roster. Compare shared digests only within the same
 //! profile. A missing revision is evidence of retention, not equivalence.
-use super::model::{Bases, Counts, Doctor, Outcome, Revision, Summary, Types};
+use super::approval::Approval;
+use super::model::{Bases, Counts, Doctor, Outcome, Summary, Types};
+use super::revisions::Index;
 use regpick_policy::{Check, Comparison, Gates, Readiness, readiness};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 pub struct Project {
@@ -12,7 +14,7 @@ pub struct Project {
     pub summary: Summary,
 }
 
-#[derive(Serialize, Clone, Copy)]
+#[derive(Serialize, Deserialize, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
 pub enum Blocker {
     Candidate,
@@ -25,57 +27,38 @@ pub enum Blocker {
     MissingBase,
     Dependencies,
     External,
+    Approval,
     Failed,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Row<'a> {
-    pub project: &'a str,
-    pub owner: &'a str,
+pub struct Row {
+    pub project: String,
+    pub owner: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub profile: Option<&'a str>,
+    pub profile: Option<String>,
     pub status: Outcome,
-    pub decision: &'static str,
+    pub decision: String,
     pub blockers: Vec<Blocker>,
-    pub counts: &'a Counts,
+    pub counts: Counts,
     pub bases: Bases,
     pub typecheck: Types,
     pub doctor: Doctor,
-    pub different_plugin_ids: Vec<&'a str>,
+    pub different_plugin_ids: Vec<String>,
     pub plugin_count: Option<usize>,
 }
 
-#[derive(Serialize, Default)]
-pub struct Report<'a> {
+#[derive(Serialize, Deserialize, Default)]
+pub struct Report {
     pub ok: bool,
-    pub candidate: &'a str,
+    pub candidate: String,
     pub total: usize,
     pub current: usize,
     pub ready: usize,
     pub blocked: usize,
     pub incomplete: usize,
-    pub rows: Vec<Row<'a>>,
-}
-
-#[derive(Default)]
-struct Index<'a>(HashMap<&'a str, Option<&'a str>>);
-
-impl<'a> Index<'a> {
-    fn add(&mut self, entries: &'a [Revision]) {
-        for r in entries {
-            if let Some(revision) = r.revision.as_deref() {
-                let first = self.0.entry(&r.id).or_insert(Some(revision));
-                if *first != Some(revision) {
-                    *first = None;
-                }
-            }
-        }
-    }
-
-    fn problem(&self, r: &Revision) -> bool {
-        r.revision.is_none() || self.0.get(r.id.as_str()).is_some_and(Option::is_none)
-    }
+    pub rows: Vec<Row>,
 }
 
 #[derive(Default)]
@@ -85,15 +68,10 @@ struct Group<'a> {
 }
 
 fn status(s: &Summary, id: &str) -> Outcome {
-    let c = &s.candidate;
-    if c.outcome.compared() && c.candidate_id.as_deref() != Some(id) {
-        Outcome::WrongCandidate
-    } else {
-        c.outcome
-    }
+    s.candidate.classify(Some(id), false, 3)
 }
 
-fn assessment(row: &Row<'_>, external_problem: bool) -> Gates {
+fn assessment(row: &Row, external_problem: bool, approval_problem: bool) -> Gates {
     let comparison = match row.status {
         Outcome::Current => Comparison::Current,
         Outcome::Ready | Outcome::Merge => Comparison::Changed,
@@ -140,6 +118,7 @@ fn assessment(row: &Row<'_>, external_problem: bool) -> Gates {
         types,
         plugins,
         external_problem,
+        approval_problem,
     }
 }
 
@@ -170,10 +149,13 @@ fn blockers(status: Outcome, gates: Gates) -> Vec<Blocker> {
     if gates.external_problem {
         list.push(Blocker::External);
     }
+    if gates.approval_problem {
+        list.push(Blocker::Approval);
+    }
     list
 }
 
-pub fn assess<'a>(projects: &'a [Project], id: &'a str) -> Report<'a> {
+pub fn assess(projects: &[Project], id: &str, approval: Option<&Approval>) -> Report {
     let mut groups = HashMap::<_, Group>::new();
     for p in projects {
         let summary = &p.summary;
@@ -187,7 +169,7 @@ pub fn assess<'a>(projects: &'a [Project], id: &'a str) -> Report<'a> {
         }
     }
     let mut report = Report {
-        candidate: id,
+        candidate: id.to_owned(),
         total: projects.len(),
         rows: Vec::with_capacity(projects.len()),
         ..Report::default()
@@ -196,13 +178,13 @@ pub fn assess<'a>(projects: &'a [Project], id: &'a str) -> Report<'a> {
         let s = &p.summary;
         let status = status(s, id);
         let mut row = Row {
-            project: &p.project,
-            owner: &p.owner,
-            profile: p.profile.as_deref(),
+            project: p.project.clone(),
+            owner: p.owner.clone(),
+            profile: p.profile.clone(),
             status,
-            decision: "incomplete",
+            decision: String::new(),
             blockers: Vec::new(),
-            counts: &s.candidate.counts,
+            counts: s.candidate.counts.clone(),
             bases: s.bases,
             typecheck: s.typecheck,
             doctor: s.candidate.doctor.status,
@@ -211,7 +193,7 @@ pub fn assess<'a>(projects: &'a [Project], id: &'a str) -> Report<'a> {
         };
         let mut external_problem = false;
         if status.compared() {
-            let group = &groups[&row.profile];
+            let group = &groups[&p.profile.as_deref()];
             external_problem = s
                 .candidate
                 .external_dependencies
@@ -223,12 +205,19 @@ pub fn assess<'a>(projects: &'a [Project], id: &'a str) -> Report<'a> {
                     .plugins
                     .iter()
                     .filter(|r| group.plugins.problem(r))
-                    .map(|r| r.id.as_str())
+                    .map(|r| r.id.clone())
                     .collect();
                 row.different_plugin_ids.sort_unstable();
             }
         }
-        let gates = assessment(&row, external_problem);
+        let approval_problem = approval.is_some_and(|a| {
+            let entries = status
+                .compared()
+                .then_some(s.candidate.external_dependencies.as_slice());
+            !a.check(&p.project, p.profile.as_deref(), entries)
+                .is_empty()
+        });
+        let gates = assessment(&row, external_problem, approval_problem);
         row.blockers = blockers(status, gates);
         row.decision = match readiness(gates) {
             Readiness::Ready => {
@@ -247,7 +236,8 @@ pub fn assess<'a>(projects: &'a [Project], id: &'a str) -> Report<'a> {
                 report.incomplete += 1;
                 "incomplete"
             }
-        };
+        }
+        .to_owned();
         report.rows.push(row);
     }
     report.ok = report.total > 0 && report.blocked == 0 && report.incomplete == 0;

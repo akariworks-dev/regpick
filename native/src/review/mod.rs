@@ -1,5 +1,6 @@
 //! Validate the trusted roster before running any checkout. Snapshot all
 //! CI summaries first so a config module cannot rewrite a later observation.
+mod approval;
 mod assess;
 mod checkout;
 mod compiler;
@@ -8,12 +9,18 @@ mod inspection;
 mod markdown;
 mod model;
 mod provenance;
+mod release;
+mod revisions;
+mod roster;
 mod schema;
+mod table;
 pub use evidence::{
     review_provenance, summarize_candidate, summarize_project, summarize_provenance,
     summarize_readiness, summarize_update,
 };
 pub use provenance::{compare_plugin_versions, plugin_id};
+pub use release::evaluate_release;
+pub use table::{render_markdown, review_table};
 
 use crate::error::{Error, Result};
 use crate::interaction::Notice;
@@ -233,6 +240,44 @@ fn artifacts(rows: &mut [Row]) -> Result<()> {
     Ok(())
 }
 
+/// Evaluate v4 artifacts from an explicit trusted roster. Report data
+/// cannot grant permission to apply a plan.
+pub fn evaluate_readiness(rows: Vec<Value>, candidate: String, options: Value) -> Result<Value> {
+    let roster = roster::Roster::parse(rows, Some(candidate), options, true)?;
+    let id = roster.candidate.as_deref().expect("required for readiness");
+    Ok(serde_json::json!(assess::assess(
+        &roster.projects,
+        id,
+        roster.approval.as_ref()
+    )))
+}
+
+pub fn render_readiness_markdown(input: Value, options: Value) -> Result<String> {
+    let limit = options
+        .get("maxRows")
+        .map(|v| {
+            v.as_u64()
+                .filter(|n| *n > 0 && *n <= model::MAX_SAFE)
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or_else(|| Error::validation("maxRows must be a positive safe integer."))
+        })
+        .transpose()?;
+    let report: assess::Report = serde_json::from_value(input)
+        .map_err(|_| Error::validation("Invalid readiness report."))?;
+    if crate::hash::parse(&report.candidate).is_none()
+        || report.rows.len() != report.total
+        || report.rows.iter().any(|r| {
+            !matches!(
+                r.decision.as_str(),
+                "incomplete" | "blocked" | "ready" | "current"
+            )
+        })
+    {
+        return Err(Error::validation("Invalid readiness report."));
+    }
+    Ok(markdown::render(&report, limit))
+}
+
 pub fn run(args: &Invocation) -> Result<(String, bool)> {
     let options = Options::parse(args)?;
     let roster = args.root.join(options.roster).clean();
@@ -261,7 +306,7 @@ pub fn run(args: &Invocation) -> Result<(String, bool)> {
         }
         projects.push(row.project);
     }
-    let report = assess::assess(&projects, &id);
+    let report = assess::assess(&projects, &id, None);
     let output = if options.json {
         let mut line = serde_json::to_string(&report).expect("serializable readiness report");
         line.push('\n');

@@ -658,3 +658,127 @@ test("review v1 compares evidence without trusting extra fields, selecting flags
     assert.equal(JSON.parse(response.stdout).error.code, "ValidationError");
   }
 });
+
+test("release and readiness return the same fields, approvals, statuses and Markdown as the npm SDK", () => {
+  assert.deepEqual(Object.keys(nativeReview), Object.keys(npmReview));
+  const id = "a".repeat(64),
+    shared = "b".repeat(64),
+    revision = "c".repeat(64);
+  const other = "c".repeat(63) + "0";
+  const healthy = { status: "ok", issues: 0, warnings: 1 };
+  const counts = {
+    components: 0,
+    writes: 0,
+    merges: 0,
+    conflicts: 0,
+    missingBases: 0,
+    detached: 0,
+    packages: 0,
+    warnings: 0,
+  };
+  const first = { version: 1, outcome: "current", candidateId: null, ...counts };
+  const second = { ...first, version: 2, scope: { components: 1, registries: 1 }, doctor: healthy };
+  const third = (observed) => ({
+    ...second,
+    version: 3,
+    scope: { components: 2, registries: 2 },
+    candidateId: id,
+    externalDependencies: [{ id: shared, revision: observed }],
+  });
+  const fourth = (observed) => ({
+    version: 4,
+    candidate: third(observed),
+    bases: "ready",
+    typecheck: "no_changes",
+    provenance: { version: 1, plugins: [{ id: shared, revision: observed }] },
+  });
+  const row = (project, summary, profile) => ({
+    project,
+    summary,
+    owner: "@team|<tag>\n" + project,
+    profile,
+  });
+  const approval = {
+    candidateId: id,
+    projects: [{ project: "one", entries: [{ id: shared, revision }] }],
+  };
+  for (const [roster, target, options] of [
+    [[], undefined, {}],
+    [[row("old", first), row("new", second), row("missing")], undefined, {}],
+    [
+      [
+        row("one", third(revision)),
+        row("two", third(other)),
+        row("foreign", third(revision), "v2"),
+      ],
+      id,
+      { approval },
+    ],
+    [
+      [
+        row("one", third(revision)),
+        row("two", { ...third(null), scope: { components: 1, registries: 1 } }),
+      ],
+      id,
+      {},
+    ],
+  ]) {
+    const expected = npmReview.evaluateRelease(roster, target, options);
+    const actual = nativeReview.evaluateRelease(roster, target, options);
+    assert.deepEqual(actual, expected);
+    assert.equal(nativeReview.renderMarkdown(actual), npmReview.renderMarkdown(expected));
+    assert.deepEqual(
+      nativeReview.reviewTable(roster, target, options),
+      npmReview.reviewTable(roster, target, options),
+    );
+  }
+  const roster = [row("one", fourth(revision)), row("two", fourth(other)), row("no-data")];
+  const expected = npmReview.evaluateReadiness(roster, id, { approval });
+  const actual = nativeReview.evaluateReadiness(roster, id, { approval });
+  assert.deepEqual(actual, expected);
+  for (const options of [{}, { maxRows: 1 }]) {
+    assert.equal(
+      nativeReview.renderReadinessMarkdown(actual, options),
+      npmReview.renderReadinessMarkdown(expected, options),
+    );
+  }
+});
+
+test("unknown review inputs cannot replace evidence through JSON hooks or lost fields", () => {
+  const healthy = {
+    version: 2,
+    outcome: "current",
+    candidateId: null,
+    components: 0,
+    writes: 0,
+    merges: 0,
+    conflicts: 0,
+    missingBases: 0,
+    detached: 0,
+    packages: 0,
+    warnings: 0,
+    doctor: { status: "ok", issues: 0, warnings: 0 },
+  };
+  let calls = 0;
+  const forged = {
+    toJSON() {
+      calls++;
+      return healthy;
+    },
+  };
+  const cyclic = {};
+  cyclic.ref = cyclic;
+  const rows = [
+    healthy,
+    forged,
+    cyclic,
+    { ...healthy, candidateId: NaN },
+    { ...healthy, externalDependencies: undefined },
+  ].map((summary, i) => ({ project: String(i), owner: "review", summary }));
+  const report = nativeReview.evaluateRelease(rows);
+  assert.equal(report.passed, 1);
+  assert.equal(report.total, rows.length);
+  assert.equal(report.rows[0].ok, true);
+  assert.equal(calls, 0);
+  assert.equal(report.ok, false);
+});

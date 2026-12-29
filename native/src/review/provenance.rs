@@ -137,8 +137,7 @@ pub(super) fn local(plan: &Value) -> Option<Value> {
 
 pub fn compare_plugin_versions(reports: Vec<Value>) -> Value {
     let mut incomplete = Vec::new();
-    let mut first = HashMap::new();
-    let mut different = HashSet::new();
+    let mut valid = Vec::new();
     let count = reports.len();
     for (i, report) in reports.into_iter().enumerate() {
         let Some(report) = serde_json::from_value::<Provenance>(report)
@@ -148,14 +147,13 @@ pub fn compare_plugin_versions(reports: Vec<Value>) -> Value {
             incomplete.push(i);
             continue;
         };
-        for Revision { id, revision } in report.plugins {
-            if let Some(previous) = first.insert(id.clone(), revision.clone())
-                && previous != revision
-            {
-                different.insert(id);
-            }
-        }
+        valid.push(report);
     }
+    let mut index = super::revisions::Index::default();
+    for report in &valid {
+        index.add(&report.plugins);
+    }
+    let different = index.different();
     let mut ids = Vec::from_iter(different);
     ids.sort_unstable();
     json!({"ok":count>0 && incomplete.is_empty() && ids.is_empty(),"incomplete":incomplete,"differentPluginIds":ids})

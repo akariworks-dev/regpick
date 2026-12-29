@@ -20,14 +20,63 @@ struct Envelope {
 #[derive(Deserialize)]
 #[serde(tag = "method", rename_all = "camelCase", deny_unknown_fields)]
 enum Request {
-    SummarizeUpdate { input: Value },
-    SummarizeProject { input: Value, doctor: Value },
-    SummarizeCandidate { input: Value, doctor: Value },
-    SummarizeReadiness { input: Value, doctor: Value },
-    SummarizeProvenance { input: Value },
-    ReviewProvenance { input: Value },
-    PluginId { name: String },
-    ComparePluginVersions { reports: Vec<Value> },
+    RenderMarkdown {
+        report: Value,
+    },
+    ReviewTable {
+        roster: Vec<Value>,
+        candidate: Value,
+        options: Value,
+    },
+    EvaluateRelease {
+        roster: Vec<Value>,
+        candidate: Value,
+        options: Value,
+    },
+    EvaluateReadiness {
+        roster: Vec<Value>,
+        candidate: Value,
+        options: Value,
+    },
+    RenderReadinessMarkdown {
+        report: Value,
+        options: Value,
+    },
+    SummarizeUpdate {
+        input: Value,
+    },
+    SummarizeProject {
+        input: Value,
+        doctor: Value,
+    },
+    SummarizeCandidate {
+        input: Value,
+        doctor: Value,
+    },
+    SummarizeReadiness {
+        input: Value,
+        doctor: Value,
+    },
+    SummarizeProvenance {
+        input: Value,
+    },
+    ReviewProvenance {
+        input: Value,
+    },
+    PluginId {
+        name: String,
+    },
+    ComparePluginVersions {
+        reports: Vec<Value>,
+    },
+}
+
+fn expected(candidate: Value) -> Result<Option<String>> {
+    match candidate {
+        Value::Null => Ok(None),
+        Value::String(id) => Ok(Some(id)),
+        _ => Err(Error::validation("Invalid expected candidate SHA-256.")),
+    }
 }
 
 fn execute() -> Result<Value> {
@@ -41,6 +90,30 @@ fn execute() -> Result<Value> {
     }
     use Request::*;
     Ok(match envelope.request {
+        EvaluateRelease {
+            roster,
+            candidate,
+            options,
+        } => review::evaluate_release(roster, expected(candidate)?, options)?,
+        RenderMarkdown { report } => review::render_markdown(report)?.into(),
+        ReviewTable {
+            roster,
+            candidate,
+            options,
+        } => review::review_table(roster, expected(candidate)?, options)?,
+        EvaluateReadiness {
+            roster,
+            candidate,
+            options,
+        } => {
+            let Value::String(id) = candidate else {
+                return Err(Error::validation("Expected a candidate SHA-256."));
+            };
+            review::evaluate_readiness(roster, id, options)?
+        }
+        RenderReadinessMarkdown { report, options } => {
+            review::render_readiness_markdown(report, options)?.into()
+        }
         SummarizeUpdate { input } => review::summarize_update(&input),
         SummarizeProject { input, doctor } => review::summarize_project(&input, &doctor),
         SummarizeCandidate { input, doctor } => review::summarize_candidate(&input, &doctor),

@@ -105,6 +105,14 @@ needed for this choice. Keep synchronous public functions synchronous.
   checks pre-cancellation, stale answers, rejection of malformed inputs
   and a complete conflict resolution through the public Rust API.
 
+- Stage 5 progress. All 13 synchronous `regpick/review` exports now
+  have Rust implementations. Native checkout review and imported artifacts
+  use the same evidence checks. The staged SDK passed 67 review and
+  readiness cases, 16 SDK integration cases and the three public Rust
+  review tests. Verus checked `compare_revision`, `release_passes` and
+  readiness with an explicit approval gate. Plugin and production entry
+  point work remains.
+
 ## Test ownership and release evidence
 
 - Rust tests own algorithms, properties, protocol invariants, real file

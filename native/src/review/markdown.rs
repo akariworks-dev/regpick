@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::fmt::Write;
 use std::sync::LazyLock;
 
-fn label(value: &str) -> String {
+pub(super) fn label(value: &str) -> String {
     static EXCLUDED: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"[^\p{L}\p{M}\p{N}.@_/-]+").unwrap());
     // Bound a code span in UTF-16 units and never truncate a scalar value.
@@ -46,13 +46,14 @@ fn action(blocker: &Blocker) -> &'static str {
         Blocker::MissingBase => "Restore merge bases",
         Blocker::Dependencies => "Resolve dependency conflicts",
         Blocker::External => "Review external revisions",
+        Blocker::Approval => "Review revision approval",
         Blocker::Failed => "Inspect failed check",
     }
 }
 
-fn display(out: &mut String, row: &Row<'_>) {
-    let mut project = label(row.project);
-    if let Some(profile) = row.profile {
+fn display(out: &mut String, row: &Row) {
+    let mut project = label(&row.project);
+    if let Some(profile) = &row.profile {
         project.push_str(" · ");
         project.push_str(&label(profile));
     }
@@ -85,7 +86,7 @@ fn display(out: &mut String, row: &Row<'_>) {
     writeln!(
         out,
         "| {project} | {} | {} | {status} | {} | {} | {} | {plugins} | {action} |",
-        label(row.owner),
+        label(&row.owner),
         row.decision,
         name(row.doctor),
         name(row.bases),
@@ -94,14 +95,14 @@ fn display(out: &mut String, row: &Row<'_>) {
     .unwrap();
 }
 
-pub fn render(report: &Report<'_>, limit: Option<usize>) -> String {
+pub fn render(report: &Report, limit: Option<usize>) -> String {
     let mut out = format!(
         "## Regpick candidate readiness\n\nCandidate `{}`\n\n**{} ready for review** · {} current · {} blocked · {} incomplete\n\n",
         report.candidate, report.ready, report.current, report.blocked, report.incomplete
     );
     out.push_str("| Project | Owner | Decision | Update | Doctor | Bases | TypeScript | Plugins | Next step |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
     if let Some(n) = limit.filter(|n| *n < report.total) {
-        let urgent = |r: &&Row<'_>| matches!(r.decision, "blocked" | "incomplete");
+        let urgent = |r: &&Row| matches!(r.decision.as_str(), "blocked" | "incomplete");
         for row in report
             .rows
             .iter()
