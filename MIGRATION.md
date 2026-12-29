@@ -64,7 +64,7 @@ needed for this choice. Keep synchronous public functions synchronous.
    changed links, ownership, edits during apply, interrupted writes, damaged
    state, legacy recovery, partial packages and repeated recovery. Re-run
    Verus and bounded models. Identify proof and I/O boundaries. Depends on 2–5.
-7. [ ] Port useful test responsibilities, verify equivalent coverage, remove
+7. [x] Port useful test responsibilities, verify equivalent coverage, remove
    the old engine, obsolete dependencies and fallback paths. Pin npm 0.99.1
    outside the production package. Provide fast local and full release checks.
    Depends on 5 and 6.
@@ -199,6 +199,39 @@ needed for this choice. Keep synchronous public functions synchronous.
   then verified that retry sees `recovery_required`. All 22 SDK comparisons
   and 47 focused project and protocol checks passed. The first `npm run check`
   completed with 180 Vitest tests before the two protocol tests were added.
+
+- Stage 7 completed. The full local `npm run check:release` run passed on
+  Linux x64. Cargo ran 117 tests across the workspace. Its two ignored
+  subprocess drivers were invoked by the E2E and model suites. The run
+  included 859 Vitest tests, 24 pseudo-terminal tests, 85 differential
+  cases, 22 SDK cases, 24 bounded models, Verus and packaged installs with
+  npm, pnpm, Yarn and Bun. Installed guide examples passed. The Linux
+  package also passed three isolated Chromium applications with both
+  historical and synthetic upstream changes. The pilot reproduced a
+  successful compile with a lost accessible name, then verified the repair.
+  This illustrates why compiler checks cannot establish UI correctness.
+
+  The stricter Verus `--no-cheating` check passed all 221 obligations
+  and now runs in CI and the release suite. Two follow-up build tests
+  first reproduced staging through a linked directory and overwriting a
+  hard-linked file. Staging now checks each directory and destination
+  before publishing new files. All 24 SDK and staging tests passed.
+
+- A malformed worker response could pass the SDK status check even
+  with an incomplete reference or view. The SDK now checks the full
+  view against the shared CLI schema and the operation it requested.
+  Question IDs, package commands, conflict reports and replay data have
+  explicit wire checks. The new negative test failed before the change.
+  All 183 fast Vitest checks and 24 SDK and staging cases passed after
+  it. The API audit and regeneration left public declarations and schemas
+  unchanged.
+
+- Stage 8 progress. The platform package runs for Linux x64 and arm64
+  and Windows x64 passed on `76a84b6`. The macOS arm64 job was cancelled
+  before a runner started. A new run is required for the complete set.
+  [The measurement plan](native/PERFORMANCE.md#measurement-plan-after-migration)
+  now uses only the pinned npm release as the old reference. The manual
+  scripts passed syntax checks. No new benchmark has been run.
 
 ## Test ownership and release evidence
 
