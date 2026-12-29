@@ -1,12 +1,22 @@
 //! Validate the trusted roster before running any checkout. Snapshot all
 //! CI summaries first so a config module cannot rewrite a later observation.
-use crate::interaction::Notice;
 mod assess;
 mod checkout;
+mod compiler;
+mod evidence;
+mod inspection;
 mod markdown;
 mod model;
+mod provenance;
+mod schema;
+pub use evidence::{
+    review_provenance, summarize_candidate, summarize_project, summarize_provenance,
+    summarize_readiness, summarize_update,
+};
+pub use provenance::{compare_plugin_versions, plugin_id};
 
 use crate::error::{Error, Result};
+use crate::interaction::Notice;
 use crate::invocation::Invocation;
 use crate::json::unique;
 use crate::paths;

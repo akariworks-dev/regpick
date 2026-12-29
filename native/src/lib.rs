@@ -29,7 +29,7 @@ mod plan;
 mod plugins;
 mod prefix;
 mod registry;
-mod review;
+pub mod review;
 pub mod runtime;
 mod selection;
 mod state;

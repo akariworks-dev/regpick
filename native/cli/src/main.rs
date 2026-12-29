@@ -142,6 +142,7 @@ fn main() -> ExitCode {
 fn dispatch(raw: Vec<std::ffi::OsString>) -> ExitCode {
     if let [argument] = raw.as_slice() {
         match argument.to_str() {
+            Some(sdk::review::CHANNEL) => return sdk::review::run(),
             Some(sdk::READER) => return sdk::read(),
             Some(sdk::WRITER) => return sdk::write(),
             _ => {}

@@ -6,7 +6,11 @@ import { join, resolve } from "node:path";
 export async function buildSdk(root) {
   await build({
     config: false,
-    entry: { config: resolve("native/sdk/config.ts"), write: resolve("native/sdk/write.ts") },
+    entry: {
+      review: resolve("native/sdk/review.ts"),
+      config: resolve("native/sdk/config.ts"),
+      write: resolve("native/sdk/write.ts"),
+    },
     outDir: join(root, "dist/sdk"),
     clean: true,
     format: ["esm"],

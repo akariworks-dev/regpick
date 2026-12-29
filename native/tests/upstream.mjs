@@ -69,6 +69,11 @@ try {
     'export {createRegpick, defineConfig, openProject} from "../dist/sdk/config.mjs";',
   );
   await writeFile(join(work, "src/write.ts"), 'export {openWriter} from "../dist/sdk/write.mjs";');
+  await rename(join(work, "src/review.ts"), join(work, "src/review-remaining.ts"));
+  await writeFile(
+    join(work, "src/review.ts"),
+    'export * from "./review-remaining.js"; export {summarizeUpdate,summarizeProject,summarizeCandidate,summarizeReadiness,reviewProvenance,summarizeProvenance,pluginId,comparePluginVersions} from "../dist/sdk/review.mjs";',
+  );
   const cli = join(work, "dist/index.mjs");
   await rename(cli, join(work, "dist/npm-cli.mjs"));
   await copyFile(join(import.meta.dirname, "upstream-entry.mjs"), cli);

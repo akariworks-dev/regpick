@@ -1,17 +1,12 @@
 //! One request per invocation. Use a pipe so input data is never parsed
 //! as options, and wait for process exit before releasing the caller.
 import { spawn } from "node:child_process";
-import { join } from "node:path";
+import { executable } from "./binary.js";
 import type { ProjectContext } from "../../src/application/context.js";
 import { failureResult } from "../../src/application/result.js";
 import { toAppError, UserCancelled } from "../../src/core/errors.js";
 import type { RegpickFailure } from "../../src/sdk/client.js";
 
-const executable = join(
-  import.meta.dirname,
-  "../../bin",
-  process.platform === "win32" ? "regpick.exe" : "regpick",
-);
 const cancelled = () => new UserCancelled({ message: "Operation cancelled." });
 
 type Channel = "read" | "write";

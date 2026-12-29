@@ -1,0 +1,282 @@
+//! Convert a versioned observation to one of the public, redacted
+//! review artifacts. Neither caller-provided counts nor a successful
+//! compiler result can override contradictory file or inspection evidence.
+use super::model::{Candidate, Counts, Health, MAX_SAFE, Outcome, Revision, Scope, Summary};
+use super::schema::{self, items, text};
+use super::{compiler, inspection, provenance};
+use crate::registry::shadcn::external_id;
+use crate::selection::qualified;
+use serde_json::{Value, json};
+use std::collections::HashSet;
+
+pub(super) fn writes_document(item: &Value) -> bool {
+    matches!(text(&item["action"]), "create" | "replace" | "delete")
+}
+
+fn length(value: &Value) -> u64 {
+    items(value).len() as u64
+}
+
+fn empty(outcome: Outcome) -> Candidate {
+    Candidate {
+        version: 3,
+        outcome,
+        ..Candidate::default()
+    }
+}
+
+fn count_files(files: &Value, counts: &mut Counts) -> bool {
+    let (mut created, mut modified, mut conflicts) = (0u64, 0u64, 0u64);
+    for f in items(&files["details"]) {
+        if f.get("mergeIssue").is_some() && f["action"] != "conflict" {
+            return false;
+        }
+        match text(&f["action"]) {
+            "create" => created += 1,
+            "replace" => modified += 1,
+            "merge" => {
+                modified += 1;
+                counts.merges += 1;
+            }
+            "conflict" => {
+                conflicts += 1;
+                counts.missing_bases += u64::from(f["mergeIssue"] == "missing_base");
+            }
+            "untrack" => counts.detached += 1,
+            "preserve" | "sync" => {}
+            _ => return false,
+        }
+    }
+    counts.writes += created + modified;
+    counts.conflicts += conflicts;
+    files["created"] == created && files["modified"] == modified && files["conflicts"] == conflicts
+}
+
+fn summarize(input: &Value, separate: bool) -> Candidate {
+    let unknown = || empty(Outcome::NotChecked);
+    let packages =
+        length(&input["packages"]["dependencies"]) + length(&input["packages"]["devDependencies"]);
+    if !separate && let Some(outcome) = compiler::combined(input, packages) {
+        return empty(outcome);
+    }
+    let candidate_id = input["candidateId"].as_str().map(String::from);
+    if (candidate_id.is_some() && input.get("planId").is_some())
+        || (candidate_id.is_none() && input.get("externalDependencies").is_some())
+    {
+        return unknown();
+    }
+    let components = length(&input["components"]);
+    let scope = scope(input);
+    let current = input["reason"] == "no_updates";
+    if scope
+        .as_ref()
+        .is_some_and(|s| !s.valid(components, current))
+    {
+        return unknown();
+    }
+    let mut summary = Candidate {
+        candidate_id,
+        scope,
+        ..empty(Outcome::Current)
+    };
+    let documents = items(&input["cssVariables"])
+        .iter()
+        .chain(items(&input["jsonProperties"]));
+    if input["status"] == "up_to_date" {
+        if components != 0
+            || documents.count() != 0
+            || length(&input["skipped"]) > 0
+            || input.get("planId").is_some()
+            || packages > 0
+            || length(&input["warnings"]) > 0
+        {
+            return unknown();
+        }
+        if input["reason"] == "no_components" {
+            return empty(Outcome::Untracked);
+        }
+        return if current { summary } else { unknown() };
+    }
+    if components == 0 || input.get("reason").is_some() {
+        return unknown();
+    }
+    let mut counts = Counts {
+        components,
+        packages,
+        warnings: length(&input["warnings"]),
+        ..Counts::default()
+    };
+    for change in items(&input["components"]) {
+        if !count_files(&change["files"], &mut counts) {
+            return unknown();
+        }
+    }
+    counts.writes += documents
+        .filter(|d| writes_document(d))
+        .map(|d| text(&d["path"]))
+        .collect::<HashSet<_>>()
+        .len() as u64;
+    summary.outcome = if counts.missing_bases > 0 {
+        Outcome::MissingBase
+    } else if counts.conflicts > 0 {
+        Outcome::Conflict
+    } else if counts.merges > 0 {
+        Outcome::Merge
+    } else {
+        Outcome::Ready
+    };
+    summary.counts = counts;
+    summary
+}
+
+fn scope(input: &Value) -> Option<Scope> {
+    let s = &input["scope"];
+    let components = s["components"].as_u64()?;
+    let registries = s["registries"].as_u64()?;
+    (components <= MAX_SAFE && registries <= MAX_SAFE).then_some(Scope {
+        components,
+        registries,
+    })
+}
+
+fn update(input: &Value, separate: bool) -> (Candidate, Option<&Value>) {
+    if input["schemaVersion"] == 1 {
+        if input["status"] == "error" {
+            let conflict = schema::dependency_conflict(&input["error"]["details"]["conflicts"]);
+            return (
+                empty(if conflict {
+                    Outcome::DependencyConflict
+                } else {
+                    Outcome::Failed
+                }),
+                None,
+            );
+        }
+        if schema::update(input) {
+            return (summarize(input, separate), Some(input));
+        }
+    }
+    (empty(Outcome::NotChecked), None)
+}
+
+fn external(input: &Value, summary: &mut Candidate) -> bool {
+    let Some(id) = &summary.candidate_id else {
+        return false;
+    };
+    let Some(entries) = input["externalDependencies"].as_array() else {
+        return false;
+    };
+    let mut namespaces = HashSet::new();
+    for entry in entries {
+        let name = text(&entry["name"]);
+        let Some((namespace, _)) = qualified(name) else {
+            return false;
+        };
+        let identity = external_id(id, name);
+        if entry["id"] != identity {
+            return false;
+        }
+        let revision = if entry["status"] == "resolved" {
+            namespaces.insert(namespace);
+            Some(text(&entry["revision"]).to_owned())
+        } else {
+            if entry.get("revision").is_some() || entry.get("version").is_some() {
+                return false;
+            }
+            None
+        };
+        summary.external_dependencies.push(Revision {
+            id: identity,
+            revision,
+        });
+    }
+    if !summary
+        .scope
+        .as_ref()
+        .is_some_and(|s| s.registries == namespaces.len() as u64 + 1)
+        || !summary.externals_valid()
+    {
+        return false;
+    }
+    summary
+        .external_dependencies
+        .sort_unstable_by(|a, b| a.id.cmp(&b.id));
+    true
+}
+
+fn candidate(mut result: Candidate, plan: Option<&Value>, doctor: Health) -> Candidate {
+    if !result.outcome.compared() {
+        result = empty(result.outcome);
+    } else if !plan.is_some_and(|plan| external(plan, &mut result)) {
+        result = empty(Outcome::NotChecked);
+    }
+    result.doctor = doctor;
+    result
+}
+
+pub fn summarize_update(input: &Value) -> Value {
+    let (mut row, _) = update(input, false);
+    row.version = 1;
+    row.scope = None;
+    let mut value = json!(row);
+    let fields = value.as_object_mut().expect("summary");
+    fields.swap_remove("doctor");
+    fields.swap_remove("externalDependencies");
+    value
+}
+
+pub fn summarize_project(input: &Value, doctor: &Value) -> Value {
+    let (mut row, plan) = update(input, false);
+    row.version = 2;
+    row.doctor = inspection::inspect(doctor, plan).0;
+    if row.outcome != Outcome::NotChecked {
+        row.scope = scope(input);
+    }
+    let mut value = json!(row);
+    value
+        .as_object_mut()
+        .expect("summary")
+        .swap_remove("externalDependencies");
+    value
+}
+
+pub fn summarize_candidate(input: &Value, doctor: &Value) -> Value {
+    let (row, plan) = update(input, false);
+    json!(candidate(row, plan, inspection::inspect(doctor, plan).0))
+}
+
+pub fn review_provenance(input: &Value) -> Option<Value> {
+    let (row, plan) = update(input, false);
+    if !row.outcome.compared() {
+        return None;
+    }
+    provenance::local(plan?)
+}
+
+pub fn summarize_provenance(input: &Value) -> Option<Value> {
+    let (row, plan) = update(input, false);
+    if !row.outcome.compared() {
+        return None;
+    }
+    provenance::summarize(plan?).map(|p| json!(p))
+}
+
+pub(super) fn readiness(input: &Value, doctor: &Value) -> Summary {
+    let (row, plan) = update(input, true);
+    let (health, bases) = inspection::inspect(doctor, plan);
+    let typecheck = plan.map(compiler::separate).unwrap_or_default();
+    let provenance = plan
+        .filter(|_| row.outcome.compared())
+        .and_then(provenance::summarize);
+    Summary {
+        version: 4,
+        candidate: candidate(row, plan, health),
+        bases,
+        typecheck,
+        provenance,
+    }
+}
+
+pub fn summarize_readiness(input: &Value, doctor: &Value) -> Value {
+    json!(readiness(input, doctor))
+}

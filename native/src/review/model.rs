@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
 
-const MAX_SAFE: u64 = (1 << 53) - 1;
+pub(super) const MAX_SAFE: u64 = (1 << 53) - 1;
 
 #[derive(Default, Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -75,7 +75,7 @@ pub struct Counts {
 }
 
 impl Counts {
-    fn valid(&self) -> bool {
+    pub(super) fn valid(&self) -> bool {
         [
             self.components,
             self.writes,
@@ -93,19 +93,19 @@ impl Counts {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct Health {
     pub status: Doctor,
     pub issues: u64,
     pub warnings: u64,
 }
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Scope {
     pub components: u64,
     pub registries: u64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Revision {
     pub id: String,
     #[serde(deserialize_with = "nullable")]
@@ -118,7 +118,7 @@ fn nullable<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     Option::deserialize(d)
 }
 
-fn revisions(entries: &[Revision], retained: bool) -> bool {
+pub(super) fn revisions(entries: &[Revision], retained: bool) -> bool {
     let mut ids = HashSet::with_capacity(entries.len());
     entries.iter().all(|entry| {
         ids.insert(&entry.id)
@@ -130,7 +130,7 @@ fn revisions(entries: &[Revision], retained: bool) -> bool {
     })
 }
 
-#[derive(Default, Debug, Deserialize)]
+#[derive(Default, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Candidate {
     pub version: u8,
@@ -140,30 +140,65 @@ pub struct Candidate {
     #[serde(flatten)]
     pub counts: Counts,
     pub doctor: Health,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<Scope>,
     pub external_dependencies: Vec<Revision>,
 }
 
+impl Health {
+    pub(super) fn valid(&self) -> bool {
+        self.issues <= MAX_SAFE
+            && self.warnings <= MAX_SAFE
+            && (self.status == Doctor::IssuesFound) == (self.issues > 0)
+    }
+}
+
+impl Scope {
+    pub(super) fn valid(&self, changed: u64, current: bool) -> bool {
+        self.components <= MAX_SAFE
+            && self.registries <= self.components
+            && self.components >= changed
+            && (self.registries > 0 || (!current && self.components == 0))
+    }
+}
+
 impl Candidate {
-    fn valid(&self) -> bool {
+    pub(super) fn valid(&self) -> bool {
         let counts = &self.counts;
-        if self.version != 3
-            || !counts.valid()
-            || self.doctor.issues > MAX_SAFE
-            || self.doctor.warnings > MAX_SAFE
-            || (self.doctor.status == Doctor::IssuesFound) != (self.doctor.issues > 0)
-        {
+        if self.version != 3 || !self.common_valid() {
             return false;
         }
+        if !self.externals_valid() {
+            return false;
+        }
+        if !self.outcome.compared() || self.outcome == Outcome::Current {
+            return true;
+        }
+        if counts.components == 0 {
+            return false;
+        }
+        !matches!(self.outcome, Outcome::Ready | Outcome::Merge)
+            || (counts.conflicts == 0
+                && counts.missing_bases == 0
+                && (self.outcome == Outcome::Merge) == (counts.merges > 0))
+    }
+
+    pub(super) fn common_valid(&self) -> bool {
         let current = self.outcome == Outcome::Current;
-        if let Some(scope) = &self.scope
-            && (scope.components > MAX_SAFE
-                || scope.registries > scope.components
-                || scope.components < counts.components
-                || (scope.registries == 0 && (current || scope.components != 0)))
-        {
-            return false;
-        }
+        self.counts.valid()
+            && self.doctor.valid()
+            && self
+                .candidate_id
+                .as_deref()
+                .is_none_or(|id| hash::parse(id).is_some())
+            && self
+                .scope
+                .as_ref()
+                .is_none_or(|scope| scope.valid(self.counts.components, current))
+            && (!current || self.counts == Counts::default())
+    }
+
+    pub(super) fn externals_valid(&self) -> bool {
         if !self.outcome.compared() {
             return self.candidate_id.is_none() && self.external_dependencies.is_empty();
         }
@@ -181,33 +216,20 @@ impl Candidate {
             .iter()
             .filter(|e| e.revision.is_some())
             .count() as u64;
-        if resolved >= scope.components
-            || scope.registries == 0
-            || scope.registries > resolved + 1
-            || ((resolved == 0) != (scope.registries == 1))
-        {
-            return false;
-        }
-        if current {
-            return *counts == Counts::default();
-        }
-        if counts.components == 0 {
-            return false;
-        }
-        !matches!(self.outcome, Outcome::Ready | Outcome::Merge)
-            || (counts.conflicts == 0
-                && counts.missing_bases == 0
-                && (self.outcome == Outcome::Merge) == (counts.merges > 0))
+        resolved < scope.components
+            && scope.registries > 0
+            && scope.registries <= resolved + 1
+            && ((resolved == 0) == (scope.registries == 1))
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Provenance {
     pub version: u8,
     pub plugins: Vec<Revision>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct Summary {
     pub version: u8,
     pub candidate: Candidate,

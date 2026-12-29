@@ -1,6 +1,7 @@
 //! One isolated SDK request per process. The parent writes a single JSON
 //! line, keeps the pipe open and closes it to cancel (including on Windows).
 //! Only the final result goes to stdout. No user arguments enter the CLI.
+pub mod review;
 use crate::error::{Error, Result};
 use crate::{output, runtime};
 use regpick_core::extensions::Extensions;

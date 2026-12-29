@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import * as npm from "../../dist/config.mjs";
+import * as npmReview from "../../dist/review.mjs";
 import { openWriter as npmWriter } from "../../dist/write.mjs";
 import { buildSdk } from "../sdk/build.mjs";
 import { native, project, fixtureServer } from "./parity/project.mjs";
@@ -16,11 +17,13 @@ const stage = await mkdtemp(join(tmpdir(), "regpick-sdk-"));
 const executable = join(stage, "bin", process.platform === "win32" ? "regpick.exe" : "regpick");
 let sdk;
 let nativeWriter;
+let nativeReview;
 before(async () => {
   process.env.REGPICK_CACHE_DIR = join(stage, "cache");
   await mkdir(join(stage, "bin"));
   await symlink(native, executable);
   await buildSdk(stage);
+  nativeReview = await import(pathToFileURL(join(stage, "dist/sdk/review.mjs")).href);
   sdk = await import(pathToFileURL(join(stage, "dist/sdk/config.mjs")).href);
   nativeWriter = (await import(pathToFileURL(join(stage, "dist/sdk/write.mjs")).href)).openWriter;
 });
@@ -593,4 +596,65 @@ test("large repeated previews agree across clients and an interrupted search can
   const applied = apply();
   assert.equal(applied.status, 0, applied.stderr);
   assert.equal(await read("a.txt"), registryText.replace("line 1\n", "local\n"));
+});
+
+test("review v1 compares evidence without trusting extra fields, selecting flags or a project writer", (t) => {
+  const { cwd } = project(t);
+  const doctor = {
+    schemaVersion: 1,
+    command: "doctor",
+    status: "ok",
+    components: [{ name: "a", source: "registry.json", version: "1", files: [] }],
+    issues: [],
+    warnings: [],
+  };
+  const update = {
+    schemaVersion: 1,
+    command: "update",
+    status: "up_to_date",
+    reason: "no_updates",
+    components: [],
+    packages: { dependencies: [], devDependencies: [] },
+    skipped: [],
+    warnings: [],
+    candidateId: "a".repeat(64),
+    scope: { components: 1, registries: 1 },
+    externalDependencies: [],
+    provenance: [
+      {
+        component: "a",
+        source: "registry.json",
+        version: "1",
+        adapter: "file",
+        changed: false,
+        plugins: [{ type: "source", apiVersion: 1, name: "read", version: "2", token: "private" }],
+      },
+    ],
+  };
+  for (const method of [
+    "summarizeReadiness",
+    "summarizeCandidate",
+    "summarizeProject",
+    "summarizeUpdate",
+    "summarizeProvenance",
+    "reviewProvenance",
+  ]) {
+    const report = nativeReview[method](update, doctor);
+    assert.deepEqual(report, npmReview[method](update, doctor), method);
+    assert.doesNotMatch(JSON.stringify(report), /private/);
+  }
+  assert.equal(nativeReview.summarizeReadiness(update, doctor).candidate.outcome, "current");
+  for (const request of [
+    { version: 2, request: { method: "summarizeUpdate", input: update } },
+    { version: 1, request: { method: "apply" } },
+    { version: 1, request: { method: "summarizeUpdate", input: update, cwd } },
+  ]) {
+    const response = spawnSync(native, ["--regpick-review-v1"], {
+      cwd,
+      encoding: "utf8",
+      input: JSON.stringify(request),
+    });
+    assert.equal(response.status, 0);
+    assert.equal(JSON.parse(response.stdout).error.code, "ValidationError");
+  }
 });
