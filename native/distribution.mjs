@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { copyFile, chmod, lstat, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { execa } from "execa";
+import { inc } from "semver";
 import { currentTarget, sha256 } from "../src/platform.ts";
 
 import { publicPackage, platformManifest } from "./manifest.mjs";
@@ -11,6 +12,21 @@ export { dependencies, filename } from "./manifest.mjs";
 
 export const target = currentTarget();
 export const pkg = publicPackage();
+
+// Private snapshots have only one native companion. Advertising unpublished
+// builds for the other hosts leaves some npm lockfiles unusable by npm ci.
+export function previewPackage(commit) {
+  assert.match(commit, /^[a-f0-9]{40}$/);
+  const host = target.os + "-" + target.cpu;
+  const version = inc(pkg.version, "minor") + "-preview." + host + ".g" + commit.slice(0, 12);
+  return {
+    ...pkg,
+    version,
+    optionalDependencies: { [target.name]: version },
+    gitHead: commit,
+    private: true,
+  };
+}
 
 // Create one directory at a time. Recursive mkdir could populate an
 // unrelated directory through an existing link before we inspect it.

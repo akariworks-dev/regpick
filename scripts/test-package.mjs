@@ -172,13 +172,18 @@ async function installPackage() {
     version: expected.version,
   });
   assert.equal(pkg.regpickNative, 1);
-  const preview = /-preview\.g[a-f0-9]{12}$/.test(expected.version);
+  const preview = /-preview\.[a-z0-9-]+\.g[a-f0-9]{12}$/.test(expected.version);
   if (preview) {
     assert.equal(pkg.private, true);
-    assert.ok(expected.version.endsWith(pkg.gitHead.slice(0, 12)));
-  } else assert.notEqual(pkg.private, true);
+    assert.ok(
+      expected.version.endsWith(`-preview.${target.os}-${target.cpu}.g${pkg.gitHead.slice(0, 12)}`),
+    );
+    assert.deepEqual(pkg.optionalDependencies, { [target.name]: expected.version });
+  } else {
+    assert.notEqual(pkg.private, true);
+    assert.deepEqual(pkg.optionalDependencies, dependencies(expected.version));
+  }
   assert.equal(pkg.scripts, undefined);
-  assert.deepEqual(pkg.optionalDependencies, dependencies(expected.version));
   const engine = path.join(consumer, "node_modules", target.name);
   const native = await readJson(path.join(engine, "package.json"));
   const file = path.join(engine, "bin", target.bin);

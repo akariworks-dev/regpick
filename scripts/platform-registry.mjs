@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, readdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { execa } from "execa";
 import { filename, target } from "../native/distribution.mjs";
+import { targets } from "../src/platform.ts";
 
 export async function checked(file) {
   const bytes = await readFile(file);
@@ -28,6 +29,33 @@ async function unpack(file, name, version) {
   return pkg;
 }
 
+// An install can succeed even when a missing platform makes the resulting
+// lockfile unusable. Exercise both settings against the same nested install.
+async function reinstall(cwd, env, pkg) {
+  const lock = join(cwd, "package-lock.json");
+  const original = await readFile(lock);
+  const { packages } = JSON.parse(original);
+  assert.equal(packages["node_modules/regpick"].version, pkg.version);
+  for (const name of Object.keys(pkg.optionalDependencies)) {
+    const platform = packages["node_modules/regpick/node_modules/" + name];
+    assert.equal(platform?.version, pkg.version, name);
+    assert.match(platform.integrity, /^sha512-/);
+  }
+  const ci = (flag) => execa("npm", ["ci", "--install-strategy=nested", flag], { cwd, env });
+  await ci("--omit=optional");
+  const bin = join(cwd, "node_modules/regpick/bin/regpick.js");
+  const missing = await execa(process.execPath, [bin, "status", "--json"], {
+    cwd,
+    env,
+    reject: false,
+  });
+  assert.equal(missing.exitCode, 1);
+  assert.match(JSON.parse(missing.stdout).error.message, /optional dependencies/);
+  await ci("--include=optional");
+  assert.deepEqual(await readFile(lock), original);
+  console.log("Verified npm ci without and with the native dependency using the same lock.");
+}
+
 export async function withRegistry(temp, archive, version, run) {
   const entries = new Map();
   const tarballs = new Map();
@@ -38,10 +66,20 @@ export async function withRegistry(temp, archive, version, run) {
     const integrity = "sha512-" + createHash("sha512").update(bytes).digest("base64");
     tarballs.set(path, bytes);
     entries.set("/" + name, { pkg, path, integrity });
+    return pkg;
   }
 
-  await add("regpick", archive, true);
-  await add(target.name, join(dirname(archive), filename(target.name, version)), true);
+  const pkg = await add("regpick", archive, true);
+  const dir = dirname(archive);
+  const files = new Set(await readdir(dir));
+  // Individual platform jobs have only their own engine. After aggregation
+  // serve the other reviewed tarballs too, so npm can lock every target.
+  for (const { name } of targets) {
+    const file = filename(name, version);
+    if (name === target.name || (pkg.optionalDependencies?.[name] && files.has(file)))
+      await add(name, join(dir, file), true);
+  }
+  const complete = Object.keys(pkg.optionalDependencies).every((name) => entries.has("/" + name));
   // Serve the real installed runtime dependencies without requiring a
   // public registry, a populated npm cache or install scripts.
   for (const name of ["jiti", "semver"]) {
@@ -100,6 +138,7 @@ export async function withRegistry(temp, archive, version, run) {
     const nested = join(temp, "nested");
     await mkdir(nested);
     await execa("npm", ["install", "--install-strategy=nested", "regpick"], { cwd: nested, env });
+    if (complete) await reinstall(nested, env, pkg);
     await readFile(join(nested, "node_modules/regpick/node_modules", target.name, "package.json"));
     const smoke = await execa(
       process.execPath,

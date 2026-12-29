@@ -5,6 +5,20 @@ import { join, resolve } from "node:path";
 import { execa } from "execa";
 import { test } from "vitest";
 import { rootArchive, save } from "../native/archives.mjs";
+import { pkg, previewPackage, target } from "../native/distribution.mjs";
+
+test("private snapshots request only the shipped engine and leave the public matrix intact", () => {
+  const commit = "1234567890abcdef1234567890abcdef12345678";
+  const preview = previewPackage(commit);
+  assert.equal(preview.private, true);
+  assert.equal(preview.gitHead, commit);
+  assert.ok(preview.version.endsWith(`-preview.${target.os}-${target.cpu}.g1234567890ab`));
+  assert.throws(() => previewPackage(commit.slice(0, 12)));
+  assert.deepEqual(preview.optionalDependencies, { [target.name]: preview.version });
+  assert.equal(Object.keys(pkg.optionalDependencies).length, 5);
+  assert.equal(pkg.optionalDependencies[target.name], pkg.version);
+  assert.equal(pkg.private, undefined);
+});
 
 test.skipIf(process.platform === "win32")(
   "packing the same revision ignores the permissions npm used for bundled notices",

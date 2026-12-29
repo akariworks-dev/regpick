@@ -5,9 +5,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { execa } from "execa";
-import { inc } from "semver";
 import { executable } from "../verification/drivers.ts";
-import { dependencies, filename, pkg as source, target, platformPackage } from "./distribution.mjs";
+import {
+  filename,
+  pkg as source,
+  target,
+  platformPackage,
+  previewPackage,
+} from "./distribution.mjs";
 import { save, archive, rootArchive } from "./archives.mjs";
 import { notices } from "./notices.mjs";
 
@@ -19,22 +24,16 @@ const { values } = parseArgs({
     preview: { type: "string" },
   },
 });
+const preview = values.preview !== undefined;
 if (values.only) {
   assert.ok(
-    ["root", "platform"].includes(values.only) && values.out && !values.test && !values.preview,
+    ["root", "platform"].includes(values.only) && values.out && !values.test && !preview,
     "Use --only root or --only platform with --out for split CI builds.",
   );
 }
-const pkg = { ...source };
+const pkg = preview ? previewPackage(values.preview) : source;
 delete process.env.REGPICK_PREVIEW_VERSION;
-if (values.preview) {
-  assert.match(values.preview, /^[a-f0-9]{40}$/);
-  pkg.version = inc(pkg.version, "minor") + "-preview.g" + values.preview.slice(0, 12);
-  pkg.optionalDependencies = dependencies(pkg.version);
-  pkg.gitHead = values.preview;
-  pkg.private = true;
-  process.env.REGPICK_PREVIEW_VERSION = pkg.version;
-}
+if (preview) process.env.REGPICK_PREVIEW_VERSION = pkg.version;
 const temp = await mkdtemp(join(tmpdir(), "regpick-native-"));
 
 async function platformArchive() {
