@@ -181,6 +181,17 @@ Match `error::ErrorCode` for structured failures. A planning error such as
 `ProjectReceipt::PackagesFailed` when a package command fails after publication.
 Consult that receipt before deciding how to recover.
 
+For CI, pass `review::ReviewProject` values to `evaluate_release` with a
+`ReleasePolicy`, or to `evaluate_readiness` with the candidate digest and
+an optional `RevisionApproval`. Read the expected project names, profiles
+and approval from a trusted source. Set `summary` to `Value::Null` for
+a missing observation. Removing the project would change the roster.
+Match `ReadinessDecision` and `ReadinessBlocker` on each returned row.
+`ReleaseReport::markdown()` and `ReadinessEvaluation::markdown(limit)`
+recheck the retained evidence and totals before rendering saved reports.
+This consistency check cannot authenticate a producer. The optional
+`NonZeroUsize` row limit changes only the display.
+
 The API is synchronous. In a Tokio application use `spawn_blocking`. To
 stop an operation, run it inside `Cancellation::scope` on the worker
 and call `cancel()` on a cloned token. Signal handlers and pipe monitoring

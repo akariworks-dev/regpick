@@ -700,3 +700,15 @@ it("rejects readiness headlines and row decisions that disagree with the checks"
   ])
     expect(() => renderReadinessMarkdown(changed)).toThrow(/Invalid readiness report/);
 });
+
+it("does not silently ignore malformed readiness or rendering options", () => {
+  const evaluation = evaluateReadiness([web], digest);
+  for (const options of [null, [], { aproval: {} }, { approval: null }]) {
+    // @ts-expect-error The policy can come from an untyped CI configuration.
+    expect(() => evaluateReadiness([web], digest, options)).toThrow(/Invalid/);
+  }
+  for (const options of [null, [], { maxrows: 1 }, { maxRows: null }]) {
+    // @ts-expect-error The only accepted display option is a positive maxRows.
+    expect(() => renderReadinessMarkdown(evaluation, options)).toThrow(/Invalid|maxRows/);
+  }
+});

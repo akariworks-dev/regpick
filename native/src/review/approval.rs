@@ -10,13 +10,14 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Baseline {
     candidate_id: String,
     projects: Vec<Approved>,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Approved {
     project: String,
     #[serde(default, deserialize_with = "crate::json::present")]
@@ -24,19 +25,23 @@ struct Approved {
     entries: Vec<Revision>,
 }
 
+#[derive(Debug)]
 struct Expected {
     profile: Option<String>,
     entries: HashMap<String, Digest>,
 }
 
-pub(super) struct Approval {
-    pub candidate: String,
+/// A validated set of revision expectations from the trusted collector.
+/// Parse this separately from project summaries.
+#[derive(Debug)]
+pub struct Approval {
+    pub(super) candidate: String,
     projects: HashMap<String, Expected>,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(tag = "code", rename_all = "snake_case")]
-pub(super) enum Finding {
+pub enum Finding {
     MissingApproval,
     WrongProfile,
     NotChecked,
@@ -103,7 +108,7 @@ impl Approval {
         })
     }
 
-    pub fn check_roster(&self, names: &HashSet<&str>) -> Result<()> {
+    pub(super) fn check_roster(&self, names: &HashSet<&str>) -> Result<()> {
         if self
             .projects
             .keys()
@@ -116,7 +121,7 @@ impl Approval {
         Ok(())
     }
 
-    pub fn check(
+    pub(super) fn check(
         &self,
         project: &str,
         profile: Option<&str>,

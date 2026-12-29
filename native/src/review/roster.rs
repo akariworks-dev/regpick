@@ -11,14 +11,36 @@ use std::collections::HashSet;
 
 use crate::json::{name, present};
 
-#[derive(Deserialize)]
-struct Row {
-    project: String,
-    owner: String,
+/// Trusted membership and labels plus one untrusted, versioned observation.
+/// A missing or malformed summary keeps its place in the report.
+#[derive(Debug, Deserialize)]
+pub struct ReviewProject {
+    pub project: String,
+    pub owner: String,
     #[serde(default, deserialize_with = "present")]
-    profile: Option<String>,
+    pub profile: Option<String>,
     #[serde(default)]
-    summary: Value,
+    pub summary: Value,
+}
+
+impl ReviewProject {
+    pub fn new(project: impl Into<String>, owner: impl Into<String>, summary: Value) -> Self {
+        Self {
+            project: project.into(),
+            owner: owner.into(),
+            profile: None,
+            summary,
+        }
+    }
+}
+
+/// The default policy requires healthy doctor evidence. A candidate or
+/// explicit approval also requires revision evidence.
+#[derive(Debug, Default)]
+pub struct ReleasePolicy {
+    pub candidate: Option<String>,
+    pub require_external_revisions: bool,
+    pub approval: Option<Approval>,
 }
 
 pub(super) struct Roster {
@@ -30,26 +52,44 @@ pub(super) struct Roster {
 }
 
 impl Roster {
-    pub fn parse(
-        rows: Vec<Value>,
-        expected: Option<String>,
-        options: Value,
-        readiness: bool,
+    pub fn release(rows: Vec<ReviewProject>, policy: ReleasePolicy) -> Result<Self> {
+        Self::build(rows, policy, |value| {
+            Candidate::legacy(value).map(|candidate| Summary {
+                candidate,
+                ..Summary::default()
+            })
+        })
+    }
+
+    pub fn readiness(
+        rows: Vec<ReviewProject>,
+        id: String,
+        approval: Option<Approval>,
     ) -> Result<Self> {
-        if readiness && expected.is_none() {
-            return Err(Error::validation("Expected a candidate SHA-256."));
-        }
+        let policy = ReleasePolicy {
+            candidate: Some(id),
+            require_external_revisions: true,
+            approval,
+        };
+        Self::build(rows, policy, Summary::decode)
+    }
+
+    fn build(
+        rows: Vec<ReviewProject>,
+        policy: ReleasePolicy,
+        decode: impl Fn(Value) -> Option<Summary>,
+    ) -> Result<Self> {
+        let ReleasePolicy {
+            candidate: expected,
+            approval,
+            require_external_revisions,
+        } = policy;
         if expected
             .as_deref()
             .is_some_and(|id| hash::parse(id).is_none())
         {
             return Err(Error::validation("Invalid expected candidate SHA-256."));
         }
-        let approval = options
-            .get("approval")
-            .cloned()
-            .map(Approval::parse)
-            .transpose()?;
         if let (Some(approval), Some(expected)) = (&approval, &expected)
             && approval.candidate != *expected
         {
@@ -58,21 +98,11 @@ impl Roster {
             ));
         }
         let mut projects = Vec::with_capacity(rows.len());
-        for input in rows {
-            let row: Row = serde_json::from_value(input).map_err(|_| {
-                Error::validation("Invalid project, owner or profile in review roster.")
-            })?;
+        for row in rows {
             if !row.profile.as_deref().is_none_or(name) {
                 return Err(Error::validation("Expected a non-empty profile name."));
             }
-            let summary = if readiness {
-                Summary::decode(row.summary).unwrap_or_default()
-            } else {
-                Summary {
-                    candidate: Candidate::legacy(row.summary).unwrap_or_default(),
-                    ..Summary::default()
-                }
-            };
+            let summary = decode(row.summary).unwrap_or_default();
             projects.push(Project {
                 project: row.project,
                 owner: row.owner,
@@ -82,7 +112,7 @@ impl Roster {
         }
         let mut names = HashSet::with_capacity(projects.len());
         let mut ids = HashSet::new();
-        let mut external = readiness || options["requireExternalRevisions"] == true;
+        let mut external = require_external_revisions;
         for project in &projects {
             if !name(&project.project) || !names.insert(project.project.as_str()) {
                 return Err(Error::validation(

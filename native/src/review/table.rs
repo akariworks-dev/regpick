@@ -3,10 +3,9 @@
 use super::approval::Finding;
 use super::markdown::label;
 use super::model::{Counts, Doctor, Health, Outcome};
-use super::release::{self, External, Report, Row};
+use super::release::{External, Report, Row};
 use crate::error::{Error, Result};
 use crate::hash;
-use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -283,20 +282,12 @@ fn render(report: &Report) -> Result<String> {
     Ok(out)
 }
 
-pub fn render_markdown(input: Value) -> Result<String> {
-    let report: Report = serde_json::from_value(input).map_err(|_| invalid())?;
-    if !report.consistent() {
-        return Err(invalid());
+impl Report {
+    /// Recheck decisions and totals before rendering a stored report.
+    pub fn markdown(&self) -> Result<String> {
+        if !self.consistent() {
+            return Err(invalid());
+        }
+        render(self)
     }
-    render(&report)
-}
-
-pub fn review_table(rows: Vec<Value>, candidate: Option<String>, options: Value) -> Result<Value> {
-    let report = release::evaluate(rows, candidate, options)?;
-    let mut result = json!({"ok":report.ok,"assessed":report.assessed,"current":report.current,"passedDoctor":report.passed_doctor,"total":report.total,"markdown":render(&report)?});
-    if let Some(external) = report.external {
-        result["external"] = json!(external);
-        result["differentExternalIds"] = json!(report.different_external_ids);
-    }
-    Ok(result)
 }

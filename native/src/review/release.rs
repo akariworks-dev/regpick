@@ -4,28 +4,27 @@
 use super::approval::Finding;
 use super::model::{Candidate, Counts, Doctor, Health, Outcome, Revision, Scope};
 use super::revisions::Index;
-use super::roster::Roster;
+use super::roster::{ReleasePolicy, ReviewProject, Roster};
 use crate::error::Result;
 use regpick_policy::release_passes;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
-#[derive(Deserialize, Serialize, Default)]
-pub(super) struct Comparison {
+#[derive(Debug, Deserialize, Serialize, Default)]
+pub struct Comparison {
     pub shared: usize,
     pub different: usize,
     pub retained: usize,
 }
 
-#[derive(Deserialize, Serialize)]
-pub(super) struct External {
+#[derive(Debug, Deserialize, Serialize)]
+pub struct External {
     pub count: usize,
     pub problems: Vec<Revision>,
 }
 
-#[derive(Deserialize, Serialize)]
-pub(super) struct Row {
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Row {
     pub project: String,
     pub owner: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -45,9 +44,9 @@ pub(super) struct Row {
     pub counts: Counts,
 }
 
-#[derive(Deserialize, Serialize, Default)]
+#[derive(Debug, Deserialize, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Report {
+pub struct Report {
     pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub candidate: Option<String>,
@@ -135,12 +134,9 @@ fn entries(summary: &Candidate, status: Outcome) -> Option<&[Revision]> {
     (summary.version == 3 && status.compared()).then_some(&summary.external_dependencies)
 }
 
-pub(super) fn evaluate(
-    rows: Vec<Value>,
-    candidate: Option<String>,
-    options: Value,
-) -> Result<Report> {
-    let roster = Roster::parse(rows, candidate, options, false)?;
+/// Evaluate v1–3 summaries against the expected roster and release policy.
+pub fn evaluate_release(rows: Vec<ReviewProject>, policy: ReleasePolicy) -> Result<Report> {
+    let roster = Roster::release(rows, policy)?;
     let minimum = if roster.external { 3 } else { 2 };
     let mut groups = HashMap::<_, Index>::new();
     let mut outcomes = Vec::with_capacity(roster.projects.len());
@@ -219,12 +215,4 @@ pub(super) fn evaluate(
         report.rows.push(row);
     }
     Ok(report)
-}
-
-pub fn evaluate_release(
-    rows: Vec<Value>,
-    candidate: Option<String>,
-    options: Value,
-) -> Result<Value> {
-    Ok(serde_json::json!(evaluate(rows, candidate, options)?))
 }

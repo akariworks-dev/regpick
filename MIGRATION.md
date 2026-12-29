@@ -394,6 +394,11 @@ needed for this choice. Keep synchronous public functions synchronous.
   members and decisions inconsistent with retained row evidence. Both
   regression suites failed before the checks. The renderer cannot establish
   who produced a consistent report or recover discarded revision evidence.
+- The Rust review API takes an explicit roster, a typed release policy
+  and validated revision approvals. It returns typed reports with checked
+  Markdown methods. The v1 SDK adapter rejects misspelled options, null
+  policies and non-boolean flags. Previously, a string in place of
+  `requireExternalRevisions: true` could silently allow a v2 summary.
 
 ## Test ownership and release evidence
 

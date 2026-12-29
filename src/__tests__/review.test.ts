@@ -533,3 +533,22 @@ it("rejects release totals and approvals that disagree with the roster", () => {
   ])
     expect(() => renderMarkdown(changed)).toThrow(/Invalid release report/);
 });
+
+it("never treats a malformed release policy as the default policy", () => {
+  expect(evaluateRelease([complete]).ok).toBe(true);
+  expect(evaluateRelease([complete], undefined, { requireExternalRevisions: true }).ok).toBe(false);
+  for (const policy of [
+    null,
+    [],
+    { requireExternalRevisions: "true" },
+    { requireExternalRevisions: null },
+    { requireDoctor: 1 },
+    { requireExternalRevision: true },
+    { approval: null },
+  ]) {
+    // @ts-expect-error Invalid inputs from JavaScript or a decoded CI configuration.
+    expect(() => evaluateRelease([complete], undefined, policy)).toThrow(/Invalid/);
+    // @ts-expect-error The same options feed the one-step Markdown API.
+    expect(() => reviewTable([complete], undefined, policy)).toThrow(/Invalid/);
+  }
+});

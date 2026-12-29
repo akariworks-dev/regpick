@@ -14,13 +14,20 @@ mod revisions;
 mod roster;
 mod schema;
 mod table;
+pub use approval::{Approval as RevisionApproval, Finding as RevisionFinding};
+pub use assess::{Blocker as ReadinessBlocker, Report as ReadinessEvaluation, Row as ReadinessRow};
 pub use evidence::{
     review_provenance, summarize_candidate, summarize_project, summarize_provenance,
     summarize_readiness, summarize_update,
 };
+pub use model::{Bases, Counts, Doctor, Health, Outcome, Revision, Scope, Types};
 pub use provenance::{compare_plugin_versions, plugin_id};
-pub use release::evaluate_release;
-pub use table::{render_markdown, review_table};
+pub use regpick_policy::Readiness as ReadinessDecision;
+pub use release::{
+    Comparison as RevisionComparison, External as RevisionProblems, Report as ReleaseReport,
+    Row as ReleaseRow, evaluate_release,
+};
+pub use roster::{ReleasePolicy, ReviewProject};
 
 use crate::error::{Error, Result};
 use crate::interaction::Notice;
@@ -242,32 +249,33 @@ fn artifacts(rows: &mut [Row]) -> Result<()> {
 
 /// Evaluate v4 artifacts from an explicit trusted roster. Report data
 /// cannot grant permission to apply a plan.
-pub fn evaluate_readiness(rows: Vec<Value>, candidate: String, options: Value) -> Result<Value> {
-    let roster = roster::Roster::parse(rows, Some(candidate), options, true)?;
+pub fn evaluate_readiness(
+    rows: Vec<ReviewProject>,
+    candidate: impl Into<String>,
+    approval: Option<RevisionApproval>,
+) -> Result<ReadinessEvaluation> {
+    let id = candidate.into();
+    let roster = roster::Roster::readiness(rows, id, approval)?;
     let id = roster.candidate.as_deref().expect("required for readiness");
-    Ok(serde_json::json!(assess::assess(
+    Ok(assess::assess(
         &roster.projects,
         id,
-        roster.approval.as_ref()
-    )))
+        roster.approval.as_ref(),
+    ))
 }
 
-pub fn render_readiness_markdown(input: Value, options: Value) -> Result<String> {
-    let limit = options
-        .get("maxRows")
-        .map(|v| {
-            v.as_u64()
-                .filter(|n| *n > 0 && *n <= model::MAX_SAFE)
-                .and_then(|n| usize::try_from(n).ok())
-                .ok_or_else(|| Error::validation("maxRows must be a positive safe integer."))
-        })
-        .transpose()?;
-    let report: assess::Report = serde_json::from_value(input)
-        .map_err(|_| Error::validation("Invalid readiness report."))?;
-    if !report.consistent() {
-        return Err(Error::validation("Invalid readiness report."));
+impl ReadinessEvaluation {
+    /// Check the stored evidence before rendering it. A row limit affects
+    /// presentation only. Blocked and incomplete projects appear first.
+    pub fn markdown(&self, max_rows: Option<std::num::NonZeroUsize>) -> Result<String> {
+        if !self.consistent() {
+            return Err(Error::validation("Invalid readiness report."));
+        }
+        Ok(markdown::render(
+            self,
+            max_rows.map(std::num::NonZeroUsize::get),
+        ))
     }
-    Ok(markdown::render(&report, limit))
 }
 
 pub(crate) fn run(args: &Invocation) -> Result<(String, bool)> {
