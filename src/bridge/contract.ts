@@ -1,6 +1,6 @@
 import { Result, Schema as S } from "effect";
 import { RequestError } from "./result.js";
-import { sha256 } from "@/core/digest.js";
+import { sha256 } from "@/contract/digest.js";
 
 const name = S.NonEmptyString.check(S.isTrimmed());
 const fields = {

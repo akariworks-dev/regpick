@@ -2,8 +2,8 @@
 // versions. Decode only a single JSON envelope from the worker.
 import { Option, Schema as S } from "effect";
 import { failureFields } from "@/contract/resultFields.js";
-import { decodeUtf8 } from "@/core/text.js";
-import { parseUniqueJson } from "@/core/uniqueJson.js";
+import { decodeUtf8 } from "@/contract/text.js";
+import { parseUniqueJson } from "@/contract/uniqueJson.js";
 import type { RegpickFailure } from "@/sdk/client.js";
 
 type Reply = { value: unknown } | { error: RegpickFailure["error"] };

@@ -16,6 +16,19 @@ export async function testEngine(consumer, cli) {
   const metadata = await readFile(manifest, "utf8");
   const cwd = join(consumer, "invalid engine");
   await mkdir(cwd);
+  const catalog = JSON.stringify({ name: "tag", files: [{ target: "tag.ts", content: "one" }] });
+  const registry = join(cwd, "catalog.json");
+  await writeFile(registry, catalog);
+  // Use a real approval so a JS fallback would have everything needed to write.
+  const run = (source, input) =>
+    execa(process.execPath, ["--input-type=module", "-e", source], { cwd, input });
+  const ready = await run(`
+    import { openProject } from "regpick";
+    const request = { kind: "add", registry: "catalog.json", components: ["tag"] };
+    console.log(JSON.stringify(await openProject({ offline: true }).plan(request)));
+  `);
+  const plan = JSON.parse(ready.stdout);
+  assert.equal(plan.status, "ready");
   const check = async (reason) => {
     const { stdout, exitCode } = await execa(cli, ["init", "--yes", "--json"], {
       cwd,
@@ -28,25 +41,39 @@ export async function testEngine(consumer, cli) {
     assert.equal(failure.error.code, "RuntimeError");
     assert.match(failure.error.message, reason);
     assert.ok(failure.error.message.includes(target.name));
-    const sdk = await execa(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        `
-      import { openProject, defineConfig } from "regpick";
+    await run(
+      `
+      import { createRegpick, openProject, defineConfig } from "regpick";
+      import { openWriter } from "regpick/write";
+      import { evaluateRelease } from "regpick/review";
+      import { defineTransform, testTransform } from "regpick/plugin";
       import { parseRegpickResult } from "regpick/result";
       import assert from "node:assert/strict";
+      import { text } from "node:stream/consumers";
+      const { failure, ref } = JSON.parse(await text(process.stdin));
+      const options = { offline: true };
       assert.deepEqual(defineConfig({}), {});
-      const failure = await openProject().status();
       assert.equal(parseRegpickResult(JSON.stringify(failure)).status, "parsed");
-      console.log(JSON.stringify(failure));
+      assert.deepEqual(await createRegpick(options).status(), failure);
+      const reader = openProject(options);
+      assert.deepEqual(await reader.status(), failure);
+      assert.deepEqual(await reader.plan(ref.request), failure);
+      const receipt = await openWriter(options).apply(ref, { project: true, packages: "deny" });
+      assert.deepEqual(receipt, failure);
+      const error = { message: failure.error.message };
+      assert.throws(() => evaluateRelease([{ project: "app", owner: "team" }]), error);
+      let calls = 0;
+      const plugin = defineTransform({
+        name: "identity", version: "1", transform() { calls++; return null; }
+      });
+      const input = { component: "tag", path: "tag.ts", content: "one" };
+      await assert.rejects(testTransform(plugin, input), error);
+      assert.equal(calls, 0);
     `,
-      ],
-      { cwd },
+      JSON.stringify({ failure, ref: plan.ref }),
     );
-    assert.deepEqual(JSON.parse(sdk.stdout), failure);
-    assert.deepEqual(await readdir(cwd), []);
+    assert.deepEqual(await readdir(cwd), ["catalog.json"]);
+    assert.equal(await readFile(registry, "utf8"), catalog);
   };
   await rename(pkg, pkg + ".absent");
   try {
@@ -78,7 +105,21 @@ export async function testEngine(consumer, cli) {
     await writeFile(manifest, metadata);
     await rename(file + ".original", file);
   }
-  console.log("Verified CLI and SDK refusal for missing, mismatched and corrupt native packages.");
+  await run(
+    `
+      import { openWriter } from "regpick/write";
+      import { text } from "node:stream/consumers";
+      import assert from "node:assert/strict";
+      const ref = JSON.parse(await text(process.stdin));
+      const writer = openWriter({ offline: true });
+      assert.equal((await writer.apply(ref, { project: true, packages: "deny" })).status, "applied");
+    `,
+    JSON.stringify(plan.ref),
+  );
+  assert.equal(await readFile(join(cwd, "tag.ts"), "utf8"), "one");
+  console.log(
+    "Verified CLI, SDK reads and writes, review and plugins require a valid native package.",
+  );
 }
 
 // A direct binary can run project operations without a JS installation.

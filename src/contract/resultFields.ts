@@ -19,7 +19,7 @@ export const appErrorKinds = [
 export const schemaVersion = 1;
 export const text = S.String;
 export const nullable = S.NullOr(text);
-export { sha256 } from "../core/digest.js";
+export { sha256 } from "./digest.js";
 export const count = S.Int.check(S.isGreaterThanOrEqualTo(0));
 export const component = { name: text, source: nullable };
 export const componentId = S.Struct(component).annotate({ identifier: "ComponentId" });

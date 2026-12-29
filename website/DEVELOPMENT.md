@@ -30,8 +30,10 @@ npm run list -- ./examples/simple-utils-registry/registry.json
 the JS and Rust entry points, runs library, protocol and adapter tests and
 exercises the native demo. For quick feedback in a single crate, use
 `cargo test --locked -p regpick-core`. Run `npm test` to include the full
-Vitest end-to-end suite. The first run installs the pinned comparison
-release in `verification/legacy`.
+Vitest end-to-end suite. Only the journal and removal suites need the
+old writer to reproduce interruptions between linking and unlinking a
+file. Vitest prepares the pinned comparison release in `verification/legacy`
+when those suites are selected. The daily check needs no previous release.
 
 For the full local suite on Linux, first install the
 [pinned Verus toolchain](../native/README.md), Python 3, Git, pnpm 10,

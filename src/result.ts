@@ -1,5 +1,5 @@
 import { Option, Schema } from "effect";
-import { parseReviewJson } from "./core/uniqueJson.js";
+import { parseReviewJson } from "./contract/uniqueJson.js";
 import { schemaVersion } from "./contract/resultFields.js";
 import { resultSchema } from "./contract/results.js";
 import type { RegpickResult } from "./sdk/results.generated.js";

@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { Schema as S } from "effect";
 import { failureFields } from "@/contract/resultFields.js";
 import { conflictFields, resourceConflict, resultSchema } from "@/contract/results.js";
-import { sha256 } from "@/core/digest.js";
+import { sha256 } from "@/contract/digest.js";
 import { reference, replay } from "./contract.js";
 import { decodeReply, invalid, matches } from "./reply.js";
 import type { ReadCommand } from "./inputs.js";

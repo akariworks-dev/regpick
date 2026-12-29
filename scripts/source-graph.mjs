@@ -6,7 +6,7 @@ import ts from "typescript";
 export function sourceGraph() {
   const files = readdirSync("src", { recursive: true, encoding: "utf8" })
     .map((file) => file.split(path.sep).join("/"))
-    .filter((file) => file.endsWith(".ts"))
+    .filter((file) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(file))
     .sort();
   const production = files.filter((file) => !file.includes("__tests__/"));
   const graph = new Map(production.map((file) => [file, new Set()]));
@@ -25,7 +25,7 @@ export function sourceGraph() {
       const local = spec.startsWith("@/")
         ? spec.slice(2)
         : path.posix.join(path.posix.dirname(file), spec);
-      const target = local.replace(/\.js$/, ".ts");
+      const target = graph.has(local) ? local : local.replace(/\.([cm]?)js$/, ".$1ts");
       if (graph.has(target)) imports.add(target);
       else if (!target.endsWith(".json")) throw Error(file + " unresolved import " + spec);
     }
