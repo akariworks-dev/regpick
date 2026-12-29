@@ -552,3 +552,28 @@ it("never treats a malformed release policy as the default policy", () => {
     expect(() => reviewTable([complete], undefined, policy)).toThrow(/Invalid/);
   }
 });
+
+it("rechecks profile-scoped revision problems before printing release totals", () => {
+  const first = candidateRow("web");
+  const second = candidateRow("app", candidateResult([external(undefined, "4".repeat(64))]));
+  const report = evaluateRelease([first, second]);
+  const externalSummary = report.external!;
+  expect(renderMarkdown(report)).toContain("1 with different revisions");
+  const cleared = report.rows.map((row) => ({
+    ...row,
+    ok: true,
+    external: { count: 1, problems: [] },
+  }));
+  for (const changed of [
+    { ...report, requireDoctor: false },
+    { ...report, external: { ...externalSummary, shared: 2 } },
+    { ...report, external: { ...externalSummary, different: 0 } },
+    { ...report, external: { ...externalSummary, retained: 2 } },
+    { ...report, differentExternalIds: [] },
+    { ...report, external: undefined, differentExternalIds: undefined },
+    { ...report, rows: [cleared[0]!, report.rows[1]!], passed: 1 },
+    { ...report, rows: cleared, passed: 2, ok: true },
+    { ...report, rows: [{ ...report.rows[0]!, profile: "other" }, report.rows[1]!] },
+  ])
+    expect(() => renderMarkdown(changed)).toThrow(/Invalid release report/);
+});

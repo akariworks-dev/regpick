@@ -63,6 +63,22 @@ pub struct Report {
     pub different_external_ids: Option<Vec<String>>,
 }
 
+impl Comparison {
+    fn collect<'a>(groups: impl Iterator<Item = &'a Index<'a>>) -> (Self, HashSet<&'a str>) {
+        let mut comparison = Self::default();
+        let mut ids = HashSet::new();
+        for group in groups {
+            comparison.shared += group.shared;
+            comparison.retained += group.retained;
+            for id in group.different() {
+                comparison.different += 1;
+                ids.insert(id);
+            }
+        }
+        (comparison, ids)
+    }
+}
+
 impl Row {
     fn healthy(&self) -> bool {
         self.health.as_ref().is_some_and(|h| h.status == Doctor::Ok)
@@ -79,21 +95,26 @@ impl Row {
         )
     }
 
-    fn consistent(&self) -> bool {
+    fn consistent(&self, external: bool) -> bool {
         crate::json::name(&self.project)
             && self.profile.as_deref().is_none_or(crate::json::name)
             && self.reviewed
                 == (self.status.compared() || self.status == Outcome::DependencyConflict)
             && (!self.legacy || self.status == Outcome::NotChecked)
-            && self.counts.valid()
-            && (self.status != Outcome::Current || self.counts == Counts::default())
+            && self.counts.consistent(self.status)
+            && (!self.status.compared() || self.health.is_some())
             && self.health.as_ref().is_none_or(Health::valid)
             && self.scope.as_ref().is_none_or(|s| {
                 self.reviewed && s.valid(self.counts.components, self.status == Outcome::Current)
             })
+            && self.external.is_some() == (external && self.status.compared())
             && self.external.as_ref().is_none_or(|x| {
-                self.status.compared()
-                    && x.problems.len() <= x.count
+                let retained = x.problems.iter().filter(|r| r.revision.is_none()).count();
+                x.problems.len() <= x.count
+                    && self
+                        .scope
+                        .as_ref()
+                        .is_some_and(|s| s.supports_revisions(x.count - retained))
                     && super::model::revisions(&x.problems, true)
             })
             && self.ok == self.passes()
@@ -111,13 +132,21 @@ impl Report {
     }
 
     pub(super) fn consistent(&self) -> bool {
-        if self.rows.len() != self.total {
+        let approved = self.rows.first().is_some_and(|row| row.approval.is_some());
+        if !self.require_doctor
+            || self.rows.len() != self.total
+            || (approved && self.candidate.is_none())
+            || (self.candidate.is_some() && self.external.is_none())
+        {
             return false;
         }
         let mut totals = Self::default();
         let mut projects = HashSet::new();
         for row in &self.rows {
-            if !projects.insert(&row.project) || !row.consistent() {
+            if !projects.insert(&row.project)
+                || row.approval.is_some() != approved
+                || !row.consistent(self.external.is_some())
+            {
                 return false;
             }
             totals.record(row);
@@ -127,6 +156,50 @@ impl Report {
             && self.assessed == totals.assessed
             && self.current == totals.current
             && self.passed_doctor == totals.passed_doctor
+            && self.revisions_consistent()
+    }
+
+    fn revisions_consistent(&self) -> bool {
+        let Some(expected) = &self.external else {
+            return self.different_external_ids.is_none();
+        };
+        // All retained and divergent entries survive redaction. Matching IDs
+        // are omitted, so only bound their possible overlap within a profile.
+        #[derive(Default)]
+        struct Profile<'a> {
+            problems: Index<'a>,
+            omitted: u128,
+            largest: u128,
+        }
+        let mut groups = HashMap::<_, Profile>::new();
+        for row in &self.rows {
+            let Some(entries) = &row.external else {
+                continue;
+            };
+            if self.candidate.is_none() {
+                return false;
+            }
+            let profile = groups.entry(row.profile.as_deref()).or_default();
+            profile.problems.add(&entries.problems);
+            let omitted = (entries.count - entries.problems.len()) as u128;
+            profile.omitted += omitted;
+            profile.largest = profile.largest.max(omitted);
+        }
+        let (actual, ids) = Comparison::collect(groups.values().map(|g| &g.problems));
+        let possible: u128 = groups
+            .values()
+            .map(|g| (g.omitted / 2).min(g.omitted - g.largest))
+            .sum();
+        groups.values().all(|g| g.problems.only_problems())
+            && expected.different == actual.different
+            && expected.retained == actual.retained
+            && expected.shared >= actual.different
+            && (expected.shared - actual.different) as u128 <= possible
+            && self.different_external_ids.as_ref().is_some_and(|listed| {
+                listed.len() == ids.len()
+                    && listed.is_sorted_by(|a, b| a < b)
+                    && listed.iter().all(|id| ids.contains(id.as_str()))
+            })
     }
 }
 
@@ -158,16 +231,7 @@ pub fn evaluate_release(rows: Vec<ReviewProject>, policy: ReleasePolicy) -> Resu
         ..Report::default()
     };
     if roster.external {
-        let mut comparison = Comparison::default();
-        let mut ids = HashSet::new();
-        for group in groups.values() {
-            comparison.shared += group.shared;
-            comparison.retained += group.retained;
-            for id in group.different() {
-                comparison.different += 1;
-                ids.insert(id);
-            }
-        }
+        let (comparison, ids) = Comparison::collect(groups.values());
         let mut different = ids.into_iter().map(String::from).collect::<Vec<_>>();
         different.sort_unstable();
         report.external = Some(comparison);

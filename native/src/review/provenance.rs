@@ -1,6 +1,6 @@
 //! Link every origin to the change set before producing any plugin digest.
 //! Only the explicit local projection may include names and paths.
-use super::model::{Provenance, Revision, revisions};
+use super::model::{Provenance, Revision};
 use super::schema::{items, text};
 use crate::hash;
 use crate::selection::{SHADCN, qualified};
@@ -140,9 +140,10 @@ pub fn compare_plugin_versions(reports: Vec<Value>) -> Value {
     let mut valid = Vec::new();
     let count = reports.len();
     for (i, report) in reports.into_iter().enumerate() {
-        let Some(report) = serde_json::from_value::<Provenance>(report)
-            .ok()
-            .filter(|p| p.version == 1 && revisions(&p.plugins, false))
+        let Some(report) = Provenance::shape(&report)
+            .then(|| serde_json::from_value::<Provenance>(report).ok())
+            .flatten()
+            .filter(Provenance::valid)
         else {
             incomplete.push(i);
             continue;

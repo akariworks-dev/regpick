@@ -116,8 +116,7 @@ impl Row {
         let mut seen = HashSet::new();
         crate::json::name(&self.project)
             && self.profile.as_deref().is_none_or(crate::json::name)
-            && self.counts.valid()
-            && (self.status != Outcome::Current || self.counts == Counts::default())
+            && self.counts.consistent(self.status)
             && self.different_plugin_ids.len() <= self.plugin_count.unwrap_or_default()
             && self
                 .different_plugin_ids

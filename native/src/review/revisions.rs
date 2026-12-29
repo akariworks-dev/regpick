@@ -47,6 +47,14 @@ impl<'a> Index<'a> {
         }
     }
 
+    /// Reindexing a list of problems must leave no uncorroborated
+    /// resolved entries. Retained entries have no revision to compare.
+    pub fn only_problems(&self) -> bool {
+        self.entries
+            .values()
+            .all(|entry| matches!(entry, Seen::Different))
+    }
+
     pub fn problem(&self, entry: &Revision) -> bool {
         entry.revision.is_none()
             || matches!(self.entries.get(entry.id.as_str()), Some(Seen::Different))

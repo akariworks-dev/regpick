@@ -712,3 +712,17 @@ it("does not silently ignore malformed readiness or rendering options", () => {
     expect(() => renderReadinessMarkdown(evaluation, options)).toThrow(/Invalid|maxRows/);
   }
 });
+
+it("does not present conflicting files or an empty change as ready for review", () => {
+  const evaluation = evaluateReadiness([web], digest);
+  expect(evaluation.ready).toBe(1);
+  const [row] = evaluation.rows;
+  for (const counts of [
+    { ...row!.counts, conflicts: 1 },
+    { ...row!.counts, components: 0 },
+    { ...row!.counts, merges: 1 },
+  ])
+    expect(() => renderReadinessMarkdown({ ...evaluation, rows: [{ ...row!, counts }] })).toThrow(
+      /Invalid readiness report/,
+    );
+});

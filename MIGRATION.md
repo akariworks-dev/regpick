@@ -399,6 +399,12 @@ needed for this choice. Keep synchronous public functions synchronous.
   Markdown methods. The v1 SDK adapter rejects misspelled options, null
   policies and non-boolean flags. Previously, a string in place of
   `requireExternalRevisions: true` could silently allow a v2 summary.
+- Review artifacts require named objects and string statuses. Positional
+  arrays previously counted as valid project health, scope, revision or
+  plugin evidence. Collection and rendering share one status/count check.
+  The renderer reindexes retained and divergent revisions per profile.
+  It can bound the number of shared, matching revisions, since the wire
+  format discards their IDs. All 58 review and readiness tests passed.
 
 ## Test ownership and release evidence
 

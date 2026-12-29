@@ -122,3 +122,66 @@ fn the_renderer_cannot_be_tricked_into_echoing_malformed_digests() {
     report.candidate = "secret".into();
     assert!(report.markdown(None).is_err());
 }
+
+#[test]
+fn positional_arrays_and_object_tags_are_not_named_json_evidence() {
+    let input = summary(3);
+    for (field, invalid) in [
+        ("doctor", json!(["ok", 0, 0])),
+        (
+            "doctor",
+            json!({"status":{"ok":null},"issues":0,"warnings":0}),
+        ),
+        ("scope", json!([2, 2])),
+        ("outcome", json!({"current":null})),
+        ("externalDependencies", json!([[digest(2), digest(3)]])),
+    ] {
+        let mut malformed = input.clone();
+        malformed[field] = invalid;
+        let report = evaluate_release(
+            vec![row("web", "main", malformed.clone())],
+            ReleasePolicy::default(),
+        )
+        .unwrap();
+        assert!(!report.ok, "{field}");
+        let report = evaluate_readiness(
+            vec![row("web", "main", readiness(malformed))],
+            digest(1),
+            None,
+        )
+        .unwrap();
+        assert_eq!(report.incomplete, 1, "{field}");
+    }
+    let valid = readiness(input);
+    for invalid in [
+        json!([
+            4,
+            valid["candidate"],
+            "ready",
+            "no_changes",
+            valid["provenance"]
+        ]),
+        json!({"provenance":[1,[]]}),
+        json!({"provenance":{"version":1,"plugins":[[digest(1),digest(2)]]}}),
+        json!({"bases":{"ready":null}}),
+        json!({"typecheck":{"no_changes":null}}),
+    ] {
+        let mut raw = valid.clone();
+        if invalid.is_array() {
+            raw = invalid;
+        } else {
+            raw.as_object_mut()
+                .unwrap()
+                .extend(invalid.as_object().unwrap().clone());
+        }
+        let report = evaluate_readiness(vec![row("web", "main", raw)], digest(1), None).unwrap();
+        assert_eq!(report.incomplete, 1);
+    }
+    for invalid in [
+        json!([digest(1), []]),
+        json!({"candidateId":digest(1),"projects":[["web","main",[]]]}),
+        json!({"candidateId":digest(1),"projects":[{"project":"web","entries":[[digest(2),digest(3)]]}]}),
+    ] {
+        assert!(RevisionApproval::parse(invalid).is_err());
+    }
+}

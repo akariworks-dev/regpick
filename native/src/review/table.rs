@@ -186,9 +186,7 @@ fn row(out: &mut String, prefixes: &Prefixes<'_>, report: &Report, item: &Row) {
         None => status.into(),
     };
     fields.push(upstream);
-    if report.require_doctor {
-        fields.push(doctor(item.health.as_ref()));
-    }
+    fields.push(doctor(item.health.as_ref()));
     let mut actions = vec![];
     if item.status != Outcome::Current {
         actions.push(
@@ -216,7 +214,7 @@ fn row(out: &mut String, prefixes: &Prefixes<'_>, report: &Report, item: &Row) {
     if report.external.is_some() {
         fields.push(prefixes.external(item.external.as_ref(), &mut actions));
     }
-    if report.require_doctor && !item.health.as_ref().is_some_and(|h| h.status == Doctor::Ok) {
+    if !item.health.as_ref().is_some_and(|h| h.status == Doctor::Ok) {
         actions.push("Run regpick doctor".to_owned());
     }
     fields.push(
@@ -242,9 +240,7 @@ fn render(report: &Report) -> Result<String> {
         "## Regpick update review\n\n**{} of {total} assessed** · {} current upstream",
         report.assessed, report.current
     );
-    if report.require_doctor {
-        write!(out, " · {} passed doctor", report.passed_doctor).unwrap();
-    }
+    write!(out, " · {} passed doctor", report.passed_doctor).unwrap();
     writeln!(out, " · {awaiting} awaiting review\n").unwrap();
     if let Some(id) = &report.candidate {
         hash::parse(id).ok_or_else(invalid)?;
@@ -258,10 +254,8 @@ fn render(report: &Report) -> Result<String> {
         )
         .unwrap();
         out.push_str("| Project | Owner | Upstream | Doctor | External items | Proposed changes | Next step |\n| --- | --- | --- | --- | --- | --- | --- |\n");
-    } else if report.require_doctor {
-        out.push_str("| Project | Owner | Upstream | Doctor | Proposed changes | Next step |\n| --- | --- | --- | --- | --- | --- |\n");
     } else {
-        out.push_str("| Project | Owner | Upstream | Proposed changes | Next step |\n| --- | --- | --- | --- | --- |\n");
+        out.push_str("| Project | Owner | Upstream | Doctor | Proposed changes | Next step |\n| --- | --- | --- | --- | --- | --- |\n");
     }
     for item in &report.rows {
         row(&mut out, &prefixes, report, item);
@@ -276,8 +270,7 @@ fn render(report: &Report) -> Result<String> {
         }
         out.push_str("\n\n");
     }
-    out.push_str(if report.require_doctor {"Doctor checks tracked files, portable bases and package declarations. Run build and runtime tests separately.\n"}
-        else {"This report checks upstream changes only. Run regpick doctor separately for local project issues.\n"});
+    out.push_str("Doctor checks tracked files, portable bases and package declarations. Run build and runtime tests separately.\n");
     out.push_str("Counts describe proposed changes. A conflict blocks the whole update. Review source diffs in each project.\n");
     Ok(out)
 }

@@ -66,6 +66,12 @@ impl Finding {
 impl Approval {
     pub fn parse(input: Value) -> Result<Self> {
         let invalid = || Error::validation("Invalid revision approval.");
+        if !input["projects"].as_array().is_some_and(|rows| {
+            rows.iter()
+                .all(|row| super::model::records(&row["entries"]))
+        }) {
+            return Err(invalid());
+        }
         let baseline: Baseline = serde_json::from_value(input).map_err(|_| invalid())?;
         if hash::parse(&baseline.candidate_id).is_none() {
             return Err(invalid());

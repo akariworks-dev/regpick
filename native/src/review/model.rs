@@ -75,19 +75,31 @@ pub struct Counts {
 }
 
 impl Counts {
-    pub(super) fn valid(&self) -> bool {
-        [
-            self.components,
-            self.writes,
-            self.merges,
-            self.conflicts,
-            self.missing_bases,
-            self.detached,
-            self.packages,
-            self.warnings,
-        ]
-        .into_iter()
-        .all(|n| n <= MAX_SAFE)
+    pub(super) fn consistent(&self, status: Outcome) -> bool {
+        if status == Outcome::Current {
+            return self == &Self::default();
+        }
+        let matches = match status {
+            Outcome::Ready => self.conflicts == 0 && self.merges == 0,
+            Outcome::Merge => self.conflicts == 0 && self.merges > 0,
+            Outcome::Conflict => self.conflicts > 0 && self.missing_bases == 0,
+            Outcome::MissingBase => self.missing_bases > 0,
+            _ => true,
+        };
+        matches
+            && (!status.compared() || self.components > 0)
+            && [
+                self.components,
+                self.writes,
+                self.merges,
+                self.conflicts,
+                self.missing_bases,
+                self.detached,
+                self.packages,
+                self.warnings,
+            ]
+            .into_iter()
+            .all(|n| n <= MAX_SAFE)
             && self.missing_bases <= self.conflicts
             && self.merges <= self.writes
     }
@@ -116,6 +128,14 @@ fn nullable<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
     Option::deserialize(d)
+}
+
+// Serde accepts positional sequences for structs and externally tagged
+// objects for unit variants. Review artifacts use named records and strings.
+pub(super) fn records(value: &Value) -> bool {
+    value
+        .as_array()
+        .is_some_and(|rows| rows.iter().all(Value::is_object))
 }
 
 pub(super) fn revisions(entries: &[Revision], retained: bool) -> bool {
@@ -154,6 +174,14 @@ impl Health {
 }
 
 impl Scope {
+    pub(super) fn supports_revisions(&self, resolved: usize) -> bool {
+        let resolved = resolved as u64;
+        resolved < self.components
+            && self.registries > 0
+            && self.registries <= resolved + 1
+            && ((resolved == 0) == (self.registries == 1))
+    }
+
     pub(super) fn valid(&self, changed: u64, current: bool) -> bool {
         self.components <= MAX_SAFE
             && self.registries <= self.components
@@ -163,6 +191,15 @@ impl Scope {
 }
 
 impl Candidate {
+    fn shape(value: &Value) -> bool {
+        value["outcome"].is_string()
+            && value
+                .get("doctor")
+                .is_none_or(|doctor| doctor["status"].is_string())
+            && value.get("scope").is_none_or(Value::is_object)
+            && value.get("externalDependencies").is_none_or(records)
+    }
+
     pub(super) fn classify(&self, id: Option<&str>, ambiguous: bool, minimum: u8) -> Outcome {
         if !self.outcome.compared() {
             return self.outcome;
@@ -190,7 +227,7 @@ impl Candidate {
             input["doctor"] = serde_json::json!(Health::default());
             input.as_object_mut()?.swap_remove("scope");
         }
-        if input.get("scope").is_some_and(Value::is_null) {
+        if !Self::shape(&input) {
             return None;
         }
         if version < 3 {
@@ -200,29 +237,9 @@ impl Candidate {
         (result.common_valid() && (version < 3 || result.externals_valid())).then_some(result)
     }
 
-    pub(super) fn valid(&self) -> bool {
-        let counts = &self.counts;
-        if self.version != 3 || !self.common_valid() {
-            return false;
-        }
-        if !self.externals_valid() {
-            return false;
-        }
-        if !self.outcome.compared() || self.outcome == Outcome::Current {
-            return true;
-        }
-        if counts.components == 0 {
-            return false;
-        }
-        !matches!(self.outcome, Outcome::Ready | Outcome::Merge)
-            || (counts.conflicts == 0
-                && counts.missing_bases == 0
-                && (self.outcome == Outcome::Merge) == (counts.merges > 0))
-    }
-
-    pub(super) fn common_valid(&self) -> bool {
+    fn common_valid(&self) -> bool {
         let current = self.outcome == Outcome::Current;
-        self.counts.valid()
+        self.counts.consistent(self.outcome)
             && self.doctor.valid()
             && self
                 .candidate_id
@@ -232,7 +249,6 @@ impl Candidate {
                 .scope
                 .as_ref()
                 .is_none_or(|scope| scope.valid(self.counts.components, current))
-            && (!current || self.counts == Counts::default())
     }
 
     pub(super) fn externals_valid(&self) -> bool {
@@ -252,11 +268,8 @@ impl Candidate {
             .external_dependencies
             .iter()
             .filter(|e| e.revision.is_some())
-            .count() as u64;
-        resolved < scope.components
-            && scope.registries > 0
-            && scope.registries <= resolved + 1
-            && ((resolved == 0) == (scope.registries == 1))
+            .count();
+        scope.supports_revisions(resolved)
     }
 }
 
@@ -264,6 +277,16 @@ impl Candidate {
 pub struct Provenance {
     pub version: u8,
     pub plugins: Vec<Revision>,
+}
+
+impl Provenance {
+    pub(super) fn shape(value: &Value) -> bool {
+        records(&value["plugins"])
+    }
+
+    pub(super) fn valid(&self) -> bool {
+        self.version == 1 && revisions(&self.plugins, false)
+    }
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -278,7 +301,11 @@ pub struct Summary {
 
 impl Summary {
     pub fn decode(value: Value) -> Option<Self> {
-        if value["candidate"].get("scope").is_some_and(Value::is_null) {
+        if !Candidate::shape(&value["candidate"])
+            || !value["bases"].is_string()
+            || !value["typecheck"].is_string()
+            || !(value["provenance"].is_null() || Provenance::shape(&value["provenance"]))
+        {
             return None;
         }
         let report: Self = serde_json::from_value(value).ok()?;
@@ -287,11 +314,10 @@ impl Summary {
 
     pub fn checked(self) -> Option<Self> {
         (self.version == 4
-            && self.candidate.valid()
-            && self
-                .provenance
-                .as_ref()
-                .is_none_or(|p| p.version == 1 && revisions(&p.plugins, false)))
+            && self.candidate.version == 3
+            && self.candidate.common_valid()
+            && self.candidate.externals_valid()
+            && self.provenance.as_ref().is_none_or(Provenance::valid))
         .then_some(self)
     }
 }
