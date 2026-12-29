@@ -111,22 +111,48 @@ and the user interface. The binary and the SDK worker share one library.
 | `regpick-core` | Registry, shadcn, inspection, planning, conflicts, review, writes, transactions and recovery. | `cargo test --locked -p regpick-core` |
 | `regpick-cli` | The `regpick` binary. Parses CLI arguments, renders a terminal, hosts JS extensions and serves SDK requests. | `cargo test --locked -p regpick-cli` |
 
-`Project::open` takes a directory and `Network::Offline` or `Network::Online`.
-Read with `query`, `conflicts` and `plan`. Applying a reviewed reference requires
-a separate `apply` call and explicit consent. `ProjectPlan::NeedsDecision`
-provides a draft to resume. Its file and document [questions](src/questions.rs) expose
-stable IDs, file issues, available choices and redacted CSS or JSON metadata.
-Use `Selection` and `Decision` to answer them. A `ProjectPlan::Ready` includes a complete
-`ProjectReference`, a view and package execution information. Supply the
-reference and `WriteConsent::ProjectOnly` or `WriteConsent::ProjectAndPackages`
-to `project.apply(reference, consent)`. Inspect the returned `ProjectReceipt`
-before reporting success or retrying. The
-[public API test](tests/public_core.rs) runs this sequence with a local
-registry and no Node process. Callers can supply a host for
-executable configuration via `with_extensions`. Without one, the core
-rejects operations that require JS. Interactive commands pass an optional
-`Interaction` implementation. The planner validates its answers. The core
-has no dependency on the terminal library or signal handlers.
+### Embedding the engine
+
+Choose `Network::Offline` or `Network::Online` when opening a project.
+Pass a declarative request to `plan`. Use `Plan::new(request).with_diff()`
+or `.with_explanation()` to request extra detail. These display settings
+do not affect the approval ID. The [crate example](src/lib.rs) runs
+against a temporary project as a doctest.
+
+```rust
+use regpick_core::{Add, Network, Project, ProjectPlan, WriteConsent};
+
+let project = Project::open(root, Network::Offline)?;
+let plan = project.plan(Add::new("ui.json", ["button"]))?;
+if let ProjectPlan::Ready { reference, view, execution } = plan {
+    // The host chooses how to present the proposal and obtain approval.
+    if approve_project(&view, &execution) {
+        let receipt = project.apply(reference, WriteConsent::ProjectOnly)?;
+        report_receipt(receipt);
+    }
+}
+```
+
+`Track::new("ui.json", ["button"])` and `Remove::new(["button"])`
+also require a selection. `Update::default()` selects the whole project.
+For a subset, use `Update { components: Some(names), ..Update::default() }`.
+An empty selection is an error. Optional settings preserve an explicit
+`Some(false)` across replay. For candidate registries and typechecking use
+the read-only `project.query(Query::Update(UpdatePreview { … }))`.
+
+A `ProjectPlan::NeedsDecision` contains a draft with stable IDs, available
+choices and redacted CSS or JSON metadata. Use `Selection::single(id, choice)`
+or `Selection::group(ids, choice)` and pass `draft.resume([selection])?` to
+`project.plan`. Only a ready plan has a `ProjectReference`. Inspect the
+returned `ProjectReceipt` before reporting success or retrying. Use
+`WriteConsent::ProjectAndPackages` only after approval of the installation.
+
+The [public API test](tests/public_core.rs) runs this sequence with a local
+registry and no Node process. For trusted executable configuration supply
+a host via `with_extensions`. Without one, the core rejects operations
+that require JS. Interactive commands pass an optional `Interaction`
+implementation. The planner validates its answers. The core has no
+dependency on the terminal library or signal handlers.
 
 Use the [command adapter](src/commands.rs) only when implementing command
 interactions. Construct a `commands::Invocation` with a canonical

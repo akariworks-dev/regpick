@@ -3,7 +3,7 @@
 use super::super::approval::{self, Canonical};
 use super::super::request::{Kind, Request};
 use super::super::session::Session;
-use super::contract::{Decision, Operation, ProjectDraft, ProjectPlan, Replay};
+use super::{Decision, Operation, ProjectDraft, ProjectPlan, Replay};
 use crate::hash;
 use crate::questions::{DocumentQuestion as Question, FileQuestion};
 use serde_json::{Value, json};

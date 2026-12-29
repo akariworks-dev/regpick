@@ -2,23 +2,20 @@
 //! parser, terminal, process protocol, JS host or fault hooks.
 use regpick_core::error::ErrorCode;
 use regpick_core::{
-    Answer, Decision, Execution, Network, Operation, PackageOutcome, Plan, Project, ProjectPlan,
-    ProjectReceipt, ProjectReference, Query, Selection, WriteConsent,
+    Add, Answer, Execution, Network, Operation, PackageOutcome, Plan, Project, ProjectPlan,
+    ProjectReceipt, ProjectReference, Query, Remove, Selection, Track, Update, UpdatePreview,
+    WriteConsent,
     questions::{Diff, Issue},
     runtime::Cancellation,
 };
 use serde_json::json;
 use std::fs;
 
-fn add() -> Plan {
-    Plan::new(Operation::Add {
-        registry: "lib.json".into(),
-        components: vec!["--yes".into(), "a,b".into()],
+fn add() -> Add {
+    Add {
         portable: Some(true),
-        overwrite: None,
-        save_base: None,
-        review_documents: None,
-    })
+        ..Add::new("lib.json", ["--yes", "a,b"])
+    }
 }
 
 fn ready(result: ProjectPlan) -> ProjectReference {
@@ -80,16 +77,11 @@ fn native_plan_and_write_need_no_host_or_argument_parser() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "edit");
 
     registry("new version");
-    let update = Plan::new(Operation::Update {
-        registry: None,
-        components: None,
-        exclude: None,
+    let update = Update {
         merge: Some(true),
         portable: Some(true),
-        overwrite: None,
-        save_base: None,
-        review_documents: None,
-    });
+        ..Update::default()
+    };
     let ProjectPlan::NeedsDecision(draft) = session.plan(update).unwrap() else {
         panic!("expected conflict")
     };
@@ -97,13 +89,8 @@ fn native_plan_and_write_need_no_host_or_argument_parser() {
     assert_eq!(question.path, "a,b.ts");
     assert_eq!(question.diff, Diff::Omitted);
     assert!(matches!(question.issue, Some(Issue::Text(_))));
-    let id = question.id.clone();
-    let resolved = draft
-        .resume(vec![Selection::Single(Decision {
-            id,
-            choice: Answer::Local,
-        })])
-        .unwrap();
+    let keep = Selection::single(&question.id, Answer::Local);
+    let resolved = draft.resume([keep]).unwrap();
     let reference = ready(session.plan(resolved).unwrap());
     assert_eq!(reference.answers.len(), 1);
     let mut altered = reference.clone();
@@ -177,9 +164,9 @@ fn malformed_declarative_requests_cannot_broaden_the_operation() {
         json!({"kind":"track","registry":" local","components":["x"]}),
         json!({"kind":"add","registry":"local","components":["x "]}),
     ] {
-        let operation = serde_json::from_value(request).unwrap();
+        let operation: Operation = serde_json::from_value(request).unwrap();
         assert_eq!(
-            session.plan(Plan::new(operation)).unwrap_err().code,
+            session.plan(operation).unwrap_err().code,
             ErrorCode::ValidationError
         );
     }
@@ -195,15 +182,14 @@ fn malformed_declarative_requests_cannot_broaden_the_operation() {
 
 #[test]
 fn public_queries_reject_incomplete_selections_before_evaluating_config() {
-    use regpick_core::Update;
     let project = tempfile::tempdir().unwrap();
     let session = Project::open(project.path(), Network::Offline).unwrap();
     for query in [
-        Query::Update(Update {
+        Query::Update(UpdatePreview {
             components: Some(vec![]),
             ..Default::default()
         }),
-        Query::Candidate(Update {
+        Query::Candidate(UpdatePreview {
             registry: Some("ui".into()),
             ..Default::default()
         }),
@@ -221,4 +207,89 @@ fn public_queries_reject_incomplete_selections_before_evaluating_config() {
         assert_eq!(error.report()["error"]["code"], "ValidationError");
     }
     assert!(fs::read_dir(project.path()).unwrap().next().is_none());
+}
+
+#[test]
+fn operation_constructors_keep_v1_presence_and_selection_order() {
+    let registry = "ui.json";
+    let components = ["z", "a"];
+    for (operation, expected) in [
+        (
+            Operation::from(Add::new(registry, components)),
+            json!({"kind":"add","registry":registry,"components":components}),
+        ),
+        (
+            Operation::from(Track::new(registry, components)),
+            json!({"kind":"track","registry":registry,"components":components}),
+        ),
+        (
+            Operation::from(Remove::new(components)),
+            json!({"kind":"remove","components":components}),
+        ),
+        (Operation::from(Update::default()), json!({"kind":"update"})),
+        (
+            Operation::from(Update {
+                portable: Some(true),
+                save_base: Some(false),
+                review_documents: Some(false),
+                ..Update::default()
+            }),
+            json!({"kind":"update","portable":true,"saveBase":false,"reviewDocuments":false}),
+        ),
+    ] {
+        assert_eq!(json!(operation), expected);
+        assert_eq!(
+            serde_json::from_value::<Operation>(expected).unwrap(),
+            operation
+        );
+    }
+    for kind in ["add", "remove", "track", "update"] {
+        let mut invalid = json!({"kind":kind,"components":components,"cwd":"."});
+        if kind != "remove" {
+            invalid["registry"] = registry.into();
+        }
+        assert!(serde_json::from_value::<Operation>(invalid).is_err());
+    }
+}
+
+#[test]
+fn display_options_preserve_references_and_rejection_of_unknown_fields() {
+    let root = tempfile::tempdir().unwrap();
+    let session = Project::open(root.path(), Network::Offline).unwrap();
+    fs::write(
+        root.path().join("ui.json"),
+        r#"[{
+        "name":"a","files":[{"target":"a.ts","content":"new"}]
+    }]"#,
+    )
+    .unwrap();
+    let add = Add::new("ui.json", ["a"]);
+    let reference = ready(session.plan(add.clone()).unwrap());
+    let displayed = session
+        .plan(Plan::new(add).with_diff().with_explanation())
+        .unwrap();
+    let ProjectPlan::Ready {
+        reference: copied,
+        view,
+        ..
+    } = displayed
+    else {
+        panic!("expected ready")
+    };
+    assert_eq!(reference, copied);
+    assert!(
+        view["components"][0]["files"]["details"][0]["diff"].is_string(),
+        "{view}"
+    );
+    let encoded = json!(reference);
+    let roundtrip: ProjectReference = serde_json::from_value(encoded.clone()).unwrap();
+    assert_eq!(reference, roundtrip);
+    let mut invalid = encoded;
+    invalid["consent"] = json!({"project":true,"packages":"allow"});
+    assert!(serde_json::from_value::<ProjectReference>(invalid).is_err());
+    assert!(!root.path().join("a.ts").exists());
+    assert!(matches!(
+        session.apply(roundtrip, WriteConsent::ProjectOnly).unwrap(),
+        ProjectReceipt::Applied { .. }
+    ));
 }

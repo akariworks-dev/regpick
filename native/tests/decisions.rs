@@ -1,7 +1,7 @@
 //! Exercise the interactive command and project reader with identical evidence.
 //! Test choices are typed callbacks at the real host boundary.
 use regpick_core::{
-    Answer, Decision, LOCKFILE, Network, Operation, Plan, Project, ProjectPlan, Selection,
+    Answer, LOCKFILE, Network, Project, ProjectPlan, Selection, Update,
     commands::{self, Command, Invocation},
     error::{Error, ErrorCode, Result},
     interaction::{
@@ -135,16 +135,12 @@ fn guide(root: &Path, ui: Arc<Reviewer>) -> Error {
 
 fn planned(root: &Path, group: &[usize; 2]) -> String {
     let project = Project::open(root, Network::Offline).unwrap();
-    let plan = Plan::new(Operation::Update {
-        registry: None,
-        components: None,
-        exclude: None,
+    let plan = Update {
         merge: Some(true),
-        overwrite: None,
-        portable: None,
         save_base: Some(false),
         review_documents: Some(true),
-    });
+        ..Update::default()
+    };
     let ProjectPlan::NeedsDecision(draft) = project.plan(plan).unwrap() else {
         panic!("expected file choices")
     };
@@ -152,15 +148,9 @@ fn planned(root: &Path, group: &[usize; 2]) -> String {
     assert_eq!(ids.len(), 3);
     let remaining = (0..ids.len()).find(|i| !group.contains(i)).unwrap();
     let next = draft
-        .resume(vec![
-            Selection::Group {
-                ids: group.iter().map(|&i| ids[i].clone()).collect(),
-                choice: Answer::Registry,
-            },
-            Selection::Single(Decision {
-                id: ids[remaining].clone(),
-                choice: Answer::Local,
-            }),
+        .resume([
+            Selection::group(group.iter().map(|&i| &ids[i]), Answer::Registry),
+            Selection::single(&ids[remaining], Answer::Local),
         ])
         .unwrap();
     let ProjectPlan::NeedsDecision(draft) = project.plan(next).unwrap() else {
@@ -180,13 +170,8 @@ fn planned(root: &Path, group: &[usize; 2]) -> String {
     assert!(matches!(&document.conflict.member,
         Member::JsonProperty { pointer } if pointer == "/accent"
     ));
-    let id = document.id.clone();
-    let plan = draft
-        .resume(vec![Selection::Single(Decision {
-            id,
-            choice: Answer::Registry,
-        })])
-        .unwrap();
+    let accept = Selection::single(&document.id, Answer::Registry);
+    let plan = draft.resume([accept]).unwrap();
     let ProjectPlan::Ready { reference, .. } = project.plan(plan).unwrap() else {
         panic!("expected reviewed plan")
     };

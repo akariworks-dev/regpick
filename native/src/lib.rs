@@ -14,7 +14,7 @@
 //! [`Project::apply`]. The engine rechecks both under the project lock.
 //!
 //! ```
-//! use regpick_core::{Execution, Network, Operation, Plan, Project, ProjectPlan};
+//! use regpick_core::{Add, Execution, Network, Project, ProjectPlan};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let dir = tempfile::tempdir()?;
@@ -22,15 +22,8 @@
 //!     "name": "button", "files": [{"target": "button.ts", "content": "export {};"}]
 //! }]"#)?;
 //! let project = Project::open(dir.path(), Network::Offline)?;
-//! let plan = Plan::new(Operation::Add {
-//!     registry: "ui.json".into(),
-//!     components: vec!["button".into()],
-//!     portable: Some(true),
-//!     overwrite: None,
-//!     save_base: None,
-//!     review_documents: None,
-//! });
-//! let ProjectPlan::Ready { reference, execution, view } = project.plan(plan)? else {
+//! let plan = project.plan(Add::new("ui.json", ["button"]))?;
+//! let ProjectPlan::Ready { reference, execution, view } = plan else {
 //!     return Err("expected a ready installation".into());
 //! };
 //! assert!(matches!(execution, Execution::None));
@@ -87,13 +80,13 @@ mod transaction;
 
 pub use hash::hash;
 pub use http::Http;
-pub use invocation::project::{Network, Project, Query, Typecheck, Update};
+pub use invocation::project::{Network, Project, Query, Typecheck, UpdatePreview};
 pub use packages::Execution;
 pub use paths::{LOCKFILE, canonical, project_root};
 pub use plan::conflicts::Answer;
 pub use plan::project::{
-    Decision, Operation, PackageOutcome, Plan, ProjectDraft, ProjectPlan, ProjectReceipt,
-    ProjectReference, Replay, Selection, WriteConsent,
+    Add, Decision, Operation, PackageOutcome, Plan, ProjectDraft, ProjectPlan, ProjectReceipt,
+    ProjectReference, Remove, Replay, Selection, Track, Update, WriteConsent,
 };
 pub use plugins::fixtures as plugin_fixtures;
 pub use transaction::PackageCommand;

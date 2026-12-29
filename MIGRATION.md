@@ -376,6 +376,11 @@ needed for this choice. Keep synchronous public functions synchronous.
   grant. The SDK adapter checks both v1 consent fields before forwarding
   the reviewed reference. The policy checks stale, absent and insufficient
   permission separately. Verus with `--no-cheating` verified 225 obligations.
+- The embedding API accepts `Add`, `Update`, `Track` and `Remove` directly.
+  `UpdatePreview` holds query-only options. A separate Cargo consumer with
+  no CLI dependency exercised all four operations, persisted the complete
+  reference and applied it. The reader now rejects prior answers without
+  a draft. The v1 SDK cross-version suite passed.
 
 ## Test ownership and release evidence
 

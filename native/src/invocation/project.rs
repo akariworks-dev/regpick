@@ -21,9 +21,11 @@ pub enum Typecheck {
     Project(String),
 }
 
+/// Options for a read-only update query. Candidates and typechecking
+/// cannot be supplied to a reviewed [update](crate::Update).
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct Update {
+pub struct UpdatePreview {
     #[serde(deserialize_with = "present")]
     pub registry: Option<String>,
     #[serde(deserialize_with = "present")]
@@ -92,8 +94,8 @@ pub enum Query {
         #[serde(default)]
         bases: bool,
     },
-    Update(Update),
-    Candidate(Update),
+    Update(UpdatePreview),
+    Candidate(UpdatePreview),
     Remove {
         #[serde(default, deserialize_with = "present")]
         registry: Option<String>,
@@ -297,17 +299,19 @@ impl Project {
         }
     }
 
-    /// Evaluate an operation or a resumed draft without committing it.
+    /// Pass an [add](crate::Add), [update](crate::Update), [track](crate::Track)
+    /// or [removal](crate::Remove) directly, or customize a [Plan]. For
+    /// conflicts, pass the plan obtained from [crate::ProjectDraft::resume].
     /// Re-evaluate after a stale response or after changing inputs.
-    pub fn plan(&self, plan: Plan) -> Result<ProjectPlan> {
+    pub fn plan(&self, plan: impl Into<Plan>) -> Result<ProjectPlan> {
         crate::runtime::check()?;
-        project::read(self, plan)
+        project::read(self, plan.into())
     }
 
     /// Report initial file, document and package conflicts for add or update.
-    pub fn conflicts(&self, operation: Operation) -> Result<Value> {
+    pub fn conflicts(&self, operation: impl Into<Operation>) -> Result<Value> {
         crate::runtime::check()?;
-        project::conflicts(self, operation)
+        project::conflicts(self, operation.into())
     }
 
     /// Rebuild the approved operation under an exclusive project lock.

@@ -93,6 +93,14 @@ their JS API. All 13 synchronous review functions call Rust. The added
 `getMergeLimit(question)` reads optional diagnostics without changing the
 v1 `FileQuestion` declaration.
 
+The unpublished Rust API has intentional pre-1.0 changes. In the
+[embedding guide](native/README.md#embedding-the-engine), `Network` replaces
+the offline boolean. `Project::plan` takes any of the four declarative
+operations directly. `UpdatePreview` keeps candidate and compiler options
+on the read path. `Project::apply` takes a reference and a named `WriteConsent`.
+The wire envelope belongs to the CLI. Rust hosts match `error::ErrorCode`
+and use `ReviewDecision` to cancel an interactive proposal explicitly.
+
 1. The private v1 envelope and public `schemaVersion: 1` are independent.
    The SDK snapshots project inputs. It reports a generic `ValidationError`
    if a getter throws or the data cannot be cloned. The worker receives

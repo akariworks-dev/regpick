@@ -4,6 +4,7 @@ mod contract;
 mod draft;
 mod files;
 mod members;
+mod operation;
 mod writer;
 use super::installation::Prepared;
 use super::preview;
@@ -15,11 +16,12 @@ use crate::invocation::Invocation;
 use crate::invocation::project::Project;
 use crate::packages::Execution;
 pub use contract::{
-    Decision, Operation, Plan, ProjectDraft, ProjectPlan, ProjectReference, Replay, Selection,
+    Decision, Plan, ProjectDraft, ProjectPlan, ProjectReference, Replay, Selection,
 };
 use draft::Draft;
 use files::Files;
 use members::Members;
+pub use operation::{Add, Operation, Remove, Track, Update};
 use serde_json::{Value, json};
 use writer::Approval;
 pub(crate) use writer::write;
@@ -44,7 +46,7 @@ fn installation<'a>(args: &'a Invocation, op: &Operation) -> Result<Request<'a>>
 }
 
 pub(crate) fn conflicts(project: &Project, op: Operation) -> Result<Value> {
-    if matches!(op, Operation::Track { .. } | Operation::Remove { .. }) {
+    if matches!(op, Operation::Track(_) | Operation::Remove(_)) {
         return Err(Error::validation("Expected add or update."));
     }
     let args = op.arguments(project, &Default::default())?;
@@ -80,7 +82,7 @@ fn metadata_plan(
     op: Operation,
     writer: Option<&Approval<'_>>,
 ) -> Result<Evaluation> {
-    let (id, view) = if matches!(op, Operation::Track { .. }) {
+    let (id, view) = if matches!(op, Operation::Track(_)) {
         let request = Request::parse(args)?;
         let mut evidence = approval::Tracking::default();
         let (inspection, outcome) = track::prepare(&request, |session| {
@@ -130,6 +132,11 @@ fn metadata_plan(
 }
 
 pub(crate) fn read(project: &Project, plan: Plan) -> Result<ProjectPlan> {
+    // A reader may restore earlier decisions only when resuming their
+    // draft. Writers bind the complete answer list to a reviewed plan ID.
+    if !plan.answers.is_empty() && plan.resume.is_none() {
+        return Err(Error::validation("Previous answers require a draft."));
+    }
     let args = plan.arguments(project)?;
     match evaluate(args, plan, None)? {
         Evaluation::Preview(plan) => Ok(plan),
@@ -140,7 +147,7 @@ pub(crate) fn read(project: &Project, plan: Plan) -> Result<ProjectPlan> {
 
 fn evaluate(args: Invocation, input: Plan, writer: Option<&Approval<'_>>) -> Result<Evaluation> {
     let op = &input.request;
-    if matches!(op, Operation::Track { .. } | Operation::Remove { .. }) {
+    if matches!(op, Operation::Track(_) | Operation::Remove(_)) {
         if !input.answers.is_empty() || input.resume.is_some() {
             return Err(Error::validation(
                 "Tracking and removal cannot accept file answers.",

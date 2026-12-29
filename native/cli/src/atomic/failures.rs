@@ -203,7 +203,7 @@ fn recovery_cli() {
 /// Drive the same private pipe as the JS SDK and exit between durable
 /// publications. A retry may detect the journal but cannot recover it.
 fn interrupted_sdk_update(npm: bool) {
-    use regpick_core::{Network, Project, ProjectPlan, WriteConsent};
+    use regpick_core::{Network, Project, ProjectPlan, Update, WriteConsent};
     use std::io::Write;
     use std::process::Stdio;
 
@@ -218,12 +218,8 @@ fn interrupted_sdk_update(npm: bool) {
         let dir = tempfile::tempdir().unwrap();
         let tmp = regpick_core::canonical(dir.path()).unwrap();
         let (root, previous) = fixture(&tmp, true);
-        let input = json!({"request":{"kind":"update"},"display":{}});
         let project = Project::open(&root, Network::Offline).unwrap();
-        let ProjectPlan::Ready { reference, .. } = project
-            .plan(serde_json::from_value(input).unwrap())
-            .unwrap()
-        else {
+        let ProjectPlan::Ready { reference, .. } = project.plan(Update::default()).unwrap() else {
             panic!("expected a ready update")
         };
         let submission =

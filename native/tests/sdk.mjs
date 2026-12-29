@@ -224,6 +224,15 @@ test("JS and Rust can resume each other's drafts and apply the same reviewed pla
   assert.deepEqual(conflicts, await reference.reviewConflicts(op));
   assert.equal(draft.draftId, conflicts.draft.draftId);
   const keep = [{ id: draft.questions[2].id, choice: "local" }];
+  for (const fields of [{ answers: keep }, { resume: null }]) {
+    const reply = await exchange("read", {
+      version: 1,
+      cwd,
+      offline: false,
+      request: { method: "plan", input: { request: op, ...fields, display: {} } },
+    });
+    assert.equal(reply.error?.code, "ValidationError", JSON.stringify(reply));
+  }
   const partial = await reference.resolve(draft, keep);
   assert.deepEqual(await reader.resolve(conflicts.draft, keep), partial);
   assert.equal(partial.status, "needs_decision");
@@ -329,7 +338,10 @@ test("tracking binds originals and removal binds every inspected file, including
   const op = { kind: "track", registry, components: ["a"] };
   await compare(op, "blocked", { diff: true });
   write("a.ts", "a\n");
-  for (const components of [["a", "b"], ["b", "a"]]) {
+  for (const components of [
+    ["a", "b"],
+    ["b", "a"],
+  ]) {
     const mixed = await compare({ ...op, components }, "blocked", { diff: true });
     assert.equal(mixed.view.status, "unverified");
     assert.equal("ref" in mixed, false);

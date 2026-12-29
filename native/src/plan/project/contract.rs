@@ -1,269 +1,106 @@
-//! The SDK accepts declarative operations. A caller cannot supply a target,
-//! command, package declaration, working tree snapshot or candidate to apply.
+//! Read-only plans, replayable answers and the reference for a reviewed write.
 use super::super::conflicts::Answer;
+use super::Operation;
 use crate::error::{Error, Result};
 use crate::hash;
-use crate::invocation::{
-    Invocation,
-    project::{Project, Query, Update},
-};
+use crate::invocation::{Invocation, project::Project};
 use crate::json::present;
 use crate::packages::Execution;
 use crate::questions::{DocumentQuestion, FileQuestion};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "lowercase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum Operation {
-    Track {
-        registry: String,
-        components: Vec<String>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        portable: Option<bool>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        from: Option<String>,
-    },
-    Remove {
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        registry: Option<String>,
-        components: Vec<String>,
-    },
-    Add {
-        registry: String,
-        components: Vec<String>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        portable: Option<bool>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        overwrite: Option<bool>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        save_base: Option<bool>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        review_documents: Option<bool>,
-    },
-    Update {
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        registry: Option<String>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        components: Option<Vec<String>>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        exclude: Option<Vec<String>>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        merge: Option<bool>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        portable: Option<bool>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        overwrite: Option<bool>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        save_base: Option<bool>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        review_documents: Option<bool>,
-    },
-}
-
 fn invalid() -> Error {
     Error::validation("Invalid project request, answers or consent.")
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Display {
-    diff: bool,
-    explain: bool,
-}
-
-impl Operation {
-    pub(super) fn arguments(&self, project: &Project, display: &Display) -> Result<Invocation> {
-        let query = match self {
-            Self::Remove {
-                registry,
-                components,
-            } => Query::Remove {
-                registry: registry.clone(),
-                components: components.clone(),
-            },
-            Self::Track {
-                registry,
-                components,
-                portable,
-                from,
-            } => Query::Track {
-                registry: registry.clone(),
-                components: components.clone(),
-                from: from.clone(),
-                portable: portable.unwrap_or_default(),
-                diff: false,
-                bases: false,
-            },
-            Self::Add {
-                registry,
-                components,
-                portable,
-                overwrite,
-                ..
-            } => Query::Add {
-                registry: registry.clone(),
-                components: components.clone(),
-                portable: portable.unwrap_or_default(),
-                overwrite: overwrite.unwrap_or_default(),
-                diff: false,
-                typecheck: None,
-            },
-            Self::Update {
-                registry,
-                components,
-                exclude,
-                merge,
-                portable,
-                overwrite,
-                ..
-            } => Query::Update(Update {
-                registry: registry.clone(),
-                components: components.clone(),
-                exclude: exclude.clone().unwrap_or_default(),
-                merge: merge.unwrap_or_default(),
-                portable: portable.unwrap_or_default(),
-                overwrite: overwrite.unwrap_or_default(),
-                ..Update::default()
-            }),
-        };
-        let mut args = query.arguments(project)?;
-        args.diff = display.diff;
-        args.explain = display.explain;
-        Ok(args)
-    }
-
-    pub(super) fn save_base(&self) -> Option<bool> {
-        match self {
-            Self::Track { .. } | Self::Remove { .. } => None,
-            Self::Add { save_base, .. } | Self::Update { save_base, .. } => *save_base,
-        }
-    }
-
-    pub(super) fn review_documents(&self) -> bool {
-        match self {
-            Self::Track { .. } | Self::Remove { .. } => false,
-            Self::Add {
-                review_documents, ..
-            }
-            | Self::Update {
-                review_documents, ..
-            } => review_documents.unwrap_or_default(),
-        }
-    }
+    pub diff: bool,
+    pub explain: bool,
 }
 
 /// A stable choice shared by file and shared-document conflicts.
 /// Field order is canonical for the operation digest.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Decision {
     pub choice: Answer,
     pub id: String,
 }
 
-#[derive(Deserialize)]
+/// Answer one question or a group of simultaneously active questions.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Selection {
     Single(Decision),
     Group { ids: Vec<String>, choice: Answer },
 }
 
-#[derive(Deserialize)]
+impl Selection {
+    pub fn single(id: impl Into<String>, choice: Answer) -> Self {
+        Self::Single(Decision {
+            id: id.into(),
+            choice,
+        })
+    }
+
+    pub fn group(ids: impl IntoIterator<Item = impl Into<String>>, choice: Answer) -> Self {
+        Self::Group {
+            ids: ids.into_iter().map(Into::into).collect(),
+            choice,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Resume {
     pub draft_id: String,
     pub answers: Vec<Selection>,
 }
 
-#[derive(Deserialize)]
+/// A request plus optional presentation settings or a resumed draft.
+/// Display options affect only this read and never grant write permission.
+#[must_use]
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
     pub(super) request: Operation,
     #[serde(default)]
     pub(super) answers: Vec<Decision>,
+    #[serde(default, deserialize_with = "present")]
     pub(super) resume: Option<Resume>,
     pub(super) display: Display,
 }
 
+impl<T: Into<Operation>> From<T> for Plan {
+    fn from(request: T) -> Self {
+        Self::new(request)
+    }
+}
+
 impl Plan {
-    /// Start a read-only plan. No display option grants permission to write.
-    pub fn new(request: Operation) -> Self {
+    /// Start a read-only plan. [Project::plan] also accepts the operation directly.
+    pub fn new(request: impl Into<Operation>) -> Self {
         Self {
-            request,
+            request: request.into(),
             answers: Vec::new(),
             resume: None,
             display: Display::default(),
         }
     }
 
-    pub fn display(mut self, diff: bool, explain: bool) -> Self {
-        self.display = Display { diff, explain };
+    /// Include file patches when available.
+    pub fn with_diff(mut self) -> Self {
+        self.display.diff = true;
+        self
+    }
+
+    /// Include the explanation of the proposed update.
+    pub fn with_explanation(mut self) -> Self {
+        self.display.explain = true;
         self
     }
 
@@ -288,7 +125,9 @@ impl Plan {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+/// Persist the entire reference, including its ordered answers, for a
+/// later [Project::apply]. No external data or permission is trusted.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectReference {
     pub version: u8,
@@ -297,6 +136,7 @@ pub struct ProjectReference {
     pub plan_id: String,
 }
 
+/// Request and decisions used to recreate the questions in a draft.
 #[derive(Debug, Serialize)]
 pub struct Replay {
     pub version: u8,
@@ -304,6 +144,8 @@ pub struct Replay {
     pub answers: Vec<Decision>,
 }
 
+/// A pending file or document review. Pass one or more active selections
+/// to [ProjectDraft::resume] and submit the result to [Project::plan].
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectDraft {
@@ -317,8 +159,9 @@ pub struct ProjectDraft {
 impl ProjectDraft {
     /// Only the request and previous choices are replayed. The engine
     /// reconstructs active questions and checks the draft before answering.
-    pub fn resume(self, answers: Vec<Selection>) -> Result<Plan> {
-        if self.replay.version != 1 {
+    pub fn resume(self, answers: impl Into<Vec<Selection>>) -> Result<Plan> {
+        let answers = answers.into();
+        if self.replay.version != 1 || answers.is_empty() {
             return Err(invalid());
         }
         Ok(Plan {
@@ -333,6 +176,8 @@ impl ProjectDraft {
     }
 }
 
+/// Only a ready plan supplies a reference that can be reviewed and applied.
+#[must_use = "inspect the plan for remaining decisions before applying"]
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum ProjectPlan {
