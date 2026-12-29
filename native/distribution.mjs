@@ -1,8 +1,8 @@
 // Build tooling only. Installed users never need Cargo, npm lifecycle
 // scripts, a download server or a writable cache to run the engine.
 import assert from "node:assert/strict";
-import { copyFile, chmod, lstat, mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { copyFile, chmod, lstat, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { execa } from "execa";
 import { currentTarget, sha256 } from "../src/platform.ts";
 
@@ -12,6 +12,24 @@ export { dependencies, filename } from "./manifest.mjs";
 export const target = currentTarget();
 export const pkg = publicPackage();
 
+// Create one directory at a time. Recursive mkdir could populate an
+// unrelated directory through an existing link before we inspect it.
+async function directory(path) {
+  try {
+    await mkdir(path);
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+    assert.ok((await lstat(path)).isDirectory(), "Refusing to stage through " + path);
+  }
+}
+
+async function replaceable(path) {
+  const stat = await lstat(path).catch((e) => {
+    if (e.code !== "ENOENT") throw e;
+  });
+  assert.ok(!stat || (stat.isFile() && stat.nlink === 1), "Refusing to overwrite " + path);
+}
+
 export async function platformPackage(
   root,
   executable,
@@ -20,21 +38,35 @@ export async function platformPackage(
   const { bin } = target;
   assert.equal((await execa(executable, ["--version"])).stdout, rootPackage.version);
   const destination = join(root, "bin", bin);
-  await mkdir(join(root, "bin"), { recursive: true });
-  for (const file of [root, join(root, "bin"), destination, join(root, "package.json")]) {
-    const stat = await lstat(file).catch((e) => {
-      if (e.code !== "ENOENT") throw e;
-    });
-    assert.ok(!stat?.isSymbolicLink(), "Refusing to overwrite a link at " + file);
+  const metadata = join(root, "package.json");
+  await directory(root);
+  await directory(dirname(destination));
+  await replaceable(destination);
+  await replaceable(metadata);
+
+  // Never truncate an existing inode. A reader between renames detects
+  // a digest mismatch and refuses to launch a partially updated package.
+  const temp = await mkdtemp(join(root, ".stage-"));
+  try {
+    const staged = join(temp, bin);
+    const description = join(temp, "package.json");
+    await copyFile(executable, staged);
+    await chmod(staged, 0o755);
+    const manifest = platformManifest(rootPackage, target, sha256(staged));
+    if (local) manifest.private = true;
+    await writeFile(description, JSON.stringify(manifest, null, 2) + "\n");
+    await rename(staged, destination);
+    await rename(description, metadata);
+    return destination;
+  } finally {
+    await rm(temp, { recursive: true, force: true, maxRetries: 3 });
   }
-  await copyFile(executable, destination);
-  await chmod(destination, 0o755);
-  const manifest = platformManifest(rootPackage, target, sha256(destination));
-  if (local) manifest.private = true;
-  await writeFile(join(root, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
-  return destination;
 }
 
-export function installLocal(root, executable) {
-  return platformPackage(join(root, "node_modules", target.name), executable, { local: true });
+export async function installLocal(root, executable) {
+  const modules = join(root, "node_modules");
+  const dependency = join(modules, target.name);
+  await directory(modules);
+  await directory(dirname(dependency));
+  return platformPackage(dependency, executable, { local: true });
 }

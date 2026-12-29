@@ -2,7 +2,7 @@
 // executable is the real Cargo binary. Removing it must fail closed.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { cp, mkdtemp, readdir, readFile, rename, rm } from "node:fs/promises";
+import { cp, link, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -13,7 +13,7 @@ import {
   review as npmReview,
   openWriter as npmWriter,
 } from "../../verification/legacy/index.mjs";
-import { installLocal } from "../distribution.mjs";
+import { installLocal, target } from "../distribution.mjs";
 import { native, project, fixtureServer } from "./parity/project.mjs";
 
 const stage = await mkdtemp(join(tmpdir(), "regpick-sdk-"));
@@ -32,6 +32,28 @@ before(async () => {
   nativeWriter = (await import(pathToFileURL(join(stage, "dist/write.mjs")).href)).openWriter;
 });
 after(() => rm(stage, { force: true, recursive: true, maxRetries: 3 }));
+
+test("a local engine build never follows an existing package directory link", async (t) => {
+  const { cwd } = project(t);
+  const external = join(cwd, "external");
+  await mkdir(external);
+  await symlink(external, join(cwd, "node_modules"), "junction");
+  await assert.rejects(installLocal(cwd, native), /Refusing/);
+  assert.deepEqual(await readdir(external), []);
+});
+
+test("a local engine build protects hard-linked files in the staged dependency", async (t) => {
+  for (const name of [join("bin", target.bin), "package.json"]) {
+    const { cwd, write } = project(t);
+    const dir = join(cwd, "node_modules", target.name);
+    await mkdir(join(dir, "bin"), { recursive: true });
+    const external = join(cwd, "original");
+    write("original", "keep");
+    await link(external, join(dir, name));
+    await assert.rejects(installLocal(cwd, native), /Refusing/);
+    assert.equal(await readFile(external, "utf8"), "keep");
+  }
+});
 
 test("the SDK preserves literal flags and commas and captures inputs before yielding", async (t) => {
   const { cwd, write } = project(t);
