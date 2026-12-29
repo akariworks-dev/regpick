@@ -54,6 +54,7 @@ jobs:
         run: |
           cargo fmt --all --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
+          RUSTDOCFLAGS='-D warnings' cargo doc --locked --workspace --no-deps
           cargo test --locked -p regpick-core
           cargo tree --locked -p regpick-core --edges normal --prefix none > "$RUNNER_TEMP/core.txt"
           if grep -E '^(regpick-cli|cliclack|ctrlc) ' "$RUNNER_TEMP/core.txt"; then

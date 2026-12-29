@@ -34,6 +34,9 @@ assert.doesNotMatch(tree.stdout, /^(regpick-cli|cliclack|ctrlc) /m);
 await npm("build");
 if (full) {
   await npm("test:reference");
+  await run("cargo", ["doc", "--workspace", "--locked", "--no-deps"], {
+    env: { RUSTDOCFLAGS: "-D warnings" },
+  });
   await cargo("test", "--locked", "-p", "regpick-core");
   await run("cargo", ["test", "--workspace", "--locked"], {
     env: { REGPICK_TEST_NPM_RECOVERY: "1" },
