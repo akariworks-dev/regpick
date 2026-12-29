@@ -3,6 +3,11 @@ import {
   defineConfig,
   type ConflictReport,
   type Project,
+  type ProjectPlan,
+  type ProjectReference,
+  type ProjectRequest,
+  type ProjectSelection,
+  type ProjectDraft,
   type RegpickClient,
   type DoctorOptions,
   type ValidationOptions,
@@ -24,11 +29,36 @@ it("keeps all engine kinds represented in the shared conflict report", () => {
 });
 
 it("requires the manager and command arguments for an installation", () => {
+  type Command = { readonly command: string; readonly args: readonly string[] };
   expectTypeOf<Extract<PackageExecution, { kind: "install" }>>().toEqualTypeOf<{
     readonly kind: "install";
     readonly manager: string;
-    readonly commands: readonly { readonly command: string; readonly args: readonly string[] }[];
+    readonly commands: readonly [Command, ...Command[]];
   }>();
+});
+
+it("links each plan state to the operation, view and permissions", () => {
+  type Ready = Extract<ProjectPlan, { status: "ready" }>;
+  type Removal = Extract<Ready, { view: { command: "remove" } }>;
+  expectTypeOf<ProjectPlan<"remove">["status"]>().toEqualTypeOf<"ready" | "error">();
+  expectTypeOf<Removal["ref"]>().toEqualTypeOf<ProjectReference<"remove">>();
+  expectTypeOf<Removal["execution"]["kind"]>().toEqualTypeOf<"none">();
+  expectTypeOf<Removal["ref"]["request"]>().toEqualTypeOf<ProjectRequest<"remove">>();
+  type Blocked = Extract<ProjectPlan, { status: "blocked" }>;
+  expectTypeOf<Blocked["view"]["command"]>().toEqualTypeOf<"track">();
+  expectTypeOf<Blocked["view"]["status"]>().toEqualTypeOf<"unverified">();
+  type Update = Extract<ProjectPlan<"update">, { status: "ready" }>;
+  expectTypeOf<Update["view"]["planId"]>().toEqualTypeOf<string>();
+  expectTypeOf<Update["view"]["status"]>().toEqualTypeOf<"updates_available">();
+  expectTypeOf<Update["view"]>().not.toHaveProperty("candidateId");
+});
+
+it("keeps file and document rounds separate and selects by id or ids", () => {
+  type Mixed = { id: string; ids: string[]; choice: "local" };
+  expectTypeOf<Mixed>().not.toExtend<ProjectSelection>();
+  type Documents = Extract<ProjectDraft, { documents: readonly unknown[] }>;
+  expectTypeOf<Documents["questions"]>().toEqualTypeOf<readonly []>();
+  expectTypeOf<Documents["documents"][0]["id"]>().toEqualTypeOf<string>();
 });
 
 it("keeps inline JS plugins typed and preserves module names in config inputs", () => {

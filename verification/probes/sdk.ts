@@ -8,4 +8,4 @@ export {
   summarizeProject,
   summarizeUpdate,
 } from "../../src/review.js";
-export type { ProjectReference, AddPlan } from "../../src/config.js";
+export type { ProjectReference, ProjectPlan } from "../../src/config.js";

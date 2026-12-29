@@ -722,7 +722,7 @@ it("rechecks the active document owners after a skip and rejects forged choices"
     throw new Error(JSON.stringify(skipped));
   expect(skipped.documents[0].allowRegistry).toBe(false);
   const old = skipped.documents[0];
-  const forged = { ...skipped, documents: [{ ...old, allowRegistry: true }] };
+  const forged = { ...skipped, documents: [{ ...old, allowRegistry: true }] } as const;
   expect(await project.resolve(forged, [{ id: old.id, choice: "registry" }])).toMatchObject({
     status: "error",
   });

@@ -20,8 +20,8 @@ export type {
   ResourceConflict,
   DocumentConflict,
   DocumentQuestion,
-  FileAnswerGroup,
-  FileAnswer,
+  ProjectDecision,
+  ProjectSelection,
   FileQuestion,
   MergeIssue,
   Project,
@@ -32,15 +32,9 @@ export type {
   ProjectDraft,
   PackageExecution,
   AddRequest,
-  AddPlan,
   TrackRequest,
-  TrackPlan,
   RemoveRequest,
-  RemovePlan,
   UpdateRequest,
-  UpdateDraft,
-  UpdateReference,
-  UpdatePlan,
 } from "./sdk/project.js";
 export { createRegpick, openProject } from "./bridge/client.js";
 

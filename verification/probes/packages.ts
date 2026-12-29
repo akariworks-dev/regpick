@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import satisfies from "semver/functions/satisfies.js";
-import type { AddPlan } from "./sdk.js";
+import type { ProjectPlan } from "./sdk.js";
 import { LOCKFILE_NAME, type ProjectState } from "./state.js";
 import type { State, Step } from "../check.js";
 import { type Fixture, withProject } from "./project.js";
@@ -26,7 +26,7 @@ async function prepare({ write }: Fixture, manifest: string) {
   await write("package.json", manifest);
 }
 
-function decision(plan: AddPlan, names: string[]): Plan {
+function decision(plan: ProjectPlan<"add">, names: string[]): Plan {
   if (plan.status === "error") {
     const { code, details } = plan.error;
     assert.equal(code, "ValidationError");

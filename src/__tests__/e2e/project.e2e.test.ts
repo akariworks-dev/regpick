@@ -4,7 +4,7 @@ import { readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, it, expect } from "vitest";
 import { summarizeUpdate } from "@/review.js";
-import { createRegpick, openProject, type UpdatePlan } from "@/config.js";
+import { createRegpick, openProject, type ProjectPlan } from "@/config.js";
 import { openWriter } from "@/write.js";
 import { computeHash } from "@/__tests__/helpers/state.js";
 import {
@@ -24,8 +24,8 @@ const item = (name: string, content: string, registryDependencies: string[] = []
 });
 const consent = { project: true, packages: "deny" } as const;
 const request = { kind: "update", components: ["card", "other"] } as const;
-function draft(plan: UpdatePlan) {
-  if (plan.status !== "needs_decision") throw new Error(JSON.stringify(plan));
+function draft(plan: ProjectPlan<"update">) {
+  if (plan.status !== "needs_decision" || plan.documents) throw new Error(JSON.stringify(plan));
   return plan;
 }
 beforeEach(async () => {
@@ -259,6 +259,7 @@ it("binds exact manager arguments, executes once and handles separate package co
   const project = openProject({ cwd });
   const writer = openWriter({ cwd });
   const first = ready(await project.plan(request));
+  if (first.execution.kind !== "install") throw new Error(JSON.stringify(first.execution));
   expect(first.execution.commands[0].args).toEqual(["manager.cjs", "first", "zod"]);
   await write("mode", "second");
   const second = ready(await project.plan(request));

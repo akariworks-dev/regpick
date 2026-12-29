@@ -63,7 +63,7 @@ async function observe(
     : await project.plan({ kind: "add", registry, components });
   const resolve = async () => {
     if (choice !== "local" && choice !== "registry") return draft;
-    assert(draft.status === "needs_decision", JSON.stringify(draft));
+    assert(draft.status === "needs_decision" && !draft.documents, JSON.stringify(draft));
     assert.deepEqual(
       draft.questions.map((q) => q.path),
       [manifest],

@@ -4,7 +4,7 @@ import type { ProjectReceipt, Writer } from "@/sdk/project.js";
 import type { RegpickOptions } from "@/sdk/client.js";
 import { request } from "./bridge/transport.js";
 
-export type { ProjectReceipt, UpdateReceipt, WriteConsent, Writer } from "./sdk/project.js";
+export type { ProjectReceipt, WriteConsent, Writer } from "./sdk/project.js";
 
 export function openWriter(options: RegpickOptions = {}): Writer {
   const context = projectOptions(options);

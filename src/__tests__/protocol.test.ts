@@ -220,6 +220,10 @@ it("does not expose malformed views, question IDs or plan references as typed re
     { ...ready, ref: { ...ref, request: { ...input, overwrite: true } } },
     { ...ready, status: "unchanged" },
     { status: "stale", ref },
+    { status: "stale" },
+    { ...ready, view: { ...view, typecheck: { status: "no_changes" } } },
+    { ...ready, view: { ...view, reason: "no_selection" } },
+    { status: "unchanged", view },
     { ...ready, ref: { ...ref, answers: [{ id: planId, choice: "force" }] } },
     { ...ready, ref: { ...ref, answers: [{ id: planId, choice: "local" }] } },
     { ...ready, ref: { ...ref, planId: "invalid" } },
@@ -227,12 +231,54 @@ it("does not expose malformed views, question IDs or plan references as typed re
     { ...ready, execution: { kind: "install", manager: "npm", commands: [] } },
     { ...ready, execution: { kind: "offline", commands: [] } },
     { ...draft, questions: [] },
+    { ...draft, documents: [] },
     { ...draft, questions: [{ ...draft.questions[0], issue: "unknown" }] },
     { ...draft, questions: [{ ...draft.questions[0], issue: "too_large", limit: "complexity" }] },
     { ...draft, questions: [{ ...draft.questions[0], id: "bad" }] },
     { ...draft, replay: { ...replay, request: { kind: "remove", components: ["a"] } } },
   ])
     expect(() => decode(value)).toThrow("Invalid Regpick worker response.");
+});
+
+it("rejects preview-only evidence and impossible states in writable plans", () => {
+  const request = { kind: "update" } as const;
+  const decode = (value: unknown) =>
+    projectReply(encoded({ version: 1, value }), { method: "plan", input: { request } });
+  const ref = { ...reference, request };
+  const shared = {
+    schemaVersion: 1,
+    command: "update",
+    components: [],
+    skipped: [],
+    packages: { dependencies: [], devDependencies: [] },
+    warnings: [],
+  };
+  const view = { ...shared, status: "updates_available", planId };
+  const ready = { status: "ready", ref, view, execution: { kind: "none", commands: [] } };
+  const current = { ...shared, status: "up_to_date", reason: "no_updates" };
+  const unchanged = { status: "unchanged", view: current };
+  expect(decode(ready)).toEqual(ready);
+  expect(decode(unchanged)).toEqual(unchanged);
+  for (const invalid of [
+    { ...ready, view: { ...view, status: "up_to_date" } },
+    { ...ready, view: { ...view, candidateId: planId } },
+    { ...ready, view: { ...view, externalDependencies: [] } },
+    { ...ready, view: { ...view, typecheck: { status: "no_changes" } } },
+    { ...ready, view: { ...view, planId: "b".repeat(64) } },
+    { ...unchanged, view: { ...current, planId } },
+    { ...unchanged, view: { ...current, status: "updates_available" } },
+  ])
+    expect(() => decode(invalid)).toThrow("Invalid Regpick worker response.");
+
+  const remove = { kind: "remove", components: ["a"] } as const;
+  const preview = { schemaVersion: 1, command: "remove", status: "preview", components: [] };
+  const read = (value: unknown) =>
+    projectReply(encoded({ version: 1, value }), { method: "plan", input: { request: remove } });
+  const removal = { ...ready, ref: { ...ref, request: remove }, view: preview };
+  expect(read(removal)).toEqual(removal);
+  for (const status of ["unchanged", "blocked"])
+    expect(() => read({ status, view: preview })).toThrow("Invalid Regpick worker response.");
+  expect(() => read({ ...removal, execution: { kind: "offline", commands: [] } })).toThrow();
 });
 
 it("preserves prior decisions and correlates newly selected answers in order", () => {

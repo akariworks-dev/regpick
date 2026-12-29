@@ -466,11 +466,11 @@ async function installPackage() {
       if (review.draft) {
         const ids = review.draft.questions.map((q) => q.id);
         if (ids.length) {
-          const plan: import("regpick").UpdatePlan = await reader.resolve(review.draft, [{ids,choice:"local"}]);
+          const plan: import("regpick").ProjectPlan<"update"> = await reader.resolve(review.draft, [{ids,choice:"local"}]);
         }
         const question: import("regpick").DocumentQuestion | undefined = review.draft.documents?.[0];
         if (question?.allowLocal) {
-          const plan: import("regpick").UpdatePlan = await reader.resolve(review.draft, [{id:question.id,choice:"local"}]);
+          const plan: import("regpick").ProjectPlan<"update"> = await reader.resolve(review.draft, [{id:question.id,choice:"local"}]);
           // @ts-expect-error Raw document values are private.
           question.local;
         }
@@ -481,6 +481,17 @@ async function installPackage() {
     // @ts-expect-error Only additions and updates produce file questions.
     reader.reviewConflicts({kind:"remove",components:["button"]});
     const update = await reader.plan({kind:"update",components:["button"]});
+    if (update.status === "ready") {
+      const digest: string = update.view.planId;
+      const status: "updates_available" = update.view.status;
+      // @ts-expect-error Candidate-only evidence belongs to a preview.
+      update.view.candidateId;
+    }
+    const group: import("regpick").ProjectSelection = {ids:["q1","q2"],choice:"local"};
+    // @ts-expect-error A selection cannot specify both one id and a group.
+    const ambiguous: import("regpick").ProjectSelection = {id:"q1",ids:["q2"],choice:"registry"};
+    // @ts-expect-error A stored decision always has one id.
+    const recorded: import("regpick").ProjectDecision = group;
     if (update.status === "ready") {
       for (const property of update.view.jsonProperties ?? []) {
         const pointer: string = property.pointer;
@@ -495,23 +506,26 @@ async function installPackage() {
       writer.apply(update.ref);
     }
     const input={registry:"ui",components:["button"]} as const;
-    const addition:import("regpick").AddPlan=await reader.plan({kind:"add",...input});
-    if(addition.status==="needs_decision"){
-      const resolved:import("regpick").AddPlan=await reader.resolve(addition,[{id:addition.questions[0].id,choice:"local"}]);
+    const addition:import("regpick").ProjectPlan<"add">=await reader.plan({kind:"add",...input});
+    if(addition.status==="needs_decision" && !addition.documents){
+      const resolved:import("regpick").ProjectPlan<"add">=await reader.resolve(addition,[{id:addition.questions[0].id,choice:"local"}]);
       if(resolved.status==="ready") {
         const name:"add"=resolved.view.command;
         const ref:import("regpick").ProjectReference=resolved.ref;
         const receipt:import("regpick/write").ProjectReceipt=await writer.apply(ref,{project:true,packages:"deny"});
       }
     }
-    const tracked:import("regpick").TrackPlan=await reader.plan({kind:"track",...input,from:"HEAD"});
+    const tracked:import("regpick").ProjectPlan<"track">=await reader.plan({kind:"track",...input,from:"HEAD"});
     if(tracked.status==="blocked"){
+      const status: "unverified" = tracked.view.status;
       const commit:string|null=tracked.view.commit;
       // @ts-expect-error Unverified tracking cannot be applied.
       writer.apply(tracked.ref,{project:true,packages:"deny"});
     }
-    const removal:import("regpick").RemovePlan=await reader.plan({kind:"remove",...input});
+    const removal:import("regpick").ProjectPlan<"remove">=await reader.plan({kind:"remove",...input});
+    const outcome: "ready" | "error" = removal.status;
     if(removal.status==="ready"){
+      const manager: "none" = removal.execution.kind;
       const action:string=removal.view.components[0].files[0].action;
       await writer.apply(removal.ref,{project:true,packages:"deny"});
     }

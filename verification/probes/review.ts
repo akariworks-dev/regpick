@@ -39,7 +39,7 @@ async function prepare({ project, write, commit }: Fixture, origin: Origin, nest
     { name: "extra", files: nested ? item("extra").files : [], dependencies: ["extras@1"] },
   );
   const draft = await project.plan({ ...selection, kind: origin === "add" ? "add" : "update" });
-  assert(draft.status === "needs_decision", JSON.stringify(draft));
+  assert(draft.status === "needs_decision" && !draft.documents, JSON.stringify(draft));
   assert.deepEqual(
     draft.questions.map((q) => q.path),
     targets,

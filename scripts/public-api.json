@@ -4,15 +4,12 @@
       "specifier": "regpick",
       "values": ["createRegpick", "defineConfig", "openProject"],
       "types": [
-        "AddPlan",
         "AddRequest",
         "ConflictReport",
         "ConflictReview",
         "DoctorOptions",
         "DocumentConflict",
         "DocumentQuestion",
-        "FileAnswer",
-        "FileAnswerGroup",
         "FileQuestion",
         "MergeIssue",
         "PackageExecution",
@@ -20,11 +17,13 @@
         "PlanOptions",
         "PluginConfig",
         "Project",
+        "ProjectDecision",
         "ProjectDisplayOptions",
         "ProjectDraft",
         "ProjectPlan",
         "ProjectReference",
         "ProjectRequest",
+        "ProjectSelection",
         "RegpickClient",
         "RegpickConfig",
         "RegpickConfigInput",
@@ -34,17 +33,12 @@
         "RegpickResponse",
         "RegpickResult",
         "RemovalPlanOptions",
-        "RemovePlan",
         "RemoveRequest",
         "ResourceConflict",
         "ResourceKind",
-        "TrackPlan",
         "TrackRequest",
         "TrackingPlanOptions",
-        "UpdateDraft",
-        "UpdatePlan",
         "UpdatePlanOptions",
-        "UpdateReference",
         "UpdateRequest",
         "ValidationOptions"
       ]
@@ -117,7 +111,7 @@
     {
       "specifier": "regpick/write",
       "values": ["openWriter"],
-      "types": ["ProjectReceipt", "UpdateReceipt", "WriteConsent", "Writer"]
+      "types": ["ProjectReceipt", "WriteConsent", "Writer"]
     }
   ],
   "schemas": {

@@ -54,7 +54,7 @@ async function observe(scenario: Case, choice: Choice) {
       });
       let plan: Awaited<ReturnType<typeof project.resolve>> = draft;
       if (choice === "skip" || choice === "local") {
-        assert(draft.status === "needs_decision", JSON.stringify(draft));
+        assert(draft.status === "needs_decision" && !draft.documents, JSON.stringify(draft));
         assert.deepEqual(
           draft.questions.map((q) => q.path),
           ["ui.ts"],

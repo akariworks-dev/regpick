@@ -9,8 +9,8 @@ import { reference, replay } from "./contract.js";
 import { decodeReply, invalid, matches } from "./reply.js";
 import type { ReadCommand } from "./inputs.js";
 import type {
-  FileAnswer,
-  FileAnswerGroup,
+  ProjectDecision,
+  ProjectSelection,
   ProjectReference,
   ProjectRequest,
   WriteConsent,
@@ -18,8 +18,8 @@ import type {
 
 type PlanInput = {
   request: ProjectRequest;
-  answers?: readonly FileAnswer[];
-  resume?: { draftId: string; answers: readonly (FileAnswer | FileAnswerGroup)[] };
+  answers?: readonly ProjectDecision[];
+  resume?: { draftId: string; answers: readonly ProjectSelection[] };
 };
 
 export type ProjectCall =
@@ -54,7 +54,7 @@ const draft = S.Struct({
     }),
   ),
   documents: S.optionalKey(
-    S.Array(
+    S.NonEmptyArray(
       S.Struct({
         id: sha256,
         conflict: resourceConflict.check(
@@ -66,7 +66,13 @@ const draft = S.Struct({
       }),
     ),
   ),
-}).check(S.makeFilter((v) => v.questions.length > 0 !== Boolean(v.documents?.length)));
+}).check(
+  S.makeFilter((v) =>
+    v.documents
+      ? v.questions.length === 0 && v.replay.request.reviewDocuments === true
+      : v.questions.length > 0,
+  ),
+);
 const stale = S.Struct({ status: S.Literal("stale") });
 const plan = matches(
   S.Union([
@@ -98,7 +104,7 @@ const conflicts = matches(
 function sameReplay(returned: Pick<ProjectReference, "request" | "answers">, input: PlanInput) {
   if (!isDeepStrictEqual(returned.request, input.request)) return false;
   let index = 0;
-  function consume(id: string, choice: FileAnswer["choice"]) {
+  function consume(id: string, choice: ProjectDecision["choice"]) {
     const next = returned.answers[index];
     if (next?.id !== id || next.choice !== choice) return false;
     index++;
@@ -106,7 +112,7 @@ function sameReplay(returned: Pick<ProjectReference, "request" | "answers">, inp
   }
   for (const prior of input.answers ?? []) if (!consume(prior.id, prior.choice)) return false;
   for (const answer of input.resume?.answers ?? []) {
-    if ("id" in answer) {
+    if (answer.id !== undefined) {
       if (!consume(answer.id, answer.choice)) return false;
     } else {
       for (const [i, id] of answer.ids.entries())
@@ -118,6 +124,40 @@ function sameReplay(returned: Pick<ProjectReference, "request" | "answers">, inp
 
 function supportsPackages(request: ProjectRequest) {
   return request.kind === "add" || request.kind === "update";
+}
+
+// Project plans are a narrower contract than CLI previews. Candidate
+// evidence and compiler output can only arrive through read-only queries.
+function matchesView(
+  value: typeof view.Type,
+  command: ProjectRequest["kind"],
+  status: "ready" | "unchanged" | "blocked",
+) {
+  if (!("command" in value) || value.command !== command) return false;
+  switch (value.command) {
+    case "track":
+      return (
+        value.status ===
+        { blocked: "unverified", unchanged: "already_tracked", ready: "ready" }[status]
+      );
+    case "remove":
+      return status === "ready";
+    case "add":
+    case "update":
+      if (
+        status === "blocked" ||
+        value.typecheck ||
+        (value.reason !== undefined) !== (status === "unchanged")
+      )
+        return false;
+      if (value.command === "add") return true;
+      if (value.candidateId || value.externalDependencies) return false;
+      return status === "ready"
+        ? value.status === "updates_available"
+        : value.status === "up_to_date" && !value.planId;
+    default:
+      return false;
+  }
 }
 
 export function projectReply(bytes: Uint8Array, request: ProjectCall, offline = false) {
@@ -142,19 +182,19 @@ export function projectReply(bytes: Uint8Array, request: ProjectCall, offline = 
       return v;
   } else if (plan(v)) {
     const operation = request.input.request;
-    if (v.status === "stale") return v;
+    if (v.status === "stale") {
+      if (!request.input.resume) throw invalid();
+      return v;
+    }
     if (v.status === "needs_decision") {
       if (!sameReplay(v.replay, request.input)) throw invalid();
       return v;
     }
-    if (!("command" in v.view) || v.view.command !== operation.kind) throw invalid();
-    if (v.view.command === "track") {
-      const expected = { blocked: "unverified", unchanged: "already_tracked", ready: "ready" };
-      if (v.view.status !== expected[v.status]) throw invalid();
-    } else if (v.status === "blocked") throw invalid();
+    if (!matchesView(v.view, operation.kind, v.status)) throw invalid();
     if (v.status === "ready") {
       if (!sameReplay(v.ref, request.input)) throw invalid();
-      if (v.view.command === "update" && v.view.planId !== v.ref.planId) throw invalid();
+      if ("command" in v.view && v.view.command === "update" && v.view.planId !== v.ref.planId)
+        throw invalid();
       if (
         v.execution.kind !== "none" &&
         (!supportsPackages(operation) || (v.execution.kind === "offline") !== offline)
