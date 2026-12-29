@@ -192,6 +192,14 @@ needed for this choice. Keep synchronous public functions synchronous.
   release tests check source identity, order, partial failure, retries
   and registry integrity. No registry writes were attempted.
 
+- The SDK worker now checks a v1 envelope on both sides of the pipe.
+  The public result version is independent. A cancellation during package
+  installation preserves the plan ID in a `packages_failed` receipt.
+  The regression first reproduced a generic cancellation after publication,
+  then verified that retry sees `recovery_required`. All 22 SDK comparisons
+  and 47 focused project and protocol checks passed. The first `npm run check`
+  completed with 180 Vitest tests before the two protocol tests were added.
+
 ## Test ownership and release evidence
 
 - Rust tests own algorithms, properties, protocol invariants, real file

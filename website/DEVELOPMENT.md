@@ -6,26 +6,45 @@ Run these commands from the repository root unless a step specifies another dire
 
 See the [architecture guide](src/content/docs/architecture.md) for the command flow, code layout, and recovery limits.
 
-Read the [0.90 foundations review](FOUNDATIONS-0.90.md) for the current
-compatibility recommendations. Run `npm run --silent audit:exports` to
-identify internal exports for manual review. See the [sequential release
-instructions](../.github/release/README.md#sequential-minor-releases) before
-merging a stack of release PRs.
+The [0.90 foundations review](FOUNDATIONS-0.90.md) and [0.79 foundations
+audit](FOUNDATIONS.md) describe earlier TypeScript releases. Use the
+[native workspace guide](../native/README.md) for the current engine and the
+[release procedure](../.github/release/README.md) for artifact promotion.
+The offline `audit:foundations` and `audit:exports` scripts inspect only the
+remaining JS and TypeScript adapter graph.
 
-Read the [0.79 foundations audit](FOUNDATIONS.md) for the module decisions,
-lockfile experiments and extension boundaries. Run
-`npm run --silent audit:foundations` to print the current source inventory as
-JSON. The command operates offline and needs no previous build.
-
-Use Node.js 24 and npm. With nvm, run `nvm install` from the repository root
-to select the latest patch of the version in `.nvmrc`. Pull requests and pushes
-to `main` run the CLI suite on Node.js 24 and 26.
+Use Node.js 24+ with npm and Rust 1.100.1 with rustfmt and Clippy. On Linux
+install `pkg-config` and OpenSSL headers. CI also runs Node 26 and tests
+the package on the minimum Node 24.0.0. Developers need Cargo to build
+from source. Consumers install precompiled platform packages.
 
 ```bash
 npm ci
-npm test
+npm run check
 npm run list -- ./examples/simple-utils-registry/registry.json
 ```
+
+`npm run check` checks formatting, Clippy, dependency direction, builds
+the JS and Rust entry points, runs library, protocol and adapter tests and
+exercises the native demo. For quick feedback in a single crate, use
+`cargo test --locked -p regpick-core`. Run `npm test` to include the full
+Vitest end-to-end suite. The first run installs the pinned comparison
+release in `verification/legacy`.
+
+For the full local suite on Linux, first install the
+[pinned Verus toolchain](../native/README.md), Python 3, Git, pnpm 10,
+Yarn 1 and Bun 1.4 and make the executables available on `PATH`.
+
+```bash
+npm ci --prefix website
+npm run check:release
+```
+
+The release suite includes real interruption and recovery, CLI and SDK
+comparisons, pseudo-terminal tests, bounded models, Verus, independent
+TypeScript 7 checks, package installs and the guide examples with shadcn
+4.24.1. It needs npm registry access. It only checks the local target.
+Check all five target hosts in GitHub Actions before release.
 
 After building from source, run `node bin/regpick.js update --explain --cwd /path/to/project`
 to see which components are current or pending, which plugins ran and which
