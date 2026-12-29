@@ -3,17 +3,17 @@
 //! Use linear scans for pure insertions/deletions and a bounded edit band
 //! for mixed changes. No quadratic full-file matrix or script enumeration.
 #![forbid(unsafe_code)]
+#[cfg(test)]
 mod alignment;
 mod budget;
 mod myers;
 mod patch;
 mod review;
-use alignment::align;
 pub use budget::Aborted;
 use budget::Budget;
 pub use patch::{MAX_PATCH_BYTES, patch};
 pub use regpick_policy::Blocker;
-use regpick_policy::{Edit, consensus};
+use regpick_policy::{Edit, LineComparison, three_way};
 pub use review::{Review, Site, Span};
 use std::collections::HashMap;
 
@@ -30,8 +30,6 @@ pub enum Conflict {
     TooComplex,
     Overlap,
 }
-
-type Lines<'a> = &'a [u32];
 
 /// A half-open, zero-based range in the original text. Insertions have
 /// an empty range and deletions add zero lines.
@@ -141,12 +139,15 @@ fn merge(
     if base.len().max(local.len()).max(incoming.len()) > MAX_LINES {
         return Err(Conflict::TooLarge);
     }
-    let left = align(&base, &local, budget).ok_or(Conflict::TooComplex)?;
-    let right = align(&base, &incoming, budget).ok_or(Conflict::TooComplex)?;
-    if local == incoming {
+    let LineComparison::Compared {
+        left,
+        right,
+        lines: result,
+    } = three_way(&base, &local, &incoming, MAX_EDITS, budget).ok_or(Conflict::TooComplex)?
+    else {
         return Ok(inputs[1].to_owned());
-    }
-    let result = consensus(&base, &left, &right).ok_or(Conflict::Overlap);
+    };
+    let result = result.ok_or(Conflict::Overlap);
     aligned(&left, &right, result.is_err());
     Ok(result?.into_iter().map(|id| lines[id as usize]).collect())
 }
