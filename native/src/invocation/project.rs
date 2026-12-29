@@ -1,6 +1,8 @@
 //! Build the same command inputs from SDK values without parsing argv.
 //! A name or path can never inject a flag. The selector for a write is
 //! deliberately absent, including for add, track, update and remove.
+mod query;
+
 use super::{Command, Invocation};
 use crate::error::{Error, Result};
 use crate::extensions::Extensions;
@@ -61,77 +63,43 @@ pub struct UpdatePreview {
 
 /// Each command accepts only its own inputs. In particular no query
 /// contains consent, a plan ID or a switch to enable writing.
-#[derive(Debug, Deserialize)]
-#[serde(
-    remote = "Self",
-    tag = "command",
-    content = "options",
-    rename_all = "lowercase",
-    deny_unknown_fields
-)]
+#[derive(Debug)]
 pub enum Query {
     Status {},
     Doctor {
-        #[serde(default)]
         bases: bool,
     },
     List {
-        #[serde(default, deserialize_with = "present")]
         source: Option<String>,
     },
     Validate {
         source: String,
-        #[serde(default, deserialize_with = "present")]
         registry: Option<String>,
-        #[serde(default, deserialize_with = "present")]
         format: Option<String>,
-        #[serde(default, deserialize_with = "present")]
         components: Option<Vec<String>>,
     },
     Add {
         registry: String,
         components: Vec<String>,
-        #[serde(default)]
         portable: bool,
-        #[serde(default)]
         overwrite: bool,
-        #[serde(default)]
         diff: bool,
-        #[serde(default, deserialize_with = "typecheck")]
         typecheck: Option<Typecheck>,
     },
     Track {
         registry: String,
         components: Vec<String>,
-        #[serde(default, deserialize_with = "present")]
         from: Option<String>,
-        #[serde(default)]
         portable: bool,
-        #[serde(default)]
         diff: bool,
-        #[serde(default)]
         bases: bool,
     },
     Update(UpdatePreview),
     Candidate(UpdatePreview),
     Remove {
-        #[serde(default, deserialize_with = "present")]
         registry: Option<String>,
         components: Vec<String>,
     },
-}
-
-impl<'de> Deserialize<'de> for Query {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
-        use serde::de::Error as _;
-        // An adjacently tagged enum also accepts object tags. Preserve
-        // duplicate-key rejection when checking the two fields up front.
-        let crate::json::Unique(input) = crate::json::Unique::deserialize(d)?;
-        if !input["command"].is_string() || !input["options"].is_object() {
-            return Err(D::Error::custom("Expected a query command and options."));
-        }
-        Query::deserialize(input).map_err(D::Error::custom)
-    }
 }
 
 fn selection(components: Vec<String>) -> Result<Vec<String>> {

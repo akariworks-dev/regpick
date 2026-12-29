@@ -1,10 +1,11 @@
 //! Read-only plans, replayable answers and the reference for a reviewed write.
+mod record;
+
 use super::super::conflicts::Answer;
 use super::Operation;
 use crate::error::{Error, Result};
 use crate::hash;
 use crate::invocation::{Invocation, project::Project};
-mod record;
 use crate::packages::Execution;
 use crate::questions::{DocumentQuestion, FileQuestion};
 use serde::{Deserialize, Serialize};

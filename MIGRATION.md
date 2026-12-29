@@ -440,6 +440,16 @@ needed for this choice. Keep synchronous public functions synchronous.
   reject these alternate forms and duplicate fields too. Tests check the
   untouched original after rejection, followed by a successful write with
   the reviewed object. The SDK and staging suite passed all 25 cases.
+- The raw query decoder is private. A remote Serde derive on `Query`
+  exposed an inherent method alongside `Deserialize`. Direct callers could
+  miss tag validation by using that method. An external Cargo test now
+  checks both entry paths, including duplicate keys with different escapes.
+  The external crate passed 25 cases without CLI dependencies, including a
+  separate enumeration of 5,000 four-project revision and profile combinations.
+- The export inventory follows the Node scripts that build and inspect the
+  platform packages. It previously missed two imports and classified two
+  more as test-only. A small fixture checked each script group, public
+  re-exports, test-only uses and an unused export.
 
 ## Test ownership and release evidence
 

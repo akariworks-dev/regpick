@@ -252,7 +252,10 @@ test("the project pipes require named decisions and string tags before applying 
     assert.equal(await readFile(join(cwd, "a.ts"), "utf8"), "original");
     assert.deepEqual((await readdir(cwd)).sort(), ["a.ts", "lib.json"]);
   }
-  assert.equal((await nativeWriter({ cwd, offline: true }).apply(ready.ref, deny)).status, "applied");
+  assert.equal(
+    (await nativeWriter({ cwd, offline: true }).apply(ready.ref, deny)).status,
+    "applied",
+  );
   assert.equal(await readFile(join(cwd, "a.ts"), "utf8"), "proposed");
 });
 

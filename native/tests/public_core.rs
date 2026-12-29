@@ -253,6 +253,24 @@ fn operation_constructors_keep_v1_presence_and_selection_order() {
 }
 
 #[test]
+fn the_query_decoder_requires_string_tags_and_named_options() {
+    use serde::Deserialize;
+
+    let status = json!({"command":"status","options":{}});
+    assert!(matches!(Query::deserialize(status), Ok(Query::Status {})));
+    for invalid in [
+        json!({"command":{"status":null},"options":{}}),
+        json!({"command":"doctor","options":[true]}),
+        json!(["status", {}]),
+    ] {
+        assert!(Query::deserialize(invalid.clone()).is_err());
+        assert!(serde_json::from_value::<Query>(invalid).is_err());
+    }
+    let repeated = r#"{"command":"list","options":{"source":"a","sou\u0072ce":"b"}}"#;
+    assert!(serde_json::from_str::<Query>(repeated).is_err());
+}
+
+#[test]
 fn persisted_references_accept_only_named_records_and_literal_choices() {
     let request = json!({"kind":"add","registry":"lib.json","components":["a"]});
     let id = "a".repeat(64);
