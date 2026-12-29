@@ -341,11 +341,14 @@ needed for this choice. Keep synchronous public functions synchronous.
 
 ## API review after the cutover
 
-- The CLI and embedded projects validate the physical project directory
-  before planning. Inputs and resolved targets must be representable in
-  the JSON evidence without replacement characters. Unix regression tests
-  cover the process working directory and a link with a UTF-8 name that
-  resolves to a non-UTF-8 directory.
+- The CLI and embedded projects validate the supplied root before
+  filesystem lookup and the physical project directory after resolving
+  links. Tests distinguish a malformed name from an existing directory
+  containing the literal Unicode replacement character. On macOS, the
+  filesystem returned `EILSEQ` when creating a non-UTF-8 name. Tests
+  always check the supplied name. Where the volume accepts such entries,
+  Unix tests also exercise the process working directory and a link with
+  a UTF-8 name that resolves to a non-UTF-8 directory.
 - Command adapters use `commands::run` for project reports. The command
   chooses its implementation. A preview or machine request cannot enter
   a transaction, including recovery, or invoke a standalone writer. The
@@ -450,6 +453,17 @@ needed for this choice. Keep synchronous public functions synchronous.
   platform packages. It previously missed two imports and classified two
   more as test-only. A small fixture checked each script group, public
   re-exports, test-only uses and an unused export.
+- Six plugin integration tests launch several CLI and SDK requests
+  inside one test. The five-second Vitest default could start teardown
+  while the last worker was still using the project. The six cases now
+  use the existing 15-second integration timeout. Their assertions, the
+  default for other tests and the engine's work limits are unchanged.
+- Rechecked the [implementation](https://github.com/akariworks-dev/regpick/commit/8fe18dd556185ecd77902ebc9c286bafc225f23f)
+  against the five npm releases from 0.96.12 through 0.99.1. All 20 v5
+  round trips and 30 review comparisons passed. In both directions each
+  of six write interruptions per release was followed by two recoveries.
+  The checks compared the expected file and lockfile bytes, including
+  CRLF and non-ASCII text, and checked journal and backup cleanup.
 
 ## Test ownership and release evidence
 

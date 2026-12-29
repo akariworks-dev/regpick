@@ -82,29 +82,29 @@ has the invoking user's operating system privileges.
 
 ## Where the lines went
 
-The [implementation snapshot](https://github.com/akariworks-dev/regpick/compare/eac575e459ee54d2b7532c31f32c245ad11b314c...502e4d9cf0ab6255e28c59c22c40ab60cf361567)
-has 57,141 insertions and 30,762 deletions across 682 files. Switching
+The [implementation snapshot](https://github.com/akariworks-dev/regpick/compare/eac575e459ee54d2b7532c31f32c245ad11b314c...8fe18dd556185ecd77902ebc9c286bafc225f23f)
+has 57,512 insertions and 30,769 deletions across 686 files. Switching
 languages makes most of a replaced file show up on both sides of the diff.
-The net increase is 26,379 lines. About 43% of that increase is in the
+The net increase is 26,743 lines. About 43% of that increase is in the
 production source trees.
 
 | Area | Net lines |
 | --- | ---: |
-| Rust engine, CLI, merge and executable policy, less the reduction in production TS | +11,319 |
-| Tests, integration drivers and verification outside the policy tree | +4,236 |
+| Rust engine, CLI, merge and executable policy, less the reduction in production TS | +11,476 |
+| Tests, integration drivers and verification outside the policy tree | +4,356 |
 | Policy specifications, proofs, comments and layout | +3,572 |
 | Cargo and npm lockfiles | +2,896 |
 | Help, starter and completion assets and license notices | +1,991 |
-| Build scripts, CI, development tools and Cargo manifests | +1,673 |
-| Documentation | +692 |
+| Build scripts, CI, development tools and Cargo manifests | +1,689 |
+| Documentation | +763 |
 
 The old `src` tree contained 22,336 production TS lines. The snapshot
-has approximately 29,451 Rust lines and 4,204 TS lines, or about 51%
-more combined. This includes the standalone executable, process
+has approximately 29,608 Rust lines and 4,204 TS lines. The combined
+33,812 is about 51% larger. This includes the standalone executable, process
 adapters, public declarations, checked protocols and recovery logic.
 Language verbosity cannot be isolated from the added behavior.
 
-Counts use `git diff --numstat eac575e 502e4d9` with rename detection.
+Counts use `git diff --numstat eac575e 8fe18dd` with rename detection.
 The source estimate excludes test directories, drivers and inline Rust
 test items. It includes ordinary comments and blank lines. The Verus
 `line_count` tool classified 1,202 executable lines, 1,552 specification
@@ -120,9 +120,18 @@ lines and 1,341 proof lines in `native/policy/src`. Its handling of
 | `diff` | The [165-line Myers implementation](native/merge/src/myers.rs) preserves tie breaking for display, limits work and avoids storing a quadratic trace. The merge crate contains 594 production lines in total. |
 | npm `semver` | [nodejs-semver and range intersection](native/src/packages/ranges.rs) preserve npm prerelease rules and deterministic branch order. The range module grew from 70 to 331 lines. The JS runtime still uses `semver`. |
 
-The custom code addresses specific behavior and compatibility requirements.
-For example, the 165 lines cover line alignment only. They do not attempt
-to implement the other APIs of the npm diff package.
+A [small defaults function](native/src/config/mod.rs) replaces `defu` for
+configuration precedence. Regpick implements only the behavior it needs
+from these packages. For instance, the 165 lines handle alignment for
+display. The [verified policy](native/policy/src/extreme.rs) handles
+ambiguity when merging.
+
+The [OpenCode CLI](https://github.com/anomalyco/opencode/tree/bcbf7e735e99d0f4d0736d651742da4e5c8e36d8/packages/cli-rs/crates/cli/src/prompt)
+implements blocking prompts in a private module of its Rust binary.
+Its [workspace](https://github.com/anomalyco/opencode/blob/bcbf7e735e99d0f4d0736d651742da4e5c8e36d8/packages/cli-rs/Cargo.toml)
+uses OpenTUI for the full-screen interface. Regpick needs a small set of
+questions, handled by [`cliclack`](https://docs.rs/cliclack/0.5.8/cliclack/).
+The adapter owns cancellation and terminal-safe labels.
 
 ## Contracts and data safety
 
@@ -151,11 +160,27 @@ decisions, totals, profile-scoped differences and retained revisions.
 It can only bound the number of matching shared revisions after redaction.
 Consistency does not identify the producer of a report.
 
+Two cases from the [API audit](MIGRATION.md#api-review-after-the-cutover)
+illustrate these boundaries. A Rust host could call the former `init` or
+`pack` handler directly with preview enabled and still write a file. The
+CLI already rejected these flags. The [command adapter](native/src/commands.rs)
+now rejects incompatible requests before acquiring a project lock or
+attempting recovery. In a separate test, changing the totals of an
+incomplete readiness report made it appear ready for review. Both the
+SDK and Rust renderer now reject that report.
+
+Project roots must be representable as UTF-8 both as supplied and after
+resolving links. The engine returns `ValidationError` on an invalid name.
+Replacing malformed input with U+FFFD could select another directory.
+A literal U+FFFD in a valid project name remains usable.
+
 1. The private v1 envelope and public `schemaVersion: 1` are independent.
    The SDK snapshots project inputs. It reports a generic `ValidationError`
    if a getter throws or the data cannot be cloned. The worker receives
-   project data on stdin. The SDK rejects malformed
-   UTF-8, duplicate keys, wrong versions, mismatched command views, invalid
+   project data on stdin. Both stored Rust references and the SDK writer
+   require named decisions with literal choices. A positional array cannot
+   authorize a write or substitute for a reviewed answer. The SDK rejects
+   malformed UTF-8, duplicate keys, wrong versions, mismatched command views, invalid
    references, altered replay requests and contradictory receipts. A receipt
    with a plan ID must match the submitted ID. Each synchronous method
    also has a [review](src/contract/review.ts) or [plugin](src/contract/plugin.ts)
@@ -166,8 +191,8 @@ Consistency does not identify the producer of a report.
    with explicit IDs and choices. The [file and document questions](native/src/questions.rs)
    carry typed fields. `Project::conflicts` returns a typed `ConflictReview`
    that can provide the same resumable draft. Unverified package specs
-   remain separate from conflicts. Shared document questions omit private values. A
-   ready reference contains `version`, `request`, `answers` and `planId`.
+   remain separate from conflicts. Shared document questions omit private
+   values. A ready reference contains `version`, `request`, `answers` and `planId`.
    Retain all four. An ID alone cannot reconstruct a manual decision.
 3. The [reviewed writer](native/src/plan/project/writer.rs) acquires the
    project lock, refuses pending journals, rebuilds the operation and checks
@@ -224,6 +249,7 @@ proofs. The meaningful guarantees are the individual contracts.
 | Production rule | Scope of the guarantee |
 | --- | --- |
 | [Files](native/policy/src/files.rs), [answers](native/policy/src/choices.rs) and [shared members](native/policy/src/members.rs) | Classification from observed hashes, preservation or replacement under a selected choice, and which JSON or CSS changes require a decision. |
+| [Tracking](native/policy/src/tracking.rs) | A new record requires evidence for every file. Git selection requires the requested blob. A blocking component prevents the entire batch from recording changes, regardless of later evidence. |
 | [Selection](native/policy/src/scope.rs) | Feasible requests retain their dependency closure. Skipped components cannot be silently reintroduced. The input graph must describe the proposal. |
 | [Text alignment](native/policy/src/extreme.rs) and [three-way composition](native/policy/src/three_way.rs) | Exact bounded distance on completion, extremal longest alignments, certain versus ambiguous matches, script reconstruction and agreement of the considered alternatives. Unchanged-side identities hold on line IDs. |
 | [Review and application](native/policy/src/review.rs) | Equality of observed and expected digests, write permissions, explicit package authorization and refusal when no current plan exists. |
