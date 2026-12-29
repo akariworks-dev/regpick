@@ -177,34 +177,88 @@ used different entry points and limits. Do not mix them with a new run.
 
 ### Entry points for the final measurement pass
 
-Use Linux with GNU `time`, or set `REGPICK_TIME_BIN` to its absolute path.
-Use Node 24, the pinned Rust toolchain and pnpm 10 for the workspace case.
-The optional [manual workflow](../.github/workflows/benchmark.yml) covers
-the direct native registry and workspace comparison only. The commands
-below are a plan for a later pass. They do not form part of `npm run check`
-or `npm run check:release`.
+Use Linux with GNU `time` or set `REGPICK_TIME_BIN` to its absolute path.
+Use Node 24, the pinned Rust toolchain, pnpm 10 for workspaces and Python
+3 for a real terminal. The optional [manual workflow](../.github/workflows/benchmark.yml)
+covers only the direct native registry and workspace comparison. Timing
+is outside `npm run check` and `npm run check:release`.
+
+Start with a clean checkout. Use the universal and matching platform
+package from a verified CI run or build a local preview pair as below.
+Keep `verification/legacy` in a disposable checkout. Neither engine is
+resolved from the user's PATH.
 
 ```sh
 npm ci
 npm run test:reference
-npm run build:js
-node native/local.mjs --release
-for size in 1000 5000 10000; do
-  node scripts/benchmark-registry.mjs --native target/release/regpick \
-    --size "$size" --local --workspace --pnpm --transitive --runs 5 --json
-  npm run benchmark:registry -- --size "$size" --local --workspace --runs 5 --json
-done
-node scripts/benchmark-registry.mjs --native target/release/regpick --size 1000 --runs 5 --json
-node native/benchmark-merge.mjs
-node native/benchmark-bases.mjs
-node native/benchmark-backups.mjs
-npm run benchmark:review
+work=$(mktemp -d)
+npm run pack:preview -- "$work/packages"
+mkdir "$work/consumer"
+echo '{"private":true}' > "$work/consumer/package.json"
+npm install --prefix "$work/consumer" --ignore-scripts --offline --no-audit --no-fund \
+  "$work/packages/"*.tgz
+host="$work/consumer/node_modules/regpick"
+engine=$(node --input-type=module -e \
+  'import { installedPair } from "./scripts/benchmark-utils.mjs"; console.log(installedPair(process.argv[1]).rust)' "$host")
 ```
 
-The scripts cover CLI medians, reference comparisons, selected file sizes,
-recovery and synchronous review. For the SDK, use a fresh installed consumer
-to time `openProject().plan` and `openWriter().apply` separately on
-recreated fixtures. Preserve the complete ready reference, decisions and
-receipt. Measure per-call startup separately from a repeated series within
-one JS process. Collect the additional distribution, build and whole-tree
-memory measurements outside these scripts.
+`--installed` resolves the platform dependency from that consumer and
+checks the executable digest before the run. The same file runs directly,
+via the installed launcher and through the SDK. Plugin and compiler
+measurements provide the direct CLI with the matching JS host. Each
+CLI sample starts a new process. Timings include GNU time and process
+creation. Fixture setup and output comparisons are outside the interval.
+
+```sh
+for size in 1000 5000 10000; do
+  node scripts/benchmark-registry.mjs --installed "$host" --size "$size" \
+    --local --workspace --pnpm --transitive --runs 6 --json > "$work/local-$size.json"
+done
+node scripts/benchmark-registry.mjs --installed "$host" --size 1000 --local \
+  --workspace --runs 6 --json > "$work/nested.json"
+node scripts/benchmark-registry.mjs --installed "$host" --size 1000 \
+  --latency 20 --runs 6 --json > "$work/loopback.json"
+node scripts/benchmark-registry.mjs --installed "$host" --size 1000 \
+  --local --runs 30 --json > "$work/repeated.json"
+for task in merge bases backups; do
+  node "native/benchmark-$task.mjs" --installed "$host" --runs 6 > "$work/$task.log"
+done
+python3 native/tests/benchmark_choices.py --runs 6 -- "$engine" "$host/bin/regpick.js" \
+  > "$work/choices.jsonl"
+```
+
+The CLI comparison rotates the starting command, checks proposals
+including their IDs and records all elapsed times and process peaks.
+The loopback server counts actual requests. Each cache fill starts empty.
+Warm and offline calls reuse only the corresponding fill. Merge samples
+are grouped by outcome so a historical timeout cannot count as a
+successful merge. Recovery starts from a real interrupted 0.99.1 removal.
+The terminal test exercises the current prompts, including retaining all
+local files and publishing one new file.
+
+```sh
+for size in 1 100 1000; do
+  node scripts/benchmark-project.mjs --installed "$host" --size "$size" \
+    --runs 5 > "$work/project-$size.json"
+done
+for count in 1 100; do
+  node scripts/benchmark-project.mjs --installed "$host" --size 100 \
+    --decisions "$count" --runs 6 > "$work/answers-$count.json"
+done
+node scripts/benchmark-review.mjs --installed "$host" --runs 6 > "$work/review.jsonl"
+```
+
+The project run times `plan`, one grouped `resolve` when needed and
+`apply` separately. Each sample starts from the same v5 project. The
+first call, including separate SDK import and setup, is reported apart
+from repeated calls in one JS process. The CLI comparison requires zero
+manual answers. The scripts check drafts, ready references, receipts,
+written bytes and the lockfile apart from its verified installation
+timestamp. Review runs check serialized results and Markdown against the
+previous API before collecting samples. The synchronous review helpers
+include bridge validation and worker startup in every call.
+
+Use a separate run for whole-tree memory, builds and installs. Keep the
+platform archive hashes and raw samples with the results. `--native` on the
+registry script and an optional binary path on the three native scripts
+still support a release build without the installed launcher.

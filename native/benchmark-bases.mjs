@@ -2,21 +2,16 @@
 // Isolate each CLI run from fixture allocation and compare its full JSON report.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { execa } from "execa";
-import { referenceBin } from "../verification/legacy/cli.ts";
+import { join } from "node:path";
+import { compareCommands, nativeOptions, timed } from "../scripts/benchmark-utils.mjs";
 
-const legacy = referenceBin();
-const rust = resolve(process.argv[2] ?? "target/release/regpick");
-const time = process.env.REGPICK_TIME_BIN ?? "/usr/bin/time";
+const options = nativeOptions();
 const root = await realpath(await mkdtemp(join(tmpdir(), "regpick-originals-")));
-const cache = join(root, "cache");
 const doctor = ["doctor", "--bases", "--json"];
 const merge = ["update", "--merge", "--dry-run", "--json"];
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const median = (values) => +values.toSorted((a, b) => a - b)[1].toFixed(2);
 
 async function measure(sizeMiB, storage) {
   const cwd = join(root, storage + sizeMiB);
@@ -37,21 +32,22 @@ async function measure(sizeMiB, storage) {
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, key), bytes);
   } else {
-    const dir = join(cache, "regpick", "v1-" + hash(cwd));
-    await mkdir(dir, { recursive: true, mode: 0o700 });
     const name = "base-" + hash(key) + ".cache";
     const checksum = createHash("sha256")
       .update(name + "\n")
       .update(bytes)
       .digest("hex");
-    await writeFile(join(dir, name), [checksum + "\n", bytes], { mode: 0o600 });
+    for (const cli of Object.keys(options.commands)) {
+      const dir = join(root, cli, "regpick", "v1-" + hash(cwd));
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      await writeFile(join(dir, name), [checksum + "\n", bytes], { mode: 0o600 });
+    }
   }
   await writeFile(
     join(cwd, "regpick.lock.json"),
     JSON.stringify({ lockfileVersion: 5, components: { asset: item } }),
   );
-  const options = { cwd, env: { REGPICK_CACHE_DIR: cache } };
-  await measureCommand(options, doctor, storage, sizeMiB);
+  await measureCommand(cwd, doctor, storage, sizeMiB);
   if (sizeMiB > 1) {
     // Both the original and the local file exceed the merge limit.
     bytes[0] = 98;
@@ -63,33 +59,30 @@ async function measure(sizeMiB, storage) {
         files: [{ target: "asset.txt", content: "incoming" }],
       }),
     );
-    await measureCommand(options, merge, storage, sizeMiB);
+    await measureCommand(cwd, merge, storage, sizeMiB);
   }
 }
 
-async function measureCommand(options, args, storage, sizeMiB) {
-  const expected = JSON.parse((await execa(process.execPath, [legacy, ...args], options)).stdout);
-  if (args === doctor) assert.equal(expected.mergeBases.verified, 1);
-  else assert.equal(expected.components[0].files.details[0].mergeIssue, "too_large");
-  const log = join(root, "rss");
-  const elapsed = [];
-  const memory = [];
-  for (let i = 0; i < 3; i++) {
-    const start = performance.now();
-    const result = await execa(time, ["-o", log, "-f", "%M", rust, ...args], options);
-    elapsed.push(performance.now() - start);
-    assert.deepEqual(JSON.parse(result.stdout), expected);
-    const mib = Number(await readFile(log, "utf8")) / 1024;
-    assert.ok(mib > 0, "GNU time must report peak RSS");
-    memory.push(mib);
-  }
+async function measureCommand(cwd, args, storage, sizeMiB) {
+  let expected;
+  const metrics = await compareCommands(options, async (cmd, cli) => {
+    const { stdout, sample } = await timed([...cmd, ...args], {
+      cwd,
+      env: { REGPICK_CACHE_DIR: join(root, cli) },
+    });
+    const output = JSON.parse(stdout);
+    if (args === doctor) assert.equal(output.mergeBases.verified, 1);
+    else assert.equal(output.components[0].files.details[0].mergeIssue, "too_large");
+    if (expected) assert.deepEqual(output, expected);
+    else expected = output;
+    return sample;
+  });
   console.log(
     JSON.stringify({
       command: args[0],
       storage,
       sizeMiB,
-      medianMs: median(elapsed),
-      medianPeakMiB: median(memory),
+      ...metrics,
     }),
   );
 }

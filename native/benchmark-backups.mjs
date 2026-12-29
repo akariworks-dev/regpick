@@ -4,30 +4,17 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { execa } from "execa";
-import { referenceBin } from "../verification/legacy/cli.ts";
+import { compareCommands, nativeOptions, timed } from "../scripts/benchmark-utils.mjs";
 
-const legacy = referenceBin();
-const time = process.env.REGPICK_TIME_BIN ?? "/usr/bin/time";
-const rust = resolve(process.argv[2] ?? "target/release/regpick");
+const participants = nativeOptions();
 const root = await mkdtemp(join(tmpdir(), "regpick-backup-"));
 const remove = ["remove", "asset", "--yes"];
 const recover = ["init", "--yes"];
 const file = "asset.bin";
 const lock = "regpick.lock.json";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const median = (values) => values.toSorted((a, b) => a - b)[1];
-
-async function measure(args, options) {
-  const log = join(root, "usage");
-  const start = performance.now();
-  await execa(time, ["-o", log, "-f", "%M", rust, ...args], options);
-  const ms = performance.now() - start;
-  const mib = Number(await readFile(log, "utf8")) / 1024;
-  assert.ok(mib > 0, "GNU time must report peak RSS");
-  return { ms, mib };
-}
 
 async function scenario(size, undo) {
   const bytes = Buffer.alloc(size * 1024 * 1024, 0xff);
@@ -43,8 +30,7 @@ async function scenario(size, undo) {
       },
     },
   });
-  const samples = [];
-  for (let i = 0; i < 3; i++) {
+  const metrics = await compareCommands(participants, async (cmd) => {
     const tmp = await mkdtemp(join(root, "trial-"));
     const cwd = join(tmp, "project");
     await mkdir(cwd);
@@ -57,17 +43,17 @@ async function scenario(size, undo) {
     await writeFile(target, bytes);
     await writeFile(lockfile, state);
     if (undo) {
-      // Only fixture setup uses the npm writer. Stop after the real removal,
+      // Interrupt the same 0.99.1 writer for all readers after the removal,
       // when the journal still authorizes rollback and the backup is needed.
       const interrupted = await execa(
         process.execPath,
-        ["--import", join(root, "stop.mjs"), legacy, ...remove],
+        ["--import", join(root, "stop.mjs"), participants.legacy, ...remove],
         { ...options, reject: false },
       );
       assert.equal(interrupted.exitCode, 86, interrupted.stderr);
       assert.ok(!(await readdir(cwd)).includes(file));
     }
-    samples.push(await measure(undo ? recover : remove, options));
+    const { sample } = await timed([...cmd, ...(undo ? recover : remove)], options);
     if (undo) {
       assert.equal(hash(await readFile(target)), digest);
       assert.equal(await readFile(lockfile, "utf8"), state);
@@ -78,13 +64,13 @@ async function scenario(size, undo) {
     assert.ok(!(await readdir(cwd)).includes(".regpick-journal.json"));
     assert.ok(!(await readdir(tmp)).some((name) => name.endsWith(".bak")));
     await rm(tmp, { recursive: true });
-  }
+    return sample;
+  });
   console.log(
     JSON.stringify({
       operation: undo ? "recover" : "remove",
       sizeMiB: size,
-      medianMs: +median(samples.map((s) => s.ms)).toFixed(2),
-      medianPeakMiB: +median(samples.map((s) => s.mib)).toFixed(2),
+      ...metrics,
     }),
   );
 }

@@ -41,7 +41,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binaries", type=Path, nargs="+")
     parser.add_argument("--sizes", nargs="+", type=int, default=[1000, 2000, 4000])
-    parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--runs", type=int, default=5)
     args = parser.parse_args()
     if args.runs < 1 or min(args.sizes) < 2:
         parser.error("Use at least one run and two files.")
@@ -53,7 +53,7 @@ def main():
                 times[binary].append(run(binary, count))
         for binary, samples in times.items():
             print(json.dumps(dict(binary=str(binary), conflicts=count,
-                                  medianMs=round(statistics.median(samples), 2))), flush=True)
+                                  samplesMs=samples, medianMs=round(statistics.median(samples), 2))), flush=True)
 
 
 if __name__ == "__main__":
