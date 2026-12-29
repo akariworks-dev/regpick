@@ -2,19 +2,34 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { bin, native, project, hash } from "./project.mjs";
+import {
+  bin,
+  native,
+  project,
+  hash,
+  version,
+  referenceVersion,
+  readSharedResult,
+} from "./project.mjs";
 
 test("each engine reports its own package version in the v1 envelope", (t) => {
-  const { run } = project(t);
-  const pkg = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8"));
-  for (const [command, version] of [
-    [[process.execPath, bin], "0.99.1"],
-    [[native], pkg.version],
+  const { run, write } = project(t);
+  write("regpick.config.mjs", "throw new Error('must not evaluate')");
+  for (const [command, expected] of [
+    [[process.execPath, bin], referenceVersion],
+    [[native], version],
   ]) {
-    const actual = run(...command, "--version", "--json");
-    assert.equal(actual.status, 0, actual.stderr);
-    assert.equal(actual.stderr, "");
-    assert.deepEqual(JSON.parse(actual.stdout), { schemaVersion: 1, status: "version", version });
+    for (const flag of ["-v", "--version"]) {
+      const actual = run(...command, flag, "--json");
+      assert.equal(actual.status, 0, actual.stderr);
+      assert.equal(actual.stderr, "");
+      readSharedResult(actual.stdout);
+      assert.deepEqual(JSON.parse(actual.stdout), {
+        schemaVersion: 1,
+        status: "version",
+        version: expected,
+      });
+    }
   }
 });
 

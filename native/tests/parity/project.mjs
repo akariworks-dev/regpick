@@ -9,8 +9,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseRegpickResult } from "../../../dist/result.mjs";
+import { publicPackage } from "../../manifest.mjs";
 
 import { bin, parseRegpickResult as parseLegacy } from "../../../verification/legacy/index.mjs";
+export const version = publicPackage().version;
+export const referenceVersion = "0.99.1";
 const native =
   process.env.REGPICK_NATIVE_BIN ??
   fileURLToPath(
@@ -20,6 +23,13 @@ const native =
     ),
   );
 const hash = (value) => createHash("sha256").update(value).digest("hex");
+
+export function readSharedResult(stdout) {
+  const report = parseRegpickResult(stdout);
+  assert.equal(report.status, "parsed", stdout);
+  assert.equal(parseLegacy(stdout).status, "parsed", stdout);
+  return report;
+}
 
 function project(t) {
   const root = mkdtempSync(join(tmpdir(), "regpick-parity-"));
@@ -50,9 +60,7 @@ function project(t) {
   const compare = (...args) => {
     const expected = run(process.execPath, bin, ...args, "--json");
     const actual = run(native, ...args, "--json");
-    const report = parseRegpickResult(actual.stdout);
-    assert.equal(report.status, "parsed", actual.stdout);
-    assert.equal(parseLegacy(actual.stdout).status, "parsed", actual.stdout);
+    const report = readSharedResult(actual.stdout);
     assert.equal(parseRegpickResult(expected.stdout).status, "parsed", expected.stdout);
     assert.deepEqual(JSON.parse(actual.stdout), JSON.parse(expected.stdout), args.join(" "));
     assert.equal(actual.status, expected.status, actual.stderr);

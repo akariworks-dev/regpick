@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { bin, native, project } from "./project.mjs";
+import { bin, native, project, referenceVersion, version } from "./project.mjs";
 
 test("pack generates the same bytes from Oxc imports and guards the destination", (t) => {
   const { write, cwd, run, compare } = project(t);
@@ -49,7 +49,7 @@ test("pack generates the same bytes from Oxc imports and guards the destination"
   }
 });
 
-test("registry and extension scaffolds match the npm files byte-for-byte, preview without executing hooks", (t) => {
+test("registry and extension scaffolds pin the running version, preserve other bytes and preview without hooks", (t) => {
   const rust = project(t),
     node = project(t);
   for (const kind of ["registry", "source", "transform", "resource"]) {
@@ -71,11 +71,13 @@ test("registry and extension scaffolds match the npm files byte-for-byte, previe
       expected = join(node.cwd, name);
     assert.deepEqual(readdirSync(dir).sort(), readdirSync(expected).sort());
     for (const key of readdirSync(dir)) {
-      assert.equal(
-        readFileSync(join(dir, key), "utf8"),
-        readFileSync(join(expected, key), "utf8"),
-        key,
-      );
+      let contents = readFileSync(join(expected, key), "utf8");
+      if (key === "package.json") {
+        assert.equal(JSON.parse(contents).devDependencies.regpick, referenceVersion);
+        contents = contents.replace(`"regpick": "${referenceVersion}"`, `"regpick": "${version}"`);
+        assert.equal(JSON.parse(contents).devDependencies.regpick, version);
+      }
+      assert.equal(readFileSync(join(dir, key), "utf8"), contents, key);
     }
     const check = rust.run(native, "--cwd", dir, "validate", "demo", "--offline", "--json");
     assert.equal(check.status, 0, check.stderr + check.stdout);
@@ -117,7 +119,6 @@ test("help for commands and shell completion are independent of project configur
     ["statuz"],
     ["udpate"],
     ["hep"],
-    ["-v"],
   ])
     compare(...args);
   for (const shell of ["bash", "zsh"]) {
