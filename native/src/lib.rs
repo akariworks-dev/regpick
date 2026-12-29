@@ -71,11 +71,10 @@ pub mod commands {
 #[doc(hidden)]
 pub mod testing;
 
-// The CLI and SDK follow the same release. A PR is tested on its merge
-// with main, which can include a newer npm release than the branch tip.
+// The workspace, npm package and starter templates share one release.
+// Only the private packer supplies a different build-time preview version.
 #[derive(serde::Deserialize)]
 struct Package<'a> {
-    version: &'a str,
     #[serde(borrow)]
     engines: Engines<'a>,
 }
@@ -85,16 +84,19 @@ struct Engines<'a> {
 }
 
 fn package() -> Package<'static> {
-    let mut pkg: Package<'static> =
-        serde_json::from_str(include_str!("../../package.json")).expect("project package metadata");
-    // Only the private preview packer sets this at compile time. The
-    // launcher, SDK protocol and generated starters must agree on one ID.
-    if let Some(version) = option_env!("REGPICK_PREVIEW_VERSION") {
-        pkg.version = version;
-    }
-    pkg
+    serde_json::from_str(include_str!("../../package.json")).expect("project package metadata")
 }
 
-pub fn version() -> &'static str {
-    package().version
+pub const fn version() -> &'static str {
+    match option_env!("REGPICK_PREVIEW_VERSION") {
+        Some(version) => version,
+        None => env!("CARGO_PKG_VERSION"),
+    }
+}
+
+#[test]
+fn workspace_version_matches_the_public_api() {
+    let source: serde_json::Value =
+        serde_json::from_str(include_str!("../../package.json")).unwrap();
+    assert_eq!(source["version"], env!("CARGO_PKG_VERSION"));
 }

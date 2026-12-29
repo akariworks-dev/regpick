@@ -13,7 +13,16 @@ export async function save(file, content) {
   }
 }
 
-export async function archive(temp, cwd, name, version, required) {
+export async function archive(temp, cwd, name, version, program, required) {
+  // npm records POSIX permission bits in the tarball. Avoid propagating a
+  // builder's umask into consumer files, including dependency notices.
+  for (const entry of await readdir(cwd, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory()) continue;
+    assert.ok(entry.isFile(), "Unexpected package link " + entry.name);
+    const file = join(entry.parentPath, entry.name);
+    if (process.platform !== "win32")
+      await chmod(file, file === join(cwd, program) ? 0o755 : 0o644);
+  }
   const { stdout } = await execa(
     "npm",
     ["pack", "--json", "--ignore-scripts", "--pack-destination", temp],
@@ -40,16 +49,7 @@ export async function rootArchive(temp, root, pkg) {
     await cp(join(root, entry), join(npm, entry), { recursive: true });
   }
   await writeFile(join(npm, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
-  // npm records POSIX permission bits in the tarball. Avoid propagating a
-  // builder's umask into consumer files, including dependency notices.
-  for (const entry of await readdir(npm, { recursive: true, withFileTypes: true })) {
-    if (entry.isDirectory()) continue;
-    assert.ok(entry.isFile(), "Unexpected package link " + entry.name);
-    const file = join(entry.parentPath, entry.name);
-    if (process.platform !== "win32")
-      await chmod(file, file === join(npm, pkg.bin.regpick) ? 0o755 : 0o644);
-  }
-  return archive(temp, npm, pkg.name, pkg.version, [
+  return archive(temp, npm, pkg.name, pkg.version, pkg.bin.regpick, [
     "LICENSE",
     "README.md",
     "bin/regpick.js",

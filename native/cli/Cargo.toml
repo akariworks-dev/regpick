@@ -1,6 +1,6 @@
 [package]
 name = "regpick-cli"
-version = "0.99.1"
+version.workspace = true
 description = "Install source files from registries, track local edits and review upstream updates"
 edition.workspace = true
 license.workspace = true

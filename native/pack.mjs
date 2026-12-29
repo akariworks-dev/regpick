@@ -63,7 +63,7 @@ async function platformArchive() {
     join(stage, "THIRD_PARTY_NOTICES.txt"),
     shadcn + "\n\n" + (await notices(packages)),
   );
-  const platform = await archive(temp, stage, target.name, pkg.version, [
+  const platform = await archive(temp, stage, target.name, pkg.version, "bin/" + target.bin, [
     "bin/" + target.bin,
     "LICENSE",
     "THIRD_PARTY_NOTICES.txt",

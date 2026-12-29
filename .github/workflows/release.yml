@@ -1,224 +1,167 @@
 name: Release
 
+# Publish only the already tested artifacts of a successful main run.
+# Opening, updating or merging a PR cannot publish a package.
 on:
-  push:
-    branches:
-      - main
-    # Skip documentation, assets and these CI-only edits unless other files change.
-    paths-ignore:
-      - 'website/**'
-      - 'verification/**'
-      - 'README.md'
-      - 'assets/regpick-banner.svg'
-      - '.github/check-package-docs.mjs'
-      - '.github/workflows/package-docs.yml'
-      - '.github/workflows/release.yml'
-      - '.github/workflows/audit-release.yml'
-      - '.github/workflows/benchmark.yml'
-      - '.github/package_sizes.py'
-      - '.github/test_sizes.py'
-      - '.github/workflows/package-sizes.yml'
-      - '.github/release/**'
-      - 'scripts/test-package.mjs'
   workflow_dispatch:
     inputs:
+      source_run:
+        description: Successful Project checks run ID for the current main commit
+        required: true
+        type: string
+      version:
+        description: Exact prepared stable version without the v prefix
+        required: true
+        type: string
       dry_run:
-        description: 'Dry run (do not actually release)'
+        description: Validate artifacts without publishing
         required: true
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
+env:
+  VERSION: ${{ inputs.version }}
+  SOURCE_RUN: ${{ inputs.source_run }}
+
 jobs:
-  release:
+  preflight:
     if: github.ref == 'refs/heads/main'
-    permissions:
-      contents: write
-      id-token: write
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs:
-      version: ${{ steps.published.outputs.version }}
-      released_sha: ${{ steps.published.outputs.sha }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: 'npm'
-          registry-url: 'https://registry.npmjs.org'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Check npm registry availability
-        if: ${{ !inputs.dry_run }}
-        run: npm ping --registry=https://registry.npmjs.org --fetch-retries=1
-
-      # npm exchanges the runner's identity only during publish. An npm
-      # whoami preflight cannot authenticate an OIDC-only runner.
-      - name: Check publishing prerequisites
-        if: ${{ !inputs.dry_run }}
-        env:
-          NPM_AUTH_MODE: ${{ vars.NPM_AUTH_MODE }}
-          NODE_AUTH_TOKEN: ${{ vars.NPM_AUTH_MODE == 'token' && secrets.NPM_TOKEN || '' }}
+          package-manager-cache: false
+      - name: Confirm the checkout version and any existing release tag
         run: |
-          if [[ "$NPM_AUTH_MODE" == token ]]; then
-            npm whoami --registry=https://registry.npmjs.org > /dev/null
-          else
-            test -n "$ACTIONS_ID_TOKEN_REQUEST_URL"
-            node -e "if (!require('semver').gte(process.argv[1], '11.5.1')) process.exit(1)" "$(npm --version)"
-            echo "Using the npm trusted publisher for $GITHUB_REPOSITORY (release.yml)."
+          test "$(node -p "require('./package.json').version")" = "$VERSION"
+          if git show-ref --verify --quiet "refs/tags/v$VERSION"; then
+            test "$(git rev-parse --verify "refs/tags/v$VERSION^{commit}")" = "$GITHUB_SHA"
           fi
-
-      # A release commit pushed with its tag already has the intended version.
-      # Retrying that run after an npm failure must not increment it again.
-      - name: Check for an existing release tag
-        id: tagged
-        if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' }}
-        run: |
-          version=$(node -p "require('./package.json').version")
-          if [[ "$(git log -1 --format=%s)" == "chore: release v$version" ]]; then
-            test "$(git rev-parse --verify "refs/tags/v$version^{commit}")" = "$GITHUB_SHA"
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Test tagged release
-        if: steps.tagged.outputs.publish == 'true'
-        run: |
-          npm run build
-          SKIP_BUILD=1 npm test
-          REGPICK_RELEASE_DIR="$RUNNER_TEMP/tested" npm run test:package -- --compatibility --native-types
-
-      - name: Publish tagged version to npm
-        if: steps.tagged.outputs.publish == 'true'
+      - name: Require successful main builds before accepting an artifact
         env:
-          NODE_AUTH_TOKEN: ${{ vars.NPM_AUTH_MODE == 'token' && secrets.NPM_TOKEN || '' }}
-        run: npm publish --access public
-
-      - name: Configure Git user
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email 'github-actions[bot]@users.noreply.github.com'
-
-      - name: Run release-it
-        if: steps.tagged.outputs.publish != 'true'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ vars.NPM_AUTH_MODE == 'token' && secrets.NPM_TOKEN || '' }}
-        run: |
-          args=(--ci)
-          if [[ "${{ inputs.dry_run }}" == true ]]; then
-            args+=(--dry-run --npm.skipChecks)
-          elif [[ -z "$NODE_AUTH_TOKEN" ]]; then
-            args+=(--npm.skipChecks)
-          fi
-          REGPICK_RELEASE_DIR="$RUNNER_TEMP/tested" npm run release -- "${args[@]}"
-
-      - name: Identify the published release
-        id: published
-        if: ${{ !inputs.dry_run }}
-        run: |
-          version=$(node -p "require('./package.json').version")
-          sha=$(git rev-parse --verify "refs/tags/v$version^{commit}")
-          test "$sha" = "$(git rev-parse HEAD)"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Retain the archive tested before publication
-        if: steps.published.outputs.sha != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/release/promote.mjs --check-source
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: tested-regpick-${{ steps.published.outputs.version }}
-          path: ${{ runner.temp }}/tested/regpick-${{ steps.published.outputs.version }}.tgz
-          if-no-files-found: error
-          retention-days: 14
+          name: regpick-npm
+          path: tested
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run }}
+      - name: Verify the source run, complete package set and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/release/promote.mjs tested
+
+  release:
+    needs: preflight
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: regpick-npm
+          path: tested
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run }}
+      - name: Publish verified platform tarballs before the universal package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NODE_AUTH_TOKEN: ${{ vars.NPM_AUTH_MODE == 'token' && secrets.NPM_TOKEN || '' }}
+          PUBLISH_VERSION: ${{ inputs.version }}
+        run: node .github/release/promote.mjs tested
 
   verify:
     name: Verify npm latest in a clean consumer
     needs: release
-    if: needs.release.outputs.released_sha != ''
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
+      HUSKY: "0"
       npm_config_registry: https://registry.npmjs.org/
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.release.outputs.released_sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: npm ci --ignore-scripts --no-fund --no-audit
-      - name: Wait for npm latest and its tarball
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run test:reference
+      - name: Wait for the expected latest version
         run: |
-          expected=$(node -p "require('./package.json').version")
-          # Both the metadata and the tarball can lag behind a successful publish.
-          # Retry reads only. The actual installation uses its own empty cache.
-          deadline=$((SECONDS + 900))
-          delay=5
-          while (( SECONDS < deadline )); do
-            version=$(npm view regpick@latest version --prefer-online --fetch-retries=0 --fetch-timeout=10000 || true)
-            if [[ "$version" != "$expected" ]]; then
-              echo "Expected $expected, got ${version:-no version}."
-            elif npm pack "regpick@$expected" --pack-destination "$RUNNER_TEMP" --ignore-scripts \
-              --prefer-online --fetch-retries=0 --fetch-timeout=15000 --silent; then
-              echo "Public regpick@latest resolves to $expected and the tarball is available."
+          for attempt in {1..15}; do
+            if [[ "$(npm view regpick dist-tags.latest --prefer-online --fetch-retries=1)" == "$VERSION" ]]; then
               exit 0
-            else
-              echo "Found $expected but could not download its tarball."
             fi
-            echo "Checking again in ${delay}s."
-            sleep "$delay"
-            if (( delay < 30 )); then delay=$((delay + 5)); fi
+            sleep 10
           done
-          echo "::error::Could not fetch regpick@latest at $expected. Re-run only the failed verification job once the registry catches up."
           exit 1
-      - name: Install npm latest and verify the CLI and SDK
-        run: npm run test:package -- --published
+      - run: npm run test:package -- --published
 
   archive:
-    needs: [release, verify]
-    if: needs.release.outputs.released_sha != ''
+    needs: verify
     permissions:
       contents: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: tested-regpick-${{ needs.release.outputs.version }}
-          path: ${{ runner.temp }}/tested
-      - name: Compare with npm and attach missing assets
+          name: regpick-npm
+          path: tested
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run }}
+      - name: Attach the matching npm archives and checksums
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.release.outputs.version }}
-        run: node .github/release/archive.mjs attach "$VERSION" "$RUNNER_TEMP/tested"
+        run: |
+          node .github/release/artifacts.mjs tested
+          if ! gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release create "v$VERSION" --target "$GITHUB_SHA" --generate-notes
+          fi
+          node .github/release/archive.mjs attach "$VERSION" tested
 
   audit:
-    needs: [release, archive]
+    needs: archive
     permissions:
       contents: read
     uses: ./.github/workflows/audit-release.yml
     with:
-      version: ${{ needs.release.outputs.version }}
+      version: ${{ inputs.version }}

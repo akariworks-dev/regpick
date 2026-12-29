@@ -61,7 +61,7 @@ fn files(kind: &str, name: &str) -> Result<Files> {
             let text = lines
                 .join("\n")
                 .replace("{{name}}", name)
-                .replace("{{version}}", package.version)
+                .replace("{{version}}", crate::version())
                 .replace("{{node}}", package.engines.node);
             Ok((path, text))
         })

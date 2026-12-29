@@ -23,7 +23,19 @@ export function inspect(dir, pkg, target) {
   assert.ok(lstatSync(archive).isFile() && lstatSync(archive + ".sha256").isFile());
   const digest = sha256(archive);
   assert.equal(readFileSync(archive + ".sha256", "utf8"), digest + "  " + file + "\n");
-  const list = execFileSync("tar", ["-tzf", archive], { encoding: "utf8" }).trimEnd().split("\n");
+  const tar = (flags, ...args) =>
+    execFileSync("tar", [flags, file, ...args], { cwd: dir, maxBuffer: 128 * 1024 * 1024 });
+  const list = tar("-tzf").toString().trimEnd().split(/\r?\n/);
+  const modes = tar("-tvzf").toString().trimEnd().split(/\r?\n/);
+  assert.equal(modes.length, list.length);
+  for (const [i, line] of modes.entries()) {
+    assert.ok(line.startsWith("-"), "Only regular files may be shipped");
+    if (target?.os !== "win32") {
+      const expected =
+        list[i] === "package/bin/" + (target?.bin ?? "regpick.js") ? "-rwxr-xr-x" : "-rw-r--r--";
+      assert.equal(line.slice(0, 10), expected, "Unexpected permissions on " + list[i]);
+    }
+  }
   assert.equal(new Set(list).size, list.length, "Duplicate file in " + file);
   for (const entry of list) {
     assert.match(entry, /^package\/[a-zA-Z0-9._/-]+$/);
@@ -32,8 +44,7 @@ export function inspect(dir, pkg, target) {
       entry,
     );
   }
-  const bytes = (path) =>
-    execFileSync("tar", ["-xOzf", archive, "package/" + path], { maxBuffer: 128 * 1024 * 1024 });
+  const bytes = (path) => tar("-xOzf", "package/" + path);
   const metadata = JSON.parse(bytes("package.json"));
   if (target) {
     assert.deepEqual(
@@ -57,6 +68,10 @@ export function inspect(dir, pkg, target) {
       "README.md",
       "dist/index.mjs",
       "dist/nativeHost.mjs",
+      "dist/licenses/effect/LICENSE",
+      "dist/licenses/effect/THIRD_PARTY_NOTICES.md",
+      "dist/licenses/jsonc-parser/LICENSE.md",
+      "dist/licenses/shadcn/LICENSE.md",
       "bin/regpick.js",
       ...Object.values(pkg.exports).flatMap((e) =>
         typeof e === "string" ? [e] : Object.values(e),
