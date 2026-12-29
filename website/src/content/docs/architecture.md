@@ -458,8 +458,10 @@ describe the incoming registry content, so later local edits stay visible.
 
 The Rust candidate allows 1 MiB and 20,000 lines per text and 2,048
 insertions and deletions per side. These limits produce a completed
-conflict. The v1 result keeps `too_large`. Use `getMergeLimit(question)`
-for the optional size or complexity detail. The search also shares
+conflict. The v1 result and SDK question use `too_large` for byte or line
+limits and `too_complex` for the edit limit. A different diagnosis changes
+the approval ID. Upgrade strict JSON readers and CI collectors together
+with the CLI. The search also shares
 16,777,216 work units across both sides. A separate 30-second emergency
 watchdog can abort an analysis. Exhausting the work budget or watchdog
 prevents an approvable plan. An unavailable display patch never decides

@@ -2,6 +2,7 @@
 //! protocol. Keep terminal vocabulary outside the text algorithm.
 pub use regpick_merge::Locations;
 use regpick_merge::{Blocker, Conflict, Review};
+use serde::{Serialize, Serializer};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Issue {
@@ -11,6 +12,14 @@ pub enum Issue {
     Text(Conflict),
 }
 
+// Preview diagnostics and approval inputs must use the same discriminator.
+// A reclassified conflict invalidates only the affected decisions.
+impl Serialize for Issue {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.name())
+    }
+}
+
 impl Issue {
     pub fn name(self) -> &'static str {
         match self {
@@ -18,17 +27,9 @@ impl Issue {
             Self::Deleted => "deleted",
             Self::MissingBase => "missing_base",
             Self::Text(Conflict::Unsupported) => "unsupported",
-            // Preserve the v1 discriminator and the identity of legacy decisions.
-            Self::Text(Conflict::TooLarge | Conflict::TooComplex) => "too_large",
+            Self::Text(Conflict::TooLarge) => "too_large",
+            Self::Text(Conflict::TooComplex) => "too_complex",
             Self::Text(Conflict::Overlap) => "overlap",
-        }
-    }
-
-    pub fn limit(self) -> Option<&'static str> {
-        match self {
-            Self::Text(Conflict::TooLarge) => Some("size"),
-            Self::Text(Conflict::TooComplex) => Some("complexity"),
-            _ => None,
         }
     }
 

@@ -2,7 +2,7 @@
 // Only Rust can decide whether a reference is still applicable.
 import { isDeepStrictEqual } from "node:util";
 import { Schema as S } from "effect";
-import { failureFields } from "@/contract/resultFields.js";
+import { failureFields, mergeIssue } from "@/contract/resultFields.js";
 import { conflictFields, resourceConflict, resultSchema } from "@/contract/results.js";
 import { sha256 } from "@/contract/digest.js";
 import { reference, replay } from "./contract.js";
@@ -49,8 +49,7 @@ const draft = S.Struct({
       component: S.String,
       source: S.String,
       path: S.String,
-      issue: S.optionalKey(S.String),
-      limit: S.optionalKey(S.Literals(["size", "complexity"])),
+      issue: S.optionalKey(mergeIssue),
       diff: S.optionalKey(S.NullOr(S.String)),
     }),
   ),

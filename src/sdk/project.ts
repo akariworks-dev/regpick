@@ -1,4 +1,4 @@
-import type { ResourceConflict } from "./results.generated.js";
+import type { PreviewFile, ResourceConflict } from "./results.generated.js";
 import type {
   PlanOptions,
   TrackingPlanOptions,
@@ -61,12 +61,15 @@ export type ConflictReview<K extends Install = Install> = ConflictReport & {
   readonly version: 1;
   readonly draft?: ProjectDraft<K>;
 };
+/** File size and line limits produce too_large. Edit limits produce too_complex. */
+export type MergeIssue = NonNullable<PreviewFile["mergeIssue"]>;
 export type FileQuestion = {
   readonly id: string;
   readonly component: string;
   readonly source: string;
   readonly path: string;
-  readonly issue?: string;
+  /** Omitted for an ordinary local edit. */
+  readonly issue?: MergeIssue;
   readonly diff?: string | null;
 };
 type Replay<K extends Kind> = {

@@ -17,6 +17,16 @@ export const appErrorKinds = [
 
 // Shared by the producer, the standalone reader and schema generation.
 export const schemaVersion = 1;
+export const mergeIssues = [
+  "untracked",
+  "deleted",
+  "missing_base",
+  "unsupported",
+  "too_large",
+  "too_complex",
+  "overlap",
+] as const;
+export const mergeIssue = S.Literals(mergeIssues);
 export const text = S.String;
 export const nullable = S.NullOr(text);
 export { sha256 } from "./digest.js";

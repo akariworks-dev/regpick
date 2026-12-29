@@ -106,10 +106,11 @@ the current directory without first converting it to a JS string.
 
 Each of the three texts is limited to 1 MiB and 20,000 lines. Each side
 allows up to 2,048 insertions and deletions combined. Substitution costs
-two. Exceeding these caps is a completed conflict. The v1 CLI result keeps
-`too_large` for compatibility with existing readers and approval IDs.
-Terminal diagnostics and the SDK's `getMergeLimit(question)` distinguish
-`size` from edit `complexity`.
+two. Exceeding a byte or line cap yields `too_large`. Exceeding the edit cap
+yields `too_complex`. The same code appears in the CLI preview, the file
+conflict report, the SDK question and the approval inputs. Upgrade
+[strict v1 readers](../MIGRATION.md#handle-merge-conflicts) with the CLI.
+Previously approved decisions whose diagnosis changes must be reviewed again.
 
 One comparison has 16,777,216 work units across both sides. A frontier
 row charges its width and a recursive visit charges both input lengths.

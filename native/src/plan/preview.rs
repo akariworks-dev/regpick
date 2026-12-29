@@ -34,7 +34,7 @@ fn component(request: &Request<'_>, plan: &Prepared, c: &Change) -> Result<Value
         }
         let mut row = json!({"action":action,"path":f.path});
         if let Some(issue) = f.issue {
-            row["mergeIssue"] = issue.name().into();
+            row["mergeIssue"] = json!(issue);
         }
         if request.args.diff && !matches!(action, "sync" | "preserve") {
             row["diff"] = json!(file_diff(&request.args.root, f)?);

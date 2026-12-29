@@ -210,6 +210,10 @@ it("does not expose malformed views, question IDs or plan references as typed re
   const decode = (value: unknown) => projectReply(encoded({ version: 1, value }), plan);
   expect(decode(ready)).toEqual(ready);
   expect(decode(draft)).toEqual(draft);
+  for (const issue of ["too_large", "too_complex"]) {
+    const limited = { ...draft, questions: [{ ...draft.questions[0], issue }] };
+    expect(decode(limited)).toEqual(limited);
+  }
   for (const value of [
     { ...ready, view: { schemaVersion: 1 } },
     { ...ready, ref: { version: 1, planId } },
@@ -223,6 +227,8 @@ it("does not expose malformed views, question IDs or plan references as typed re
     { ...ready, execution: { kind: "install", manager: "npm", commands: [] } },
     { ...ready, execution: { kind: "offline", commands: [] } },
     { ...draft, questions: [] },
+    { ...draft, questions: [{ ...draft.questions[0], issue: "unknown" }] },
+    { ...draft, questions: [{ ...draft.questions[0], issue: "too_large", limit: "complexity" }] },
     { ...draft, questions: [{ ...draft.questions[0], id: "bad" }] },
     { ...draft, replay: { ...replay, request: { kind: "remove", components: ["a"] } } },
   ])

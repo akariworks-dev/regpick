@@ -24,7 +24,7 @@ impl Draft {
         let candidates = session.changes.iter().map(|change|{
             let files = change.files.iter().map(|file| json!([
                 file.path, {"resolved":file.resolved,"hash":file.before.map(hex::encode)},
-                hex::encode(file.incoming),file.action(),file.issue.map(|i|i.name())
+                hex::encode(file.incoming),file.action(),file.issue
             ])).collect::<Vec<_>>();
             let mut row=json!({"source":change.source,"record":change.record,"detached":change.detached});
             row["files"]=Value::Array(files);

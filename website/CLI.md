@@ -989,9 +989,11 @@ when the reviewed dependency commands were separately approved. After
 a lost process or response, inspect the project before repeating a call.
 Cancellation cannot reverse an already committed write.
 
-In the native candidate, `getMergeLimit(question)` reads optional `size`
-or `complexity` information from a `too_large` file question. Older drafts
-can omit it. Incomplete searches stop before returning an approvable plan.
+In the native candidate, `question.issue` distinguishes `too_large` for
+byte or line limits from `too_complex` for the edit limit. The v1 preview
+uses `mergeIssue`, and a file conflict uses `reason`. Upgrade strict JSON
+readers with the CLI. A changed diagnosis requires fresh approval.
+Incomplete searches stop before returning an approvable plan.
 
 **Since 0.52.0.** Call `reviewConflicts` before an `add` or `update`
 to see file questions, blocked CSS variables, JSON properties and incompatible

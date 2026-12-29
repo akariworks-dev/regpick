@@ -44,6 +44,31 @@ stored inputs against five pinned npm archives. It also checks the config
 and registry schemas. The [current API snapshot](scripts/public-api.json)
 tracks the exported names and schema hashes for the new build.
 
+### Handle merge conflicts
+
+The v1 result envelope now carries one additional code. Match
+`mergeIssue` in a file preview, `reason` in a file conflict or `issue`
+on an SDK `FileQuestion`. For ordinary local edits the conflict reason
+is `local` and the SDK question omits `issue`.
+
+| Code | Completed decision |
+| --- | --- |
+| `too_large` | A text exceeds 1 MiB or 20,000 lines. |
+| `too_complex` | A side exceeds 2,048 insertions and deletions combined. |
+
+Use the exported `MergeIssue` type. The intermediate preview helper
+`getMergeLimit` and its `limit` field are gone. An interrupted or
+over-budget search returns an error without a plan. Never translate
+that error into a completed conflict.
+
+The new reader accepts saved v1 results. An old `too_large` result alone
+cannot tell you which cap was reached. Update strict readers, validators
+and exhaustive switches **before** the producer. The 0.99.1 reader reports
+`invalid_result` for `too_complex`. No change to lockfile v5 or saved
+originals is needed. If a changed diagnosis makes a draft or approval
+stale, plan again and review the new question. Reusing the old answer by
+path would bypass the review.
+
 ## Baseline audit
 
 The audit compares `47df0fa` with main `eac575e` (0.99.1). Main is an ancestor.
@@ -179,8 +204,8 @@ needed for this choice. Keep synchronous public functions synchronous.
   The SDK suite expanded to 20 passing cases including project and approval
   round trips in both directions with 0.99.1 for private and portable bases.
   The strict installed API check passed against 0.96.12, 0.97.0, 0.98.0,
-  0.99.0 and 0.99.1. `getMergeLimit` reads the optional size or complexity
-  detail without changing the existing `FileQuestion` declaration.
+  0.99.0 and 0.99.1. That intermediate build exposed `getMergeLimit`.
+  The [0.100 contract](#handle-merge-conflicts) replaces it with a typed issue.
 
 - Stage 7 progress. Rust tests now enumerate pairs of replacements across
   repeated braces and blank lines, competing text histories, Unicode and

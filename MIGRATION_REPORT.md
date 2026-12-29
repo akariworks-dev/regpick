@@ -172,9 +172,10 @@ the existing schema and metadata subpaths. `createRegpick`, `openProject`,
 their JS entry points. All 13 synchronous review functions call Rust.
 `evaluateRelease`, `reviewTable` and `evaluateReadiness` now accept a named
 policy object. [Upgrade the collector](MIGRATION.md#upgrade-from-0991)
-before switching producers. Doctor evidence remains mandatory. The added
-`getMergeLimit(question)` reads optional diagnostics without changing the
-v1 `FileQuestion` declaration.
+before switching producers. Doctor evidence remains mandatory.
+[File questions and v1 results](MIGRATION.md#handle-merge-conflicts)
+share a closed set of merge issues. The 0.99.1 reader rejects the new
+`too_complex` code. Upgrade both sides together.
 
 The unpublished Rust API has intentional pre-1.0 changes. In the
 [embedding guide](native/README.md#embedding-the-engine), `Network` replaces
@@ -270,9 +271,10 @@ provide lossless strings for explicit paths.
 ## Determinism and cost
 
 Each merge input permits 1 MiB and 20,000 lines. Each side permits 2,048
-insertions and deletions combined. Completed size and edit refusals retain
-the v1 `too_large` discriminator. The SDK and terminal distinguish size
-from complexity. The two sides share 16,777,216 frontier-cell and recursive
+insertions and deletions combined. Size and edit refusals use `too_large`
+and `too_complex` respectively. These codes enter the approval digest.
+Reclassified conflicts require fresh decisions. The two sides share
+16,777,216 frontier-cell and recursive
 input units. Budget exhaustion or a cooperative 30-second emergency stop
 aborts the analysis without an approvable plan. Display diffs have a
 separate budget. The clock cannot turn an incomplete search into a

@@ -10,9 +10,11 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   sdk as npm,
+  parseRegpickResult as parseLegacy,
   review as npmReview,
   openWriter as npmWriter,
 } from "../../verification/legacy/index.mjs";
+import { parseRegpickResult } from "../../dist/result.mjs";
 import { installLocal, target } from "../distribution.mjs";
 import { native, project, fixtureServer } from "./parity/project.mjs";
 
@@ -889,26 +891,93 @@ test("large repeated previews agree across clients and an interrupted search can
   assert.match(blocked.stderr + blocked.stdout, /work limit exceeded/);
   assert.equal(await read("a.txt"), local.join(""));
   assert.equal(await read("regpick.lock.json"), before);
-  // Size and edit caps are complete decisions. Retain the v1 discriminator.
-  for (const [content, limit] of [
-    ["x\n".repeat(20001), "size"],
-    ["x\n", "complexity"],
-  ]) {
-    set("2.0.0", content);
-    const draft = await reader.plan(op);
-    assert.equal(draft.status, "needs_decision");
-    assert.equal(draft.questions[0].issue, "too_large");
-    const question = draft.questions[0];
-    assert.equal(sdk.getMergeLimit(question), limit);
-    assert.equal(sdk.getMergeLimit({ ...question, limit: undefined }), undefined);
-    assert.equal(sdk.getMergeLimit({ ...question, limit: "unrecognized" }), undefined);
-    assert.equal(sdk.getMergeLimit({ ...question, issue: "overlap" }), undefined);
-  }
   set("2.0.0", registryText);
   const applied = apply();
   assert.equal(applied.status, 0, applied.stderr);
   assert.equal(await read("a.txt"), registryText.replace("line 1\n", "local\n"));
 });
+
+for (const [issue, incoming] of [
+  ["too_large", "x\n".repeat(20001)],
+  ["too_complex", "x\n"],
+]) {
+  test(issue + " agrees across clients and preserves only equivalent approvals", async (t) => {
+    const { cwd, write, run } = project(t);
+    const registry = "text.json";
+    const set = (content) =>
+      write(registry, [{ name: "a", files: [{ target: "a.txt", content }] }]);
+    const base = Array.from({ length: 3000 }, (_, i) => "line " + i + "\n").join("");
+    const local = "local\n" + base;
+    set(base);
+    const previous = npm.openProject({ cwd });
+    const add = await previous.plan({ kind: "add", registry, components: ["a"], portable: true });
+    assert.equal((await npmWriter({ cwd }).apply(add.ref, deny)).status, "applied");
+    set(incoming);
+    write("a.txt", local);
+    const read = (path) => readFile(join(cwd, path), "utf8");
+    const before = await read("regpick.lock.json");
+    const reader = sdk.openProject({ cwd });
+    const writer = nativeWriter({ cwd });
+    const op = { kind: "update", merge: true };
+    const draft = await reader.plan(op);
+    assert.equal(draft.status, "needs_decision");
+    const [question] = draft.questions;
+    assert.equal(question.issue, issue);
+    assert.ok(!("limit" in question));
+    const review = await reader.reviewConflicts(op);
+    assert.equal(review.conflicts[0].reason, issue);
+    assert.equal(review.conflicts[0].id, question.id);
+    assert.deepEqual(review.draft, draft);
+
+    const preview = await sdk.createRegpick({ cwd }).planUpdate({ merge: true });
+    assert.equal(preview.components[0].files.details[0].mergeIssue, issue);
+    const saved = await npm.createRegpick({ cwd }).planUpdate({ merge: true });
+    assert.equal(saved.components[0].files.details[0].mergeIssue, "too_large");
+    assert.deepEqual(parseRegpickResult(JSON.stringify(saved)), {
+      status: "parsed",
+      result: saved,
+    });
+    for (const args of [
+      ["update", "--dry-run"],
+      ["conflicts", "update"],
+    ]) {
+      const { stdout } = run(native, ...args, "--merge", "--json");
+      const parsed = parseRegpickResult(stdout);
+      assert.equal(parsed.status, "parsed", stdout);
+      if (args[0] === "update") assert.deepEqual(parsed.result, preview);
+      else assert.deepEqual(parsed.result.conflicts, review.conflicts);
+      assert.equal(parseLegacy(stdout).status, issue === "too_large" ? "parsed" : "invalid_result");
+    }
+
+    const old = await previous.plan(op);
+    assert.equal(old.questions[0].issue, "too_large");
+    const answers = (d) => [{ id: d.questions[0].id, choice: "registry" }];
+    const approved = await previous.resolve(old, answers(old));
+    const current = await reader.resolve(draft, answers(draft));
+    assert.equal(approved.status, "ready");
+    assert.equal(current.status, "ready");
+    if (issue === "too_complex") {
+      assert.notEqual(saved.planId, preview.planId);
+      const stale = run(native, "update", "--merge", "--yes", "--expect-plan", saved.planId);
+      assert.notEqual(stale.status, 0);
+      assert.match(stale.stderr + stale.stdout, /no longer matches --expect-plan/);
+      assert.notEqual(draft.draftId, old.draftId);
+      assert.notEqual(question.id, old.questions[0].id);
+      assert.notEqual(current.ref.planId, approved.ref.planId);
+      assert.deepEqual(await reader.resolve(old, answers(old)), { status: "stale" });
+      assert.deepEqual(await writer.apply(approved.ref, deny), { status: "stale" });
+    } else {
+      assert.deepEqual(preview, saved);
+      assert.deepEqual(draft, old);
+      assert.deepEqual(current.ref, approved.ref);
+    }
+    assert.equal(await read("a.txt"), local);
+    assert.equal(await read("regpick.lock.json"), before);
+    const ref = issue === "too_large" ? approved.ref : current.ref;
+    assert.equal((await writer.apply(ref, deny)).status, "applied");
+    assert.equal(await read("a.txt"), incoming);
+  });
+}
 
 test("review v1 compares evidence without trusting extra fields, selecting flags or a project writer", (t) => {
   const { cwd } = project(t);

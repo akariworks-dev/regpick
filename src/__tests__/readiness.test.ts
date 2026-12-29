@@ -652,15 +652,20 @@ it("keeps extra properties private even when reading local plugin details", () =
   expect(JSON.stringify(summarizeReadiness(plan, doctor))).not.toContain("private-extra");
 });
 
-it.each(["missing_base", "deleted", "unsupported", "too_large", "overlap", "untracked"])(
-  "never hides %s behind an apparent replacement",
-  (mergeIssue) => {
-    const plan = preview();
-    Object.assign(plan.components[0].files.details[0], { mergeIssue });
-    expect(summarizeUpdate(plan).outcome).toBe("not_checked");
-    expect(report(summarizeReadiness(plan, doctor))).toMatchObject({ ok: false, incomplete: 1 });
-  },
-);
+it.each([
+  "missing_base",
+  "deleted",
+  "unsupported",
+  "too_large",
+  "too_complex",
+  "overlap",
+  "untracked",
+])("never hides %s behind an apparent replacement", (mergeIssue) => {
+  const plan = preview();
+  Object.assign(plan.components[0].files.details[0], { mergeIssue });
+  expect(summarizeUpdate(plan).outcome).toBe("not_checked");
+  expect(report(summarizeReadiness(plan, doctor))).toMatchObject({ ok: false, incomplete: 1 });
+});
 
 it("counts writes and unresolved files independently of the compiler outcome in v4", () => {
   const plan = preview();

@@ -305,9 +305,9 @@ async function installPackage() {
     const original = snapshot();
     const cwd = process.cwd();
     const exit = process.exitCode;
-    const { defineConfig, createRegpick, getMergeLimit, openProject } = await import("regpick");
-    assert.equal(getMergeLimit({ issue: "too_large", limit: "size" }), "size");
-    assert.equal(getMergeLimit({ issue: "too_large" }), undefined);
+    const api = await import("regpick");
+    const { defineConfig, createRegpick, openProject } = api;
+    assert.equal("getMergeLimit" in api, false);
     const project = openProject({cwd});
     assert.equal((await project.plan({kind:"update"})).status,"unchanged");
     assert.equal("apply" in project, false);
@@ -406,10 +406,14 @@ async function installPackage() {
     path.join(consumer, "config.ts"),
     `
     import {createRegpick, defineConfig, type RegpickPlugin, type RegpickConfigInput, type RegpickResult, type RegpickResponse} from "regpick";
-    import {openProject, getMergeLimit, type FileQuestion} from "regpick";
+    import {openProject, type FileQuestion, type MergeIssue} from "regpick";
     declare const question: FileQuestion;
-    const limit: "size" | "complexity" | undefined = getMergeLimit(question);
-    void limit;
+    const issue: MergeIssue | undefined = question.issue;
+    const cap: MergeIssue = "too_complex";
+    // @ts-expect-error Merge issues are a closed set of codes.
+    const typo: MergeIssue = "complexity";
+    // @ts-expect-error A distinct issue replaces the second limit field.
+    question.limit;
     import {openWriter} from "regpick/write";
     import {testResources, testResource, testSource, testTransform, defineSource, defineTransform, defineResource, type ResourceDefinition, type ResourceClaim, type ResourceInput} from "regpick/plugin";
     const resource:ResourceDefinition = defineResource({

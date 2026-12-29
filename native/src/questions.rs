@@ -5,8 +5,7 @@ pub use crate::packages::Reason as PackageReason;
 pub use regpick_merge::Conflict;
 use serde::{Serialize, Serializer};
 
-/// One resource in a [conflict review](crate::ConflictReview). File issues
-/// retain the distinction between the size and edit limits inside Rust.
+/// One resource in a [conflict review](crate::ConflictReview).
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum ResourceConflict {
@@ -63,27 +62,10 @@ pub struct FileQuestion {
     pub source: String,
     pub path: String,
     /// Absent for an ordinary local edit without a merge diagnosis.
-    #[serde(flatten, serialize_with = "issue_fields")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub issue: Option<Issue>,
     #[serde(skip_serializing_if = "Diff::omitted")]
     pub diff: Diff,
-}
-
-// One typed cause determines both v1 fields. Do not retain a second
-// independent limit tag that could disagree with the cause.
-fn issue_fields<S: Serializer>(cause: &Option<Issue>, output: S) -> Result<S::Ok, S::Error> {
-    #[derive(Serialize)]
-    struct Fields {
-        issue: &'static str,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        limit: Option<&'static str>,
-    }
-    cause
-        .map(|issue| Fields {
-            issue: issue.name(),
-            limit: issue.limit(),
-        })
-        .serialize(output)
 }
 
 /// Selecting this ID skips a component. A value choice uses the question ID.
@@ -150,7 +132,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn file_questions_preserve_v1_presence_and_limit_fields() {
+    fn file_questions_distinguish_size_and_edit_limits_without_an_extra_field() {
         let wire = |issue, diff| {
             serde_json::to_value(FileQuestion {
                 id: "a".repeat(64),
@@ -170,13 +152,13 @@ mod tests {
         assert_eq!(unavailable["issue"], "missing_base");
         assert!(unavailable.get("limit").is_none());
         assert_eq!(unavailable.get("diff"), Some(&json!(null)));
-        for (cause, limit) in [
-            (Conflict::TooLarge, "size"),
-            (Conflict::TooComplex, "complexity"),
+        for (cause, name) in [
+            (Conflict::TooLarge, "too_large"),
+            (Conflict::TooComplex, "too_complex"),
         ] {
             let patch = wire(Some(Issue::Text(cause)), Diff::Patch("patch".into()));
-            assert_eq!(patch["issue"], "too_large");
-            assert_eq!(patch["limit"], limit);
+            assert_eq!(patch["issue"], name);
+            assert!(patch.get("limit").is_none());
             assert_eq!(patch["diff"], "patch");
         }
     }

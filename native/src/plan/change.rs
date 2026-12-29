@@ -218,7 +218,7 @@ impl File {
                 previous,
                 self.before.map(hex::encode),
                 hex::encode(self.incoming),
-                self.issue.map(Issue::name)
+                self.issue
             ])
             .to_string(),
         )

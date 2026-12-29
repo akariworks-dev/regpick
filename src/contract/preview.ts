@@ -1,6 +1,6 @@
 import { Schema as S } from "effect";
 
-import { count, dependencyIssue, nullable, sha256, text } from "./resultFields.js";
+import { count, dependencyIssue, mergeIssue, nullable, sha256, text } from "./resultFields.js";
 
 const cssSelector = S.Literals([":root", ".dark", "@theme"]);
 const jsxSuggestion = S.Struct({
@@ -16,9 +16,7 @@ const previewFile = S.Struct({
   suggestion: S.optionalKey(jsxSuggestion),
   path: text,
   action: S.Literals(["create", "replace", "merge", "preserve", "sync", "conflict", "untrack"]),
-  mergeIssue: S.optionalKey(
-    S.Literals(["untracked", "deleted", "missing_base", "unsupported", "too_large", "overlap"]),
-  ),
+  mergeIssue: S.optionalKey(mergeIssue),
   diff: S.optionalKey(nullable),
 }).annotate({ identifier: "PreviewFile" });
 const plannedComponent = S.Struct({

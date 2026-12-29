@@ -230,7 +230,7 @@ fn scope(change: &Change) -> Value {
         .collect::<Vec<_>>();
     let files=change.files.iter().map(|file|{
         let mut meta=json!({"path":file.path,"action":file.action(),"incoming":hex::encode(file.incoming)});
-        if let Some(issue)=file.issue{meta["issue"]=issue.name().into();}
+        if let Some(issue)=file.issue{meta["issue"]=json!(issue);}
         meta
     }).collect::<Vec<_>>();
     json!({"source":change.source,"item":{"name":item.name,"version":item.version,"type":item.kind,
