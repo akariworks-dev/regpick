@@ -187,9 +187,11 @@ async function installPackage() {
   assert.equal(native.private, pkg.private);
   if (preview) assert.equal(native.gitHead, pkg.gitHead);
   assert.equal(native.sha256, sha256(file));
+  const notices = await readFile(path.join(engine, "THIRD_PARTY_NOTICES.txt"), "utf8");
+  assert.match(notices, /^reqwest \S+ \(/m);
   assert.match(
-    await readFile(path.join(engine, "THIRD_PARTY_NOTICES.txt"), "utf8"),
-    /regpick|reqwest/,
+    notices,
+    /^cssparser (\S+) \(MPL-2\.0\)\nhttps:\/\/static\.crates\.io\/crates\/cssparser\/cssparser-\1\.crate$/m,
   );
   assert.match(await readFile(path.join(engine, "LICENSE"), "utf8"), /MIT License/);
   await testStandalone(temp, file);

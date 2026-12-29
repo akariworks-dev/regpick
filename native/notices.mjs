@@ -35,7 +35,13 @@ export async function notices(packages) {
   const groups = new Map();
   for (const pkg of packages) {
     if (!pkg.source) continue;
-    const name = pkg.name + " " + pkg.version + " (" + pkg.license + ")";
+    if (pkg.source !== "registry+https://github.com/rust-lang/crates.io-index" || !pkg.license)
+      throw new Error("Review the source and license for " + pkg.id);
+    // Name the exact upstream archive next to each notice. This also tells
+    // recipients where to obtain the source for MPL-covered dependencies.
+    const source =
+      "https://static.crates.io/crates/" + pkg.name + "/" + pkg.name + "-" + pkg.version + ".crate";
+    const name = pkg.name + " " + pkg.version + " (" + pkg.license + ")\n" + source;
     for (const license of await licenses(pkg)) {
       const content = (await readFile(license, "utf8")).trim();
       if (!content) throw new Error("Empty dependency notice for " + name);
@@ -43,7 +49,11 @@ export async function notices(packages) {
       groups.get(content).add(name);
     }
   }
-  return [...groups]
-    .map(([text, names]) => [...names].sort().join("\n") + "\n\n" + text + "\n")
-    .join("\n---\n\n");
+  return (
+    "Rust dependencies\n\n" +
+    "The source for each unmodified Rust dependency is available at the URL below its name.\n\n" +
+    [...groups]
+      .map(([text, names]) => [...names].sort().join("\n") + "\n\n" + text + "\n")
+      .join("\n---\n\n")
+  );
 }

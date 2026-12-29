@@ -56,7 +56,15 @@ export function inspect(dir, pkg, target) {
         "package/package.json",
       ].sort(),
     );
-    assert.match(bytes("THIRD_PARTY_NOTICES.txt").toString(), /reqwest/);
+    const notices = bytes("THIRD_PARTY_NOTICES.txt").toString();
+    assert.match(notices, /^reqwest \S+ \(/m);
+    assert.match(notices, /^https:\/\/static\.crates\.io\/crates\/reqwest\/reqwest-\S+\.crate$/m);
+    for (const [, name, version] of notices.matchAll(/^([\w-]+) (\S+) \(MPL-2\.0\)$/gm))
+      assert.ok(
+        notices.includes(
+          "https://static.crates.io/crates/" + name + "/" + name + "-" + version + ".crate",
+        ),
+      );
     const hash = createHash("sha256")
       .update(bytes("bin/" + target.bin))
       .digest("hex");
