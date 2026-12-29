@@ -202,10 +202,7 @@ impl Parsed {
                 "Use --cwd to select an existing parent directory.",
             ));
         }
-        args.root = regpick_core::canonical(&directory)?;
-        if !args.root.is_dir() {
-            return Err(Error::validation("Expected a project directory."));
-        }
+        args.root = regpick_core::project_root(&directory)?;
         Ok(args)
     }
 }

@@ -257,12 +257,8 @@ impl Project {
     /// Resolve the root once. Offline mode restricts engine-managed
     /// network and package operations. It cannot sandbox a supplied host.
     pub fn open(root: impl AsRef<std::path::Path>, offline: bool) -> Result<Self> {
-        let root = crate::paths::canonical(root.as_ref())?;
-        if !root.is_dir() {
-            return Err(Error::validation("Expected a project directory."));
-        }
         Ok(Self {
-            root,
+            root: crate::paths::project_root(root.as_ref())?,
             offline,
             extensions: Extensions::default(),
         })

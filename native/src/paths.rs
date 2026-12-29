@@ -27,6 +27,23 @@ pub fn canonical(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
+// Paths in approvals, questions and the journal are JSON strings. A
+// replacement character would collapse distinct physical identities.
+pub(crate) fn utf8(path: &Path) -> Result<&str> {
+    path.to_str()
+        .ok_or_else(|| Error::validation("Expected a UTF-8 project path."))
+}
+
+/// Canonical directory shared by command adapters and embedded projects.
+pub fn project_root(path: &Path) -> Result<PathBuf> {
+    let root = canonical(path)?;
+    utf8(&root)?;
+    if !root.is_dir() {
+        return Err(Error::validation("Expected a project directory."));
+    }
+    Ok(root)
+}
+
 pub fn slashes(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
@@ -244,6 +261,8 @@ fn resolve_at(root: &Path, absolute: &Path) -> Result<Location> {
     } else {
         physical.join(suffix)
     };
+    // A UTF-8 logical name may still traverse a link to a non-UTF-8 path.
+    utf8(&resolved)?;
     let special = parent == absolute && !info.is_dir() && !info.is_file();
     let blocked = if parent == absolute {
         info.is_dir()

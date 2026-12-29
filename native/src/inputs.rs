@@ -3,7 +3,7 @@
 use crate::config;
 use crate::error::{Error, Result};
 use crate::hash::digest;
-use crate::paths::{file_hash, metadata, read_regular};
+use crate::paths::{file_hash, metadata, read_regular, utf8};
 use indexmap::IndexMap;
 use regpick_policy::Digest;
 use std::path::{Path, PathBuf};
@@ -25,9 +25,9 @@ impl InputLocation {
     fn new(path: &Path) -> Result<Self> {
         let info = metadata(path)?;
         let resolved = if info.is_some() {
-            crate::paths::canonical(path)?
+            physical_input(path)?
         } else {
-            crate::paths::resolve(Path::new(""), &path.to_string_lossy())?.resolved
+            crate::paths::resolve(Path::new(""), utf8(path)?)?.resolved
         };
         Ok(Self {
             resolved,
@@ -51,6 +51,12 @@ pub struct Inputs {
     pub locations: IndexMap<PathBuf, InputLocation>,
     pub probes: IndexMap<PathBuf, bool>,
     pub config_sources: Option<Vec<PathBuf>>,
+}
+
+fn physical_input(path: &Path) -> Result<PathBuf> {
+    let resolved = crate::paths::canonical(path)?;
+    utf8(&resolved)?;
+    Ok(resolved)
 }
 
 fn changed() -> Error {
@@ -125,7 +131,7 @@ impl Inputs {
     }
 
     pub fn read(&mut self, path: &Path) -> Result<Vec<u8>> {
-        let resolved = crate::paths::canonical(path)?;
+        let resolved = physical_input(path)?;
         let data = read_regular(&resolved)?.ok_or_else(changed)?;
         observe(
             &mut self.files,

@@ -87,7 +87,7 @@ pub use hash::hash;
 pub use http::Http;
 pub use invocation::project::{Project, Query};
 pub use packages::Execution;
-pub use paths::{LOCKFILE, canonical};
+pub use paths::{LOCKFILE, canonical, project_root};
 pub use plan::conflicts::Answer;
 pub use plan::project::{
     Decision, Operation, PackageConsent, PackageOutcome, Plan, ProjectDraft, ProjectPlan,

@@ -140,6 +140,41 @@ fn native_plan_and_write_need_no_host_or_argument_parser() {
 }
 
 #[test]
+#[cfg(unix)]
+fn project_and_physical_targets_must_have_lossless_json_paths() {
+    use std::ffi::OsStr;
+    use std::os::unix::{ffi::OsStrExt, fs::symlink};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let invalid = root.join(OsStr::from_bytes(b"ui-\xff"));
+    fs::create_dir(&invalid).unwrap();
+    symlink(&invalid, root.join("ui")).unwrap();
+    for path in [&invalid, &root.join("ui")] {
+        let Err(error) = Project::open(path, true) else {
+            panic!("accepted a non-UTF-8 physical root");
+        };
+        assert_eq!(error.code, "ValidationError");
+    }
+
+    let project = Project::open(root, true).unwrap();
+    let file = invalid.join("button.ts");
+    fs::write(&file, "local").unwrap();
+    fs::write(
+        root.join("lib.json"),
+        r#"[{"name":"--yes","files":[{"target":"ui/button.ts","content":"new"}]},
+            {"name":"a,b","files":[{"target":"b.ts","content":"b"}]}]"#,
+    )
+    .unwrap();
+    let error = project.plan(add()).unwrap_err();
+    assert_eq!(error.code, "ValidationError");
+    assert!(error.message.contains("UTF-8"));
+    assert_eq!(fs::read_to_string(file).unwrap(), "local");
+    assert!(!root.join("b.ts").exists());
+    assert!(!root.join(regpick_core::LOCKFILE).exists());
+}
+
+#[test]
 fn malformed_declarative_requests_cannot_broaden_the_operation() {
     let project = tempfile::tempdir().unwrap();
     let session = Project::open(project.path(), true).unwrap();

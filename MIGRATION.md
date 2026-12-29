@@ -339,6 +339,14 @@ needed for this choice. Keep synchronous public functions synchronous.
   [measurement plan](native/PERFORMANCE.md#measurement-plan-after-migration)
   remains a separate step.
 
+## API review after the cutover
+
+- The CLI and embedded projects validate the physical project directory
+  before planning. Inputs and resolved targets must be representable in
+  the JSON evidence without replacement characters. Unix regression tests
+  cover the process working directory and a link with a UTF-8 name that
+  resolves to a non-UTF-8 directory.
+
 ## Test ownership and release evidence
 
 - Rust tests own algorithms, properties, protocol invariants, real file
