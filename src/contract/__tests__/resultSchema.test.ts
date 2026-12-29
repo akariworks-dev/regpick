@@ -6,7 +6,7 @@ import { resultSchema, validResult } from "@/__tests__/helpers/jsonResult.js";
 import { failureResult } from "@/bridge/result.js";
 import { decodeReply } from "@/bridge/reply.js";
 import { appErrorKinds } from "../resultFields.js";
-import { createResultJsonSchema, createResultTypes } from "../resultSchema.js";
+import { createResultJsonSchema, createResultTypes } from "../../../scripts/result-schema.js";
 
 it("publishes the schema generated from every result model and known error code", () => {
   expect(resultSchema).toEqual(createResultJsonSchema());

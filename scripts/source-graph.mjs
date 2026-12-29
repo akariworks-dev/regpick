@@ -49,16 +49,7 @@ export function sourceGraph() {
   // The compiler helper and Rust CLI adapter are standalone processes
   // launched by path. Neither exposes a public SDK entry.
   const runtime = reachable([...entryPoints, "typecheck7.ts", "nativeHost.ts"]);
-  const outsideEntries = production.filter((file) => !runtime.has(file));
-  // The generator is a separate build-time consumer of source files.
-  const generator = "scripts/generate-schemas.ts";
-  const imports = ts.preProcessFile(readFileSync(generator, "utf8"), true, true).importedFiles;
-  const generated = imports
-    .map(({ fileName }) => fileName)
-    .filter((name) => name.startsWith("../src/"))
-    .map((name) => name.slice(7).replace(/\.js$/, ".ts"));
-  const used = reachable([...runtime, ...generated]);
-  const unreachable = production.filter((file) => !used.has(file));
+  const unreachable = production.filter((file) => !runtime.has(file));
   reachable(unreachable);
   return {
     files,
@@ -68,7 +59,6 @@ export function sourceGraph() {
     sources,
     reachable,
     entryPoints,
-    outsideEntries,
     unreachable,
   };
 }

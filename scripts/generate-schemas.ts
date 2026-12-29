@@ -1,7 +1,7 @@
 // The config and registry schemas are maintained as declarative JSON.
 // Their conformance tests exercise the Rust loader and validator directly.
 import { writeFile } from "node:fs/promises";
-import { createResultJsonSchema, createResultTypes } from "../src/contract/resultSchema.js";
+import { createResultJsonSchema, createResultTypes } from "./result-schema.js";
 
 await writeFile(
   new URL("../regpick.result.schema.json", import.meta.url),

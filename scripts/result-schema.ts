@@ -1,7 +1,7 @@
 import { Codegen, Schema as S, SchemaRepresentation } from "effect";
 import { format } from "oxfmt";
-import { resultSchema } from "@/contract/results.js";
-import { schemaVersion } from "@/contract/resultFields.js";
+import { resultSchema } from "../src/contract/results.js";
+import { schemaVersion } from "../src/contract/resultFields.js";
 
 export function createResultJsonSchema() {
   const { schema, definitions } = S.toJsonSchemaDocument(resultSchema(), {

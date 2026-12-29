@@ -10,7 +10,6 @@ const {
   external: packages,
   sources,
   entryPoints,
-  outsideEntries,
   unreachable,
 } = sourceGraph();
 const modules = Object.create(null);
@@ -91,7 +90,6 @@ console.log(
       totals,
       modules,
       entryPoints,
-      outsideEntries,
       unreachable,
       unusedCandidates,
       testVersionSites,
