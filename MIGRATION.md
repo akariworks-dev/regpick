@@ -477,6 +477,33 @@ needed for this choice. Keep synchronous public functions synchronous.
   of six write interruptions per release was followed by two recoveries.
   The checks compared the expected file and lockfile bytes, including
   CRLF and non-ASCII text, and checked journal and backup cleanup.
+- The [single-engine checks](https://github.com/akariworks-dev/regpick/commit/3ddcaef553cd5d2d278a9e3de28ecda2f1682368)
+  cover the CLI, both JS readers, an approved write, release evaluation
+  and a plugin check. Seven forms of missing or incompatible native
+  installation left the same test project untouched. Restoring the engine
+  allowed the original approval to apply. This passed on Node 24.0.0
+  and 24.22.3. The last three files in `src/core` were protocol codecs.
+  They now live in `src/contract` with the other wire checks.
+- A fresh checkout exposed an eager import of the comparison release
+  during package argument validation. After [deferring the import](https://github.com/akariworks-dev/regpick/commit/971089a5dfa2b34d9a46468a19bf71eb19e41464),
+  the daily check and the argument E2E suite passed without installing
+  npm 0.99.1. The two suites that exercise its interrupted hard-link
+  writes installed the isolated copy once and passed all 82 tests.
+- A direct pack could include an unused module from an earlier build.
+  The [archive check](https://github.com/akariworks-dev/regpick/commit/6a2281d1db57b0545f8b8e211f09bb82e7115e3b)
+  rejected a test `dist/retired.mjs` before creating the tarball. The
+  clean universal tarball stayed byte-identical.
+- Running the full package test without any earlier Vitest run exposed a
+  separate implicit prerequisite in the first-install fixture. A shared
+  [test helper](verification/legacy/cli.ts) now prepares the pinned writer
+  only when required. CLI-only checks resolve the executable without
+  importing the old SDK. From a fresh install, `npm run pack:native -- --test`
+  passed installation, upgrade, recovery, plugin, compiler and example checks.
+- [Moving schema generation to the build scripts](https://github.com/akariworks-dev/regpick/commit/bfa2c26a4dcac85ab34cf6d26ecbb0c1f288a0fc)
+  removed the last exception in the source inventory. All 45 non-test
+  modules in `src` are reachable from the eight bindings and host entries.
+  Regeneration, the public API check and the export inventory showed no
+  change. The universal archive matched its previous bytes.
 
 ## Test ownership and release evidence
 

@@ -64,49 +64,74 @@ The [cutover](https://github.com/akariworks-dev/regpick/commit/6d5aae5afbdd816eb
 removed the TypeScript domain, command handlers, filesystem writer, planning,
 merge, transaction and recovery implementations. It removed the engine
 switch, the parallel SDK build and implementation-specific mocks. The
-root no longer depends on Clack, Babel's parser and types, PostCSS, defu
-or nano-spawn for engine behavior. The [source graph test](src/__tests__/architecture.test.ts)
-checks adapter boundaries. The [external 0.99.1 reference](verification/legacy)
+root dropped seven direct development dependencies, including Clack, Babel's
+parser and types, PostCSS, `ansi-regex`, `defu` and `nano-spawn`. Other build tools
+still depend on some of them. The [source graph test](src/__tests__/architecture.test.ts)
+checks which native channel each adapter uses and excludes the old package
+and its aliases from the checkout lockfile. The [external 0.99.1 reference](verification/legacy)
 has a separate lockfile, no installed bin links and no production import.
-A missing or incompatible binary produces a diagnostic. Nothing retries a
-write through the previous engine.
+`npm run check` works without that installation. Only the journal and
+removal suites in Vitest require the previous writer. The package checks
+can also prepare it independently for interrupted upgrades. Only comparison
+tests load the previous SDK.
+
+The [installed-package test](scripts/test-engine.mjs) obtains a real
+approval and then removes, mismatches or damages the native package.
+The CLI, SDK reader and writer, release evaluator and plugin test all
+refuse to proceed. The project remains unchanged and the plugin callback
+never runs. The same approval applies after the native package is restored.
+Configuration declarations and `regpick/result` still work independently.
 
 JavaScript retains the npm launcher, public TypeScript declarations, capture
 of caller-owned values, JSON and protocol validation, JS module loading,
-plugin callbacks, the compiler overlay and test and release tooling. The
-runtime npm dependencies are `jiti` and `semver`. Bundled libraries and
-the native dependency tree have separate notices. JS can supply data to
-the core. All Regpick decisions about which changes to authorize, apply
-or recover are in Rust. Executable configuration is arbitrary user code and
-has the invoking user's operating system privileges.
+plugin callbacks, the compiler overlay and test and release tooling.
+`jiti` loads project modules and `semver` checks Node's version in the
+launcher. These are the only direct runtime dependencies besides the
+platform packages. The adapters bundle Effect and `jsonc-parser`. Bundled
+libraries and the native dependency tree have separate notices.
+
+The shared [contract modules](src/contract) validate UTF-8, JSON keys
+and digest syntax. Rust decides which changes to authorize, apply or
+recover. Executable configuration is arbitrary user code and has the
+invoking user's operating system privileges.
 
 ## Where the lines went
 
-The [implementation snapshot](https://github.com/akariworks-dev/regpick/compare/eac575e459ee54d2b7532c31f32c245ad11b314c...8fe18dd556185ecd77902ebc9c286bafc225f23f)
-has 57,512 insertions and 30,769 deletions across 686 files. Switching
+The [implementation snapshot](https://github.com/akariworks-dev/regpick/compare/eac575e459ee54d2b7532c31f32c245ad11b314c...bfa2c26a4dcac85ab34cf6d26ecbb0c1f288a0fc)
+has 57,913 insertions and 30,811 deletions across 694 files. Switching
 languages makes most of a replaced file show up on both sides of the diff.
-The net increase is 26,743 lines. About 43% of that increase is in the
+The net increase is 27,102 lines. About 42.3% of that increase is in the
 production source trees.
 
 | Area | Net lines |
 | --- | ---: |
-| Rust engine, CLI, merge and executable policy, less the reduction in production TS | +11,476 |
-| Tests, integration drivers and verification outside the policy tree | +4,356 |
+| Rust engine, CLI, merge and executable policy, less the reduction in production TS | +11,471 |
+| Tests, integration drivers and verification outside the policy tree | +4,528 |
 | Policy specifications, proofs, comments and layout | +3,572 |
 | Cargo and npm lockfiles | +2,896 |
 | Help, starter and completion assets and license notices | +1,991 |
-| Build scripts, CI, development tools and Cargo manifests | +1,689 |
-| Documentation | +763 |
+| Build scripts, CI, development tools and Cargo manifests | +1,800 |
+| Documentation | +844 |
 
 The old `src` tree contained 22,336 production TS lines. The snapshot
-has approximately 29,608 Rust lines and 4,204 TS lines. The combined
-33,812 is about 51% larger. This includes the standalone executable, process
+has approximately 29,610 Rust lines and 4,197 TS lines. The combined
+33,807 is about 51.4% larger. This includes the standalone executable, process
 adapters, public declarations, checked protocols and recovery logic.
 Language verbosity cannot be isolated from the added behavior.
 
-Counts use `git diff --numstat eac575e 8fe18dd` with rename detection.
-The source estimate excludes test directories, drivers and inline Rust
-test items. It includes ordinary comments and blank lines. The Verus
+All 45 non-test modules in `src` are reachable from the bindings, launcher
+or integration helpers, including type-only and lazy imports. Of the 4,197
+lines, 1,053 declare SDK types (511 generated), 740 validate wire formats,
+662 adapt client requests and replies, and 637 integrate the TypeScript
+compiler. The remaining 1,105 cover public entries, platform selection,
+module loading, the extension host and test helpers for plugin authors.
+`npm run audit:foundations` reports the inventory.
+
+Counts use `git diff --numstat eac575e bfa2c26` with rename detection.
+The table reclassifies the 32 lines of the [schema generator](scripts/result-schema.ts)
+from the old CLI to build tooling. The source estimate excludes test
+directories, drivers and inline Rust test items. It includes ordinary
+comments and blank lines. The Verus
 `line_count` tool classified 1,202 executable lines, 1,552 specification
 lines and 1,341 proof lines in `native/policy/src`. Its handling of
 `let ... else` is incomplete, so the split within the policy is approximate.
@@ -359,6 +384,11 @@ The source archives for `cssparser`, `cssparser-macros` and `dtoa-short`
 (MPL 2.0) matched their SHA-256 values in `Cargo.lock`. The
 [artifact gate](.github/release/artifacts.mjs) checks all six archives,
 executable modes, notices, digests and manifests before aggregation.
+The [packer](native/archives.mjs) follows the emitted JavaScript and
+declaration imports from the public exports and three internal entry
+points. It refuses missing or unused modules, including leftovers from
+another build. The check visits each module once and uses space for the
+file names, the current module and its imports.
 
 The [manual release workflow](.github/workflows/release.yml) defaults to
 a read-only preflight. It requires the current main push, both successful
