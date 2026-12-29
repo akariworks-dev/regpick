@@ -1,6 +1,21 @@
-import type { RegpickOptions } from "@/sdk/client.js";
+import type { RegpickFailure, RegpickOptions } from "@/sdk/client.js";
 import { realpathSync } from "node:fs";
 import path from "node:path";
+
+// Snapshot before the first await. A throwing getter can supply any value
+// as its exception and a clone error can contain source text. Neither is
+// an engine diagnostic or a reason to run the worker.
+export function capture<T>(input: T): { data: T } | RegpickFailure {
+  try {
+    return { data: structuredClone(input) };
+  } catch {
+    return {
+      schemaVersion: 1,
+      status: "error",
+      error: { code: "ValidationError", message: "Project inputs must contain only data." },
+    };
+  }
+}
 
 // A child process sees the physical cwd, even when its parent supplied an alias.
 function projectPath(cwd: string) {

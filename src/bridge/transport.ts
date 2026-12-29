@@ -64,12 +64,13 @@ function exchange(
 
 export async function request<T>(
   context: ProjectContext,
-  read: () => ProjectCall,
+  read: () => ProjectCall | RegpickFailure,
 ): Promise<T | RegpickFailure> {
   const { cwd, offline, signal } = context;
   try {
     if (signal?.aborted) throw cancelled();
     const request = read();
+    if ("error" in request) return request;
     const payload = JSON.stringify({ version: 1, cwd, offline, request });
     return (await exchange(request, payload, signal)) as T | RegpickFailure;
   } catch (error) {

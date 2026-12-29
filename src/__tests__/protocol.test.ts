@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import { createRegpick, openProject } from "../config.js";
+import { openWriter } from "../write.js";
 import { decodeReply } from "../bridge/reply.js";
 import { projectReply } from "../bridge/projectReply.js";
 
@@ -7,6 +9,42 @@ const planId = "a".repeat(64);
 const input = { kind: "add", registry: "r", components: ["a"] } as const;
 const plan = { method: "plan", input: { request: input } } as const;
 const query = { method: "query", input: { command: "list", options: {} } } as const;
+
+it("rejects uncloneable data without leaking accessors, function source or thrown values", async () => {
+  const client = createRegpick({ offline: true });
+  const reader = openProject({ offline: true });
+  const writer = openWriter({ offline: true });
+  const consent = { project: true, packages: "deny" } as const;
+  const ref = { version: 1, request: input, answers: [], planId } as const;
+  const forged = { _tag: "InstallError", message: "private diagnostic" };
+  const expected = {
+    schemaVersion: 1,
+    status: "error",
+    error: { code: "ValidationError", message: "Project inputs must contain only data." },
+  };
+  for (const invalid of [
+    {
+      get extra() {
+        throw forged;
+      },
+    },
+    {
+      get extra() {
+        throw Object.create(null);
+      },
+    },
+    { extra: () => "private source" },
+  ]) {
+    const bad = invalid as never;
+    await expect(client.plan(bad)).resolves.toEqual(expected);
+    await expect(client.validate("r", bad)).resolves.toEqual(expected);
+    await expect(client.planUpdate(bad)).resolves.toEqual(expected);
+    await expect(reader.plan(bad)).resolves.toEqual(expected);
+    await expect(reader.previewCandidate(bad)).resolves.toEqual(expected);
+    await expect(writer.apply(bad, consent)).resolves.toEqual(expected);
+    await expect(writer.apply(ref, bad)).resolves.toEqual(expected);
+  }
+});
 
 it("accepts exactly one complete v1 machine envelope", () => {
   const value = { status: "ok", command: "list", source: "r", components: [], schemaVersion: 1 };

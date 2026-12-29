@@ -1,39 +1,28 @@
-import { projectOptions } from "./context.js";
+import { capture, projectOptions } from "./context.js";
 import type { ConflictReview, Project, ProjectPlan, ProjectRequest } from "@/sdk/project.js";
 import type { RegpickFailure, RegpickClient, RegpickOptions } from "@/sdk/client.js";
 import type { ReadCommand } from "./inputs.js";
-
-// Query options contain primitives and two possible arrays of names. Preserve
-// unknown properties for validation, even when the caller reuses the object.
-function captureInput(input: unknown) {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
-  const options: Record<string, unknown> = { ...input };
-  for (const key of ["components", "exclude"]) {
-    const names = options[key];
-    if (Array.isArray(names)) options[key] = [...names];
-  }
-  return options;
-}
 
 /** Create an isolated project reader. Loading a config never starts the CLI. */
 export function createRegpick(options: RegpickOptions = {}): RegpickClient {
   const project = projectOptions(options);
   const read = async <C extends ReadCommand>(command: C, input?: unknown) => {
-    const request = captureInput(input);
+    const request = capture(input);
+    if ("error" in request) return request;
     const { runQuery } = await import("./read.js");
-    return runQuery(project, command, request);
+    return runQuery(project, command, request.data);
   };
   return {
     list: (registry) => read("list", registry),
-    validate: (registry, options = {}) =>
-      read("validate", { registry, options: captureInput(options) }),
+    validate: (registry, options = {}) => read("validate", { registry, options }),
     status: () => read("status"),
     doctor: (options = {}) => read("doctor", options),
     plan: (input) => read("add", input),
     planTracking: (input) => read("track", input),
     planUpdate: async (input = {}) => {
-      const request = captureInput(input);
-      return (await import("./read.js")).readUpdatePreview(project, request);
+      const request = capture(input);
+      if ("error" in request) return request;
+      return (await import("./read.js")).readUpdatePreview(project, request.data);
     },
     planRemoval: (input) => read("remove", input),
   };
@@ -52,18 +41,10 @@ export function openProject(options: RegpickOptions = {}): Project {
     input: unknown,
   ): Promise<ProjectPlan<K>>;
   async function read(method: "readPlan" | "readConflicts", input: unknown) {
-    let snapshot;
-    try {
-      snapshot = structuredClone(input);
-    } catch {
-      return {
-        schemaVersion: 1,
-        status: "error",
-        error: { code: "ValidationError", message: "Project inputs must contain only data." },
-      } as const;
-    }
+    const snapshot = capture(input);
+    if ("error" in snapshot) return snapshot;
     // Each reader validates the request and preserves its operation kind.
-    return (await import("./read.js"))[method](context, snapshot);
+    return (await import("./read.js"))[method](context, snapshot.data);
   }
   return {
     status,
@@ -75,8 +56,9 @@ export function openProject(options: RegpickOptions = {}): Project {
     resolve: (draft, answers, display = {}) =>
       read<typeof draft.replay.request.kind>("readPlan", { draft, answers, display }),
     previewCandidate: async (input) => {
-      const request = captureInput(input);
-      return (await import("./read.js")).readUpdatePreview(context, request, true);
+      const request = capture(input);
+      if ("error" in request) return request;
+      return (await import("./read.js")).readUpdatePreview(context, request.data, true);
     },
   };
 }
