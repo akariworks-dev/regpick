@@ -11,10 +11,7 @@ on:
       - "package*.json"
       - "tsdown.config.ts"
       - "scripts/test-*.mjs"
-      - "verification/legacy/**"
-      - "verification/first-install.mjs"
-      - "verification/*-manager.mjs"
-      - "verification/node-writer.mjs"
+      - "verification/**"
       - "scripts/benchmark-registry.mjs"
   push:
     branches: [main]
@@ -30,7 +27,7 @@ jobs:
   native:
     name: Rust CLI, proofs and npm interoperability
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       HUSKY: "0"
       RUSTUP_TOOLCHAIN: "1.100.1"
@@ -74,6 +71,13 @@ jobs:
           node --import tsx native/sync-assets.mjs
           node --test native/tests/parity.mjs
           node --test native/tests/sdk.mjs
+      - name: Check bounded safety and preview models against Rust
+        timeout-minutes: 10
+        run: npm run verify:formal
+      - name: Compare native previews with TypeScript 7 across aliases and project boundaries
+        run: |
+          npm install --prefix "$RUNNER_TEMP/native-compiler" --ignore-scripts --no-audit --no-fund typescript@7.0.2
+          REGPICK_TEST_TYPESCRIPT_7="$RUNNER_TEMP/native-compiler/node_modules/typescript" npm run verify:formal -- overlay program-coverage
       - name: Run existing end-to-end scenarios across Rust and Node
         run: node native/tests/upstream.mjs
       - name: Recover interrupted Rust transactions with the npm CLI

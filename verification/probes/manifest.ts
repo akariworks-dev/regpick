@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { LOCKFILE_NAME } from "../../src/domain/models/state.js";
+import { LOCKFILE_NAME } from "./state.js";
 import type { Step } from "../check.js";
 import { type Fixture, withProject } from "./project.js";
 

@@ -6,6 +6,8 @@ mod css;
 mod decision;
 mod edit;
 mod index;
+#[cfg(test)]
+pub(crate) mod probes;
 mod question;
 pub use question::{Answers, Question, Resolution};
 mod json;

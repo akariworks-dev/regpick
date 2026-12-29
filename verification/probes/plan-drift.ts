@@ -1,8 +1,6 @@
+import { LOCKFILE_VERSION, computeHash, LOCKFILE_NAME, type ProjectState } from "./state.js";
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
-import { LOCKFILE_VERSION } from "../../src/adapters/lockfile/schema.js";
-import { computeHash } from "../../src/core/hash.js";
-import { LOCKFILE_NAME, type ProjectState } from "../../src/domain/models/state.js";
 import { withProject } from "./project.js";
 
 const kinds = ["add", "update", "track", "remove"] as const;

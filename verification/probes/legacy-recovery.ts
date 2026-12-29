@@ -1,8 +1,7 @@
+import { computeHash, LOCKFILE_NAME } from "./state.js";
 import { mkdir, readdir, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { computeHash } from "../../src/core/hash.js";
-import { LOCKFILE_NAME } from "../../src/domain/models/state.js";
 import { withProject } from "./project.js";
 
 const layouts = ["file", "directory", "absent"] as const;

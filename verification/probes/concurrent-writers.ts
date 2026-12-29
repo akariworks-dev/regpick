@@ -3,12 +3,7 @@ import { readdir, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { pauseCli } from "./cli.js";
-import {
-  JOURNAL_NAME,
-  LOCKFILE_NAME,
-  PROJECT_LOCK,
-  type ProjectState,
-} from "../../src/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK, type ProjectState } from "./state.js";
 import { withProject } from "./project.js";
 import { recoverProject } from "./recovery.js";
 

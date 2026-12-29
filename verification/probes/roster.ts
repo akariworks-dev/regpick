@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { link, mkdir, symlink } from "node:fs/promises";
 import { join } from "node:path";
-import { computeHash } from "../../src/core/hash.js";
+import { computeHash } from "./state.js";
 import { runCli } from "./cli.js";
 import { withProject } from "./project.js";
 

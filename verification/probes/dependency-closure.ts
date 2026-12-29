@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
-import { LOCKFILE_NAME, type ProjectState } from "../../src/domain/models/state.js";
+import { LOCKFILE_NAME, type ProjectState } from "./state.js";
 import { withProject } from "./project.js";
 
 const registry = "registry.json";

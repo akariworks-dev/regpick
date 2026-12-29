@@ -28,6 +28,8 @@ mod paths;
 mod plan;
 mod plugins;
 mod prefix;
+#[cfg(test)]
+mod probes;
 mod registry;
 pub mod review;
 pub mod runtime;

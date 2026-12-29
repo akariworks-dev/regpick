@@ -19,6 +19,7 @@ thread_local! {
 type Edit = fn(&Path);
 
 pub(super) fn staged(path: &Path) {
+    interrupt::staged(path);
     if path.ends_with(LOCKFILE)
         && let Some(edit) = EDIT.take()
     {
@@ -138,8 +139,8 @@ fn recovery_cli() {
     if let Ok(request) = std::env::var(CASE) {
         interrupt::child(&request);
     }
-    // Cargo tests are self-contained. CI repeats this test after building
-    // the npm package to exercise the other recovery implementation too.
+    // Cargo tests are self-contained. CI also installs the pinned legacy
+    // package to exercise interoperability in both directions.
     let npm = std::env::var_os("REGPICK_TEST_NPM_RECOVERY").is_some();
     interrupted_sdk_update(npm);
     late_lockfile_edit(npm);

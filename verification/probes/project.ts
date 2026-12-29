@@ -11,8 +11,8 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openProject, type ProjectReference } from "../../src/config.js";
-import { openWriter } from "../../src/write.js";
+import { openProject, type ProjectReference } from "./sdk.js";
+import { openWriter } from "./sdk.js";
 
 function fixture(cwd: string) {
   const options = { cwd, offline: true };

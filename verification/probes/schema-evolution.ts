@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { createRegpick } from "../../src/config.js";
+import { createRegpick } from "./sdk.js";
 import { parseRegpickResult, type RegpickResult } from "../../src/result.js";
-import { evaluateRelease, summarizeProject } from "../../src/review.js";
+import { evaluateRelease, summarizeProject } from "./sdk.js";
 import { withProject } from "./project.js";
 
 function readVariants(

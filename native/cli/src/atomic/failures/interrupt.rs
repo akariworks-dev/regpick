@@ -27,6 +27,8 @@ struct Request {
 struct Interrupt {
     stop: String,
     action: Action,
+    #[serde(default)]
+    staged: bool,
 }
 
 #[derive(Deserialize)]
@@ -42,6 +44,7 @@ enum Action {
 #[serde(rename_all = "camelCase")]
 enum Effect {
     Exit,
+    Pause,
     ReplaceLock,
     EditJournal,
     EditLockfile,
@@ -69,6 +72,7 @@ pub(crate) fn fail_if(path: &Path, at: Fault) -> std::io::Result<()> {
         let Some(Interrupt {
             stop,
             action: Action::Fault(fault),
+            ..
         }) = pending
         else {
             return Ok(());
@@ -108,7 +112,19 @@ pub(super) fn child(raw: &str) -> ! {
 }
 
 pub(crate) fn published(path: &Path) {
+    stop_at(path, false)
+}
+
+pub(super) fn staged(path: &Path) {
+    stop_at(path, true)
+}
+
+fn stop_at(path: &Path, staged: bool) {
     let Some(interrupt) = STOP.take() else { return };
+    if interrupt.staged != staged {
+        STOP.set(Some(interrupt));
+        return;
+    }
     let name = path.file_name().unwrap().to_str().unwrap();
     let reached = if name == JOURNAL && path.exists() {
         let journal: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
@@ -125,6 +141,18 @@ pub(crate) fn published(path: &Path) {
         Action::Fault(_) => panic!("missed I/O fault before publication"),
         // Deliberately leave the writer marker behind (no Drop).
         Action::Effect(Effect::Exit) => std::process::exit(86),
+        // A pipe handshake lets another process edit a target or attempt
+        // a competing write at a precise durable boundary without timers.
+        Action::Effect(Effect::Pause) => {
+            eprintln!("REGPICK_TEST_PAUSED");
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line).unwrap();
+            match line.trim_end() {
+                "crash" => std::process::exit(86),
+                "finish" => {}
+                _ => panic!("missing test handshake"),
+            }
+        }
         #[cfg(unix)]
         Action::Effect(action @ (Effect::Interrupt | Effect::Terminate)) => {
             use rustix::process::{Signal, getpid, kill_process};

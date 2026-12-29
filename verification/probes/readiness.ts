@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { evaluateReadiness, summarizeReadiness } from "../../src/review.js";
+import { evaluateReadiness, summarizeReadiness } from "./sdk.js";
 
 const source = "private-registry.json";
 const candidateId = "a".repeat(64);

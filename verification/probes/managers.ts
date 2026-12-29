@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { openProject } from "../../src/config.js";
+import { openProject } from "./sdk.js";
 import { withProject } from "./project.js";
 
 const markers = {

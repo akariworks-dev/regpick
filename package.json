@@ -78,7 +78,7 @@
     "lint": "oxlint --deny typescript/no-explicit-any src verification native/sdk",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "verify:formal": "node --import tsx verification/verify.ts",
+    "verify:formal": "node verification/run.mjs",
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",
     "test:reference": "npm ci --prefix verification/legacy --ignore-scripts --no-bin-links --no-audit --no-fund",

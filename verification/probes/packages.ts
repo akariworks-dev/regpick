@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import satisfies from "semver/functions/satisfies.js";
-import type { AddPlan } from "../../src/config.js";
-import { LOCKFILE_NAME, type ProjectState } from "../../src/domain/models/state.js";
+import type { AddPlan } from "./sdk.js";
+import { LOCKFILE_NAME, type ProjectState } from "./state.js";
 import type { State, Step } from "../check.js";
 import { type Fixture, withProject } from "./project.js";
 

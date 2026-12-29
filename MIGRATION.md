@@ -124,6 +124,15 @@ needed for this choice. Keep synchronous public functions synchronous.
   both directions of result parsing, the 16 SDK cases and interrupted
   native writes recovered by published 0.99.1 passed.
 
+  The 24 bounded models have also passed in groups against Rust. The
+  transaction table now comes from the actual Verus-checked Rust functions.
+  Replays include 46 interrupted states with and without a previous lockfile,
+  10 exits during rollback, 112 shared member paths, 18 ambiguous and
+  independent text edits, real competing processes, link changes after sync
+  and publication, and edits between restores. A read failure before a
+  removal now requires an explicit refusal in the model. The extra compiler
+  checks passed with TypeScript 7.0.2 alongside the project's 6.0.3.
+
 ## Test ownership and release evidence
 
 - Rust tests own algorithms, properties, protocol invariants, real file

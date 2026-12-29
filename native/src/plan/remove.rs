@@ -1,3 +1,5 @@
+#[cfg(test)]
+pub(crate) mod probes;
 use crate::config::Config;
 use crate::documents::{Documents, Scope};
 use crate::error::{Error, Result};

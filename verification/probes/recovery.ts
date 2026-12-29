@@ -1,38 +1,31 @@
+import {
+  LOCKFILE_VERSION,
+  computeHash,
+  JOURNAL_NAME,
+  LOCKFILE_NAME,
+  PROJECT_LOCK,
+} from "./state.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect } from "effect";
-import { interruptAfter } from "../../src/__tests__/helpers/interrupt.js";
-import { NodeFileSystemLive } from "../../src/adapters/fs/node.js";
-import { discardBackups, saveBackups } from "../../src/adapters/journal/backups.js";
-import type { JournalEntry } from "../../src/adapters/journal/schema.js";
-import { LockfileReaderLive } from "../../src/adapters/lockfile/reader.js";
-import { LOCKFILE_VERSION } from "../../src/adapters/lockfile/schema.js";
-import { computeHash } from "../../src/core/hash.js";
-import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "../../src/domain/models/state.js";
-import { transactionSteps } from "../../src/domain/transaction.js";
-import type { RecoveryReporter } from "../../src/transactions/recover.js";
-import { withWriteSession } from "../../src/transactions/session.js";
+import { observe } from "./core.js";
+import type { TransactionStep } from "./transaction.js";
 import type { State, Step } from "../check.js";
-import { initProject, runCli } from "./cli.js";
+import { initProject, runCli, interruptAfter } from "./cli.js";
 import { withProject } from "./project.js";
 
+const transactionSteps: TransactionStep[] = [
+  "write_journal",
+  "commit_files",
+  "commit_lockfile",
+  "reconcile_deps",
+];
+
 // Exercise the normal recovery policy without starting a subsequent CLI command.
-export function recoverProject(
-  cwd: string,
-  recover: RecoveryReporter = {
-    warn: () => Effect.void,
-    success: () => Effect.void,
-  },
-) {
-  return Effect.runPromise(
-    withWriteSession(cwd, { recover }, Effect.void).pipe(
-      Effect.provide(NodeFileSystemLive),
-      Effect.provide(LockfileReaderLive),
-    ),
-  );
+export function recoverProject(root: string) {
+  return observe<("incomplete" | "recovered")[]>("recover", { root });
 }
 
 // Edit one state document after the first replacement or creation. The CLI
@@ -97,7 +90,7 @@ async function replay(
   const before = { lockfileVersion: LOCKFILE_VERSION, components: {} } as const;
   const original = JSON.stringify(before, null, 2) + "\n";
   const updated = JSON.stringify({ ...before, revision: "new" });
-  const entry: JournalEntry = {
+  const entry = {
     id: randomUUID(),
     status: "pending",
     currentStep: "transaction",
@@ -121,27 +114,18 @@ async function replay(
           lockfileBackup: before,
         }),
   };
-  const warnings: string[] = [];
-  let successes = 0;
-  const recover = {
-    warn: (message: string) =>
-      Effect.sync(() => {
-        warnings.push(message);
-      }),
-    success: () =>
-      Effect.promise(async () => {
-        assert(!(await readdir(cwd)).includes(JOURNAL_NAME), "Recovery reported before cleanup");
-        successes++;
-      }),
+  // The recorder also checks the journal is gone at the instant of success.
+  const events: string[] = [];
+  const run = async () => {
+    events.push(...(await recoverProject(cwd)));
   };
-  const run = () => recoverProject(cwd, recover);
   try {
     await writeFile(file, "old");
     await writeFile(second, "light");
     if (!absent) await writeFile(lock, original);
-    await saveBackups(cwd, entry);
     const bytes = JSON.stringify(entry);
     await writeFile(journal, bytes);
+    await observe("backups", { root: cwd });
     if (start.replaced) await writeFile(file, "new");
     if (start.secondReplaced) await writeFile(second, "dark");
     if (start.created) await writeFile(extra, "added");
@@ -221,13 +205,14 @@ async function replay(
     // Check the first recovery and a second startup independently.
     for (let attempt = 0; attempt < 2; attempt++) {
       await run();
-      assert.equal(successes, 1, "Recovery must report success exactly once");
+      assert.equal(
+        events.filter((e) => e === "recovered").length,
+        1,
+        "Recovery must report success exactly once",
+      );
       await checkFiles(end);
     }
-    assert.equal(
-      warnings.filter((w) => w.includes("installation may be incomplete")).length,
-      end.warned ? 1 : 0,
-    );
+    assert.equal(events.filter((e) => e === "incomplete").length, end.warned ? 1 : 0);
   } catch (cause) {
     const interruption = stops.length ? action : "none";
     throw new Error(
@@ -237,7 +222,6 @@ async function replay(
       },
     );
   } finally {
-    await discardBackups(cwd, entry);
     await rm(cwd, { recursive: true, force: true });
   }
 }
