@@ -187,8 +187,11 @@ line. The SDK keeps the pipe open and closes it to signal cancellation.
 A data-only call carries `version` and `request` and ends at EOF. Replies
 have a version and exactly one of `value` and `error`. Public APIs keep their
 own result shapes. The adapter rejects malformed UTF-8, duplicate keys,
-wrong versions and receipts for a different plan. It waits for the worker
-to exit. It never interprets terminal prose or retries a write.
+wrong versions and receipts for a different plan. Query and plan views
+must match their command and the public CLI result schema. The SDK also
+validates references, question IDs, document and file answers, package
+execution data and conflict report shapes. It waits for the worker to exit.
+It never interprets terminal prose or retries a write.
 
 A `ProjectReference` contains `version`, `request`, `answers` and `planId`.
 Preserve the complete object after resolving a draft. The ID alone cannot

@@ -1,4 +1,5 @@
 import { Schema as S } from "effect";
+import { appErrorKinds } from "../core/errors.js";
 
 // Shared by the producer, the standalone reader and schema generation.
 export const schemaVersion = 1;
@@ -35,3 +36,9 @@ export const validationDetails = S.Union([
     dependents: S.Array(S.Struct({ name: text, source: nullable, dependency: text })),
   }),
 ]);
+
+export const failureFields = S.Struct({
+  code: S.Literals(appErrorKinds),
+  message: S.String,
+  details: S.optionalKey(validationDetails),
+});

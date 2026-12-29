@@ -52,7 +52,7 @@ const remove = S.Struct({
 });
 export const install = S.Union([add, update]);
 const request = S.Union([install, track, remove]);
-const replay = S.Struct({ version: S.Literal(1), request: install, answers: S.Array(answer) });
+export const replay = S.Struct({ version: S.Literal(1), request: install, answers: S.Array(answer) });
 export const consentSchema = S.Struct({
   project: S.Literal(true),
   packages: S.Literals(["allow", "deny"]),

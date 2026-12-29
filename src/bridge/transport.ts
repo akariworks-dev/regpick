@@ -1,7 +1,7 @@
 //! One request per invocation. Use a pipe so input data is never parsed
 //! as options, and wait for process exit before releasing the caller.
 import { spawn } from "node:child_process";
-import { projectReply, type Method } from "./reply.js";
+import { projectReply, type ProjectCall } from "./projectReply.js";
 import { engine } from "../platform.js";
 import type { ProjectContext } from "@/bridge/context.js";
 import { failureResult } from "@/bridge/result.js";
@@ -10,17 +10,13 @@ import type { RegpickFailure } from "@/sdk/client.js";
 
 const cancelled = () => new UserCancelled({ message: "Operation cancelled." });
 
-type Request =
-  | { method: Method; input: unknown }
-  | { reference: { planId: string }; consent: unknown };
-
 function exchange(
-  expected: Method | { planId: string },
+  request: ProjectCall,
   payload: string,
   signal: AbortSignal | undefined,
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const channel = typeof expected === "string" ? "read" : "write";
+    const channel = "method" in request ? "read" : "write";
     const { file, args } = engine();
     const child = spawn(file, [...args, `--regpick-project-${channel}-v1`], {
       stdio: ["pipe", "pipe", "ignore"],
@@ -51,7 +47,7 @@ function exchange(
       if (code !== 0 || !chunks.length)
         return reject(failure ?? new Error("The Regpick project worker failed."));
       try {
-        const reply = projectReply(Buffer.concat(chunks), expected);
+        const reply = projectReply(Buffer.concat(chunks), request);
         if (signal?.aborted && reply.status !== "applied" && reply.status !== "packages_failed")
           return reject(cancelled());
         resolve(reply);
@@ -68,15 +64,14 @@ function exchange(
 
 export async function request<T>(
   context: ProjectContext,
-  read: () => Request,
+  read: () => ProjectCall,
 ): Promise<T | RegpickFailure> {
   const { cwd, offline, signal } = context;
   try {
     if (signal?.aborted) throw cancelled();
     const request = read();
-    const expected = "method" in request ? request.method : { planId: request.reference.planId };
     const payload = JSON.stringify({ version: 1, cwd, offline, request });
-    return (await exchange(expected, payload, signal)) as T | RegpickFailure;
+    return (await exchange(request, payload, signal)) as T | RegpickFailure;
   } catch (error) {
     return failureResult(toAppError(error));
   }

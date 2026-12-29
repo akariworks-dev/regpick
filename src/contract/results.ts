@@ -1,5 +1,4 @@
 import { Schema as S } from "effect";
-import { appErrorKinds } from "../core/errors.js";
 
 import {
   component,
@@ -10,7 +9,7 @@ import {
   schemaVersion,
   sha256,
   text,
-  validationDetails,
+  failureFields,
 } from "./resultFields.js";
 import { baseReport, inspection } from "./inspection.js";
 import { add, documentChanges, update } from "./preview.js";
@@ -146,7 +145,7 @@ const cache = S.Struct({
 
 const owners = S.Array(text);
 const documentReasons = ["differing_requirements", "local_value", "modified", "missing"] as const;
-const resourceConflict = S.Union([
+export const resourceConflict = S.Union([
   S.Struct({
     kind: S.Literal("file"),
     id: text,
@@ -185,14 +184,17 @@ const resourceConflict = S.Union([
     reason: S.Literals(["incompatible", "ambiguous"]),
   }),
 ]).annotate({ identifier: "ResourceConflict" });
-const conflictReport = S.Struct({
-  command: S.Literal("conflicts"),
-  operation: S.Literals(["add", "update"]),
+export const conflictFields = {
   status: S.Literal("reviewed"),
   total: count,
   counts: S.Struct({ file: count, "css-variable": count, "json-property": count, package: count }),
   conflicts: S.Array(resourceConflict),
   unverifiedPackages: S.Array(text),
+};
+const conflictReport = S.Struct({
+  command: S.Literal("conflicts"),
+  operation: S.Literals(["add", "update"]),
+  ...conflictFields,
 });
 const commandResults = [
   conflictReport,
@@ -211,11 +213,7 @@ export type CommandResult = (typeof commandResults)[number]["Type"];
 export function resultSchema() {
   const error = S.Struct({
     status: S.Literal("error"),
-    error: S.Struct({
-      code: S.Literals(appErrorKinds),
-      message: S.String,
-      details: S.optionalKey(validationDetails),
-    }),
+    error: failureFields,
   });
   const help = S.Struct({ status: S.Literal("help"), usage: S.String });
   const version = S.Struct({ status: S.Literal("version"), version: S.String });
