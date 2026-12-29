@@ -17,11 +17,15 @@ mod table;
 pub use approval::{Approval as RevisionApproval, Finding as RevisionFinding};
 pub use assess::{Blocker as ReadinessBlocker, Report as ReadinessEvaluation, Row as ReadinessRow};
 pub use evidence::{
-    review_provenance, summarize_candidate, summarize_project, summarize_provenance,
-    summarize_readiness, summarize_update,
+    ProjectSummary, UpdateSummary, review_provenance, summarize_candidate, summarize_project,
+    summarize_provenance, summarize_readiness, summarize_update,
 };
-pub use model::{Bases, Counts, Doctor, Health, Outcome, Revision, Scope, Types};
-pub use provenance::{compare_plugin_versions, plugin_id};
+pub use model::{
+    Bases as BaseStatus, Candidate as CandidateSummary, Counts, Doctor as DoctorStatus, Health,
+    Outcome, Provenance as ProvenanceSummary, Revision, Scope, Summary as ReadinessSummary,
+    Types as TypecheckStatus,
+};
+pub use provenance::{PluginComparison, compare_plugin_versions, plugin_id};
 pub use regpick_policy::Readiness as ReadinessDecision;
 pub use release::{
     Comparison as RevisionComparison, External as RevisionProblems, Report as ReleaseReport,

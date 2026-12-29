@@ -58,6 +58,6 @@ pub fn collect(
             e.report()
         }
     };
-    let summary = evidence::readiness(&observed.preview, &inspection);
+    let summary = evidence::summarize_readiness(&observed.preview, &inspection);
     (observed.source, summary.checked().unwrap_or_default())
 }

@@ -180,14 +180,14 @@ fn execute(request: Request) -> Result<Value> {
                 .markdown(limit)?
                 .into()
         }
-        SummarizeUpdate { input } => review::summarize_update(&input),
-        SummarizeProject { input, doctor } => review::summarize_project(&input, &doctor),
-        SummarizeCandidate { input, doctor } => review::summarize_candidate(&input, &doctor),
-        SummarizeReadiness { input, doctor } => review::summarize_readiness(&input, &doctor),
-        SummarizeProvenance { input } => review::summarize_provenance(&input).unwrap_or_default(),
+        SummarizeUpdate { input } => json!(review::summarize_update(&input)),
+        SummarizeProject { input, doctor } => json!(review::summarize_project(&input, &doctor)),
+        SummarizeCandidate { input, doctor } => json!(review::summarize_candidate(&input, &doctor)),
+        SummarizeReadiness { input, doctor } => json!(review::summarize_readiness(&input, &doctor)),
+        SummarizeProvenance { input } => json!(review::summarize_provenance(&input)),
         ReviewProvenance { input } => review::review_provenance(&input).unwrap_or_default(),
         PluginId { name } => review::plugin_id(&name).into(),
-        ComparePluginVersions { reports } => review::compare_plugin_versions(reports),
+        ComparePluginVersions { reports } => json!(review::compare_plugin_versions(reports)),
     })
 }
 

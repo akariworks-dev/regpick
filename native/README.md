@@ -194,6 +194,12 @@ recheck the retained evidence and totals before rendering saved reports.
 This consistency check cannot authenticate a producer. The optional
 `NonZeroUsize` row limit changes only the display.
 
+The summary functions accept versioned CLI JSON and return `UpdateSummary`
+(v1), `ProjectSummary` (v2), `CandidateSummary` (v3) and `ReadinessSummary`
+(v4). Serialize these values with Serde when exporting to a collector.
+`summarize_provenance` produces an artifact with opaque plugin digests.
+Keep `review_provenance` local because it can disclose paths and names.
+
 The API is synchronous. In a Tokio application use `spawn_blocking`. To
 stop an operation, run it inside `Cancellation::scope` on the worker
 and call `cancel()` on a cloned token. Signal handlers and pipe monitoring

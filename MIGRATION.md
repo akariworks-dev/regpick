@@ -422,6 +422,11 @@ needed for this choice. Keep synchronous public functions synchronous.
 - `Project::conflicts` accepts add or update requests directly. A negative
   compilation test keeps removal outside that API. The same restriction
   applies to dynamic operations and the project reader protocol.
+- Each review summary now has a Rust return type. The older projections
+  construct exactly their exported fields, avoiding a full candidate JSON
+  object and subsequent field removal. The CLI and SDK share the same v4
+  producer. A standalone Rust test checks all four projections and the
+  plugin comparison contract.
 
 ## Test ownership and release evidence
 

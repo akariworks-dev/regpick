@@ -1,12 +1,15 @@
 //! Convert a versioned observation to one of the public, redacted
 //! review artifacts. Neither caller-provided counts nor a successful
 //! compiler result can override contradictory file or inspection evidence.
-use super::model::{Candidate, Counts, Health, MAX_SAFE, Outcome, Revision, Scope, Summary};
+use super::model::{
+    Candidate, Counts, Health, MAX_SAFE, Outcome, Provenance, Revision, Scope, Summary,
+};
 use super::schema::{self, items, text};
 use super::{compiler, inspection, provenance};
 use crate::registry::shadcn::external_id;
 use crate::selection::qualified;
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 use std::collections::HashSet;
 
 pub(super) fn writes_document(item: &Value) -> bool {
@@ -214,37 +217,67 @@ fn candidate(mut result: Candidate, plan: Option<&Value>, doctor: Health) -> Can
     result
 }
 
-pub fn summarize_update(input: &Value) -> Value {
-    let (mut row, _) = update(input, false);
-    row.version = 1;
-    row.scope = None;
-    let mut value = json!(row);
-    let fields = value.as_object_mut().expect("summary");
-    fields.swap_remove("doctor");
-    fields.swap_remove("externalDependencies");
-    value
+/// v1 counts and upstream outcome. This version has no doctor evidence.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSummary {
+    pub version: u8,
+    pub outcome: Outcome,
+    pub candidate_id: Option<String>,
+    #[serde(flatten)]
+    pub counts: Counts,
 }
 
-pub fn summarize_project(input: &Value, doctor: &Value) -> Value {
-    let (mut row, plan) = update(input, false);
-    row.version = 2;
-    row.doctor = inspection::inspect(doctor, plan).0;
-    if row.outcome != Outcome::NotChecked {
-        row.scope = scope(input);
+/// v2 includes project health, but cannot establish external revisions.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSummary {
+    pub version: u8,
+    pub outcome: Outcome,
+    pub candidate_id: Option<String>,
+    #[serde(flatten)]
+    pub counts: Counts,
+    pub doctor: Health,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<Scope>,
+}
+
+/// Redact a v1 CLI update result for a collector.
+pub fn summarize_update(input: &Value) -> UpdateSummary {
+    let (row, _) = update(input, false);
+    UpdateSummary {
+        version: 1,
+        outcome: row.outcome,
+        candidate_id: row.candidate_id,
+        counts: row.counts,
     }
-    let mut value = json!(row);
-    value
-        .as_object_mut()
-        .expect("summary")
-        .swap_remove("externalDependencies");
-    value
 }
 
-pub fn summarize_candidate(input: &Value, doctor: &Value) -> Value {
+/// Combine update and doctor results without forwarding local diagnostics.
+pub fn summarize_project(input: &Value, doctor: &Value) -> ProjectSummary {
     let (row, plan) = update(input, false);
-    json!(candidate(row, plan, inspection::inspect(doctor, plan).0))
+    ProjectSummary {
+        version: 2,
+        outcome: row.outcome,
+        candidate_id: row.candidate_id,
+        counts: row.counts,
+        doctor: inspection::inspect(doctor, plan).0,
+        scope: if row.outcome == Outcome::NotChecked {
+            None
+        } else {
+            scope(input)
+        },
+    }
 }
 
+/// Include checked revision identifiers for a v3 release comparison.
+pub fn summarize_candidate(input: &Value, doctor: &Value) -> Candidate {
+    let (row, plan) = update(input, false);
+    candidate(row, plan, inspection::inspect(doctor, plan).0)
+}
+
+/// Local diagnostic projection. This can include paths, sources and names.
+/// Use [summarize_provenance] when exporting evidence from a project.
 pub fn review_provenance(input: &Value) -> Option<Value> {
     let (row, plan) = update(input, false);
     if !row.outcome.compared() {
@@ -253,15 +286,18 @@ pub fn review_provenance(input: &Value) -> Option<Value> {
     provenance::local(plan?)
 }
 
-pub fn summarize_provenance(input: &Value) -> Option<Value> {
+/// Return opaque plugin identifiers and revisions for a collector.
+pub fn summarize_provenance(input: &Value) -> Option<Provenance> {
     let (row, plan) = update(input, false);
     if !row.outcome.compared() {
         return None;
     }
-    provenance::summarize(plan?).map(|p| json!(p))
+    provenance::summarize(plan?)
 }
 
-pub(super) fn readiness(input: &Value, doctor: &Value) -> Summary {
+/// Produce a v4 artifact for [super::evaluate_readiness]. The base, type
+/// and plugin checks remain independent of the upstream comparison.
+pub fn summarize_readiness(input: &Value, doctor: &Value) -> Summary {
     let (row, plan) = update(input, true);
     let (health, bases) = inspection::inspect(doctor, plan);
     let typecheck = plan.map(compiler::separate).unwrap_or_default();
@@ -275,8 +311,4 @@ pub(super) fn readiness(input: &Value, doctor: &Value) -> Summary {
         typecheck,
         provenance,
     }
-}
-
-pub fn summarize_readiness(input: &Value, doctor: &Value) -> Value {
-    json!(readiness(input, doctor))
 }

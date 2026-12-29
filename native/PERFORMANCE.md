@@ -26,9 +26,11 @@ compiler and arbitrary plugin or package commands have separate costs.
   avoids clearing a registry-sized array for every independent shadcn root.
   Asking for many overlapping closures can still visit a shared dependency
   more than once.
-- **Interactive selection.** Within a proposal, resolve names to indices
-  once per selection. Pack E dependency indices in one array with V row
-  boundaries. A forward pass checks which components can still be selected.
+- **Interactive selection.** Validate K component or update picks against
+  N displayed options in O(N + K) time and O(N) flags. The flag order
+  matches the offer, independent of click order. Within a proposal,
+  resolve names to indices once per selection. Pack E dependency indices
+  in one array with V row boundaries. A forward pass checks which components can still be selected.
   A reverse pass keeps the dependencies of every feasible request. Each
   recalculation takes O(V + E) time, O(V + E) for the graph and O(V) for
   selection flags. An answer covering all remaining files requires at most
@@ -80,6 +82,15 @@ compiler and arbitrary plugin or package commands have separate costs.
   working space depends on the largest input and surviving result, including
   prerelease constraints. Alternative-heavy ranges can cost much more than
   exact versions.
+- **Review collection.** For P projects, R observed plugin and external
+  revisions and A approved entries, the collector builds indexes by
+  profile and then evaluates each row. This costs expected O(P + R + A)
+  time and space, plus input decoding, label bytes and sorting the
+  emitted findings. Sorting D identifiers across all lists costs at most
+  O(D log D). No pairwise project comparison is needed. Release Markdown
+  reindexes the retained problems and checks counters in expected linear
+  time in the report size. A readiness row limit bounds the presentation.
+  Checking the input and computing the headline still visit every project.
 - **Approvals.** Canonical evidence uses JavaScript key ordering. For B
   serialized bytes and object or selection sizes kᵢ, budget O(B + Σ kᵢ log kᵢ)
   time. Stream the next state into the digest to avoid a second serialized

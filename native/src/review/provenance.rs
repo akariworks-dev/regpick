@@ -4,7 +4,8 @@ use super::model::{Provenance, Revision};
 use super::schema::{items, text};
 use crate::hash;
 use crate::selection::{SHADCN, qualified};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 pub fn plugin_id(name: &str) -> String {
@@ -135,7 +136,17 @@ pub(super) fn local(plan: &Value) -> Option<Value> {
     Some(Value::Array(origins))
 }
 
-pub fn compare_plugin_versions(reports: Vec<Value>) -> Value {
+/// Indices identify incomplete observations in the input order.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginComparison {
+    pub ok: bool,
+    pub incomplete: Vec<usize>,
+    pub different_plugin_ids: Vec<String>,
+}
+
+/// Compare the plugins shared by valid v1 provenance artifacts.
+pub fn compare_plugin_versions(reports: Vec<Value>) -> PluginComparison {
     let mut incomplete = Vec::new();
     let mut valid = Vec::new();
     let count = reports.len();
@@ -154,8 +165,11 @@ pub fn compare_plugin_versions(reports: Vec<Value>) -> Value {
     for report in &valid {
         index.add(&report.plugins);
     }
-    let different = index.different();
-    let mut ids = Vec::from_iter(different);
+    let mut ids = index.different().map(str::to_owned).collect::<Vec<_>>();
     ids.sort_unstable();
-    json!({"ok":count>0 && incomplete.is_empty() && ids.is_empty(),"incomplete":incomplete,"differentPluginIds":ids})
+    PluginComparison {
+        ok: count > 0 && incomplete.is_empty() && ids.is_empty(),
+        incomplete,
+        different_plugin_ids: ids,
+    }
 }

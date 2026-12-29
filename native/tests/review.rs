@@ -1,8 +1,10 @@
 //! Public report contracts and profile membership. A v4 summary is
 //! sufficient for a readiness decision but carries no write authority.
 use regpick_core::review::{
-    ReadinessBlocker, ReleasePolicy, ReviewProject, RevisionApproval, RevisionFinding,
-    evaluate_readiness, evaluate_release,
+    CandidateSummary, DoctorStatus, Outcome, PluginComparison, ProjectSummary, ReadinessBlocker,
+    ReadinessSummary, ReleasePolicy, ReviewProject, RevisionApproval, RevisionFinding,
+    UpdateSummary, compare_plugin_versions, evaluate_readiness, evaluate_release,
+    summarize_candidate, summarize_project, summarize_readiness, summarize_update,
 };
 use serde_json::{Value, json};
 
@@ -30,6 +32,42 @@ fn row(name: &str, profile: &str, artifact: Value) -> ReviewProject {
 
 fn readiness(summary: Value) -> Value {
     json!({"version":4,"candidate":summary,"typecheck":"no_changes","bases":"ready","provenance":{"version":1,"plugins":[]}})
+}
+
+#[test]
+fn each_summary_exports_only_the_evidence_of_its_version() {
+    let update = json!({
+        "schemaVersion":1, "command":"update", "status":"up_to_date", "reason":"no_updates",
+        "candidateId":digest(1), "scope":{"components":1,"registries":1},
+        "externalDependencies":[], "components":[], "skipped":[], "warnings":[],
+        "packages":{"dependencies":[], "devDependencies":[]}
+    });
+    let doctor = json!({
+        "schemaVersion":1,"command":"doctor","status":"ok","issues":[],"warnings":[],
+        "components":[{"name":"private","version":null,"source":"private",
+            "files":[{"path":"private","status":"modified"}]}]
+    });
+    let first: UpdateSummary = summarize_update(&update);
+    let second: ProjectSummary = summarize_project(&update, &doctor);
+    let third: CandidateSummary = summarize_candidate(&update, &doctor);
+    let fourth: ReadinessSummary = summarize_readiness(&update, &doctor);
+    assert_eq!(
+        [first.version, second.version, third.version, fourth.version],
+        [1, 2, 3, 4]
+    );
+    assert_eq!(first.outcome, Outcome::Current);
+    assert_eq!(second.doctor.status, DoctorStatus::Ok);
+    assert_eq!(third.candidate_id, Some(digest(1)));
+    assert!(json!(first).get("doctor").is_none());
+    assert!(json!(first).get("scope").is_none());
+    assert!(json!(second).get("externalDependencies").is_none());
+    assert_eq!(json!(third)["externalDependencies"], json!([]));
+    assert_eq!(json!(fourth)["candidate"], json!(third));
+    assert!(!json!(fourth).to_string().contains("private"));
+    let comparison: PluginComparison =
+        compare_plugin_versions(vec![json!({"version":1,"plugins":[]}), json!([1, []])]);
+    assert!(!comparison.ok);
+    assert_eq!(comparison.incomplete, [1]);
 }
 
 #[test]
