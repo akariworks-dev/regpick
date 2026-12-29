@@ -9,15 +9,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashSet;
 
-pub(super) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
-    d: D,
-) -> std::result::Result<Option<T>, D::Error> {
-    T::deserialize(d).map(Some)
-}
-
-pub(super) fn name(text: &str) -> bool {
-    !text.is_empty() && text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}') == text
-}
+use crate::json::{name, present};
 
 #[derive(Deserialize)]
 struct Row {

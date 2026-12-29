@@ -5,6 +5,21 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 use std::fmt;
 
+/// Missing evidence is distinct from an explicit null, including on a
+/// read-modify-write round trip.
+pub(crate) fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
+/// Use the ECMAScript whitespace set at JS data boundaries.
+pub(crate) fn name(text: &str) -> bool {
+    !text.is_empty()
+        && text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+            == text
+}
+
 pub fn unique(bytes: &[u8]) -> serde_json::Result<Value> {
     serde_json::from_slice::<Unique>(bytes).map(|v| v.0)
 }

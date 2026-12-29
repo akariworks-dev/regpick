@@ -24,6 +24,7 @@ struct Metadata {
     name: String,
     api_version: u8,
     version: String,
+    #[serde(default, deserialize_with = "crate::json::present")]
     scheme: Option<String>,
 }
 
@@ -62,9 +63,6 @@ impl TryFrom<Descriptor> for Definition {
     type Error = &'static str;
     fn try_from(raw: Descriptor) -> std::result::Result<Self, Self::Error> {
         let problem = hint(&raw.metadata);
-        if raw.metadata.get("scheme").is_some_and(Value::is_null) {
-            return Err(problem);
-        }
         let Metadata {
             kind,
             name,
@@ -72,10 +70,7 @@ impl TryFrom<Descriptor> for Definition {
             version,
             scheme,
         } = serde_json::from_value(raw.metadata).map_err(|_| problem)?;
-        let valid = |text: &str| {
-            !text.is_empty()
-                && text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}') == text
-        };
+        use crate::json::name as valid;
         if !valid(&name) || !valid(&version) || (kind != Kind::Source && scheme.is_some()) {
             return Err(problem);
         }

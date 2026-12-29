@@ -117,7 +117,7 @@ pub(crate) fn write(project: &Project, submission: Write) -> Result<ProjectRecei
         resume: None,
         display: Default::default(),
     };
-    plan.validate()?;
+    let args = plan.arguments(project)?;
     let root = &project.root;
     let lock = ProjectLock::acquire(root)?;
     let result = (|| {
@@ -132,7 +132,7 @@ pub(crate) fn write(project: &Project, submission: Write) -> Result<ProjectRecei
             expected,
             consent,
         };
-        match super::evaluate(project, plan, Some(&approval))? {
+        match super::evaluate(args, plan, Some(&approval))? {
             Evaluation::Stale => Ok(ProjectReceipt::Stale),
             Evaluation::Written(receipt) => Ok(receipt),
             Evaluation::Preview(_) => Err(Error::validation("The operation still needs review.")),

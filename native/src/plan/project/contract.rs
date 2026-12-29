@@ -3,7 +3,11 @@
 use super::super::conflicts::Answer;
 use crate::error::{Error, Result};
 use crate::hash;
-use crate::invocation::project::{Options, Query, Read};
+use crate::invocation::{
+    Invocation,
+    project::{Project, Query, Update},
+};
+use crate::json::present;
 use crate::packages::Execution;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -121,13 +125,6 @@ pub enum Operation {
     },
 }
 
-// An omitted option selects its default. Explicit null never does.
-fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
-    input: D,
-) -> std::result::Result<Option<T>, D::Error> {
-    T::deserialize(input).map(Some)
-}
-
 fn invalid() -> Error {
     Error::validation("Invalid project request, answers or consent.")
 }
@@ -140,82 +137,42 @@ pub(super) struct Display {
 }
 
 impl Operation {
-    pub(super) fn validate(&self) -> Result<()> {
-        fn name(s: &str) -> bool {
-            !s.is_empty() && s.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}') == s
-        }
-        let names = |values: &[String]| !values.is_empty() && values.iter().all(|v| name(v));
-        let valid = match self {
-            Self::Track {
-                registry,
-                components,
-                from,
-                ..
-            } => name(registry) && names(components) && from.as_deref().is_none_or(name),
-            Self::Add {
-                registry,
-                components,
-                ..
-            } => name(registry) && names(components),
+    pub(super) fn arguments(&self, project: &Project, display: &Display) -> Result<Invocation> {
+        let query = match self {
             Self::Remove {
                 registry,
                 components,
-            } => registry.as_deref().is_none_or(name) && names(components),
-            Self::Update {
-                registry,
-                components,
-                exclude,
-                ..
-            } => {
-                registry.as_deref().is_none_or(name)
-                    && components.as_deref().is_none_or(names)
-                    && exclude.iter().flatten().all(|v| name(v))
-            }
-        };
-        if !valid {
-            return Err(invalid());
-        }
-        Ok(())
-    }
-
-    pub(super) fn query(&self, display: &Display) -> Query {
-        let mut options = Options {
-            diff: display.diff,
-            explain: display.explain,
-            ..Options::default()
-        };
-        let (command, source) = match self {
-            Self::Remove {
-                registry,
-                components,
-            } => {
-                options.registry.clone_from(registry);
-                options.components.clone_from(components);
-                (Read::Remove, None)
-            }
+            } => Query::Remove {
+                registry: registry.clone(),
+                components: components.clone(),
+            },
             Self::Track {
                 registry,
                 components,
                 portable,
                 from,
-            } => {
-                options.from.clone_from(from);
-                options.components.clone_from(components);
-                options.portable = portable.unwrap_or_default();
-                (Read::Track, Some(registry.clone()))
-            }
+            } => Query::Track {
+                registry: registry.clone(),
+                components: components.clone(),
+                from: from.clone(),
+                portable: portable.unwrap_or_default(),
+                diff: false,
+                bases: false,
+            },
             Self::Add {
                 registry,
                 components,
                 portable,
                 overwrite,
                 ..
-            } => {
-                options.components.clone_from(components);
-                options.portable = portable.unwrap_or_default();
-                options.overwrite = overwrite.unwrap_or_default();
-                (Read::Add, Some(registry.clone()))
-            }
+            } => Query::Add {
+                registry: registry.clone(),
+                components: components.clone(),
+                portable: portable.unwrap_or_default(),
+                overwrite: overwrite.unwrap_or_default(),
+                diff: false,
+                typecheck: None,
+            },
             Self::Update {
                 registry,
                 components,
@@ -224,21 +181,20 @@ impl Operation {
                 portable,
                 overwrite,
                 ..
-            } => {
-                options.components = components.clone().unwrap_or_default();
-                options.exclude = exclude.clone().unwrap_or_default();
-                options.registry.clone_from(registry);
-                options.merge = merge.unwrap_or_default();
-                options.portable = portable.unwrap_or_default();
-                options.overwrite = overwrite.unwrap_or_default();
-                (Read::Update, None)
-            }
+            } => Query::Update(Update {
+                registry: registry.clone(),
+                components: components.clone(),
+                exclude: exclude.clone().unwrap_or_default(),
+                merge: merge.unwrap_or_default(),
+                portable: portable.unwrap_or_default(),
+                overwrite: overwrite.unwrap_or_default(),
+                ..Update::default()
+            }),
         };
-        Query {
-            command,
-            source,
-            options,
-        }
+        let mut args = query.arguments(project)?;
+        args.diff = display.diff;
+        args.explain = display.explain;
+        Ok(args)
     }
 
     pub(super) fn save_base(&self) -> Option<bool> {
@@ -310,8 +266,7 @@ impl Plan {
         self
     }
 
-    pub(super) fn validate(&self) -> Result<()> {
-        self.request.validate()?;
+    pub(super) fn arguments(&self, project: &Project) -> Result<Invocation> {
         let valid = |d: &Decision| hash::parse(&d.id).is_some();
         if !self.answers.iter().all(valid) {
             return Err(invalid());
@@ -328,7 +283,7 @@ impl Plan {
                 return Err(invalid());
             }
         }
-        Ok(())
+        self.request.arguments(project, &self.display)
     }
 }
 

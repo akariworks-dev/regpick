@@ -1,28 +1,51 @@
 import { decode, install, planInput, previewRequest } from "../../src/application/contract.js";
 import type { ProjectContext } from "../../src/application/context.js";
-import { ValidationError } from "../../src/core/errors.js";
-import { query, type ReadCommand } from "../../src/interfaces/project/intent.js";
+import {
+  add,
+  inspection,
+  name,
+  parse,
+  removal,
+  tracking,
+  validation,
+} from "../../src/interfaces/project/inputs.js";
+import type { ReadCommand } from "../../src/interfaces/project/intent.js";
 import type { RegpickResponse } from "../../src/sdk/client.js";
 import type { ConflictReview, ProjectPlan } from "../../src/sdk/project.js";
 import { request } from "./transport.js";
+
+// Validate JS values before JSON serialization could coerce or omit them.
+// Command semantics and defaults belong to the project engine.
+function queryOptions(command: ReadCommand, input: unknown) {
+  switch (command) {
+    case "status":
+      return {};
+    case "doctor":
+      return parse(inspection, input);
+    case "list":
+      return { source: input === undefined ? undefined : parse(name, input) };
+    case "validate": {
+      const { registry, options } = parse(validation, input);
+      return { source: registry, ...options };
+    }
+    case "add":
+      return parse(add, input);
+    case "track":
+      return parse(tracking, input);
+    case "remove":
+      return parse(removal, input);
+  }
+}
 
 export function runQuery<C extends ReadCommand>(
   context: ProjectContext,
   command: C,
   input?: unknown,
 ) {
-  return request<RegpickResponse<C>>(context, () => {
-    const intent = query(context, command, input);
-    const options = Object.fromEntries(
-      Object.entries(intent.flags).filter(
-        ([key]) => !["json", "cwd", "offline", "dryRun"].includes(key),
-      ),
-    );
-    return {
-      method: "query",
-      input: { command, source: "source" in intent ? intent.source : undefined, options },
-    };
-  });
+  return request<RegpickResponse<C>>(context, () => ({
+    method: "query",
+    input: { command, options: queryOptions(command, input) },
+  }));
 }
 
 export function readPlan(context: ProjectContext, input: unknown): Promise<ProjectPlan> {
@@ -51,8 +74,7 @@ export function readUpdatePreview(
 ) {
   return request<RegpickResponse<"update">>(context, () => {
     const options = decode(previewRequest, input);
-    if ((candidateRequired && !options.candidate) || (options.candidate && !options.registry))
-      throw new ValidationError({ message: "A candidate and registry are required." });
-    return { method: "query", input: { command: "update", options } };
+    const command = candidateRequired ? "candidate" : "update";
+    return { method: "query", input: { command, options } };
   });
 }

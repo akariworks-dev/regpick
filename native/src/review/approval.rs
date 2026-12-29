@@ -1,9 +1,9 @@
 //! The approval comes only from the collector. No untrusted artifact can
 //! choose its expected revisions, project assignment or profile.
 use super::model::Revision;
-use super::roster::name;
 use crate::error::{Error, Result};
 use crate::hash;
+use crate::json::name;
 use regpick_policy::{Digest, RevisionMatch, compare_revision};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -19,7 +19,7 @@ struct Baseline {
 #[derive(Deserialize)]
 struct Approved {
     project: String,
-    #[serde(default, deserialize_with = "super::roster::present")]
+    #[serde(default, deserialize_with = "crate::json::present")]
     profile: Option<String>,
     entries: Vec<Revision>,
 }

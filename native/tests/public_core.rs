@@ -2,7 +2,7 @@
 //! parser, terminal, process protocol, JS host or fault hooks.
 use regpick_core::{
     Answer, Decision, Execution, Operation, PackageConsent, PackageOutcome, Plan, Project,
-    ProjectPlan, ProjectReceipt, ProjectReference, Selection, Write, WriteConsent,
+    ProjectPlan, ProjectReceipt, ProjectReference, Query, Selection, Write, WriteConsent,
     runtime::Cancellation,
 };
 use serde_json::json;
@@ -156,6 +156,36 @@ fn malformed_declarative_requests_cannot_broaden_the_operation() {
         json!({"kind":"update","commands":[]}),
     ] {
         assert!(serde_json::from_value::<Operation>(request).is_err());
+    }
+    assert!(fs::read_dir(project.path()).unwrap().next().is_none());
+}
+
+#[test]
+fn public_queries_reject_incomplete_selections_before_evaluating_config() {
+    use regpick_core::invocation::project::Update;
+    let project = tempfile::tempdir().unwrap();
+    let session = Project::open(project.path(), true).unwrap();
+    for query in [
+        Query::Update(Update {
+            components: Some(vec![]),
+            ..Default::default()
+        }),
+        Query::Candidate(Update {
+            registry: Some("ui".into()),
+            ..Default::default()
+        }),
+        Query::Validate {
+            source: "ui".into(),
+            format: None,
+            registry: Some("ui".into()),
+            components: None,
+        },
+        Query::List {
+            source: Some(" ui".into()),
+        },
+    ] {
+        let error = session.query(query).unwrap_err();
+        assert_eq!(error.report()["error"]["code"], "ValidationError");
     }
     assert!(fs::read_dir(project.path()).unwrap().next().is_none());
 }

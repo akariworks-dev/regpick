@@ -44,11 +44,10 @@ fn installation<'a>(args: &'a Invocation, op: &Operation) -> Result<Request<'a>>
 }
 
 pub(crate) fn conflicts(project: &Project, op: Operation) -> Result<Value> {
-    op.validate()?;
     if matches!(op, Operation::Track { .. } | Operation::Remove { .. }) {
         return Err(Error::validation("Expected add or update."));
     }
-    let args = op.query(&Default::default()).arguments(project);
+    let args = op.arguments(project, &Default::default())?;
     let mut request = installation(&args, &op)?;
     request.mode = Mode::Conflicts;
     let session = Session::load(&request)?;
@@ -127,17 +126,16 @@ fn metadata_plan(
 }
 
 pub(crate) fn read(project: &Project, plan: Plan) -> Result<ProjectPlan> {
-    plan.validate()?;
-    match evaluate(project, plan, None)? {
+    let args = plan.arguments(project)?;
+    match evaluate(args, plan, None)? {
         Evaluation::Preview(plan) => Ok(plan),
         Evaluation::Stale => Ok(ProjectPlan::Stale),
         Evaluation::Written(_) => unreachable!("a reader cannot supply a writer capability"),
     }
 }
 
-fn evaluate(project: &Project, input: Plan, writer: Option<&Approval<'_>>) -> Result<Evaluation> {
+fn evaluate(args: Invocation, input: Plan, writer: Option<&Approval<'_>>) -> Result<Evaluation> {
     let op = &input.request;
-    let args = op.query(&input.display).arguments(project);
     if matches!(op, Operation::Track { .. } | Operation::Remove { .. }) {
         if !input.answers.is_empty() || input.resume.is_some() {
             return Err(Error::validation(

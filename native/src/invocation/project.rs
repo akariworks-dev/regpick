@@ -10,18 +10,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::path::PathBuf;
 
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Read {
-    Status,
-    Doctor,
-    List,
-    Validate,
-    Add,
-    Track,
-    Update,
-    Remove,
-}
+use crate::json::{name, present};
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -31,90 +20,225 @@ pub enum Typecheck {
 }
 
 #[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
-pub struct Options {
+#[serde(default, deny_unknown_fields)]
+pub struct Update {
+    #[serde(deserialize_with = "present")]
     pub registry: Option<String>,
-    pub components: Vec<String>,
+    #[serde(deserialize_with = "present")]
+    pub components: Option<Vec<String>>,
     pub exclude: Vec<String>,
-    pub format: Option<String>,
     pub merge: bool,
     pub portable: bool,
     pub overwrite: bool,
-    pub from: Option<String>,
-    pub bases: bool,
     pub diff: bool,
     pub explain: bool,
+    #[serde(deserialize_with = "present")]
     pub candidate: Option<String>,
+    #[serde(deserialize_with = "present")]
     pub typecheck: Option<Typecheck>,
 }
 
+/// Each command accepts only its own inputs. In particular no query
+/// contains consent, a plan ID or a switch to enable writing.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Query {
-    pub command: Read,
-    pub source: Option<String>,
-    pub options: Options,
+#[serde(
+    tag = "command",
+    content = "options",
+    rename_all = "lowercase",
+    deny_unknown_fields
+)]
+pub enum Query {
+    Status {},
+    Doctor {
+        #[serde(default)]
+        bases: bool,
+    },
+    List {
+        #[serde(default, deserialize_with = "present")]
+        source: Option<String>,
+    },
+    Validate {
+        source: String,
+        #[serde(default, deserialize_with = "present")]
+        registry: Option<String>,
+        #[serde(default, deserialize_with = "present")]
+        format: Option<String>,
+        #[serde(default, deserialize_with = "present")]
+        components: Option<Vec<String>>,
+    },
+    Add {
+        registry: String,
+        components: Vec<String>,
+        #[serde(default)]
+        portable: bool,
+        #[serde(default)]
+        overwrite: bool,
+        #[serde(default)]
+        diff: bool,
+        #[serde(default, deserialize_with = "present")]
+        typecheck: Option<Typecheck>,
+    },
+    Track {
+        registry: String,
+        components: Vec<String>,
+        #[serde(default, deserialize_with = "present")]
+        from: Option<String>,
+        #[serde(default)]
+        portable: bool,
+        #[serde(default)]
+        diff: bool,
+        #[serde(default)]
+        bases: bool,
+    },
+    Update(Update),
+    Candidate(Update),
+    Remove {
+        #[serde(default, deserialize_with = "present")]
+        registry: Option<String>,
+        components: Vec<String>,
+    },
+}
+
+fn selection(components: Vec<String>) -> Result<Vec<String>> {
+    if components.is_empty() {
+        return Err(Error::validation("Expected at least one component."));
+    }
+    Ok(unique(components))
+}
+
+fn unique(names: Vec<String>) -> Vec<String> {
+    names
+        .into_iter()
+        .collect::<indexmap::IndexSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 impl Query {
-    pub(crate) fn arguments(self, project: &Project) -> Invocation {
-        let options = self.options;
-        let command = match self.command {
-            Read::Status => Command::Status,
-            Read::Doctor => Command::Doctor,
-            Read::List => Command::List,
-            Read::Validate => Command::Validate,
-            Read::Add => Command::Add,
-            Read::Track => Command::Track,
-            Read::Update => Command::Update,
-            Read::Remove => Command::Remove,
-        };
-        let typecheck = matches!(
-            options.typecheck,
-            Some(Typecheck::Default(true) | Typecheck::Project(_))
-        );
-        let tsconfig = match options.typecheck {
-            Some(Typecheck::Project(file)) => Some(file),
-            _ => None,
-        };
-        let names = |names: Vec<String>| {
-            names
-                .into_iter()
-                .collect::<indexmap::IndexSet<_>>()
-                .into_iter()
-                .collect()
-        };
-        let mut words = Vec::from_iter(self.source);
-        let select = if command == Command::Validate {
-            names(options.components)
-        } else {
-            words.extend(options.components);
-            Vec::new()
-        };
-        Invocation {
+    pub(crate) fn arguments(self, project: &Project) -> Result<Invocation> {
+        let mut args = Invocation {
             root: project.root.clone(),
             extensions: project.extensions,
-            command,
             machine: true,
-            preview: command.previewable(),
-            words,
-            select,
-            exclude: names(options.exclude),
             offline: project.offline,
-            typecheck,
-            tsconfig,
-            bases: options.bases,
-            portable: options.portable,
-            diff: options.diff,
-            overwrite: options.overwrite,
-            merge: options.merge,
-            explain: options.explain,
-            registry: options.registry,
-            format: options.format,
-            from: options.from,
-            candidate: options.candidate,
             ..Invocation::default()
+        };
+        let mut check = None;
+        let candidate_required = matches!(self, Self::Candidate(_));
+        args.command = match self {
+            Self::Status {} => Command::Status,
+            Self::Doctor { bases } => {
+                args.bases = bases;
+                Command::Doctor
+            }
+            Self::List { source } => {
+                args.words.extend(source);
+                Command::List
+            }
+            Self::Validate {
+                source,
+                format,
+                registry,
+                components,
+            } => {
+                if format.as_deref() != Some("shadcn")
+                    && (format.is_some() || registry.is_some() || components.is_some())
+                {
+                    return Err(Error::validation(
+                        "Specify format shadcn to select a build namespace or components.",
+                    ));
+                }
+                args.words.push(source);
+                args.format = format;
+                args.registry = registry;
+                args.select = components.map(selection).transpose()?.unwrap_or_default();
+                Command::Validate
+            }
+            Self::Add {
+                registry,
+                components,
+                portable,
+                overwrite,
+                diff,
+                typecheck,
+            } => {
+                args.words.push(registry);
+                args.words.extend(selection(components)?);
+                args.portable = portable;
+                args.overwrite = overwrite;
+                args.diff = diff;
+                check = typecheck;
+                Command::Add
+            }
+            Self::Track {
+                registry,
+                components,
+                from,
+                portable,
+                diff,
+                bases,
+            } => {
+                args.words.push(registry);
+                args.words.extend(selection(components)?);
+                args.from = from;
+                args.portable = portable;
+                args.diff = diff;
+                args.bases = bases;
+                Command::Track
+            }
+            Self::Update(options) | Self::Candidate(options) => {
+                if candidate_required && options.candidate.is_none() {
+                    return Err(Error::validation("A candidate and registry are required."));
+                }
+                args.words = options
+                    .components
+                    .map(selection)
+                    .transpose()?
+                    .unwrap_or_default();
+                args.exclude = unique(options.exclude);
+                args.registry = options.registry;
+                args.merge = options.merge;
+                args.portable = options.portable;
+                args.overwrite = options.overwrite;
+                args.diff = options.diff;
+                args.explain = options.explain;
+                args.candidate = options.candidate;
+                check = options.typecheck;
+                Command::Update
+            }
+            Self::Remove {
+                registry,
+                components,
+            } => {
+                args.registry = registry;
+                args.words = selection(components)?;
+                Command::Remove
+            }
+        };
+        args.preview = args.command.previewable();
+        args.typecheck = matches!(
+            check,
+            Some(Typecheck::Default(true) | Typecheck::Project(_))
+        );
+        if let Some(Typecheck::Project(file)) = check {
+            args.tsconfig = Some(file);
         }
+        let valid = args
+            .words
+            .iter()
+            .chain(&args.select)
+            .chain(&args.exclude)
+            .chain(&args.registry)
+            .chain(&args.from)
+            .chain(&args.candidate)
+            .chain(&args.tsconfig)
+            .all(|text| name(text));
+        if !valid {
+            return Err(Error::validation(
+                "Expected nonempty, trimmed project inputs.",
+            ));
+        }
+        Ok(args)
     }
 }
 
@@ -149,15 +273,15 @@ impl Project {
 
     pub fn query(&self, query: Query) -> Result<Value> {
         crate::runtime::check()?;
-        let command = query.command;
-        let args = query.arguments(self);
-        match command {
-            Read::Status | Read::Doctor => inspect::inspect(&args),
-            Read::List => registry::list(&args),
-            Read::Validate => registry::validate::validate(&args),
-            Read::Track => plan::track::run(&args),
-            Read::Remove => plan::remove::preview(&args),
-            Read::Add | Read::Update => plan::workflow::run(&args),
+        let args = query.arguments(self)?;
+        match args.command {
+            Command::Status | Command::Doctor => inspect::inspect(&args),
+            Command::List => registry::list(&args),
+            Command::Validate => registry::validate::validate(&args),
+            Command::Track => plan::track::run(&args),
+            Command::Remove => plan::remove::preview(&args),
+            Command::Add | Command::Update => plan::workflow::run(&args),
+            _ => Err(Error::validation("Expected a read-only query.")),
         }
     }
 

@@ -6,7 +6,8 @@ import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink } from "node:fs/
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import * as npm from "../../dist/config.mjs";
 import * as npmReview from "../../dist/review.mjs";
 import { openWriter as npmWriter } from "../../dist/write.mjs";
@@ -72,16 +73,34 @@ test("data on the reader pipe cannot request a mutation", async (t) => {
     { method: "query", input: { command: "init", options: {} } },
     {
       method: "query",
-      input: { command: "add", source: "lib.json", options: { components: ["a"], yes: true } },
+      input: { command: "add", options: { registry: "lib.json", components: ["a"], yes: true } },
     },
+    ...[
+      { command: "status", options: { overwrite: false } },
+      { command: "doctor", options: { registry: "lib.json" } },
+      { command: "list", options: { source: null } },
+      { command: "list", options: { source: "\ufefflib.json" } },
+      { command: "validate", options: { source: "lib.json", components: ["a"] } },
+      { command: "validate", options: { source: "lib.json", format: "typo" } },
+      { command: "add", options: { registry: "lib.json", components: ["a"], from: "HEAD" } },
+      { command: "track", options: { registry: "lib.json", components: [] } },
+      { command: "remove", options: { components: [" a"] } },
+      { command: "update", options: { components: [] } },
+      { command: "update", options: { exclude: null } },
+      { command: "update", options: { candidate: "lib.json" } },
+      { command: "candidate", options: { registry: "lib.json" } },
+    ].map((input) => ({ method: "query", input })),
   ]) {
-    const reply = spawnSync(native, ["--regpick-project-read-v1"], {
-      input: JSON.stringify({ cwd, offline: true, request }) + "\n",
-      encoding: "utf8",
-      timeout: 5000,
-    });
-    assert.ifError(reply.error);
-    assert.equal(JSON.parse(reply.stdout).error.code, "ValidationError");
+    // Keep the request pipe open until the worker exits. EOF is an abort,
+    // which must not race the semantic validation we are testing.
+    const worker = spawn(native, ["--regpick-project-read-v1"], { timeout: 5000 });
+    const chunks = [];
+    worker.stdout.on("data", (chunk) => chunks.push(chunk));
+    worker.stdin.write(JSON.stringify({ cwd, offline: true, request }) + "\n");
+    const [code] = await once(worker, "close");
+    assert.equal(code, 0);
+    const reply = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    assert.equal(reply.error?.code, "ValidationError", JSON.stringify(request));
   }
   assert.deepEqual(await readdir(cwd), ["lib.json"]);
 });

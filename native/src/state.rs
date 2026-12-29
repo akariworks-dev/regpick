@@ -1,24 +1,16 @@
 use crate::documents::model::{Owned, Property, Variable};
 use crate::error::{Error, Result};
 use crate::hash::{self, digest};
-use crate::json::unique;
+use crate::json::{present, unique};
 use crate::paths::{LOCKFILE, read_regular, source_id};
 use indexmap::IndexMap;
 use regpick_policy::Digest;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::path::Path;
 
 pub const VERSION: u8 = 5;
-
-// Omitted evidence is unknown. A null value should not silently turn into
-// missing evidence, in particular on a read-modify-write round trip.
-fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    d: D,
-) -> std::result::Result<Option<T>, D::Error> {
-    T::deserialize(d).map(Some)
-}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
