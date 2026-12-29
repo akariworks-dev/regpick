@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { executable } from "./binary.js";
+import { engine } from "../platform.js";
 
 export function call<T>(channel: "plugin" | "review", request: object): T {
-  const result = spawnSync(executable, ["--regpick-" + channel + "-v1"], {
+  const { file, args } = engine();
+  const result = spawnSync(file, [...args, "--regpick-" + channel + "-v1"], {
     input: JSON.stringify({ version: 1, request }),
     encoding: "utf8",
     maxBuffer: 128 * 1024 * 1024,

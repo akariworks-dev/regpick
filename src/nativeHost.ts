@@ -52,9 +52,7 @@ function register(plugin: unknown) {
 async function evaluate({ method, cwd, filename, source, specifier }: ModuleRequest) {
   const { readProjectModule } = await import("./configuration/module.js");
   // Rust supplies the exact module bytes recorded in its input snapshot.
-  const value = await readProjectModule(cwd, filename, operation.signal, {
-    readModule: async () => Buffer.from(source),
-  }).catch(() => {
+  const value = await readProjectModule(cwd, filename, source, operation.signal).catch(() => {
     if (method === "config") throw new Failure("ConfigError", "Failed to load config");
     throw new Failure("PluginError", "Failed to load plugin module: " + specifier);
   });

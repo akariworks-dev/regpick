@@ -1,17 +1,9 @@
-import { decode, install, planInput, previewRequest } from "../../src/application/contract.js";
-import type { ProjectContext } from "../../src/application/context.js";
-import {
-  add,
-  inspection,
-  name,
-  parse,
-  removal,
-  tracking,
-  validation,
-} from "../../src/interfaces/project/inputs.js";
-import type { ReadCommand } from "../../src/interfaces/project/intent.js";
-import type { RegpickResponse } from "../../src/sdk/client.js";
-import type { ConflictReview, ProjectPlan } from "../../src/sdk/project.js";
+import { decode, install, planInput, previewRequest } from "@/bridge/contract.js";
+import type { ProjectContext } from "@/bridge/context.js";
+import { add, inspection, name, parse, removal, tracking, validation } from "./inputs.js";
+import type { ReadCommand } from "./inputs.js";
+import type { RegpickResponse } from "@/sdk/client.js";
+import type { ConflictReview, ProjectPlan } from "@/sdk/project.js";
 import { request } from "./transport.js";
 
 // Validate JS values before JSON serialization could coerce or omit them.

@@ -18,6 +18,9 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { execa } from "execa";
+import { checked as checkedArchive, withRegistry } from "./platform-registry.mjs";
+import { target, filename, dependencies } from "../native/distribution.mjs";
+import { sha256 } from "../src/platform.ts";
 import { nextCandidate } from "./next.mjs";
 import { testExports } from "./test-exports.mjs";
 import { testConsumers } from "./test-consumers.mjs";
@@ -90,9 +93,7 @@ async function installPackage() {
     const archive = path.resolve(values.archive);
     const name = path.basename(archive);
     assert.ok(name.startsWith("regpick-") && name.endsWith(".tgz"));
-    const bytes = await readFile(archive);
-    const hash = createHash("sha256").update(bytes).digest("hex");
-    assert.equal((await readFile(archive + ".sha256", "utf8")).trim(), hash + "  " + name);
+    const bytes = await checkedArchive(archive);
     expected.version = name.slice("regpick-".length, -4);
     source = archive;
     if (latest !== undefined) {
@@ -101,10 +102,8 @@ async function installPackage() {
       source = expected.name + "@next";
     }
   } else {
-    await execa("npm", ["pack", "--ignore-scripts", "--pack-destination", temp]);
-    const archives = (await readdir(temp)).filter((name) => name.endsWith(".tgz"));
-    assert.equal(archives.length, 1);
-    source = path.join(temp, archives[0]);
+    await execa(process.execPath, ["native/pack.mjs", "--out", temp], { stdio: "inherit" });
+    source = path.join(temp, filename(expected.name, expected.version));
     packedArchive = source;
   }
   await writeJson(path.join(consumer, "package.json"), {
@@ -116,13 +115,22 @@ async function installPackage() {
     values.published || npmCandidate
       ? ["--prefer-online", "--cache", path.join(temp, "npm-cache")]
       : [];
-  await execa(
-    "npm",
-    ["install", "--package-lock", "--no-audit", "--no-fund", "--ignore-scripts", ...fresh, source],
-    {
-      cwd: consumer,
-    },
-  );
+  const install = (env = {}) =>
+    execa(
+      "npm",
+      [
+        "install",
+        "--package-lock",
+        "--no-audit",
+        "--no-fund",
+        "--ignore-scripts",
+        ...fresh,
+        values.published || npmCandidate ? source : "regpick",
+      ],
+      { cwd: consumer, env },
+    );
+  if (values.published || npmCandidate) await install();
+  else await withRegistry(temp, source, expected.version, install);
   const installed = path.join(consumer, "node_modules", "regpick");
   const pkg = await readJson(path.join(installed, "package.json"));
   const lock = await readJson(path.join(consumer, "package-lock.json"));
@@ -159,17 +167,39 @@ async function installPackage() {
     status: "version",
     version: expected.version,
   });
-  // Count the whole install. A new transitive dependency also costs a download.
-  assert.deepEqual(Object.keys(lock.packages).sort(), [
+  assert.equal(pkg.regpickNative, 1);
+  assert.deepEqual(pkg.optionalDependencies, dependencies(expected.version));
+  const engine = path.join(consumer, "node_modules", target.name);
+  const native = await readJson(path.join(engine, "package.json"));
+  const file = path.join(engine, "bin", target.bin);
+  assert.equal(native.name, target.name);
+  assert.equal(native.version, expected.version);
+  assert.equal(native.sha256, sha256(file));
+  assert.match(
+    await readFile(path.join(engine, "THIRD_PARTY_NOTICES.txt"), "utf8"),
+    /regpick|reqwest/,
+  );
+  assert.match(await readFile(path.join(engine, "LICENSE"), "utf8"), /MIT License/);
+  const noNode = { cwd: consumer, env: { PATH: path.join(temp, "no-executables") } };
+  const status = await execa(file, ["status", "--json"], noNode);
+  assert.equal(JSON.parse(status.stdout).status, "ok");
+  // npm may record uninstalled platforms in its lock. Only the matching
+  // binary should be on disk. Catch every unexpected transitive dependency.
+  const optional = new Set(
+    Object.keys(pkg.optionalDependencies).map((name) => "node_modules/" + name),
+  );
+  const all = Object.keys(lock.packages);
+  assert.deepEqual(all.filter((k) => !optional.has(k)).sort(), [
     "",
     "node_modules/jiti",
     "node_modules/regpick",
     "node_modules/semver",
   ]);
-  assert.match(
-    await readFile(path.join(installed, "dist/licenses/babel-parser/LICENSE"), "utf8"),
-    /Copyright/,
-  );
+  assert.ok(all.includes("node_modules/" + target.name));
+  for (const name of optional) {
+    if (name === "node_modules/" + target.name) continue;
+    await assert.rejects(readFile(path.join(consumer, name, "package.json")), { code: "ENOENT" });
+  }
   assert.match(
     await readFile(path.join(installed, "dist/licenses/shadcn/LICENSE.md"), "utf8"),
     /Copyright .*shadcn/,

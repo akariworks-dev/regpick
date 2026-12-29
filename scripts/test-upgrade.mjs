@@ -6,7 +6,7 @@ import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { execa } from "execa";
-import { nodeWriter } from "../verification/node-writer.mjs";
+import { bin as writer } from "../verification/legacy/index.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const base = (value) => ".regpick/bases/" + hash(value);
@@ -102,7 +102,6 @@ export async function testUpgrade(consumer) {
     syncBuiltinESMExports();
   `,
   );
-  const writer = await nodeWriter(consumer);
   const interrupted = await execa(
     process.execPath,
     ["--import", pathToFileURL(stop).href, writer, ...approved],

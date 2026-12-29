@@ -136,7 +136,20 @@ fn install_signals() -> Result<()> {
 }
 
 fn main() -> ExitCode {
-    dispatch(std::env::args_os().skip(1).collect())
+    let mut args = std::env::args_os().skip(1).peekable();
+    if args.next_if(|arg| arg == "--regpick-npm-v1").is_some() {
+        let root = args.next().unwrap_or_default();
+        let node = args.next().unwrap_or_default();
+        if let Err(error) = host::install(root.as_ref(), node.as_ref()) {
+            if args.take_while(|a| a != "--").any(|a| a == "--json") {
+                output::json(&error.report());
+            } else {
+                output::error!("{}", error.message);
+            }
+            return output::finish(error.exit);
+        }
+    }
+    dispatch(args.collect())
 }
 
 fn dispatch(raw: Vec<std::ffi::OsString>) -> ExitCode {

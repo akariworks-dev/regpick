@@ -73,9 +73,10 @@
     "schema:generate": "tsx scripts/generate-schemas.ts",
     "docs:dev": "npm run dev --prefix website",
     "docs:build": "npm run build --prefix website",
-    "build": "npm run typecheck && npm run lint && tsdown",
+    "build": "npm run build:js && node native/local.mjs",
+    "build:js": "npm run typecheck && npm run lint && tsdown",
     "fmt": "oxfmt",
-    "lint": "oxlint --deny typescript/no-explicit-any src verification native/sdk",
+    "lint": "oxlint --deny typescript/no-explicit-any src verification",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "verify:formal": "node verification/run.mjs",
@@ -90,7 +91,7 @@
     "test:dx": "node scripts/test-dx.mjs",
     "test:package": "node scripts/test-package.mjs",
     "pack:preview": "node scripts/pack-preview.mjs",
-    "pack:native": "npm run build && cargo build --locked --release && node native/pack.mjs",
+    "pack:native": "npm run build:js && node native/pack.mjs",
     "release": "release-it",
     "start": "node ./dist/index.mjs",
     "dev": "tsx ./src/index.ts",
@@ -148,5 +149,13 @@
   },
   "engines": {
     "node": ">=24.0.0"
+  },
+  "regpickNative": 1,
+  "optionalDependencies": {
+    "@artur-wojtowicz/regpick-linux-x64-gnu": "0.99.1",
+    "@artur-wojtowicz/regpick-linux-arm64-gnu": "0.99.1",
+    "@artur-wojtowicz/regpick-darwin-x64": "0.99.1",
+    "@artur-wojtowicz/regpick-darwin-arm64": "0.99.1",
+    "@artur-wojtowicz/regpick-win32-x64-msvc": "0.99.1"
   }
 }

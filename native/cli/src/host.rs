@@ -77,45 +77,72 @@ async fn fetch(http: &Http, reply: u64, url: String) -> Reply {
     Reply { reply, text }
 }
 
-/// Resolve from the real executable, which npm normally symlinks into
-/// .bin. Only Cargo outputs within the checkout can use a development
-/// adapter. A relocated binary must never run code left at its build path.
-fn adapter(exe: &Path) -> Option<PathBuf> {
-    let dir = exe.parent()?;
-    let package = if dir.ends_with("bin") {
-        let root = dir.parent()?;
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Installation {
-            name: String,
-            version: String,
-            regpick_native: u32,
-        }
-        let bytes = std::fs::read(root.join("package.json")).ok()?;
-        let p: Installation = serde_json::from_slice(&bytes).ok()?;
-        if p.name != "regpick" || p.version != crate::version() || p.regpick_native != 1 {
-            return None;
-        }
-        root
-    } else {
-        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.parent()?;
+// npm may hoist the platform dependency or keep it under a pnpm store.
+// The launcher supplies its own root and Node executable once, before
+// dispatch. Never infer either from the project or a runtime override.
+static INSTALLATION: std::sync::OnceLock<Adapter> = std::sync::OnceLock::new();
+
+#[derive(Debug, PartialEq)]
+struct Adapter {
+    node: PathBuf,
+    script: PathBuf,
+}
+
+fn installed(root: &Path, node: &Path) -> Option<Adapter> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Installation {
+        name: String,
+        version: String,
+        regpick_native: u32,
+    }
+    if !root.is_absolute() || !node.is_absolute() || !node.is_file() {
+        return None;
+    }
+    let bytes = std::fs::read(root.join("package.json")).ok()?;
+    let p: Installation = serde_json::from_slice(&bytes).ok()?;
+    if p.name != "regpick" || p.version != crate::version() || p.regpick_native != 1 {
+        return None;
+    }
+    let script = root.join("dist/nativeHost.mjs");
+    script.is_file().then(|| Adapter {
+        node: node.into(),
+        script,
+    })
+}
+
+pub fn install(root: &Path, node: &Path) -> Result<()> {
+    let adapter = installed(root, node).ok_or_else(unavailable)?;
+    INSTALLATION.set(adapter).map_err(|_| unavailable())
+}
+
+fn adapter() -> Result<(&'static Path, PathBuf)> {
+    if let Some(adapter) = INSTALLATION.get() {
+        return Ok((&adapter.node, adapter.script.clone()));
+    }
+    // Cargo's uninstalled development and test binaries can run extensions
+    // inside the checkout. Release binaries contain no build path fallback.
+    #[cfg(debug_assertions)]
+    {
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .ok_or_else(unavailable)?;
         let target = checkout.join(option_env!("CARGO_TARGET_DIR").unwrap_or("target"));
-        if !exe.starts_with(target.canonicalize().ok()?) {
-            return None;
+        let exe = std::env::current_exe()?.canonicalize()?;
+        let script = checkout.join("dist/nativeHost.mjs");
+        if exe.starts_with(target.canonicalize().map_err(|_| unavailable())?) && script.is_file() {
+            return Ok((Path::new("node"), script));
         }
-        checkout
-    };
-    let script = package.join("dist/nativeHost.mjs");
-    script.is_file().then_some(script)
+    }
+    Err(unavailable())
 }
 
 impl Host {
     pub fn start(root: &Path) -> Result<Self> {
-        let exe = std::env::current_exe().map_err(|_| unavailable())?;
-        let script =
-            adapter(&exe.canonicalize().map_err(|_| unavailable())?).ok_or_else(unavailable)?;
+        let (node, script) = adapter()?;
         runtime::run(async {
-            let mut child = Command::new("node")
+            let mut child = Command::new(node)
                 .arg(script)
                 .current_dir(root)
                 .stdin(Stdio::piped())
@@ -216,7 +243,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         let script = root.join("dist/nativeHost.mjs");
-        let binary = root.join("bin/regpick");
+        let node = std::env::current_exe().unwrap();
         let write_manifest = |version: &str, protocol: i32| {
             fs::write(
                 root.join("package.json"),
@@ -229,13 +256,16 @@ mod tests {
         };
         fs::create_dir(root.join("dist")).unwrap();
         fs::write(&script, "").unwrap();
-        assert_eq!(adapter(&binary), None);
+        assert_eq!(installed(root, &node), None);
         write_manifest("0.0.0", 1);
-        assert_eq!(adapter(&binary), None);
+        assert_eq!(installed(root, &node), None);
         write_manifest(crate::version(), 2);
-        assert_eq!(adapter(&binary), None);
+        assert_eq!(installed(root, &node), None);
         write_manifest(crate::version(), 1);
-        assert_eq!(adapter(&binary), Some(script));
-        assert_eq!(adapter(&root.join("regpick")), None);
+        assert_eq!(installed(root, &node).unwrap().script, script);
+        assert_eq!(installed(root, Path::new("node")), None);
+        assert_eq!(installed(Path::new("."), &node), None);
+        fs::remove_file(script).unwrap();
+        assert_eq!(installed(root, &node), None);
     }
 }

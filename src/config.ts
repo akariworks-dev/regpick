@@ -42,7 +42,7 @@ export type {
   UpdateReference,
   UpdatePlan,
 } from "./sdk/project.js";
-export { createRegpick, openProject } from "@/interfaces/project/client.js";
+export { createRegpick, openProject } from "./bridge/client.js";
 
 export type RegpickConfig = Omit<PluginConfig, "plugins"> & {
   readonly plugins: (string | RegpickPlugin)[];

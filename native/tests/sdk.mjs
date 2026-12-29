@@ -1,8 +1,8 @@
-// Compare the private package bindings to the npm SDK. The staged
+// Compare the public package bindings to pinned npm 0.99.1. The staged
 // executable is the real Cargo binary. Removing it must fail closed.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -13,26 +13,27 @@ import {
   review as npmReview,
   openWriter as npmWriter,
 } from "../../verification/legacy/index.mjs";
-import { buildSdk } from "../sdk/build.mjs";
+import { installLocal } from "../distribution.mjs";
 import { native, project, fixtureServer } from "./parity/project.mjs";
 
 const stage = await mkdtemp(join(tmpdir(), "regpick-sdk-"));
-const executable = join(stage, "bin", process.platform === "win32" ? "regpick.exe" : "regpick");
+let executable;
 let sdk;
 let nativeWriter;
 let nativeReview;
 before(async () => {
   process.env.REGPICK_CACHE_DIR = join(stage, "cache");
-  await mkdir(join(stage, "bin"));
-  await symlink(native, executable);
-  await buildSdk(stage);
-  nativeReview = await import(pathToFileURL(join(stage, "dist/sdk/review.mjs")).href);
-  sdk = await import(pathToFileURL(join(stage, "dist/sdk/config.mjs")).href);
-  nativeWriter = (await import(pathToFileURL(join(stage, "dist/sdk/write.mjs")).href)).openWriter;
+  for (const entry of ["dist", "package.json", "node_modules/jiti"]) {
+    await cp(entry, join(stage, entry), { recursive: true });
+  }
+  executable = await installLocal(stage, native);
+  nativeReview = await import(pathToFileURL(join(stage, "dist/review.mjs")).href);
+  sdk = await import(pathToFileURL(join(stage, "dist/config.mjs")).href);
+  nativeWriter = (await import(pathToFileURL(join(stage, "dist/write.mjs")).href)).openWriter;
 });
 after(() => rm(stage, { force: true, recursive: true, maxRetries: 3 }));
 
-test("the private SDK preserves literal flags and commas and captures inputs before yielding", async (t) => {
+test("the SDK preserves literal flags and commas and captures inputs before yielding", async (t) => {
   const { cwd, write } = project(t);
   const registry = "lib.json";
   const names = ["--yes", "label,part"];

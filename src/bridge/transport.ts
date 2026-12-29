@@ -1,11 +1,11 @@
 //! One request per invocation. Use a pipe so input data is never parsed
 //! as options, and wait for process exit before releasing the caller.
 import { spawn } from "node:child_process";
-import { executable } from "./binary.js";
-import type { ProjectContext } from "../../src/application/context.js";
-import { failureResult } from "../../src/application/result.js";
-import { toAppError, UserCancelled } from "../../src/core/errors.js";
-import type { RegpickFailure } from "../../src/sdk/client.js";
+import { engine } from "../platform.js";
+import type { ProjectContext } from "@/bridge/context.js";
+import { failureResult } from "@/bridge/result.js";
+import { toAppError, UserCancelled } from "@/core/errors.js";
+import type { RegpickFailure } from "@/sdk/client.js";
 
 const cancelled = () => new UserCancelled({ message: "Operation cancelled." });
 
@@ -17,7 +17,8 @@ function exchange(
   signal: AbortSignal | undefined,
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, [`--regpick-project-${channel}-v1`], {
+    const { file, args } = engine();
+    const child = spawn(file, [...args, `--regpick-project-${channel}-v1`], {
       stdio: ["pipe", "pipe", "ignore"],
       windowsHide: true,
     });

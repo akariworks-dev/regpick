@@ -1,27 +1,22 @@
-import { Effect } from "effect";
-import { applyReviewed } from "@/application/reviewed.js";
-import { failureResult } from "@/application/result.js";
-import { projectOptions } from "@/application/context.js";
-import type { RegpickOptions } from "./sdk/client.js";
-import type { Writer } from "./sdk/project.js";
-import { runProject } from "@/interfaces/project/runtime.js";
-import { consentSchema, decode, reference } from "@/application/contract.js";
+import { projectOptions } from "@/bridge/context.js";
+import { consentSchema, decode, reference } from "@/bridge/contract.js";
+import type { ProjectReceipt, Writer } from "@/sdk/project.js";
+import type { RegpickOptions } from "@/sdk/client.js";
+import { request } from "./bridge/transport.js";
+
 export type { ProjectReceipt, UpdateReceipt, WriteConsent, Writer } from "./sdk/project.js";
 
 export function openWriter(options: RegpickOptions = {}): Writer {
   const context = projectOptions(options);
   return {
     apply: (referenceInput, consentInput) =>
-      runProject(context, () => {
-        const ref = decode(reference, structuredClone(referenceInput));
-        const consent = decode(consentSchema, structuredClone(consentInput));
-        return applyReviewed(context, ref, consent.packages).pipe(
-          Effect.map((receipt) =>
-            receipt.status === "packages_failed"
-              ? { ...receipt, error: failureResult(receipt.error).error }
-              : receipt,
-          ),
-        );
-      }),
+      request<ProjectReceipt>(
+        context,
+        () => ({
+          reference: decode(reference, structuredClone(referenceInput)),
+          consent: decode(consentSchema, structuredClone(consentInput)),
+        }),
+        "write",
+      ),
   };
 }
