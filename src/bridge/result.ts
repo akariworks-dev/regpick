@@ -1,5 +1,5 @@
 import { Option, Schema } from "effect";
-import { schemaVersion, validationDetails } from "@/domain/models/resultFields.js";
+import { schemaVersion, validationDetails } from "@/contract/resultFields.js";
 import { ValidationError, type AppError } from "@/core/errors.js";
 import type { RegpickFailure } from "@/sdk/client.js";
 

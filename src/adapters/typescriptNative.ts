@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { Option, Schema } from "effect";
-import { typecheck, type TypecheckResult } from "@/domain/models/preview.js";
+import { typecheck, type TypecheckResult } from "@/contract/preview.js";
 import type { ProposedSource } from "./typescriptFiles.js";
 
 const decode = Schema.decodeUnknownOption(typecheck, { onExcessProperty: "error" });

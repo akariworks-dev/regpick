@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import path from "node:path";
-import type { TypecheckResult } from "@/domain/models/preview.js";
-import { isProjectFile } from "@/domain/pathPolicy.js";
+import type { TypecheckResult } from "@/contract/preview.js";
+import { isProjectFile } from "./compilerPaths.js";
 import { locationAt, nativeFiles, nativeText, previewConfig } from "./nativeFiles.js";
 import type { ProposedSource } from "./typescriptFiles.js";
 

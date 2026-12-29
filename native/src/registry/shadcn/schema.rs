@@ -9,8 +9,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::sync::LazyLock;
 
-const ITEM: &str = include_str!("../../../../src/integrations/shadcn/schema/registry-item.json");
-const INDEX: &str = include_str!("../../../../src/integrations/shadcn/schema/registry.json");
+const ITEM: &str = include_str!("../../../assets/shadcn/registry-item.json");
+const INDEX: &str = include_str!("../../../assets/shadcn/registry.json");
 const ITEM_ID: &str = "https://ui.shadcn.com/schema/registry-item.json";
 
 fn schema(text: &str) -> Value {

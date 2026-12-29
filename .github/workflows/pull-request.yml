@@ -16,29 +16,30 @@ jobs:
   cli:
     name: CLI (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         node: [24, 26]
     env:
       HUSKY: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUSTUP_TOOLCHAIN: "1.100.1"
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
-      - name: Type check, lint and build
-        run: npm run build
       - name: Prepare the Rust test writer and isolated migration reference
         run: |
           rustup toolchain install 1.100.1 --profile minimal
-          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
           npm run test:reference
+      - name: Type check, lint and build
+        run: npm run build
       - name: Run unit and end-to-end tests against the build
         run: npm test
         env:
@@ -53,34 +54,38 @@ jobs:
   package:
     name: Packed CLI (${{ matrix.os }}, Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, macos-15, macos-15-intel]
         node: [24]
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             node: "24.0.0"
     env:
       HUSKY: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUSTUP_TOOLCHAIN: "1.100.1"
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
+      - run: rustup toolchain install 1.100.1 --profile minimal
       - run: npm ci
-      - run: npm run build
+      - run: npm run test:reference
+      - run: npm run build:js
       # Test the packed CLI on the exact minimum supported runtime.
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.node != 24
         with:
           node-version: ${{ matrix.node }}
       - name: Install additional package managers outside the checkout
-        if: runner.os == 'Linux' && matrix.node == 24
+        if: matrix.os == 'ubuntu-24.04' && matrix.node == 24
         run: |
           npm install --prefix "$RUNNER_TEMP/package-managers" pnpm@10.34.10 yarn@1.22.22 bun@1.4.5
           echo "$RUNNER_TEMP/package-managers/node_modules/.bin" >> "$GITHUB_PATH"
@@ -88,10 +93,16 @@ jobs:
       - name: Pack, install and test the public CLI and TypeScript API
         run: npm run test:package -- npm --native-types ${{ env.EXTRA_PACKAGE_TESTS }}
       - name: Track and update an actual shadcn installation
-        if: runner.os == 'Linux' && matrix.node == 24
+        if: matrix.os == 'ubuntu-24.04' && matrix.node == 24
         run: |
           npm install --prefix "$RUNNER_TEMP/reference" --ignore-scripts --no-audit --no-fund shadcn@4.24.1
+          node native/local.mjs
           node scripts/test-shadcn.mjs "$RUNNER_TEMP/reference/node_modules/shadcn"
+      - name: Exercise platform filesystem and lock behavior
+        if: runner.os != 'Linux' || runner.arch == 'ARM64'
+        env:
+          REGPICK_TEST_NPM_RECOVERY: "1"
+        run: cargo test --workspace --locked --release
 
   docs:
     name: Documentation
@@ -100,10 +111,10 @@ jobs:
     env:
       ASTRO_TELEMETRY_DISABLED: "1"
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm

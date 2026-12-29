@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 35
     env:
       HUSKY: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
       RUSTUP_TOOLCHAIN: "1.100.1"
       VERUS_VERSION: "0.2026.12.27.fb52791"
       VERUS_SHA256: "5ba9497f2f90cf652b3aced4b5cb259cac6345b69f47c4c704c6a8702e78ac75"
@@ -61,14 +62,12 @@ jobs:
           fi
           cargo test --locked --workspace
           cargo build --locked
-      - name: Check interactive choices in a pseudo-terminal
-        run: python3 native/tests/terminal.py -v
       - name: Compare both CLIs and cross-apply reviewed operations
         run: |
           npm ci
           npm run test:reference
           npm run build
-          node --import tsx native/sync-assets.mjs
+          python3 native/tests/terminal.py -v
           node --test native/tests/parity.mjs
           node --test native/tests/sdk.mjs
       - name: Check bounded safety and preview models against Rust
@@ -78,37 +77,5 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/native-compiler" --ignore-scripts --no-audit --no-fund typescript@7.0.2
           REGPICK_TEST_TYPESCRIPT_7="$RUNNER_TEMP/native-compiler/node_modules/typescript" npm run verify:formal -- overlay program-coverage
-      - name: Run existing end-to-end scenarios across Rust and Node
-        run: node native/tests/upstream.mjs
       - name: Recover interrupted Rust transactions with the npm CLI
         run: REGPICK_TEST_NPM_RECOVERY=1 cargo test --locked --bin regpick recovery_cli
-
-  package:
-    name: Installed Rust CLI (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    env:
-      HUSKY: "0"
-      RUSTUP_TOOLCHAIN: "1.100.1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - run: rustup toolchain install "${{ env.RUSTUP_TOOLCHAIN }}" --profile minimal
-      - run: npm ci
-      - run: npm run test:reference
-      - name: Pack and install the host-specific archive in a clean consumer
-        run: npm run pack:native -- --test
-      - name: Exercise platform filesystem and lock behavior
-        if: runner.os != 'Linux'
-        env:
-          REGPICK_TEST_NPM_RECOVERY: "1"
-        run: cargo test --workspace --locked --release

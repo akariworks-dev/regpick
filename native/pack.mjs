@@ -61,7 +61,7 @@ async function pack() {
   const stage = join(temp, "platform");
   await platformPackage(stage, binary);
   await cp("LICENSE", join(stage, "LICENSE"));
-  const shadcn = await readFile("src/integrations/shadcn/schema/LICENSE.md", "utf8");
+  const shadcn = await readFile("native/assets/shadcn/LICENSE.md", "utf8");
   await writeFile(
     join(stage, "THIRD_PARTY_NOTICES.txt"),
     shadcn + "\n\n" + (await notices(packages)),

@@ -161,6 +161,19 @@ needed for this choice. Keep synchronous public functions synchronous.
   Rollback now uses the original open handle, mode and digest to protect
   replacements, including identical content written to a new file.
 
+- Stages 7 and 8, entry point cutover. The CLI, project SDK, review and
+  plugin helpers use one exact-version platform dependency. The public
+  entry points passed 20 SDK comparisons and 115 targeted API tests.
+  Rust enumerates all 81 keep, replace and delete combinations for
+  adjacent members and checks byte-exact reversal, including BOM and CRLF.
+  The JS engine and separate private SDK build are gone. Only the result
+  schema and SDK result types are generated. The declarative config and
+  registry schemas are checked against the Rust loader and validator.
+  The first Linux x64 package pair passed npm local, npx and global
+  installation with scripts disabled, a Node-free status check, starter
+  projects, all four writer operations, migration and recovery.
+  Cross-platform confirmation and the final reduced suite are pending.
+
 ## Test ownership and release evidence
 
 - Rust tests own algorithms, properties, protocol invariants, real file

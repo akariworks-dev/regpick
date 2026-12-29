@@ -33,9 +33,6 @@ jobs:
           npm install --prefix . --ignore-scripts --no-audit --no-fund ./baseline.tgz
           npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit --no-fund pnpm@10.34.10
           echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
-      - name: Measure warm lockfile reads
-        if: matrix.size == 1000
-        run: npm run --silent benchmark:lockfile > lockfile.jsonl
       - name: Compare plans, elapsed time and peak memory
         run: |
           node scripts/benchmark-registry.mjs --local --workspace --pnpm --json \
@@ -47,5 +44,4 @@ jobs:
           name: registry-${{ matrix.size }}
           path: |
             benchmark.json
-            lockfile.jsonl
           retention-days: 30
