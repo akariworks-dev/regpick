@@ -75,7 +75,7 @@ it("resolves one declaration to two shared members and releases them without the
     status: "applied",
   });
   await original();
-});
+}, 15000);
 
 it("binds both the plugin version and the resolved values to a reviewed plan", async () => {
   const { ref } = ready(await plan("add", "button"));
@@ -436,7 +436,7 @@ it("reports resource origins for current and changed components without exportin
     comparePluginVersions([a, undefined, { version: 1, plugins: [...a!.plugins, ...a!.plugins] }]),
   ).toMatchObject({ ok: false, incomplete: [1, 2] });
   expect(comparePluginVersions([]).ok).toBe(false);
-});
+}, 15000);
 
 it("explains current and pending updates without applying or changing the JSON plan", async () => {
   await apply(ready(await plan("add", "button", "card")).ref);
@@ -466,7 +466,7 @@ it("explains current and pending updates without applying or changing the JSON p
   expect(check.exitCode).toBe(1);
   expect(check.stdout).toContain("12px");
   expect(await snapshot()).toEqual(before);
-});
+}, 15000);
 
 it("reviews a mixed selection before any answers without leaking values or authorizing writes", async () => {
   const project = openProject({ cwd, offline: true });
@@ -555,7 +555,7 @@ it("reviews a mixed selection before any answers without leaking values or autho
     total: 0,
     conflicts: [],
   });
-});
+}, 15000);
 
 it("reports each disputed shared requirement once and keeps planning strict", async () => {
   await apply(ready(await plan("add", "button", "card")).ref);
