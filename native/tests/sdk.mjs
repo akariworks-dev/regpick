@@ -128,12 +128,31 @@ test("SDK writes require a known envelope version and an explicit, complete gran
     { project: true },
     { project: true, packages: "unknown" },
     { project: true, packages: "deny", install: true },
+    [true, "deny"],
+    { project: true, packages: { deny: null } },
   ]) {
     const failure = await exchange("write", {
       version: 1,
       ...projectRequest,
       request: { ...writeRequest, consent },
     });
+    assert.equal(failure.error?.code, "ValidationError", JSON.stringify(failure));
+    assert.equal(failure.value, undefined);
+  }
+  const { reference, consent } = writeRequest;
+  for (const malformed of [
+    [1, cwd, true, writeRequest],
+    { version: 1, ...projectRequest, request: [reference, consent] },
+    {
+      version: 1,
+      ...projectRequest,
+      request: {
+        reference: [1, reference.request, [], reference.planId],
+        consent,
+      },
+    },
+  ]) {
+    const failure = await exchange("write", malformed);
     assert.equal(failure.error?.code, "ValidationError", JSON.stringify(failure));
     assert.equal(failure.value, undefined);
   }
@@ -145,6 +164,8 @@ test("data on the reader pipe cannot request a mutation", async (t) => {
   write("lib.json", [{ name: "a", files: [{ target: "a.ts", content: "a" }] }]);
   for (const request of [
     { method: "apply", input: { consent: { project: true, packages: "allow" } } },
+    { method: "query", input: ["status", {}] },
+    { method: "plan", input: [{ kind: "update" }, [], null, {}] },
     { method: "query", input: { command: "init", options: {} } },
     {
       method: "query",

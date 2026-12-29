@@ -7,7 +7,8 @@ use crate::error::{Error, Result};
 use crate::{output, runtime};
 use regpick_core::extensions::Extensions;
 use regpick_core::{Network, Operation, Plan, Project, ProjectReference, Query, WriteConsent};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::de::{self, DeserializeOwned, MapAccess, Visitor, value::MapAccessDeserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::io::{self, BufRead, IsTerminal, Read as _};
 use std::path::PathBuf;
@@ -42,12 +43,44 @@ fn respond<T: Serialize>(result: Result<T>) -> ExitCode {
     output::finish(ExitCode::SUCCESS)
 }
 
+// Derived structs also accept positional arrays. Require named fields on
+// the envelopes, requests and grants. Forward the map directly so duplicate
+// fields still reach Serde's duplicate check.
+fn object<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<T, D::Error> {
+    struct Named<T>(std::marker::PhantomData<T>);
+
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for Named<T> {
+        type Value = T;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a JSON object")
+        }
+
+        fn visit_map<M: MapAccess<'de>>(self, map: M) -> std::result::Result<T, M::Error> {
+            T::deserialize(MapAccessDeserializer::new(map))
+        }
+    }
+
+    d.deserialize_map(Named(std::marker::PhantomData))
+}
+
+fn packet<'de, T: Deserialize<'de>, R: serde_json::de::Read<'de>>(
+    mut d: serde_json::Deserializer<R>,
+) -> serde_json::Result<T> {
+    let value = object(&mut d)?;
+    d.end()?;
+    Ok(value)
+}
+
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, bound(deserialize = "T: Deserialize<'de>"))]
 struct Envelope<T> {
     version: u8,
     cwd: PathBuf,
     offline: bool,
+    #[serde(deserialize_with = "object")]
     request: T,
 }
 
@@ -59,9 +92,9 @@ struct Envelope<T> {
     deny_unknown_fields
 )]
 enum Request {
-    Query(Query),
-    Plan(Plan),
-    Conflicts(Operation),
+    Query(#[serde(deserialize_with = "object")] Query),
+    Plan(#[serde(deserialize_with = "object")] Plan),
+    Conflicts(#[serde(deserialize_with = "object")] Operation),
 }
 
 #[derive(Serialize)]
@@ -90,7 +123,8 @@ fn receive<T: DeserializeOwned>() -> Result<Envelope<T>> {
     if line.last() != Some(&b'\n') {
         return Err(invalid());
     }
-    let message: Envelope<T> = serde_json::from_slice(&line).map_err(|_| invalid())?;
+    let message: Envelope<T> =
+        packet(serde_json::Deserializer::from_slice(&line)).map_err(|_| invalid())?;
     if message.version != VERSION || !message.cwd.is_absolute() {
         return Err(invalid());
     }
@@ -114,37 +148,30 @@ pub fn read() -> ExitCode {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Write {
+    #[serde(deserialize_with = "object")]
     reference: ProjectReference,
-    consent: Consent,
+    #[serde(deserialize_with = "consent")]
+    consent: WriteConsent,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Consent {
-    project: bool,
-    packages: Packages,
-}
+fn consent<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<WriteConsent, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Consent {
+        project: bool,
+        packages: String,
+    }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Packages {
-    Allow,
-    Deny,
+    let consent: Consent = object(d)?;
+    match (consent.project, consent.packages.as_str()) {
+        (true, "deny") => Ok(WriteConsent::ProjectOnly),
+        (true, "allow") => Ok(WriteConsent::ProjectAndPackages),
+        _ => Err(de::Error::custom("Invalid write consent.")),
+    }
 }
 
 pub fn write() -> ExitCode {
-    serve(|project, input: Write| {
-        if !input.consent.project {
-            return Err(Error::validation(
-                "Invalid project request, answers or consent.",
-            ));
-        }
-        let consent = match input.consent.packages {
-            Packages::Deny => WriteConsent::ProjectOnly,
-            Packages::Allow => WriteConsent::ProjectAndPackages,
-        };
-        project.apply(input.reference, consent)
-    })
+    serve(|project, input: Write| project.apply(input.reference, input.consent))
 }
 
 fn serve<T: DeserializeOwned, R: Serialize>(
@@ -168,9 +195,10 @@ fn serve<T: DeserializeOwned, R: Serialize>(
 /// Pure calls carry no project context or authority, and terminate at EOF.
 fn pure<T: DeserializeOwned>(execute: fn(T) -> Result<Value>) -> ExitCode {
     #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
+    #[serde(deny_unknown_fields, bound(deserialize = "T: Deserialize<'de>"))]
     struct Input<T> {
         version: u8,
+        #[serde(deserialize_with = "object")]
         request: T,
     }
     let invalid = || Error::validation("Expected a complete v1 data request on a pipe.");
@@ -178,7 +206,8 @@ fn pure<T: DeserializeOwned>(execute: fn(T) -> Result<Value>) -> ExitCode {
         if io::stdin().is_terminal() {
             return Err(invalid());
         }
-        let input: Input<T> = serde_json::from_reader(io::stdin().lock()).map_err(|_| invalid())?;
+        let input: Input<T> = packet(serde_json::Deserializer::from_reader(io::stdin().lock()))
+            .map_err(|_| invalid())?;
         if input.version != VERSION {
             return Err(invalid());
         }

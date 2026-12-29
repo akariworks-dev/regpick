@@ -405,6 +405,11 @@ needed for this choice. Keep synchronous public functions synchronous.
   The renderer reindexes retained and divergent revisions per profile.
   It can bound the number of shared, matching revisions, since the wire
   format discards their IDs. All 58 review and readiness tests passed.
+- The private project pipe now validates named requests, references and
+  consent before opening the project. Given a valid plan, Serde previously
+  accepted a positional pair in place of the grant. The public JS writer
+  already rejected it. The direct worker regression requires a validation
+  error and a project directory containing only the original registry.
 
 ## Test ownership and release evidence
 
