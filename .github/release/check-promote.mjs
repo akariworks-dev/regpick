@@ -44,7 +44,7 @@ function fake() {
     read: bytes,
     publish: (item) => {
       writes.push(item);
-      record(item);
+      return record(item);
     },
     wait: () => assert.fail("Unexpected delay"),
   };
@@ -111,13 +111,53 @@ test("refuse conflicts, partial sets and a backwards latest before any write", a
   assert.deepEqual(state.writes, []);
 });
 
+test("wait for npm to process a new package without repeating the upload", async () => {
+  const state = fake();
+  const publish = state.publish;
+  let elapsed = 0;
+  state.publish = (item) => {
+    if (item === first) state.writes.push(item);
+    else publish(item);
+  };
+  state.wait = (ms) => {
+    assert.deepEqual(state.writes, [first]);
+    elapsed += ms;
+    if (elapsed >= 3 * 60_000) state.record(first);
+  };
+  await promote(items, state);
+  assert.deepEqual(state.writes, items);
+});
+
+test("wait for a delayed tarball only after the upload", async () => {
+  const state = fake();
+  const publish = state.publish;
+  state.publish = (item) => {
+    const tarball = publish(item);
+    if (item === first) state.values.delete(tarball);
+  };
+  state.wait = () => {
+    assert.deepEqual(state.writes, [first]);
+    state.record(first);
+  };
+  await promote(items, state);
+  assert.deepEqual(state.writes, items);
+});
+
+test("reject a different archive immediately after publishing", async () => {
+  const state = fake();
+  state.publish = (item) => {
+    state.writes.push(item);
+    state.record(item, Buffer.from("unexpected upload"));
+  };
+  await assert.rejects(promote(items, state), /integrity mismatch/);
+  assert.deepEqual(state.writes, [first]);
+});
+
 test("a failed or unconfirmed native upload prevents the main package", async () => {
   for (const fail of [true, false]) {
     const state = fake();
-    let attempts = 0;
-    state.wait = () => {
-      attempts++;
-    };
+    const delays = [];
+    state.wait = (ms) => delays.push(ms);
     state.publish = (item) => {
       state.writes.push(item);
       if (fail) throw new Error("upload failed");
@@ -127,7 +167,12 @@ test("a failed or unconfirmed native upload prevents the main package", async ()
       fail ? /upload failed/ : /Missing registry confirmation/,
     );
     assert.deepEqual(state.writes, [first]);
-    assert.equal(attempts, fail ? 0 : 11);
+    assert.equal(
+      delays.reduce((sum, ms) => sum + ms, 0),
+      fail ? 0 : 10 * 60_000,
+    );
+    assert.ok(delays.every((ms) => ms > 0 && ms <= 30_000));
+    assert.ok(delays.length < 25);
   }
 });
 

@@ -63,6 +63,13 @@ scripts disabled and provenance enabled. Each platform package must be
 visible at its exact version and match the npm SHA-512 and downloaded bytes
 before the universal package is sent.
 
+npm can accept a new package and keep it in processing for several minutes.
+After each upload the publisher retries reads of the exact version and tarball
+with up to ten minutes of backoff. It stops on a checksum mismatch or an
+unexpected registry error. If confirmation times out, wait for the exact
+version to become downloadable before retrying. A temporary `0.0.0-stage`
+entry does not confirm the requested version.
+
 If a platform upload fails, fix the cause and reuse the **same artifact**
 while its commit is still current. Matching published packages are skipped.
 A checksum mismatch, lost artifact or diverged history requires investigation.

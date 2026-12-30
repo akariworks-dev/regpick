@@ -61,15 +61,32 @@ async function pendingPackages(items, { get, read }) {
   return pending;
 }
 
+// npm can accept an upload several minutes before the exact version and
+// its tarball become public. Retry reads only. A mismatch is always fatal.
+async function confirmPublication(item, data, get, wait) {
+  let remaining = 10 * 60_000;
+  let delay = 5_000;
+  while (true) {
+    try {
+      if (await current(item, data, get)) return;
+    } catch (error) {
+      // A published manifest can precede its tarball. During preflight
+      // the same 404 must block publication of any other package.
+      if (error.status !== 404) throw error;
+    }
+    if (remaining === 0) throw new Error("Missing registry confirmation for " + item.name);
+    const pause = Math.min(delay, remaining);
+    await wait(pause);
+    remaining -= pause;
+    delay = Math.min(2 * delay, 30_000);
+  }
+}
+
 export async function promote(items, { get, read, publish, wait }) {
   const pending = await pendingPackages(items, { get, read });
   for (const item of pending) {
     await publish(item);
-    const bytes = await read(item);
-    for (let i = 0; !(await current(item, bytes, get)); i++) {
-      if (i >= 11) throw new Error("Missing registry confirmation for " + item.name);
-      await wait(5000);
-    }
+    await confirmPublication(item, await read(item), get, wait);
   }
 }
 
