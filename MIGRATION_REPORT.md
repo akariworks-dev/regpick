@@ -138,6 +138,14 @@ tool classified 1,202 executable lines, 1,552 specification
 lines and 1,341 proof lines in `native/policy/src`. Its handling of
 `let ... else` is incomplete, so the split within the policy is approximate.
 
+From that snapshot to the [measured worker update](https://github.com/akariworks-dev/regpick/compare/1e36689...52d912f)
+the net increase was another 940 lines. Benchmark tools and data account
+for 472, documentation for 370 and tests for 53, including 30 lines in
+the Rust SDK test module. The production increase was 41 lines of Rust
+and four lines of TypeScript. The binding inventory at `52d912f` has
+4,276 lines in 45 modules, with no unreachable module or unused candidate.
+The subsequent results tables and observations are outside that count.
+
 | Earlier dependency | Current implementation |
 | --- | --- |
 | `@clack/prompts` | [cliclack](native/cli/src/prompt.rs) handles input and selection. The prompt adapter occupies 134 lines compared with 187 in the previous prompt directory. |
@@ -362,6 +370,23 @@ overlap with the checks below. Counts across suites are not additive.
 | Compatibility | The declaration and schema checks passed against 0.96.12, 0.97.0, 0.98.0, 0.99.0 and 0.99.1. A separate local run passed all 20 v5 project round trips across these releases, both directions and both original storage modes. The same five versions passed 60 interrupted writes with recovery in the other CLI and a second run to check idempotence. All 30 CLI and SDK review comparisons passed. Another 10 cases exercised repeated document decisions in both directions. |
 | Release and guides | Eight offline release tests and six package reporting fixtures. Installed starter projects, examples and the Git tracking walkthrough with shadcn 4.24.1. Chromium checked three isolated projects with historical and synthetic updates. The separate pilot exposed a lost accessible name despite a passing compile, and checked a repair. |
 
+The [measured worker update](https://github.com/akariworks-dev/regpick/commit/52d912fa2000355f0e86f57a63020e31c575450f)
+passed the daily, CLI walkthrough and full release checks again in a clean
+Linux x64 clone. The new totals are **148 Cargo tests** in the workspace
+and **886 Vitest tests** across 57 files. The added cases cover stream
+boundaries and label substitution. The 87 CLI, 31 SDK and 24 terminal
+tests also passed. [Rust and Verus](https://github.com/akariworks-dev/regpick/actions/runs/52636172742)
+confirmed 225 verified project obligations, zero errors and the same
+24 bounded models. These counts describe overlapping checks.
+
+The [Linux x64 CI packages](https://github.com/akariworks-dev/regpick/actions/runs/52636172700)
+from this revision passed the 30 review comparisons and 20 v5 round trips
+against all five pinned archives. Both directions and both storage modes
+were exercised. All nine attempts to replace a project, owner or profile
+via a JSON hook failed before the hook ran. These tests cover the data
+formats and the named-policy adapter. The older SDK call signatures remain
+deliberately unsupported.
+
 A strict TypeScript consumer compiled both [migration examples](MIGRATION.md#upgrade-from-0991)
 against installed declarations on TypeScript 6.0.3 and 7.0.2. The check
 enabled `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`.
@@ -545,3 +570,10 @@ measurements of both successful operations and refusals. Each fixture
 checks its output before comparing performance. Times on a shared Linux
 host cannot establish latency on other platforms or predict the old
 clock-dependent merge verdict.
+
+The [paired follow-up](native/MEASUREMENTS.md#review-after-changing-the-worker)
+compared three installed SDKs. On 10,000 projects, decoding the typed
+roster and streaming the reply reduced the median for evaluation and
+Markdown by 23.7% across the two Rust builds. The updated SDK still took
+4.4 times as long as 0.99.1 for that operation. The synchronous boundary
+remains a cost for consumers that need only in-memory review.

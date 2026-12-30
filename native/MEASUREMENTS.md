@@ -21,7 +21,8 @@ for the main run.
   and common dependencies, a fresh install transferred 8.83 times
   as many archive bytes.
 - Synchronous SDK review remained slower than in-process JS. A
-  follow-up will measure the changed worker separately.
+  [follow-up](#review-after-changing-the-worker) measured the improvement
+  from decoding the same roster directly into typed records.
 
 ## What was measured
 
@@ -325,6 +326,71 @@ A separate profile of 10,000 projects counted 23,324,045 input bytes and
 a median 959 ms elapsed inside `spawnSync`, including the pipes and the child process. The parent also
 copies evidence without invoking JSON hooks, serializes it and validates
 the worker result. Rendering starts another worker.
+
+### Review after changing the worker
+
+The worker now decodes named roster records directly and writes typed
+replies. For data-only calls it borrows text during request selection
+from a prefix capped at 32 MiB. Longer inputs continue through the same
+decoder. This cap limits temporary buffering. Total memory and accepted
+messages can exceed it. Project reads and writes keep their own protocol.
+The SDK also checks the types of project, owner and profile before a
+JSON hook could replace a label.
+
+The [updated CI build](https://github.com/akariworks-dev/regpick/actions/runs/52636172700)
+was installed in a separate consumer alongside `ee1158f` and 0.99.1.
+[All observations](measurements/52d912f-linux-x64.jsonl) use the same
+Linux host. The comparison rotates the three installed APIs for 30
+calls per cell. Every result matched the expected value. The comparison
+between the two native versions uses strict equality of complete
+structures. The reference comparison uses JSON semantics to omit
+`undefined` properties. Markdown must match exactly.
+
+Each cell gives the **median / empirical p95** in ms. The last column
+counts rounds in which the new SDK took less time than `ee1158f`.
+It describes variation within this series. It cannot establish a
+latency target on a shared machine.
+
+| Projects or components | Operation     |          0.99.1 |             ee1158f |             52d912f | Faster rounds |
+| ---------------------: | ------------- | --------------: | ------------------: | ------------------: | ------------: |
+|                    100 | Evaluate      |     3.37 / 5.54 |       28.75 / 49.94 |       22.54 / 51.72 |            21 |
+|                    100 | With Markdown |    4.04 / 22.63 |       39.86 / 93.68 |       39.40 / 88.06 |            21 |
+|                    100 | Collect       |    3.13 / 18.81 |       32.79 / 65.59 |       32.16 / 51.03 |            20 |
+|                  1,000 | Evaluate      |   25.27 / 46.57 |     144.33 / 344.81 |     118.66 / 233.08 |            24 |
+|                  1,000 | With Markdown |   33.40 / 73.66 |     225.64 / 446.47 |     177.86 / 276.56 |            24 |
+|                  1,000 | Collect       |   13.15 / 36.27 |     105.50 / 360.74 |      95.07 / 155.94 |            21 |
+|                 10,000 | Evaluate      | 287.49 / 603.94 | 1,605.07 / 2,013.99 | 1,239.19 / 1,781.11 |            25 |
+|                 10,000 | With Markdown | 362.00 / 680.18 | 2,071.82 / 2,634.53 | 1,580.86 / 2,171.97 |            30 |
+|                 10,000 | Collect       | 153.06 / 260.18 |   814.33 / 1,239.24 |   738.32 / 1,116.97 |            20 |
+
+For 10,000 projects the median time to evaluate and render fell by 23.7%
+between the two native builds. It was still 4.4 times the 0.99.1 median.
+At 100 projects the median for the same operation changed by just 1.1%.
+The variation across rounds was much larger than that difference.
+
+A separate six-run check passed identical recorded requests to both
+release binaries with GNU time, a file as standard input and a pipe for
+the reply. This avoids the JS evidence copy, stringification and
+validation. It also changes the input transport. Subtracting these
+results from the SDK timings would not isolate JS cost. Each row gives
+**elapsed ms / largest process RSS in MiB** at 10,000 rows or components.
+Every reply matched the captured bytes.
+
+| Method                    | Request bytes | Reply bytes |           ee1158f |         52d912f |
+| ------------------------- | ------------: | ----------: | ----------------: | --------------: |
+| `evaluateReadiness`       |    23,324,045 |   3,214,079 | 1,085.02 / 178.98 | 853.44 / 153.89 |
+| `renderReadinessMarkdown` |     3,214,139 |   1,024,380 |    186.42 / 59.98 |  166.43 / 50.35 |
+| `summarizeReadiness`      |     6,524,103 |         623 |   623.24 / 115.94 | 433.04 / 104.22 |
+
+A 37,325,045-byte request exercised the streaming path. Both versions
+returned byte-identical evaluations with 16,000 ready projects. Separate
+probes on the review and plugin channels accepted a valid document padded
+to one byte below the cutoff, exactly at it and one byte above it. Both
+rejected a second document after the cutoff. The Rust test also exercises
+every split of a small request with multibyte text and invalid packets.
+
+The installed SDKs also agreed on the policy decisions and the complete
+1,629,345-byte Markdown report for the 16,000-project case.
 
 ## Download and installation
 

@@ -762,3 +762,9 @@ non-string roster labels before a JSON hook can replace one. Data calls
 can borrow text while selecting a request from a bounded prefix.
 Larger messages keep streaming. The project channels retain their separate
 cancellation and write protocol.
+
+The [paired follow-up](native/MEASUREMENTS.md#review-after-changing-the-worker)
+compared `52d912f` with `ee1158f` and 0.99.1. All three returned the same
+decisions and Markdown on the measured inputs. The updated Rust SDK
+improved the median for 10,000 projects and remained slower than 0.99.1
+for in-memory review.
