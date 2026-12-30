@@ -14,6 +14,7 @@ const [first, second] = items;
 const bytes = (item) => Buffer.from(item.file);
 const hash = (data, name, encoding) => createHash(name).update(data).digest(encoding);
 const latest = registry + "/regpick/latest";
+const firstIndex = registry + "/@artur-wojtowicz%2fregpick-linux-x64-gnu";
 
 function fake() {
   const values = new Map([[latest, JSON.stringify({ version: "0.99.1" })]]);
@@ -30,6 +31,10 @@ function fake() {
       ...(name === "regpick" ? { optionalDependencies: dependencies(version) } : {}),
     };
     values.set(metadata(name, version), JSON.stringify(pkg));
+    values.set(
+      registry + "/" + name.replace("/", "%2f"),
+      JSON.stringify({ versions: { [version]: pkg } }),
+    );
     if (name === "regpick") values.set(latest, JSON.stringify(pkg));
     return tarball;
   }
@@ -44,7 +49,7 @@ function fake() {
     read: bytes,
     publish: (item) => {
       writes.push(item);
-      record(item);
+      return record(item);
     },
     wait: () => assert.fail("Unexpected delay"),
   };
@@ -91,6 +96,16 @@ test("refuse conflicts, partial sets and a backwards latest before any write", a
     (state) => state.record(main, Buffer.from("other archive")),
     (state) => state.record(second, Buffer.from("other binary")),
     (state) => state.values.delete(state.record(second)),
+    (state) => {
+      state.record(first);
+      state.values.set(firstIndex, JSON.stringify({ versions: {} }));
+    },
+    (state) => {
+      state.record(first);
+      const index = JSON.parse(state.values.get(firstIndex));
+      index.versions[version].dist.integrity = "unexpected";
+      state.values.set(firstIndex, JSON.stringify(index));
+    },
     (state) => state.values.set(latest, JSON.stringify({ version: "0.100.1" })),
     (state) => state.values.set(latest, JSON.stringify({ version })),
     (state) => {
@@ -111,13 +126,80 @@ test("refuse conflicts, partial sets and a backwards latest before any write", a
   assert.deepEqual(state.writes, []);
 });
 
+test("wait for npm to process a new package without repeating the upload", async () => {
+  const state = fake();
+  const publish = state.publish;
+  let elapsed = 0;
+  state.publish = (item) => {
+    if (item === first) state.writes.push(item);
+    else publish(item);
+  };
+  state.wait = (ms) => {
+    assert.deepEqual(state.writes, [first]);
+    elapsed += ms;
+    if (elapsed >= 3 * 60_000) state.record(first);
+  };
+  await promote(items, state);
+  assert.deepEqual(state.writes, items);
+});
+
+test("wait for a delayed tarball only after the upload", async () => {
+  const state = fake();
+  const publish = state.publish;
+  state.publish = (item) => {
+    const tarball = publish(item);
+    if (item === first) state.values.delete(tarball);
+  };
+  state.wait = () => {
+    assert.deepEqual(state.writes, [first]);
+    state.record(first);
+  };
+  await promote(items, state);
+  assert.deepEqual(state.writes, items);
+});
+
+test("wait for npm install to see the version without downloading the archive again", async () => {
+  const state = fake();
+  const { get, publish } = state;
+  let index;
+  let tarball;
+  let reads = 0;
+  let polls = 0;
+  state.get = async (url) => {
+    if (url === tarball) reads++;
+    return get(url);
+  };
+  state.publish = (item) => {
+    if (item !== first) return publish(item);
+    tarball = publish(item);
+    index = state.values.get(firstIndex);
+    state.values.delete(firstIndex);
+  };
+  state.wait = () => {
+    assert.deepEqual(state.writes, [first]);
+    state.values.set(firstIndex, ++polls === 1 ? JSON.stringify({ versions: {} }) : index);
+  };
+  await promote(items, state);
+  assert.equal(polls, 2);
+  assert.equal(reads, 1);
+  assert.deepEqual(state.writes, items);
+});
+
+test("reject a different archive immediately after publishing", async () => {
+  const state = fake();
+  state.publish = (item) => {
+    state.writes.push(item);
+    state.record(item, Buffer.from("unexpected upload"));
+  };
+  await assert.rejects(promote(items, state), /integrity mismatch/);
+  assert.deepEqual(state.writes, [first]);
+});
+
 test("a failed or unconfirmed native upload prevents the main package", async () => {
   for (const fail of [true, false]) {
     const state = fake();
-    let attempts = 0;
-    state.wait = () => {
-      attempts++;
-    };
+    const delays = [];
+    state.wait = (ms) => delays.push(ms);
     state.publish = (item) => {
       state.writes.push(item);
       if (fail) throw new Error("upload failed");
@@ -127,7 +209,12 @@ test("a failed or unconfirmed native upload prevents the main package", async ()
       fail ? /upload failed/ : /Missing registry confirmation/,
     );
     assert.deepEqual(state.writes, [first]);
-    assert.equal(attempts, fail ? 0 : 11);
+    assert.equal(
+      delays.reduce((sum, ms) => sum + ms, 0),
+      fail ? 0 : 10 * 60_000,
+    );
+    assert.ok(delays.every((ms) => ms > 0 && ms <= 30_000));
+    assert.ok(delays.length < 25);
   }
 });
 

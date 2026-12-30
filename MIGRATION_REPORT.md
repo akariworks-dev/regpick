@@ -531,23 +531,27 @@ a read-only preflight. It requires the current main push, both successful
 workflow runs and the tested package set. A separate authorized promotion
 checks conflicts first, publishes and verifies native packages before the
 universal package and checks a clean install. Publication is not atomic
-across six npm names. A retry must reuse matching artifacts. These paths
-were tested offline with simulated npm and GitHub responses. No live
-publisher credentials were exercised.
+across six npm names. A retry must reuse matching artifacts. The
+[offline tests](.github/release/check-promote.mjs) simulate delayed
+availability, conflicts and interrupted uploads.
 
-## Release requirements and limits
+## Published release and limits
 
-- Version `0.100.0` is prepared in Cargo and npm. The npm publisher
-  needs permission to publish `regpick` and the five platform packages
-  under `@artur-wojtowicz`. Repository write access and preflight checks
-  cannot establish those rights.
-- [Promotion](.github/release/README.md) requires successful builds on
-  the current main commit and a clean preflight. Publish the exact
-  tested archives, verify the installed packages and audit the release
-  downloads. Keep the public guides pinned to the previous version
-  until the new packages are available from npm.
-- The API remains pre-1.0. Validate upgrades on real projects before
-  making a 1.0 stability commitment.
+[Regpick 0.100.0 on npm](https://www.npmjs.com/package/regpick/v/0.100.0)
+and the [GitHub release](https://github.com/akariworks-dev/regpick/releases/tag/v0.100.0)
+use the same six archives from [`33ad0bf`](https://github.com/akariworks-dev/regpick/commit/33ad0bfc11a85b3cf91261561b620f7346074db5).
+
+- [Project checks](https://github.com/akariworks-dev/regpick/actions/runs/52749916812)
+  tested the packages on all five platforms. [Rust and Verus](https://github.com/akariworks-dev/regpick/actions/runs/52749916786)
+  checked the workspace and the compiled policy on the same commit.
+- The [read-only preflight](https://github.com/akariworks-dev/regpick/actions/runs/52757167982)
+  validated the release set. The [publication workflow](https://github.com/akariworks-dev/regpick/actions/runs/52761936274)
+  resumed from verified downloads while npm processed new package names.
+  It tested `regpick@latest` in a clean project and compared the GitHub
+  archives and `SHA256SUMS` with the downloads and SHA-512 digests on npm.
+- The [release checklist](.github/release/README.md) covers publisher
+  access and recovery. The API remains pre-1.0. Validate upgrades on real
+  projects before making a 1.0 stability commitment.
 
 Linux musl, Windows ARM64 and other architectures are outside the five
 requested targets. Each would need its own ABI, package, resolver entry

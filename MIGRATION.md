@@ -1,8 +1,9 @@
 # One engine before 1.0
 
 This log records the migration to the shared Rust engine in `0.100.0`.
-The [final report](MIGRATION_REPORT.md) lists the evidence, trust
-boundaries and release requirements. The API remains pre-1.0.
+The [final report](MIGRATION_REPORT.md) covers the architecture, trust
+boundaries and [release evidence](MIGRATION_REPORT.md#published-release-and-limits).
+The API remains pre-1.0.
 
 ## Upgrade from 0.99.1
 

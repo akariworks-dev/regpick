@@ -70,7 +70,8 @@ jobs:
     needs: preflight
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Six sequential confirmations may each take ten minutes on npm.
+    timeout-minutes: 70
     permissions:
       contents: read
       actions: read

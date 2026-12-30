@@ -1,13 +1,23 @@
 ---
 title: Changelog
-description: Check what changed in Regpick 0.99.1, review CLI and lockfile compatibility and browse previous releases.
+description: Check what changed in Regpick 0.100.0, review CLI and lockfile compatibility and browse previous releases.
 ---
 
 import ReleaseArchive from "../../components/ReleaseArchive.astro";
 
+## Regpick 0.100.0
+
+[Install 0.100.0](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.100.0) · [Upgrade guide](https://github.com/akariworks-dev/regpick/blob/v0.100.0/MIGRATION.md#upgrade-from-0991) · [Compare with 0.99.1](https://github.com/akariworks-dev/regpick/compare/v0.99.1...v0.100.0)
+
+- The terminal and JavaScript SDK share one [Rust engine](/architecture/). Use Node.js 24+ and keep optional dependencies enabled for the matching platform executable.
+- Finish interrupted writes with the original CLI. Preserve lockfile v5, `.regpick` and saved originals. Test the upgrade on a [copy of your project](/production/).
+- Upgrade [JSON readers](/commands_stories/#read-json-in-scripts) before the CLI. Accept `too_complex` for the merge edit limit. A candidate check in an empty project now returns `ValidationError` with `error.details.reason` set to `no_components`. A changed diagnosis requires fresh approval.
+- In [release reviews](/commands_stories/#choose-a-review-summary), pass a single policy object to `evaluateRelease`, `reviewTable` and `evaluateReadiness`. Doctor evidence is mandatory. Drop `requireDoctor` and regenerate reports from the saved summaries.
+- Use `ProjectPlan<K>`, `ProjectDraft<K>`, `ProjectReference<K>` and `ProjectReceipt` for project operations. Answer a question with `ProjectSelection` and read a recorded answer as `ProjectDecision`.
+
 ## Regpick 0.99.1
 
-[Install 0.99.1](/getting-started/) · [npm](https://www.npmjs.com/package/regpick/v/0.99.1) · [Compare with 0.99.0](https://github.com/akariworks-dev/regpick/compare/v0.99.0...v0.99.1)
+[npm](https://www.npmjs.com/package/regpick/v/0.99.1) · [Compare with 0.99.0](https://github.com/akariworks-dev/regpick/compare/v0.99.0...v0.99.1)
 
 - If a package manager fails after an `add` or `update`, the CLI now identifies the files already saved and points to [recovery steps](/how_to/#recover-after-a-dependency-install-fails). Keep the journal and backups. Run `regpick doctor` before another write.
 - The diagnostic keeps the exit code or signal when available and omits the subprocess stack and arguments. Review the manager's own output before sharing logs.
