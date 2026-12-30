@@ -12,6 +12,7 @@ export type ResourceConflict =
         | "missing_base"
         | "unsupported"
         | "too_large"
+        | "too_complex"
         | "overlap";
     }
   | {
@@ -191,6 +192,7 @@ export type PreviewFile = {
     | "missing_base"
     | "unsupported"
     | "too_large"
+    | "too_complex"
     | "overlap";
   readonly diff?: string | null;
 };
@@ -496,6 +498,7 @@ export type RegpickResult =
           | "PluginError";
         readonly message: string;
         readonly details?:
+          | { readonly reason: "no_components" }
           | { readonly conflicts: globalThis.ReadonlyArray<DependencyIssue> }
           | { readonly unverifiedComponents: globalThis.ReadonlyArray<ComponentId> }
           | {

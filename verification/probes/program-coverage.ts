@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, readFile, readdir, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { createRegpick } from "../../src/config.js";
-import { summarizeUpdate } from "../../src/review.js";
+import { createRegpick } from "./sdk.js";
+import { summarizeUpdate } from "./sdk.js";
 import { withProject } from "./project.js";
 
 const selections = ["files", "include", "exclude", "inherited"] as const;

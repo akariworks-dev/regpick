@@ -4,9 +4,11 @@ import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { dependencies } from "../../native/manifest.mjs";
+import { expectedFiles } from "./artifacts.mjs";
 
 const repo = "akariworks-dev/regpick";
-const npm = "https://registry.npmjs.org/regpick";
+export const registry = "https://registry.npmjs.org";
 const digest = (data, hash, format) => createHash(hash).update(data).digest(format);
 
 export function filename(version) {
@@ -15,53 +17,88 @@ export function filename(version) {
 }
 
 export function checksum(version, data) {
-  return digest(data, "sha256", "hex") + "  " + filename(version) + "\n";
+  return sum(filename(version), data);
 }
 
-async function download(url) {
+function sum(file, data) {
+  return digest(data, "sha256", "hex") + "  " + file + "\n";
+}
+
+export async function download(url) {
   const response = await fetch(url, { signal: AbortSignal.timeout(60000) });
-  if (!response.ok) throw Error(url + " returned HTTP " + response.status);
+  if (!response.ok)
+    throw Object.assign(Error(url + " returned HTTP " + response.status), {
+      status: response.status,
+    });
   return Buffer.from(await response.arrayBuffer());
 }
 
-export async function verify(version, data, sums, get = download) {
-  const file = filename(version);
-  assert.equal(sums, checksum(version, data), "SHA256SUMS mismatch for " + file);
-  const pkg = JSON.parse(await get(npm + "/" + version));
-  assert.equal(pkg.name, "regpick");
-  assert.equal(pkg.version, version);
-  const url = npm + "/-/" + file;
-  assert.equal(pkg.dist.tarball, url);
-  assert.equal(pkg.dist.integrity, "sha512-" + digest(data, "sha512", "base64"), "npm integrity mismatch");
-  assert.ok(data.equals(await get(url)), "npm download differs from " + file);
+export function metadata(name, version) {
+  return registry + "/" + name.replace("/", "%2f") + "/" + version;
 }
+
+export async function verifyNpm(name, version, data, get = download) {
+  const pkg = JSON.parse(await get(metadata(name, version)));
+  assert.equal(pkg.name, name);
+  assert.equal(pkg.version, version);
+  const file = name.split("/").at(-1) + "-" + version + ".tgz";
+  const url = registry + "/" + name + "/-/" + file;
+  assert.equal(pkg.dist.tarball, url);
+  assert.equal(
+    pkg.dist.integrity,
+    "sha512-" + digest(data, "sha512", "base64"),
+    "npm integrity mismatch",
+  );
+  assert.ok(data.equals(await get(url)), "npm download differs from " + file);
+  return pkg;
+}
+
+// Historical releases had just the main tarball. For native releases all
+// five scoped packages must match their registry bytes before any upload.
+async function bundle(version, read, get) {
+  const file = filename(version);
+  const root = await read(file);
+  const pkg = await verifyNpm("regpick", version, root, get);
+  const entries = [[file, root]];
+  if (pkg.regpickNative !== undefined || pkg.optionalDependencies !== undefined) {
+    assert.equal(pkg.regpickNative, 1);
+    assert.deepEqual(pkg.optionalDependencies, dependencies(version));
+    for (const item of expectedFiles(version)) {
+      if (item.name === "regpick") continue;
+      const data = await read(item.file);
+      const platform = await verifyNpm(item.name, version, data, get);
+      assert.equal(platform.regpickNative, 1);
+      entries.push([item.file, data]);
+    }
+  }
+  const sums = Buffer.from(entries.map(([name, bytes]) => sum(name, bytes)).join(""));
+  return { entries, sums };
+}
+
+const releaseRoot = (tag) => "https://github.com/" + repo + "/releases/download/" + tag + "/";
 
 export async function audit(version, get = download) {
-  const file = filename(version);
-  const root = "https://github.com/" + repo + "/releases/download/v" + version + "/";
-  const data = await get(root + file);
-  await verify(version, data, (await get(root + "SHA256SUMS")).toString(), get);
+  const root = releaseRoot("v" + version);
+  const { sums } = await bundle(version, (name) => get(root + name), get);
+  assert.ok(sums.equals(await get(root + "SHA256SUMS")), "SHA256SUMS mismatch");
 }
 
-// Re-running after a partial upload may add missing assets, never replace them.
 function github(...args) {
   return execFileSync("gh", ["release", ...args, "--repo", repo], { encoding: "utf8" });
 }
 
+// Re-running after a partial upload may add missing assets, never replace them.
 export async function attach(version, dir, gh = github, get = download) {
-  const file = filename(version);
+  const { entries, sums } = await bundle(version, (name) => readFile(join(dir, name)), get);
   const tag = "v" + version;
-  const data = await readFile(join(dir, file));
-  const sums = checksum(version, data);
-  await verify(version, data, sums, get);
   const release = JSON.parse(gh("view", tag, "--json", "tagName,isDraft,assets"));
   assert.equal(release.tagName, tag);
   assert.equal(release.isDraft, false);
   await writeFile(join(dir, "SHA256SUMS"), sums);
   const missing = [];
-  for (const [name, bytes] of [[file, data], ["SHA256SUMS", Buffer.from(sums)]]) {
-    if (release.assets.some(asset => asset.name === name)) {
-      const existing = await get("https://github.com/" + repo + "/releases/download/" + tag + "/" + name);
+  for (const [name, bytes] of [...entries, ["SHA256SUMS", sums]]) {
+    if (release.assets.some((asset) => asset.name === name)) {
+      const existing = await get(releaseRoot(tag) + name);
       assert.ok(bytes.equals(existing), "Refusing to overwrite " + name);
     } else {
       missing.push(join(dir, name));
@@ -75,5 +112,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (command === "audit") await audit(version);
   else if (command === "attach") await attach(version, dir);
   else throw Error("Expected audit VERSION or attach VERSION DIRECTORY");
-  console.log("Verified " + filename(version) + " against npm (" + command + ").");
+  console.log("Verified release " + version + " against npm (" + command + ").");
 }

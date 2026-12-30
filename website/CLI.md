@@ -13,6 +13,19 @@
 
 ## Quick start
 
+The examples for the published 0.99.1 release also serve as migration
+checks. To test the native candidate from source, see the
+[installation guide](../native/README.md#install-or-test-a-build). The
+candidate CLI and SDK share a Rust engine. Install the matching optional
+dependency with the universal package. If it is missing, verify your OS,
+CPU, Linux libc and npm configuration before reinstalling with
+`--include=optional`. An installed consumer needs no local Rust compiler.
+The standalone executable handles JSON projects directly. Use Node.js
+for executable JS or TS configuration, plugins and compiler checks.
+Use UTF-8 arguments. The candidate npm launcher refuses U+FFFD in an
+argument because Node also uses this character for undecodable bytes.
+Pass literal U+FFFD names through the native CLI or SDK.
+
 Use Node.js 24 or newer. Try `npx regpick@latest demo` to run the CLI
 from npm's cache. npm downloads the CLI and its dependencies on first use.
 To pin a version for the project instead, run these commands.
@@ -412,9 +425,12 @@ be checked. Preview JSON includes the number of components and registries
 compared in `scope`. Run `doctor` separately to verify local project health. Add `--json` to distinguish `updates_available` from `error` in scripts.
 JSON output also works with `list`, `validate`, `status`, `doctor` and installation previews.
 Validate the output with the [v1 result schema](../regpick.result.schema.json) or the [result reader](#read-cli-json).
-Read stdout on exit 1 too. A failed or incomplete typecheck and a candidate
-preview with `reason` set to `no_components` both exit 1. See the
-[exit code table](src/content/docs/COMMANDS_STORIES.md#read-json-in-scripts).
+Read stdout on exit 1 too. A failed or incomplete typecheck exits 1.
+When no components are installed from the requested registry, a candidate
+preview exits 1 with `ValidationError`. When the project tracks nothing,
+`error.details.reason` is `no_components` and the review outcome stays
+`untracked`. The [0.99.1 exit code table](src/content/docs/COMMANDS_STORIES.md#read-json-in-scripts)
+documents the earlier `no_components` result.
 Run `update` in a terminal to compare conflicting files and choose which edits
 to keep. Unattended updates stop on conflicts unless you pass `--overwrite`.
 See the [command guide](src/content/docs/COMMANDS_STORIES.md).
@@ -502,8 +518,10 @@ version (`null` if absent) and `revision` locally. A reached external dependency
 kept by `--exclude` has status `retained` with no revision. An empty array
 means the selected graph reached no external items.
 
-This check cannot approve installation. Once published, preview the tracked
-registry again for an actionable `planId`.
+In the native SDK, `openProject().previewCandidate({ registry, candidate })`
+returns a failure or a `CandidatePreview` with a digest, scope and external
+dependencies. This check cannot approve installation. Once published,
+preview the tracked registry again for an actionable `planId`.
 
 ### Review updates in CI
 
@@ -527,7 +545,9 @@ The [CI examples](../examples/ci/README.md) include a read-only GitHub Actions
 job, a candidate check across projects and an eleven-project demo.
 For a candidate, use `summarizeCandidate(updateResult, doctorResult)` from
 `regpick/review` and collect the version 3 summaries with
-`reviewTable(rows, candidateId, { requireExternalRevisions: true })`.
+`reviewTable(rows, { candidate: candidateId })` in the Rust SDK. On npm
+0.99.1 the same call is `reviewTable(rows, candidateId, { requireExternalRevisions: true })`.
+See the [SDK migration guide](../MIGRATION.md#upgrade-from-0991).
 Keep raw CLI output local. Update all exporters and the collector together.
 For live updates, `summarizeProject` returns version 2 with separate upstream
 and local results. A successful release check requires
@@ -918,12 +938,14 @@ for freshness and cleanup rules.
 
 Install `regpick` in your project and use the read-only client in an ES module.
 Create the project directory first. The client resolves `cwd` when constructed,
-including any existing directory symlinks.
+including any existing directory symlinks. Omit `cwd` for the current directory.
+The candidate SDK throws `TypeError` if the project path cannot be represented
+as UTF-8.
 
 ```js
 import { createRegpick } from "regpick";
 
-const regpick = createRegpick({ cwd: process.cwd() });
+const regpick = createRegpick();
 const plan = await regpick.plan({ registry: "ui", components: ["button"] });
 if (plan.status === "error") throw new Error(plan.error.message);
 console.log(plan.components, plan.packages);
@@ -942,6 +964,43 @@ to plan `add`, `update`, `track` and `remove`. Additions and updates support
 per-file conflict decisions. Review the final preview and
 package commands before passing a ready reference to `openWriter` from
 `regpick/write`. Candidates are preview-only.
+
+Keep the reference returned by the final `ready` result intact. It includes
+the request, answers, protocol version and plan ID. Passing just the ID to
+another command cannot reproduce manual choices. An example of a guarded
+SDK write after the user has reviewed the exact proposal is
+
+```ts
+import type { ProjectReference } from "regpick";
+import { openWriter } from "regpick/write";
+
+export async function applyApproved(
+  cwd: string,
+  ref: ProjectReference,
+  packages: "allow" | "deny",
+) {
+  const receipt = await openWriter({ cwd }).apply(ref, { project: true, packages });
+  if (receipt.status === "error") throw new Error(receipt.error.message);
+  if (receipt.status === "stale") throw new Error("Review a fresh proposal.");
+  if (receipt.status === "recovery_required") throw new Error("Inspect the pending journal.");
+  if (receipt.status === "packages_failed") {
+    throw new Error("Files committed for " + receipt.planId + ". Inspect dependencies before retrying.");
+  }
+  return receipt;
+}
+```
+
+Use the same project and offline settings for planning and writing.
+Obtain project approval before calling this function. Only pass `"allow"`
+when the reviewed dependency commands were separately approved. After
+a lost process or response, inspect the project before repeating a call.
+Cancellation cannot reverse an already committed write.
+
+In the native candidate, `question.issue` distinguishes `too_large` for
+byte or line limits from `too_complex` for the edit limit. The v1 preview
+uses `mergeIssue`, and a file conflict uses `reason`. Upgrade strict JSON
+readers with the CLI. A changed diagnosis requires fresh approval.
+Incomplete searches stop before returning an approvable plan.
 
 **Since 0.52.0.** Call `reviewConflicts` before an `add` or `update`
 to see file questions, blocked CSS variables, JSON properties and incompatible

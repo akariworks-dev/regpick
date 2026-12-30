@@ -102,7 +102,9 @@ export function verifiedFileOnly() {
   if (fileEvidence === "clean") return action === "delete";
   if (fileEvidence === "edited") return action === "keep_modified";
   if (fileEvidence === "missing") return action === "missing";
-  if (fileEvidence === "unknown" || fileEvidence === "unread") return action === "keep_unknown";
+  if (fileEvidence === "unknown") return action === "keep_unknown";
+  // A read failure is returned to the caller before any removal can be planned.
+  if (fileEvidence === "unread") return action === "refused";
   return action === "invalid";
 }
 

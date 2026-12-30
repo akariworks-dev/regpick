@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from "vitest";
-import { computeHash } from "@/core/hash.js";
-import { LOCKFILE_NAME } from "@/domain/models/state.js";
+import { computeHash } from "@/__tests__/helpers/state.js";
+import { LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 import { useProject } from "../helpers/project.js";
 
 const { command: run, read, write, json, lock, cli } = useProject();

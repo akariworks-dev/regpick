@@ -6,7 +6,7 @@ import ts from "typescript";
 export function sourceGraph() {
   const files = readdirSync("src", { recursive: true, encoding: "utf8" })
     .map((file) => file.split(path.sep).join("/"))
-    .filter((file) => file.endsWith(".ts"))
+    .filter((file) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(file))
     .sort();
   const production = files.filter((file) => !file.includes("__tests__/"));
   const graph = new Map(production.map((file) => [file, new Set()]));
@@ -25,7 +25,7 @@ export function sourceGraph() {
       const local = spec.startsWith("@/")
         ? spec.slice(2)
         : path.posix.join(path.posix.dirname(file), spec);
-      const target = local.replace(/\.js$/, ".ts");
+      const target = graph.has(local) ? local : local.replace(/\.([cm]?)js$/, ".$1ts");
       if (graph.has(target)) imports.add(target);
       else if (!target.endsWith(".json")) throw Error(file + " unresolved import " + spec);
     }
@@ -46,18 +46,10 @@ export function sourceGraph() {
     return seen;
   }
   const entryPoints = ["index.ts", "config.ts", "plugin.ts", "write.ts", "review.ts", "result.ts"];
-  // The isolated native compiler helper is invoked by path, not imported.
-  const runtime = reachable([...entryPoints, "typecheck7.ts"]);
-  const outsideEntries = production.filter((file) => !runtime.has(file));
-  // The generator is a separate build-time consumer of source files.
-  const generator = "scripts/generate-schemas.ts";
-  const imports = ts.preProcessFile(readFileSync(generator, "utf8"), true, true).importedFiles;
-  const generated = imports
-    .map(({ fileName }) => fileName)
-    .filter((name) => name.startsWith("../src/"))
-    .map((name) => name.slice(7).replace(/\.js$/, ".ts"));
-  const used = reachable([...runtime, ...generated]);
-  const unreachable = production.filter((file) => !used.has(file));
+  // The compiler helper and Rust CLI adapter are standalone processes
+  // launched by path. Neither exposes a public SDK entry.
+  const runtime = reachable([...entryPoints, "typecheck7.ts", "nativeHost.ts"]);
+  const unreachable = production.filter((file) => !runtime.has(file));
   reachable(unreachable);
   return {
     files,
@@ -67,7 +59,6 @@ export function sourceGraph() {
     sources,
     reachable,
     entryPoints,
-    outsideEntries,
     unreachable,
   };
 }

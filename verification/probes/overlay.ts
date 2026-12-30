@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdir, readdir, readFile, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import ts from "typescript";
-import { createRegpick } from "../../src/config.js";
+import { createRegpick } from "./sdk.js";
 import { withProject } from "./project.js";
 
 const paths = ["real", "linked", "other"] as const;

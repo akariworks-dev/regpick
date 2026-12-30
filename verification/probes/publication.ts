@@ -1,10 +1,8 @@
+import { computeHash, BASE_DIRECTORY, JOURNAL_NAME, LOCKFILE_NAME } from "./state.js";
 import assert from "node:assert/strict";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { interruptAfter } from "../../src/__tests__/helpers/interrupt.js";
-import { computeHash } from "../../src/core/hash.js";
-import { BASE_DIRECTORY, JOURNAL_NAME, LOCKFILE_NAME } from "../../src/domain/models/state.js";
-import { initProject, runCli } from "./cli.js";
+import { initProject, runCli, interruptAfter } from "./cli.js";
 import { type Fixture, withProject } from "./project.js";
 
 const operations = ["add", "update", "retained", "track"] as const;

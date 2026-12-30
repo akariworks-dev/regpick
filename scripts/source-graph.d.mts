@@ -1,7 +1,6 @@
 export function sourceGraph(): {
   files: string[];
   entryPoints: string[];
-  outsideEntries: string[];
   unreachable: string[];
   production: string[];
   graph: Map<string, Set<string>>;

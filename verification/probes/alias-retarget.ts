@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdir, readdir, realpath, symlink, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { retarget } from "../../src/__tests__/helpers/retarget.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "../../src/domain/models/state.js";
-import { initProject, runCli } from "./cli.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "./state.js";
+import { initProject, pauseCli } from "./cli.js";
 import { withProject } from "./project.js";
 
 const points = ["stable", "review", "first", "sync", "published"] as const;
@@ -14,6 +13,10 @@ async function observe(existing: boolean, point: Point) {
     const alias = join(cwd, "linked");
     const original = join(cwd, "original");
     const other = join(cwd, "other");
+    const redirect = async () => {
+      await unlink(alias);
+      await symlink(other, alias, "junction");
+    };
     const registry = "registry.json";
     const target = "original/target.ts";
     const peer = "other/target.ts";
@@ -42,19 +45,22 @@ async function observe(existing: boolean, point: Point) {
         overwrite: true,
       });
       assert(plan.status === "ready", JSON.stringify(plan));
-      if (point === "review") {
-        await unlink(alias);
-        await symlink(other, alias, "junction");
-      }
+      if (point === "review") await redirect();
       outcome = (await apply(plan.ref)).status;
     } else {
-      const result = await runCli(
+      const result = await pauseCli(
         cwd,
         ["add", registry, "card", "--yes", "--offline", "--overwrite"],
-        retarget(cwd, point),
+        point === "first" ? "first.ts" : "target.ts",
+        redirect,
+        false,
+        point === "sync",
       );
       if (result.exitCode)
-        assert.match(result.stderr, /Target changed while writing|Failed to write file/);
+        assert.match(
+          result.stderr,
+          /Target changed while (?:writing|planning)|Failed to write file/,
+        );
       outcome = result.exitCode === 1 ? "stopped" : "applied";
     }
     assert.equal(await realpath(alias), point === "stable" ? original : other);

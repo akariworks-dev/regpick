@@ -13,8 +13,9 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { delimiter, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { prepareWriter } from "./legacy/cli.ts";
 
 assert(process.argv[2], "Usage: node verification/first-install.mjs TOOLS [npm pnpm yarn bun]");
 const managers = new Set(process.argv.slice(3));
@@ -28,6 +29,7 @@ const lockfiles = {
 for (const name of managers) assert(Object.hasOwn(lockfiles, name), name);
 const tools = await realpath(process.argv[2]);
 const bin = await realpath(join(tools, "node_modules/regpick/bin/regpick.js"));
+const writer = await prepareWriter();
 const fixture = new URL("../examples/resource-plugin/", import.meta.url);
 const button = `export const Button = () => (
   <button style={{ minHeight: 40 }}>
@@ -100,15 +102,25 @@ function run(cwd, args, code = 0, env = {}) {
   return result;
 }
 
-function failInstall(cwd, packageManager, args, stage) {
+async function failInstall(cwd, packageManager, args, stage) {
   const command = [bin, ...args, "--yes"];
   const env = {};
   if (stage !== "malformed") {
     env.REGPICK_TEST_INTERRUPT = stage;
     // Observe the child from the CLI during a transfer. For Node managers
     // the other two interruptions happen inside the manager itself.
-    if (stage === "fetch") command.unshift("--import", managerPreload);
-    else env.NODE_OPTIONS = "--import=" + managerPreload;
+    if (stage === "fetch") {
+      // Only the disposable project sees this PATH. Use the actual installed
+      // Rust CLI for both the interrupted operation and subsequent recovery.
+      const dir = await mkdtemp(join(tmp, "manager-"));
+      const observer = new URL("./native-manager.mjs", import.meta.url).href;
+      await writeFile(
+        join(dir, packageManager),
+        "#!/usr/bin/env node\nimport(" + JSON.stringify(observer) + ");\n",
+        { mode: 0o700 },
+      );
+      env.PATH = dir + delimiter + process.env.PATH;
+    } else env.NODE_OPTIONS = "--import=" + managerPreload;
   }
   const { stderr } = run(cwd, command, 1, env);
   const start = stderr.indexOf("[InstallError] Failed to execute " + packageManager);
@@ -190,7 +202,7 @@ async function partialInstall(packageManager, stage) {
   const updating = stage === "read";
   if (!updating) await json("registry.json", registry);
   const command = updating ? await prepareUpdate(cwd, registry, args) : args;
-  failInstall(cwd, packageManager, command, stage);
+  await failInstall(cwd, packageManager, command, stage);
   if (stage !== "malformed") assert.equal(await read("interrupted"), stage);
   assert(!(await readdir(cwd)).includes(".regpick-lock"));
   const pending = await read(journal);
@@ -326,7 +338,7 @@ try {
     await writeFile(join(cwd, "theme.css"), ":root {\r\n  --spacing: 6px;\r\n}\r\n");
     await writeFile(join(cwd, "tokens.json"), '{"theme":{"spacing": 6.00}}\r\n');
     const before = await snapshot(cwd);
-    run(cwd, ["--import", pathToFileURL(preload).href, bin, ...add], 86, { STOP_AFTER: stop });
+    run(cwd, ["--import", pathToFileURL(preload).href, writer, ...add], 86, { STOP_AFTER: stop });
     const pending = await snapshot(cwd);
     const record = JSON.parse(pending[journal]);
     assert.equal(record.lastCompletedStep, marker);

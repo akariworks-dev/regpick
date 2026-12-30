@@ -4,26 +4,27 @@
       "specifier": "regpick",
       "values": ["createRegpick", "defineConfig", "openProject"],
       "types": [
-        "AddPlan",
         "AddRequest",
+        "CandidatePreview",
         "ConflictReport",
         "ConflictReview",
         "DoctorOptions",
         "DocumentConflict",
         "DocumentQuestion",
-        "FileAnswer",
-        "FileAnswerGroup",
         "FileQuestion",
+        "MergeIssue",
         "PackageExecution",
         "PackageManagerPlugin",
         "PlanOptions",
         "PluginConfig",
         "Project",
+        "ProjectDecision",
         "ProjectDisplayOptions",
         "ProjectDraft",
         "ProjectPlan",
         "ProjectReference",
         "ProjectRequest",
+        "ProjectSelection",
         "RegpickClient",
         "RegpickConfig",
         "RegpickConfigInput",
@@ -33,17 +34,12 @@
         "RegpickResponse",
         "RegpickResult",
         "RemovalPlanOptions",
-        "RemovePlan",
         "RemoveRequest",
         "ResourceConflict",
         "ResourceKind",
-        "TrackPlan",
         "TrackRequest",
         "TrackingPlanOptions",
-        "UpdateDraft",
-        "UpdatePlan",
         "UpdatePlanOptions",
-        "UpdateReference",
         "UpdateRequest",
         "ValidationOptions"
       ]
@@ -100,12 +96,15 @@
         "ReadinessBlocker",
         "ReadinessDecision",
         "ReadinessEvaluation",
+        "ReadinessPolicy",
         "ReadinessRow",
         "ReadinessSummary",
         "ReleasePolicy",
         "ReleaseReport",
+        "ReleaseRow",
         "ReviewProject",
         "ReviewSummary",
+        "ReviewTable",
         "RevisionApproval",
         "RevisionFinding"
       ]
@@ -113,12 +112,12 @@
     {
       "specifier": "regpick/write",
       "values": ["openWriter"],
-      "types": ["ProjectReceipt", "UpdateReceipt", "WriteConsent", "Writer"]
+      "types": ["ProjectReceipt", "WriteConsent", "Writer"]
     }
   ],
   "schemas": {
     "./regpick.config.schema.json": "7f328ab0b9e731ae542a34d70aa7232aed5f94d6265fbb1bc8ba1e2c34a0e765",
     "./regpick.registry.schema.json": "9be2992a30da082bfd1cea3edc1a3e114130d99ded0f4be0f54acb85ba0375c8",
-    "./regpick.result.schema.json": "d07a5e55c4ca7491838ce0e4894393606be20cec8d0148702f249beac30a69bb"
+    "./regpick.result.schema.json": "fc6edf34a22d430eacf8fa177d6fbc48652d3add7e3ae8d6815cac69060716e1"
   }
 }

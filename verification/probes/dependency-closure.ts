@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
-import { LOCKFILE_NAME, type ProjectState } from "../../src/domain/models/state.js";
+import { LOCKFILE_NAME, type ProjectState } from "./state.js";
 import { withProject } from "./project.js";
 
 const registry = "registry.json";
@@ -54,7 +54,7 @@ async function observe(scenario: Case, choice: Choice) {
       });
       let plan: Awaited<ReturnType<typeof project.resolve>> = draft;
       if (choice === "skip" || choice === "local") {
-        assert(draft.status === "needs_decision", JSON.stringify(draft));
+        assert(draft.status === "needs_decision" && !draft.documents, JSON.stringify(draft));
         assert.deepEqual(
           draft.questions.map((q) => q.path),
           ["ui.ts"],

@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import { beforeEach, expect, it } from "vitest";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 import { useProject } from "../helpers/project.js";
 
 const project = useProject();

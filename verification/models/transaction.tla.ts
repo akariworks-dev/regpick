@@ -1,4 +1,4 @@
-import { transactionState, type TransactionStep } from "../../src/domain/transaction.js";
+import { phases, type TransactionStep } from "../probes/transaction.js";
 
 // Two replacements and two new files. Every action boundary is a possible crash,
 // including the gap between publishing new bytes and advancing the journal.
@@ -21,7 +21,8 @@ export function begin(install: boolean) {
 
 export function advance() {
   if (phase !== "writing") return;
-  const { next } = transactionState({ lastCompletedStep, installDependencies });
+  const table = installDependencies ? phases.packages : phases.project;
+  const next = table[lastCompletedStep].next;
   if (next === "commit_files") {
     if (!replaced) replaced = true;
     else if (!secondReplaced) secondReplaced = true;
@@ -43,12 +44,11 @@ export function crash() {
 
 export function recover() {
   if (phase !== "interrupted" && phase !== "recovering") return;
-  const { recover } = transactionState({ lastCompletedStep, installDependencies });
+  const table = installDependencies ? phases.packages : phases.project;
+  const row = table[lastCompletedStep];
+  const recover = published ? row.after : row.before;
   if (phase === "interrupted") {
-    // recoverPending refuses an unexpected lockfile. Only rollback_full
-    // accepts both versions, including an already-restored lockfile.
-    const expected = recover !== "rollback_files" && recover !== "rollback_full";
-    phase = recover !== "rollback_full" && published !== expected ? "blocked" : "recovering";
+    phase = recover === "stop" ? "blocked" : "recovering";
     return;
   }
   if (recover === "rollback_files" || recover === "rollback_full") {

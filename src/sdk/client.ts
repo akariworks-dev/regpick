@@ -38,12 +38,9 @@ export type TrackingPlanOptions = {
   readonly portable?: boolean;
 };
 
-export type UpdatePlanOptions = TypecheckOptions & {
+type UpdateOptions = TypecheckOptions & {
   /** Include local component origins and plugin metadata in the preview. */
   readonly explain?: boolean;
-  /** Local inline JSON artifact for the selected registry. Preview only. */
-  readonly candidate?: string;
-  readonly registry?: string;
   readonly components?: readonly string[];
   readonly exclude?: readonly string[];
   readonly diff?: boolean;
@@ -51,6 +48,21 @@ export type UpdatePlanOptions = TypecheckOptions & {
   readonly merge?: boolean;
   readonly overwrite?: boolean;
 };
+
+/** A local inline JSON artifact previews exactly one installed registry. */
+export type CandidateOptions = UpdateOptions & {
+  readonly registry: string;
+  readonly candidate: string;
+};
+export type UpdatePlanOptions =
+  | (UpdateOptions & { readonly registry?: string; readonly candidate?: never })
+  | CandidateOptions;
+
+/** A completed candidate assessment identifies the artifact and has no write approval. */
+export type CandidatePreview = Omit<ByCommand["update"], "planId" | "reason"> &
+  Required<Pick<ByCommand["update"], "candidateId" | "externalDependencies" | "scope">> & {
+    readonly reason?: "no_updates" | "no_selection";
+  };
 
 export type RemovalPlanOptions = {
   readonly components: readonly string[];
@@ -73,6 +85,7 @@ export interface RegpickClient {
   doctor(options?: DoctorOptions): Promise<RegpickResponse<"doctor">>;
   plan(options: PlanOptions): Promise<RegpickResponse<"add">>;
   planTracking(options: TrackingPlanOptions): Promise<RegpickResponse<"track">>;
+  planUpdate(options: CandidateOptions): Promise<CandidatePreview | RegpickFailure>;
   planUpdate(options?: UpdatePlanOptions): Promise<RegpickResponse<"update">>;
   planRemoval(options: RemovalPlanOptions): Promise<RegpickResponse<"remove">>;
 }

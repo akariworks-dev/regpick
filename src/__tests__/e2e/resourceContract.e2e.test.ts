@@ -4,12 +4,12 @@ import { execa } from "execa";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
-import { openProject } from "@/config.js";
+import { openProject, type ResourceKind } from "@/config.js";
 import { openWriter } from "@/write.js";
 import { summarizeUpdate } from "@/review.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
-import type { Resource } from "@/domain/resources.js";
-import { interruptAfter } from "../helpers/interrupt.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
+
+import { interruptAfter, runInterrupted } from "../helpers/interrupt.js";
 
 // Every resource kind must supply a binding input to the same approval.
 // The package manager owns package.json and only runs after the project commit.
@@ -18,7 +18,7 @@ const targets = {
   "css-variable": "globals.css",
   "json-property": "tokens.json",
   package: "package.json",
-} as const satisfies Record<Resource["kind"], string>;
+} as const satisfies Record<ResourceKind, string>;
 const bin = path.resolve("bin/regpick.js");
 const consent = { project: true, packages: "allow" } as const;
 const workspace = useProject();
@@ -173,13 +173,12 @@ it("plans without writes, binds all four decisions and checks package consent be
 });
 
 it("recovers every project target together after interruption before package reconciliation", async () => {
-  await write("interrupt.mjs", interruptAfter(LOCKFILE_NAME));
+  const stopAt = interruptAfter(LOCKFILE_NAME);
   const before = await snapshot();
-  const interrupted = await execa(
-    process.execPath,
-    ["--import", "./interrupt.mjs", bin, "update", "--offline", "--yes"],
-    { cwd, reject: false },
-  );
+  const interrupted = await runInterrupted(stopAt, ["update", "--offline", "--yes"], {
+    cwd,
+    reject: false,
+  });
   expect(interrupted.exitCode, interrupted.stderr).toBe(86);
   const journal = JSON.parse(await read(JOURNAL_NAME));
   expect(

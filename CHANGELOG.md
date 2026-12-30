@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.100.0](https://github.com/akariworks-dev/regpick/compare/v0.99.1...v0.100.0) (2026-12-30)
+
+- The terminal and JavaScript SDK share one Rust engine. Verus checks selected policy routines. The previous TypeScript engine is no longer bundled.
+- Install with Node.js 24+ and optional dependencies enabled. npm selects a matching package for Linux x64 or arm64 (glibc and OpenSSL 3), macOS x64 or arm64, or Windows x64. No Rust toolchain or installation script is required.
+- **Breaking** — Pass one policy object to `evaluateRelease`, `reviewTable` and `evaluateReadiness`. Doctor evidence is mandatory. Remove `requireDoctor` and regenerate saved reports from the original summaries.
+- **Breaking** — Use `ProjectPlan<K>`, `ProjectDraft<K>`, `ProjectReference<K>` and `ProjectReceipt`. Use `ProjectSelection` when resolving a question and `ProjectDecision` for a recorded answer.
+- **Breaking** — A candidate requires an installed registry. Empty projects return `ValidationError` with the new `error.details.reason` value `no_components`. Update readers first to preserve the `untracked` review outcome. Successful previews carry evidence and no approval ID.
+- **Breaking for strict readers** — Update v1 JSON readers to recognize `too_complex` for the edit cap. `too_large` now describes byte or line limits. A changed diagnosis requires fresh approval.
+- Finish interrupted writes with the original CLI. Keep lockfile v5 and saved originals. See [upgrading from 0.99.1](MIGRATION.md#upgrade-from-0991) for examples and the order of migration.
+
 ## [0.99.1](https://github.com/akariworks-dev/regpick/compare/v0.99.0...v0.99.1) (2026-12-28)
 
 ### Bug Fixes

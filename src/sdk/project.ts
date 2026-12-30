@@ -1,5 +1,7 @@
-import type { ResourceConflict } from "./results.generated.js";
+import type { PreviewFile, ResourceConflict } from "./results.generated.js";
 import type {
+  CandidateOptions,
+  CandidatePreview,
   PlanOptions,
   TrackingPlanOptions,
   RemovalPlanOptions,
@@ -34,17 +36,23 @@ type Requests = {
   remove: RemoveRequest;
 };
 type Kind = keyof Requests;
-export type ProjectRequest = Requests[Kind];
+export type ProjectRequest<K extends Kind = Kind> = Requests[K] & { readonly kind: K };
 type Install = "add" | "update";
 
-export type FileAnswer = {
+/** One file or shared document decision recorded in replay order. */
+export type ProjectDecision = {
   readonly id: string;
+  readonly ids?: never;
   readonly choice: "local" | "registry" | "skip-component";
 };
-export type FileAnswerGroup = {
-  readonly ids: readonly string[];
-  readonly choice: FileAnswer["choice"];
-};
+/** Select one active question or a group of active questions in a single step. */
+export type ProjectSelection =
+  | ProjectDecision
+  | {
+      readonly ids: readonly string[];
+      readonly id?: never;
+      readonly choice: ProjectDecision["choice"];
+    };
 export type { ResourceConflict };
 export type DocumentConflict = Extract<
   ResourceConflict,
@@ -61,18 +69,21 @@ export type ConflictReview<K extends Install = Install> = ConflictReport & {
   readonly version: 1;
   readonly draft?: ProjectDraft<K>;
 };
+/** File size and line limits produce too_large. Edit limits produce too_complex. */
+export type MergeIssue = NonNullable<PreviewFile["mergeIssue"]>;
 export type FileQuestion = {
   readonly id: string;
   readonly component: string;
   readonly source: string;
   readonly path: string;
-  readonly issue?: string;
+  /** Omitted for an ordinary local edit. */
+  readonly issue?: MergeIssue;
   readonly diff?: string | null;
 };
 type Replay<K extends Kind> = {
   readonly version: 1;
-  readonly request: Requests[K] & { readonly kind: K };
-  readonly answers: readonly FileAnswer[];
+  readonly request: ProjectRequest<K>;
+  readonly answers: readonly ProjectDecision[];
 };
 export type DocumentQuestion = {
   readonly id: string;
@@ -86,40 +97,56 @@ export type ProjectDraft<K extends Install = Install> = {
   readonly status: "needs_decision";
   readonly draftId: string;
   readonly replay: Replay<K>;
-  readonly questions: readonly FileQuestion[];
-  readonly documents?: readonly DocumentQuestion[];
-};
+} & (
+  | { readonly questions: readonly [FileQuestion, ...FileQuestion[]]; readonly documents?: never }
+  | {
+      readonly questions: readonly [];
+      readonly documents: readonly [DocumentQuestion, ...DocumentQuestion[]];
+    }
+);
 export type ProjectReference<K extends Kind = Kind> = Replay<K> & { readonly planId: string };
 type Preview<K extends Kind> = Exclude<RegpickResponse<K>, RegpickFailure>;
+type NoExecution = { readonly kind: "none"; readonly commands: readonly [] };
+type PackageCommand = { readonly command: string; readonly args: readonly string[] };
 export type PackageExecution =
-  | { readonly kind: "none" | "offline"; readonly commands: readonly [] }
+  | NoExecution
+  | { readonly kind: "offline"; readonly commands: readonly [] }
   | {
       readonly kind: "install";
       readonly manager: string;
-      readonly commands: readonly {
-        readonly command: string;
-        readonly args: readonly string[];
-      }[];
-    };
-export type ProjectPlan<K extends Kind = Kind> =
-  | RegpickFailure
-  | ([Extract<K, Install>] extends [never] ? never : ProjectDraft<Extract<K, Install>>)
-  | (K extends "track" ? { readonly status: "blocked"; readonly view: Preview<"track"> } : never)
-  | { readonly status: "stale" }
-  | { readonly status: "unchanged"; readonly view: Preview<K> }
-  | {
-      readonly status: "ready";
-      readonly ref: ProjectReference<K>;
-      readonly view: Preview<K>;
-      readonly execution: PackageExecution;
+      readonly commands: readonly [PackageCommand, ...PackageCommand[]];
     };
 
-export type UpdateDraft = ProjectDraft<"update">;
-export type UpdateReference = ProjectReference<"update">;
-export type UpdatePlan = ProjectPlan<"update">;
-export type AddPlan = ProjectPlan<"add">;
-export type TrackPlan = ProjectPlan<"track">;
-export type RemovePlan = ProjectPlan<"remove">;
+type AddView = Omit<Preview<"add">, "typecheck">;
+type UpdateView = Omit<Preview<"update">, "candidateId" | "externalDependencies" | "typecheck">;
+type TrackView<S extends Preview<"track">["status"]> = Preview<"track"> & { readonly status: S };
+type Ready<K extends Kind, V> = {
+  readonly status: "ready";
+  readonly ref: ProjectReference<K>;
+  readonly view: V;
+  readonly execution: K extends Install ? PackageExecution : NoExecution;
+};
+type Unchanged<V> = { readonly status: "unchanged"; readonly view: V };
+type Stale = { readonly status: "stale" };
+type Plans = {
+  add: Ready<"add", AddView> | Unchanged<AddView> | ProjectDraft<"add"> | Stale;
+  update:
+    | Ready<
+        "update",
+        UpdateView & { readonly status: "updates_available"; readonly planId: string }
+      >
+    | Unchanged<UpdateView & { readonly status: "up_to_date"; readonly planId?: never }>
+    | ProjectDraft<"update">
+    | Stale;
+  track:
+    | Ready<"track", TrackView<"ready">>
+    | Unchanged<TrackView<"already_tracked">>
+    | { readonly status: "blocked"; readonly view: TrackView<"unverified"> };
+  remove: Ready<"remove", Preview<"remove">>;
+};
+
+/** The operation determines the possible outcomes, view and package permissions. */
+export type ProjectPlan<K extends Kind = Kind> = Plans[K] | RegpickFailure;
 export type ProjectDisplayOptions = {
   readonly diff?: boolean;
   /** Include component origins for updates. Never part of the approval. */
@@ -127,20 +154,18 @@ export type ProjectDisplayOptions = {
 };
 export interface Project extends Pick<RegpickClient, "status" | "doctor" | "list" | "validate"> {
   plan<K extends Kind>(
-    request: Requests[K] & { readonly kind: K },
+    request: ProjectRequest<K>,
     display?: ProjectDisplayOptions,
   ): Promise<ProjectPlan<K>>;
   reviewConflicts<K extends Install>(
-    request: Requests[K] & { readonly kind: K },
+    request: ProjectRequest<K>,
   ): Promise<ConflictReview<K> | RegpickFailure>;
   resolve<K extends Install>(
     draft: ProjectDraft<K>,
-    answers: readonly (FileAnswer | FileAnswerGroup)[],
+    answers: readonly ProjectSelection[],
     display?: ProjectDisplayOptions,
   ): Promise<ProjectPlan<K>>;
-  previewCandidate(
-    input: UpdatePlanOptions & { readonly candidate: string; readonly registry: string },
-  ): Promise<RegpickResponse<"update">>;
+  previewCandidate(input: CandidateOptions): Promise<CandidatePreview | RegpickFailure>;
 }
 
 export type WriteConsent = { readonly project: true; readonly packages: "allow" | "deny" };
@@ -157,7 +182,6 @@ export type ProjectReceipt =
       readonly planId: string;
       readonly packages: "installed" | "deferred" | "none";
     };
-export type UpdateReceipt = ProjectReceipt;
 export interface Writer {
   apply(ref: ProjectReference, consent: WriteConsent): Promise<ProjectReceipt>;
 }

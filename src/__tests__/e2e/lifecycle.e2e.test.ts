@@ -5,7 +5,7 @@ import { readdir, unlink } from "node:fs/promises";
 import { beforeEach, it, expect } from "vitest";
 import { openProject, type ProjectReference } from "@/config.js";
 import { openWriter } from "@/write.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 
 const workspace = useProject();
 const { read, write, manifest } = workspace;
@@ -58,7 +58,7 @@ it("keeps local files unowned during partial addition and removal", async () => 
   await manifest(card);
   await write("card.ts", "personal");
   const draft = await project.plan(add, { diff: true });
-  if (draft.status !== "needs_decision") throw new Error(JSON.stringify(draft));
+  if (draft.status !== "needs_decision" || draft.documents) throw new Error(JSON.stringify(draft));
   expect(draft.questions[0].diff).toContain("-personal");
   const answer = { id: draft.questions[0].id, choice: "local" } as const;
   const agreed = ready(await project.resolve(draft, [answer]));
@@ -105,7 +105,7 @@ it("binds a missing skipped file to an add approval without silently reclaiming 
   await manifest(item);
   await write("local.ts", "personal");
   const draft = await project.plan(add);
-  if (draft.status !== "needs_decision") throw new Error(JSON.stringify(draft));
+  if (draft.status !== "needs_decision" || draft.documents) throw new Error(JSON.stringify(draft));
   const answer = { id: draft.questions[0].id, choice: "local" } as const;
   const first = ready(await project.resolve(draft, [answer]));
   expect(await apply(first.ref)).toMatchObject({ status: "applied" });
@@ -134,7 +134,7 @@ it("prunes an entirely rejected component and its package-only dependency", asyn
     dependencies: ["zod"],
   });
   const draft = await project.plan(add);
-  if (draft.status !== "needs_decision") throw new Error(JSON.stringify(draft));
+  if (draft.status !== "needs_decision" || draft.documents) throw new Error(JSON.stringify(draft));
   for (const choice of ["local", "skip-component"] as const) {
     const plan = await project.resolve(draft, [{ choice, id: draft.questions[0].id }]);
     expect(plan).toMatchObject({
@@ -156,7 +156,7 @@ it("drops an update that depends on a new component when all its files are decli
     dependencies: ["zod"],
   });
   const draft = await project.plan({ kind: "update", ...request });
-  if (draft.status !== "needs_decision") throw new Error(JSON.stringify(draft));
+  if (draft.status !== "needs_decision" || draft.documents) throw new Error(JSON.stringify(draft));
   expect(draft.questions.map((q) => q.path)).toEqual(["part.ts"]);
   const answer = { id: draft.questions[0].id, choice: "local" } as const;
   const result = await project.resolve(draft, [answer]);
@@ -174,7 +174,7 @@ it("invalidates an add draft when its source or conflicting file changes", async
   const project = openProject({ cwd });
   await write("card.ts", "personal");
   const draft = await project.plan(add);
-  if (draft.status !== "needs_decision") throw new Error(JSON.stringify(draft));
+  if (draft.status !== "needs_decision" || draft.documents) throw new Error(JSON.stringify(draft));
   const answer = { id: draft.questions[0].id, choice: "registry" } as const;
   const reviewed = ready(await project.resolve(draft, [answer]));
   const source = await read(registry);

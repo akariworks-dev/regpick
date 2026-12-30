@@ -1,16 +1,14 @@
 import { useProject } from "../helpers/project.js";
-import { execa } from "execa";
+import { pauseCli } from "../helpers/interrupt.js";
 import { mkdir, readdir, rm, symlink } from "node:fs/promises";
-import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
-import { createRegpick } from "@/interfaces/project/client.js";
-import { computeHash } from "@/core/hash.js";
-import { LOCKFILE_NAME } from "@/domain/models/state.js";
+import { createRegpick } from "@/config.js";
+import { computeHash } from "@/__tests__/helpers/state.js";
+import { LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 import { readResult } from "../helpers/jsonResult.js";
 
 const workspace = useProject("shadcn build");
 const { read, write, file, attempt: run, command } = workspace;
-const bin = path.resolve("bin/regpick.js");
 let cwd: string;
 const item = (
   name: string,
@@ -394,41 +392,25 @@ it.each(["native", "shadcn"])(
   async (format) => {
     await build([item("button")]);
     await write("r/button.tsx", "export const Button = 1;");
-    await write(
-      "edit.mjs",
-      `
-    import fs from "node:fs/promises";
-    import path from "node:path";
-    import { syncBuiltinESMExports } from "node:module";
-    const read = fs.readFile;
-    fs.readFile = async (target, ...args) => {
-      const bytes = await read(target, ...args);
-      if (typeof target === "string" && ["button.tsx","button.json"].includes(path.basename(target)))
-        await fs.writeFile("release.json", "editor");
-      return bytes;
-    };
-    syncBuiltinESMExports();
-  `,
-    );
     for (const exists of [false, true]) {
       if (exists) await write("release.json", "original");
-      const result = await execa(
-        process.execPath,
+      const result = await pauseCli(
+        cwd,
         [
-          "--import",
-          "./edit.mjs",
-          bin,
           "pack",
           "r",
           "release.json",
           "--force",
           ...(format === "shadcn" ? ["--format", "shadcn"] : []),
         ],
-        { cwd, reject: false },
+        "release.json",
+        () => write("release.json", "editor"),
+        false,
+        true,
       );
       expect(await read("release.json")).toBe("editor");
       expect(result.exitCode, result.stderr).toBe(1);
-      expect((await workspace.files()).sort()).toEqual(["edit.mjs", "r", "release.json"]);
+      expect((await workspace.files()).sort()).toEqual(["r", "release.json"]);
     }
   },
 );
@@ -442,37 +424,16 @@ it.skipIf(process.platform === "win32")(
       await write(dir + "/release.json", "original");
     }
     await symlink("first", file("current"), "dir");
-    await write(
-      "redirect.mjs",
-      `
-      import fs from "node:fs/promises";
-      import path from "node:path";
-      import { syncBuiltinESMExports } from "node:module";
-      const read = fs.readFile;
-      fs.readFile = async (target, ...args) => {
-        if (typeof target === "string" && path.basename(target) === "button.json") {
-          await fs.unlink("current");
-          await fs.symlink("second", "current", "dir");
-        }
-        return read(target, ...args);
-      };
-      syncBuiltinESMExports();
-    `,
-    );
-    const result = await execa(
-      process.execPath,
-      [
-        "--import",
-        "./redirect.mjs",
-        bin,
-        "pack",
-        "r",
-        "current/release.json",
-        "--format",
-        "shadcn",
-        "--force",
-      ],
-      { cwd, reject: false },
+    const result = await pauseCli(
+      cwd,
+      ["pack", "r", "current/release.json", "--format", "shadcn", "--force"],
+      "release.json",
+      async () => {
+        await rm(file("current"));
+        await symlink("second", file("current"), "dir");
+      },
+      false,
+      true,
     );
     expect(result.exitCode, result.stderr).toBe(1);
     expect(result.stderr).toContain("Manifest path changed");

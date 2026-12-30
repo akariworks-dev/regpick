@@ -5,7 +5,11 @@ Customize a component, preview the next upstream update and choose which edits t
 
 [Documentation](https://akariworks.dev/regpick/) · [Playground](https://akariworks.dev/regpick/playground/) · [AI & Agents](https://akariworks.dev/ai/#regpick-update)
 
-**Upgrading Regpick.** Regpick requires v5 lockfiles with explicit component names, `regpick.config.*` standalone files and direct plugin exports. Review the [migration notes](website/src/content/docs/changelog.mdx#regpick-0921) for the updated readiness API and shadcn import rules.
+**Upgrading Regpick.** Regpick requires v5 lockfiles with explicit component
+names, `regpick.config.*` standalone files and direct plugin exports. The
+[0.92.1 migration notes](https://github.com/akariworks-dev/regpick/blob/main/website/src/content/docs/changelog.mdx#regpick-0921)
+cover the readiness API and shadcn import rules. See [native builds](#native-builds)
+for the changes after 0.99.1.
 
 ## Installation
 
@@ -33,6 +37,28 @@ If a package manifest or package manager lockfile changes while you approve
 an installation with new dependencies, review a fresh plan. If Regpick loses
 the project lock, check for another writer and preserve any pending journal
 and backups before retrying.
+
+### Native builds
+
+Starting with `0.100.0`, the CLI and JS SDK share one Rust engine.
+Before upgrading, finish any interrupted write with the original CLI,
+keep your v5 lockfile and saved originals, and review the
+[SDK and JSON changes since 0.99.1](https://github.com/akariworks-dev/regpick/blob/main/MIGRATION.md#upgrade-from-0991).
+Test the upgrade on a copy of your project. After installing, run
+`npx --offline regpick --version` and `npx --offline regpick doctor --bases`.
+For local builds, see the [archive instructions](https://github.com/akariworks-dev/regpick/blob/main/native/README.md#install-or-test-a-build).
+
+The native npm distribution uses a matching optional package for Linux
+x64 or arm64 (glibc and OpenSSL 3), macOS x64 or arm64, or Windows x64.
+Keep optional dependencies enabled. An installed package needs no Rust
+compiler or install script. Unsupported or mismatched installations stop
+with a diagnostic.
+
+The standalone executable handles JSON configuration, local registries,
+previews and writes without Node. Use the npm launcher for JS or TS
+configuration, plugins and TypeScript checks. Trust project code before
+running it, even for previews. Git and package installation require their
+own tools.
 
 ## Quick start
 
@@ -114,8 +140,9 @@ can still be found by role and accessible name.
   private originals. [Check what gets written](https://github.com/akariworks-dev/regpick/blob/main/website/CLI.md#manage-package-dependencies-yourself).
 - **CI.** Read `npx regpick update --check --json` even on exit 1. Pass stdout
   to `parseRegpickResult` from `regpick/result` to distinguish malformed
-  input from a failed command. Check the reported scope. An empty project
-  can pass without checking any components.
+  input from a failed command. Check the reported scope. On an empty project,
+  a regular update check exits 0 with `reason: "no_components"`. The native
+  CLI exits 1 with `ValidationError` when asked to assess a candidate there.
 - **Multiple applications.** Compare [candidate readiness across projects](https://github.com/akariworks-dev/regpick/blob/main/website/CLI.md#compare-candidate-readiness-across-applications)
   before rolling out a registry update.
 
@@ -143,6 +170,8 @@ and run the application tests before applying an update.
 ## Development
 
 [Build, test and release Regpick](https://github.com/akariworks-dev/regpick/blob/main/website/DEVELOPMENT.md) · [Report an issue](https://github.com/akariworks-dev/regpick/issues)
+
+For the workspace layout, proof boundaries and local tests, see the [Rust CLI and Verus checks](https://github.com/akariworks-dev/regpick/blob/1e3668947ce16cba3cd9908cfa020987818edda9/native/README.md).
 
 ## License
 

@@ -1,0 +1,53 @@
+[package]
+name = "regpick-core"
+version.workspace = true
+description = "Install source files from registries, track local edits and review upstream updates"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+test-support = []
+
+[dependencies]
+regpick-merge = { path = "merge" }
+regpick-policy = { path = "policy" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+httpdate = "1"
+nodejs-semver = "8"
+oxc_allocator = "0.165"
+oxc_ast = "0.165"
+oxc_ast_visit = "0.165"
+oxc_parser = "0.165"
+oxc_span = "0.165"
+pathdiff = "0.2"
+same-file = "1"
+strum = { version = "0.28", features = ["derive"] }
+tempfile.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["native-tls-no-alpn", "system-proxy", "gzip"] }
+tokio.workspace = true
+futures-util.workspace = true
+uuid = { version = "1", features = ["v4"] }
+hex.workspace = true
+indexmap.workspace = true
+path-clean = "1"
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+url.workspace = true
+cssparser = "0.38.0"
+ryu-js = "1"
+jsonc-parser = { version = "0.35.0", features = ["serde"] }
+jsonschema = { version = "0.68.0", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+dunce = "1.0"
+which = "8"
+winapi-util = "0.1"
+winsafe = { version = "0.0.29", features = ["kernel"] }
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32", default-features = false, features = ["event", "signal"] }
+rustix = { workspace = true, features = ["fs", "process", "system"] }

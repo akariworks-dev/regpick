@@ -8,9 +8,9 @@ import {
   type Edit,
   type ParseError,
 } from "jsonc-parser";
-import { uniqueKeys } from "@/configuration/json.js";
-import { decodeUtf8 } from "@/core/text.js";
-import { isGitMetadata, isProjectFile } from "@/domain/pathPolicy.js";
+import { uniqueKeys } from "./compilerJson.js";
+import { decodeUtf8 } from "@/contract/text.js";
+import { isGitMetadata, isProjectFile } from "./compilerPaths.js";
 import {
   compilerText,
   proposedTree,

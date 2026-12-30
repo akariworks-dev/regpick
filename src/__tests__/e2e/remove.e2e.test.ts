@@ -1,18 +1,18 @@
 import { pathToFileURL } from "node:url";
 import { useProject } from "../helpers/project.js";
-import { interruptAfter } from "../helpers/interrupt.js";
+import { interruptAfter, runInterrupted, pauseCli } from "../helpers/interrupt.js";
 import { execa } from "execa";
 import { chmod, mkdir, readFile, realpath, rm, stat, symlink } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { readResult } from "../helpers/jsonResult.js";
-import { computeHash } from "@/core/hash.js";
+import { computeHash } from "@/__tests__/helpers/state.js";
 import {
   JOURNAL_NAME,
   LOCKFILE_NAME,
   PROJECT_LOCK,
   type InstalledComponent,
-} from "@/domain/models/state.js";
+} from "@/__tests__/helpers/state.js";
 
 const bin = path.resolve("bin/regpick.js");
 const workspace = useProject();
@@ -312,12 +312,11 @@ it("refuses a removal journal that would delete a file during recovery", async (
 // Stop real CLI children immediately after a journal step, atomic lockfile
 // replacement or deletion. No production failure hooks or timing assumptions.
 async function interrupt(stop: string) {
-  await write("interrupt.mjs", interruptAfter(stop));
-  const result = await execa(
-    process.execPath,
-    ["--import", "./interrupt.mjs", bin, "remove", "button", "other", "--yes"],
-    { cwd, reject: false },
-  );
+  const stopAt = interruptAfter(stop);
+  const result = await runInterrupted(stopAt, ["remove", "button", "other", "--yes"], {
+    cwd,
+    reject: false,
+  });
   expect(result.exitCode, result.stderr).toBe(86);
 }
 
@@ -363,11 +362,8 @@ it.each(["write_journal", "button.ts", "commit_files", LOCKFILE_NAME, "commit_lo
 
 it("cleans up the restored file's temporary link after a second interruption", async () => {
   await interrupt("button.ts");
-  const retried = await execa(
-    process.execPath,
-    ["--import", "./interrupt.mjs", bin, "init", "--yes"],
-    { cwd, reject: false },
-  );
+  const stopAt = interruptAfter("button.ts", "exitAfterLink");
+  const retried = await runInterrupted(stopAt, ["init", "--yes"], { cwd, reject: false });
   expect(retried.exitCode, retried.stderr).toBe(86);
   expect(await read("button.ts")).toBe("original");
   expect((await workspace.files()).filter((name) => name.endsWith(".tmp"))).toHaveLength(1);
@@ -379,21 +375,10 @@ it("cleans up the restored file's temporary link after a second interruption", a
 
 it("retries restoration without replacing a temporary file left before publication", async () => {
   await interrupt("button.ts");
-  await write(
-    "before-link.mjs",
-    `import fs from "node:fs/promises";
-     import { syncBuiltinESMExports } from "node:module";
-     const link = fs.link;
-     fs.link = async (from, to) => {
-       if (to.endsWith("button.ts")) process.exit(86);
-       await link(from, to);
-     };
-     syncBuiltinESMExports();`,
-  );
-  const retried = await execa(
-    process.execPath,
-    ["--import", "./before-link.mjs", bin, "init", "--yes"],
-    { cwd, reject: false },
+  const retried = await runInterrupted(
+    interruptAfter("button.ts", "exit", true),
+    ["init", "--yes"],
+    { cwd },
   );
   expect(retried.exitCode, retried.stderr).toBe(86);
   await missing("button.ts");
@@ -470,24 +455,8 @@ it.skipIf(process.platform === "win32")(
     const other = workspace.file("other.ts");
     await chmod(other, 0o640);
     const lock = await read(LOCKFILE_NAME);
-    await write(
-      "permissions.mjs",
-      `
-    import fs from "node:fs/promises";
-    import path from "node:path";
-    import { syncBuiltinESMExports } from "node:module";
-    const unlink = fs.unlink;
-    fs.unlink = async file => {
-      await unlink(file);
-      if (path.basename(file) === "button.ts") await fs.chmod("other.ts", 0o600);
-    };
-    syncBuiltinESMExports();
-  `,
-    );
-    const result = await execa(
-      process.execPath,
-      ["--import", "./permissions.mjs", bin, "remove", "button", "other", "--yes"],
-      { cwd, reject: false },
+    const result = await pauseCli(cwd, ["remove", "button", "other", "--yes"], "button.ts", () =>
+      chmod(other, 0o600),
     );
     expect(result.exitCode, result.stderr).toBe(1);
     expect(result.stderr).toContain("Permissions changed");

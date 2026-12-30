@@ -3,9 +3,9 @@ import { execa } from "execa";
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
-import { createRegpick, openProject } from "@/interfaces/project/client.js";
+import { createRegpick, openProject } from "@/config.js";
 import { readResult } from "../helpers/jsonResult.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 
 const bin = path.resolve("bin/regpick.js");
 const workspace = useProject();
@@ -323,13 +323,23 @@ it("distinguishes an untracked candidate from an ordinary empty project", async 
   const registry = "registry.json";
   const candidate = "next.json";
   await write(candidate, await read(registry));
+  const result = await client.planUpdate({ registry, candidate });
+  expect(result).toMatchObject({
+    status: "error",
+    error: { code: "ValidationError", details: { reason: "no_components" } },
+  });
+  expect(await openProject({ cwd }).previewCandidate({ registry, candidate })).toEqual(result);
   const untracked = await compareResult(
     ["update", "--registry", registry, "--candidate", candidate, "--check"],
     1,
-    client.planUpdate({ registry, candidate }),
+    Promise.resolve(result),
   );
   expect(untracked.stderr).toContain("without tracked components");
   expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
+  await install();
+  const unknown = await client.planUpdate({ registry: "other.json", candidate });
+  expect(unknown).toMatchObject({ status: "error", error: { code: "ValidationError" } });
+  expect(unknown).not.toHaveProperty("error.details.reason");
 }, 15000);
 
 it("reports conflicts identically with or without a failing CI check", async () => {

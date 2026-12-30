@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { LOCKFILE_NAME, type ProjectState } from "../../src/domain/models/state.js";
+import { LOCKFILE_NAME, type ProjectState } from "./state.js";
 import type { Step } from "../check.js";
 import { type Fixture, withProject } from "./project.js";
 
@@ -50,7 +50,7 @@ async function prepare(fixture: Fixture, origin: "add" | "update" | "policy", ga
     await commit(draft.ref);
     await fixture.erase(config);
   } else {
-    assert(draft.status === "needs_decision", JSON.stringify(draft));
+    assert(draft.status === "needs_decision" && !draft.documents, JSON.stringify(draft));
     assert.deepEqual(
       draft.questions.map((q) => q.path),
       [target],
@@ -131,7 +131,7 @@ export async function replaySkipped(steps: Step[]) {
         assert.deepEqual(await snapshot(), before);
         const choice = origin === "policy" ? "local" : "registry";
         const approved =
-          plan.status === "needs_decision"
+          plan.status === "needs_decision" && !plan.documents
             ? await project.resolve(plan, [{ id: plan.questions[0].id, choice }])
             : plan;
         assert(approved.status === "ready", JSON.stringify(approved));

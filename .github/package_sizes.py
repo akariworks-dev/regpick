@@ -62,12 +62,28 @@ def history(metadata, channel):
     return [v for _, v in sorted(candidates, reverse=True)[:3]]
 
 
-def collect(name, channel):
-    if not re.fullmatch(r'@akariworks/[a-z0-9-]+|regpick', name):
-        raise ValueError('unexpected package name')
-    metadata = json.loads(fetch(name.replace('/', '%2f')))
+def packages(metadata, channel):
+    # The checkout is private. Anchor every engine to an actual public root
+    # release so a partial promotion never becomes a comparison baseline.
+    versions = history(metadata, channel)
+    groups = {'regpick': versions}
+    for version in versions:
+        manifest = metadata['versions'][version]
+        if 'regpickNative' not in manifest:
+            continue
+        engines = manifest.get('optionalDependencies')
+        if not engines:
+            raise ValueError(f'no engines in regpick@{version}')
+        for name, pin in sorted(engines.items()):
+            if not re.fullmatch(r'@[a-z0-9-]+/regpick-[a-z0-9-]+', name) or pin != version:
+                raise ValueError(f'unexpected engine in regpick@{version}')
+            groups.setdefault(name, []).append(version)
+    return groups
+
+
+def collect(name, channel, metadata, versions):
     records = []
-    for version in history(metadata, channel):
+    for version in versions:
         dist = metadata['versions'][version]['dist']
         data = fetch(f"{name}/-/{name.split('/')[-1]}-{version}.tgz")
         sizes = measure(data, name, version, dist['integrity'])
@@ -95,23 +111,26 @@ def render(records):
 def main(channel):
     if channel not in ('stable', 'rc'):
         raise ValueError(channel)
-    paths = sorted(Path('packages').glob('*/package.json')) or [Path('package.json')]
     rows, errors, skipped = [], [], []
-    for path in paths:
-        package = json.loads(path.read_text())
-        if package.get('private'):
-            continue
-        name = package['name']
+    try:
+        root = json.loads(fetch('regpick'))
+        groups = packages(root, channel)
+    except Exception as exc:
+        print('regpick', exc, file=sys.stderr)
+        errors.append('regpick')
+        groups = {}
+    for name, versions in groups.items():
         try:
-            records = collect(name, channel)
+            metadata = root if name == 'regpick' else json.loads(fetch(name.replace('/', '%2f')))
+            records = collect(name, channel, metadata, versions)
             if not records:
                 skipped.append(name)
             rows.extend(records)
         except Exception as exc:
-            print(path, exc, file=sys.stderr)
-            errors.append(str(path))
+            print(name, exc, file=sys.stderr)
+            errors.append(name)
     report = f'## npm · {channel} · bytes (change vs previous)\n\n' + render(rows)
-    report += '\n\nLatest three versions per channel. Oldest row is the baseline.\n'
+    report += '\n\nLatest three root versions and their exact engines. Oldest row per package is the baseline.\n'
     if skipped:
         report += '\nNo matching release: ' + ', '.join(skipped) + '\n'
     if errors:

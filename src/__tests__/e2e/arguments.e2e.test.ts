@@ -1,3 +1,4 @@
+import { interruptAfter, runInterrupted } from "../helpers/interrupt.js";
 import { useProject } from "../helpers/project.js";
 import { execa } from "execa";
 import path from "node:path";
@@ -98,29 +99,16 @@ describe("argument validation before side effects", () => {
     expect(await read("components.json")).toBe("not a registry");
   });
 
-  it("cleans up the demo when the process exits after tracking the file", async () => {
+  it("cleans up the demo after a native lockfile publication fails", async () => {
     const { cwd } = project;
     await write("regpick.lock.json", "untouched");
-    await write(
-      "exit.mjs",
-      [
-        'import fs from "node:fs/promises";',
-        'import { syncBuiltinESMExports } from "node:module";',
-        "const rename = fs.rename;",
-        "fs.rename = async (from, to) => {",
-        "  await rename(from, to);",
-        '  if (to.endsWith("regpick.lock.json")) process.exit(83);',
-        "};",
-        "syncBuiltinESMExports();",
-      ].join("\n"),
+    const result = await runInterrupted(
+      interruptAfter("regpick.lock.json", "denyPublication"),
+      ["demo"],
+      { cwd, env: { TMPDIR: cwd, TMP: cwd, TEMP: cwd } },
     );
-    const stopped = await execa(process.execPath, ["--import", "./exit.mjs", cli, "demo"], {
-      cwd,
-      env: { TMPDIR: cwd, TMP: cwd, TEMP: cwd },
-      reject: false,
-    });
-    expect(stopped.exitCode, stopped.stderr).toBe(83);
-    expect(await files()).toEqual(["exit.mjs", "regpick.lock.json"]);
+    expect(result.exitCode, result.stderr).toBe(1);
+    expect(await files()).toEqual(["regpick.lock.json"]);
     expect(await read("regpick.lock.json")).toBe("untouched");
   });
 

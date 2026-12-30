@@ -1,0 +1,310 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdirSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { promisify } from "node:util";
+import { bin, native, project, fixtureServer } from "./project.mjs";
+
+test("list resolves registry aliases, inline metadata and nested references", (t) => {
+  const { cwd, write, compare, run } = project(t);
+  mkdirSync(join(cwd, "lib"));
+  write("regpick.config.json", { registry: { sources: { lib: "./lib" } } });
+  write("lib/row.json", {
+    name: "table-row",
+    version: "0.2.0",
+    type: "registry:component",
+    files: [],
+  });
+  write(
+    "lib/registry.json",
+    "\ufeff" +
+      JSON.stringify({
+        items: [{ name: "row", href: "row.json" }, { title: "title", files: [] }, { files: [] }],
+      }),
+  );
+  compare("list");
+  compare("list", "lib");
+  compare("list", "./lib/registry.json");
+  assert.equal(run(native, "list", "lib").status, 0);
+  write("lib/registry.json", [{ name: "row" }, { name: "row" }]);
+  compare("list", "lib");
+  compare("list", "nonexistent");
+  compare("list", "a", "b");
+  write("lib/registry.json", [{ name: "row", href: "registry.json" }]);
+  compare("list", "lib");
+});
+
+test("overlapping plugin GETs retain query strings and a later read observes a new response", async (t) => {
+  const { cwd, write } = project(t);
+  const hits = [];
+  const pending = [];
+  const origin = await fixtureServer(t, (req, res) => {
+    hits.push(req.url);
+    if (hits.length > 3) return res.end("later");
+    // All three requests must arrive before any body is released.
+    pending.push(() => res.end(req.url.endsWith("a") ? "first" : "other"));
+    if (pending.length === 3) pending.reverse().forEach((finish) => finish());
+  });
+  write(
+    "regpick.config.mjs",
+    `export default { plugins: [{
+      type: "source", name: "reads", version: "1", scheme: "fixture", apiVersion: 1,
+      async load(_, ctx) {
+        const get = key => ctx.getText("${origin}/file?private=" + key);
+        const first = await Promise.all([get("a"), get("a"), get("b")]);
+        const name = [...first, await get("a")].join("-");
+        return JSON.stringify([{ name, files: [] }]);
+      }
+    }] }`,
+  );
+  const { stdout, stderr } = await promisify(execFile)(
+    native,
+    ["list", "fixture://catalog", "--json"],
+    {
+      cwd,
+      timeout: 8000,
+    },
+  );
+  assert.equal(stderr, "");
+  assert.doesNotMatch(stdout, /private=/);
+  assert.equal(JSON.parse(stdout).components[0].name, "first-first-other-later");
+  assert.deepEqual(hits.slice(0, 3).sort(), [
+    "/file?private=a",
+    "/file?private=a",
+    "/file?private=b",
+  ]);
+  assert.deepEqual(hits.slice(3), ["/file?private=a"]);
+});
+
+test("HTTP bodies and concurrent plugin callbacks share an eight-request bound and preserve order", async (t) => {
+  const { write, cwd } = project(t);
+  const names = Array.from({ length: 19 }, (_, i) => "entry" + i);
+  const items = names.map((name) => ({
+    name,
+    files: [{ path: name + ".ts", target: name + ".ts" }],
+  }));
+  const pending = [];
+  let peak = 0;
+  let started = 0;
+  const flush = () => {
+    while (pending.length) pending.pop()();
+  };
+  const url = await fixtureServer(t, (req, res) => {
+    if (req.url === "/registry.json") return res.end(JSON.stringify({ items }));
+    started++;
+    pending.push(() => res.end(req.url.slice(1).replace(/\.ts$/, "")));
+    peak = Math.max(peak, pending.length);
+    if (pending.length >= 8 || started === items.length) setImmediate(flush);
+  });
+  const nativeReport = async (...args) => {
+    peak = started = 0;
+    const { stdout } = await promisify(execFile)(native, [...args, "--json"], {
+      cwd,
+      timeout: 12000,
+    });
+    assert.equal(peak, 8);
+    assert.equal(started, items.length);
+    return JSON.parse(stdout);
+  };
+  const checked = await nativeReport("validate", url + "/registry.json");
+  assert.deepEqual(checked.issues, []);
+  const add = await nativeReport("add", url + "/registry.json", "--all", "--diff");
+  assert.deepEqual(
+    add.components.map((c) => c.name),
+    names,
+  );
+  for (const c of add.components) assert.ok(c.files.details[0].diff.includes("+" + c.name + "\n"));
+  write(
+    "regpick.config.mjs",
+    "export default {plugins:[{type:'source',name:'net',version:'1',scheme:'fixture',apiVersion:1,async load(_,ctx){const names=await Promise.all(" +
+      JSON.stringify(names) +
+      ".map(n=>ctx.getText('" +
+      url +
+      "/'+n)));return JSON.stringify(names.map(name=>({name,files:[]})))}}]}",
+  );
+  const list = await nativeReport("list", "fixture://catalog");
+  assert.deepEqual(
+    list.components.map((c) => c.name),
+    names,
+  );
+});
+
+test(
+  "SIGTERM interrupts a pending HTTP read, yields one JSON cancellation and releases the writer",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const { cwd, write } = project(t);
+    let proc;
+    const url = await fixtureServer(t, () => proc.kill("SIGTERM"));
+    const child = await new Promise((resolve) => {
+      proc = execFile(
+        native,
+        ["add", url + "/registry.json", "--all", "--yes"],
+        { cwd, timeout: 5000, killSignal: "SIGKILL" },
+        (error, stdout, stderr) => resolve({ error, stdout, stderr }),
+      );
+    });
+    assert.equal(child.error?.code, 1, child.stderr);
+    assert.match(child.stderr, /Operation cancelled/);
+    assert.deepEqual(readdirSync(cwd), []);
+    const config =
+      "export default {plugins:[{type:'source',name:'pause',version:'1',scheme:'fixture',apiVersion:1,load:(_,ctx)=>new Promise((_,reject)=>{ctx.signal.addEventListener('abort',()=>reject(ctx.signal.reason),{once:true});process.kill(process.pid,'SIGTERM')})}]}";
+    write("regpick.config.mjs", config);
+    const result = await promisify(execFile)(native, ["list", "fixture://foo", "--json"], {
+      cwd,
+      timeout: 5000,
+    }).catch((e) => e);
+    assert.equal(result.code, 1);
+    assert.equal(result.stderr, "");
+    assert.deepEqual(JSON.parse(result.stdout), {
+      schemaVersion: 1,
+      status: "error",
+      error: { code: "UserCancelled", message: "Operation cancelled." },
+    });
+  },
+);
+
+function remoteScope(write, url) {
+  write("components.json", {
+    tsx: true,
+    aliases: { components: "~/blocks", utils: "~/cn" },
+    registries: { "@team": url + "/{name}.json" },
+  });
+  write("tsconfig.json", { compilerOptions: { paths: { "~/*": ["./src/*"] } } });
+}
+
+test("parallel references preserve aliases and discovery order across complete and partial batches", async (t) => {
+  const { cwd, write } = project(t);
+  const names = Array.from({ length: 13 }, (_, i) => "entry" + i);
+  const waiting = [];
+  const batches = [];
+  let calls = 0;
+  const url = await fixtureServer(t, (req, res) => {
+    if (req.url === "/registry.json")
+      return res.end(
+        JSON.stringify(names.map((name) => ({ name: "alias-" + name, href: name + ".json" }))),
+      );
+    calls++;
+    const name = req.url.slice(1, -5);
+    waiting.push(() =>
+      res.end(
+        JSON.stringify({
+          name,
+          type: "registry:ui",
+          files: [
+            { path: "ui/" + name + ".tsx", type: "registry:ui", content: "export default null\n" },
+          ],
+        }),
+      ),
+    );
+    if (waiting.length === 8 || calls === names.length) {
+      batches.push(waiting.length);
+      while (waiting.length) waiting.pop()();
+    }
+  });
+  remoteScope(write, url);
+  const read = async (...args) => {
+    calls = 0;
+    batches.length = 0;
+    const { stdout } = await promisify(execFile)(native, [...args, "--json"], {
+      cwd,
+      timeout: 10000,
+      killSignal: "SIGKILL",
+    });
+    assert.deepEqual(batches, [8, 5]);
+    return JSON.parse(stdout).components.map((c) => c.name);
+  };
+  assert.deepEqual(
+    await read("list", url + "/registry.json"),
+    names.map((n) => "alias-" + n),
+  );
+  assert.deepEqual(
+    await read("add", "@team", ...names, "--diff"),
+    names.map((n) => "@team/" + n),
+  );
+});
+
+test("a failing sibling cancels stalled references for both registry formats", async (t) => {
+  const { cwd, write } = project(t);
+  let count = 0;
+  let failed;
+  const url = await fixtureServer(t, (req, res) => {
+    if (req.url === "/registry.json") return res.end('[{"href":"slow.json"},{"href":"fail.json"}]');
+    if (req.url === "/fail.json") failed = res;
+    if (++count === 2) failed.writeHead(503).end();
+  });
+  remoteScope(write, url);
+  for (const args of [
+    ["list", url + "/registry.json"],
+    ["add", "@team", "slow", "fail", "--diff"],
+  ]) {
+    count = 0;
+    failed = undefined;
+    const child = await promisify(execFile)(native, [...args, "--json"], {
+      cwd,
+      timeout: 6000,
+      killSignal: "SIGKILL",
+    }).catch((e) => e);
+    assert.equal(child.code, 1, child.stderr);
+    const { error } = JSON.parse(child.stdout);
+    assert.match(error.message, /HTTP 503/);
+    assert.equal(count, 2);
+  }
+});
+
+test("required file reads stop on a later failure while validation reports every failure in order", async (t) => {
+  const { cwd } = project(t);
+  const items = ["first", "second"].map((name) => ({
+    name,
+    files: [{ path: name + ".ts", target: name + ".ts" }],
+  }));
+  let first;
+  let second;
+  let validate = false;
+  const url = await fixtureServer(t, (req, res) => {
+    if (req.url === "/registry.json") return res.end(JSON.stringify({ items }));
+    if (req.url === "/first.ts") first = res;
+    if (req.url === "/second.ts") second = res;
+    if (!first || !second) return;
+    second.writeHead(503).end();
+    if (validate) setTimeout(() => first.writeHead(404).end(), 40);
+  });
+  const read = async (...args) => {
+    first = second = undefined;
+    return promisify(execFile)(native, args, {
+      cwd,
+      timeout: 6000,
+      killSignal: "SIGKILL",
+    }).catch((e) => e);
+  };
+  const failed = await read("add", url + "/registry.json", "--all", "--yes");
+  assert.equal(failed.code, 1, failed.stderr);
+  assert.match(failed.stderr, /HTTP 503/);
+  assert.deepEqual(readdirSync(cwd), []);
+  validate = true;
+  const checked = await read("validate", url + "/registry.json", "--json");
+  const { issues, fileCount } = JSON.parse(checked.stdout);
+  assert.equal(fileCount, 2);
+  assert.deepEqual(
+    issues.map((issue) => issue.component),
+    ["first", "second"],
+  );
+  assert.match(issues[0].message, /HTTP 404/);
+  assert.match(issues[1].message, /HTTP 503/);
+});
+test("registry setup errors include actionable advice only on the terminal", (t) => {
+  const { write, compare, run } = project(t);
+  write("registry.json", { items: [{ name: "button", files: [] }] });
+  for (const [args, advice] of [
+    [["list"], "Try regpick list"],
+    [["add", "@team/button", "--dry-run"], "Set up shadcn first"],
+    [["add", "registry.json", "missing", "--dry-run"], "Run regpick list"],
+  ]) {
+    const expected = run(process.execPath, bin, ...args);
+    assert.equal(expected.status, 1);
+    assert.ok(expected.stderr.includes(advice), expected.stderr);
+    assert.deepEqual(run(native, ...args), expected);
+    compare(...args);
+  }
+});

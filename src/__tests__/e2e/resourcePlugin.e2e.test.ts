@@ -1,24 +1,23 @@
+import { openWriter } from "@/write.js";
 import { useProject } from "../helpers/project.js";
 import { offlineProject, ready } from "../helpers/sdk.js";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { execa } from "execa";
 import { cp, mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { createRegpick, openProject } from "@/config.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
-import { createRegistryJsonSchema } from "@/registry/jsonSchema.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
+import registrySchema from "../../../regpick.registry.schema.json" with { type: "json" };
 import { readResult } from "../helpers/jsonResult.js";
-import { interruptAfter } from "../helpers/interrupt.js";
+import { interruptAfter, runInterrupted } from "../helpers/interrupt.js";
 
-const bin = path.resolve("dist/index.mjs");
 const example = path.resolve("examples/resource-plugin");
 const registry = "./registry.json";
 const config = "regpick.config.json";
 const plugin = "radius.mjs";
 const json = "tokens.json";
 const css = "theme.css";
-const schema = new Ajv2020({ strict: true }).compile(createRegistryJsonSchema());
+const schema = new Ajv2020({ strict: true }).compile(registrySchema);
 const workspace = useProject();
 const { read, write, attempt: cli } = workspace;
 let cwd: string;
@@ -76,7 +75,7 @@ it("resolves one declaration to two shared members and releases them without the
     status: "applied",
   });
   await original();
-});
+}, 15000);
 
 it("binds both the plugin version and the resolved values to a reviewed plan", async () => {
   const { ref } = ready(await plan("add", "button"));
@@ -215,12 +214,11 @@ it("checks duplicate CSS claims during both validation and planning", async () =
 });
 
 it("recovers both documents without executing a missing resource module", async () => {
-  await write("interrupt.mjs", interruptAfter(json));
-  const result = await execa(
-    process.execPath,
-    ["--import", "./interrupt.mjs", bin, "add", registry, "button", "--offline", "--yes"],
-    { cwd, reject: false },
-  );
+  const stopAt = interruptAfter(json);
+  const result = await runInterrupted(stopAt, ["add", registry, "button", "--offline", "--yes"], {
+    cwd,
+    reject: false,
+  });
   expect(result.exitCode, result.stderr).toBe(86);
   expect(await read(css)).toContain("--radius: 8px;");
   expect(await read(json)).toContain('"radius": 8');
@@ -249,15 +247,11 @@ it("retries a mixed removal after interrupted restores without losing the review
   };
   const before = await snapshot();
   async function interrupt(stop: string, ...args: string[]) {
-    await write("interrupt.mjs", interruptAfter(stop));
-    const result = await execa(
-      process.execPath,
-      ["--import", "./interrupt.mjs", bin, ...args, "--yes"],
-      {
-        cwd,
-        reject: false,
-      },
-    );
+    const stopAt = interruptAfter(stop);
+    const result = await runInterrupted(stopAt, [...args, "--yes"], {
+      cwd,
+      reject: false,
+    });
     expect(result.exitCode, result.stderr).toBe(86);
   }
 
@@ -442,7 +436,7 @@ it("reports resource origins for current and changed components without exportin
     comparePluginVersions([a, undefined, { version: 1, plugins: [...a!.plugins, ...a!.plugins] }]),
   ).toMatchObject({ ok: false, incomplete: [1, 2] });
   expect(comparePluginVersions([]).ok).toBe(false);
-});
+}, 15000);
 
 it("explains current and pending updates without applying or changing the JSON plan", async () => {
   await apply(ready(await plan("add", "button", "card")).ref);
@@ -472,7 +466,7 @@ it("explains current and pending updates without applying or changing the JSON p
   expect(check.exitCode).toBe(1);
   expect(check.stdout).toContain("12px");
   expect(await snapshot()).toEqual(before);
-});
+}, 15000);
 
 it("reviews a mixed selection before any answers without leaking values or authorizing writes", async () => {
   const project = openProject({ cwd, offline: true });
@@ -561,7 +555,7 @@ it("reviews a mixed selection before any answers without leaking values or autho
     total: 0,
     conflicts: [],
   });
-});
+}, 15000);
 
 it("reports each disputed shared requirement once and keeps planning strict", async () => {
   await apply(ready(await plan("add", "button", "card")).ref);
@@ -674,4 +668,66 @@ it.each([
   expect(JSON.stringify(result)).not.toContain("private-detail");
   await original();
   expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
+});
+
+async function documentFixture() {
+  await workspace.command("add", "registry.json", "--all", "--yes");
+  await write(
+    "registry.json",
+    (await read("registry.json")).replaceAll('"value": 8', '"value": 12'),
+  );
+  await write("theme.css", ":root { --radius: 9px !important; --other: 1px; }");
+  await write("tokens.json", '{"theme":{"radius":9,"spacing":4.00},"private":"hidden"}');
+}
+
+// Eight sequential calls start isolated Rust and Node processes before teardown.
+it("replays CSS and JSON answers and refuses both drafts and approvals after an edit", async () => {
+  await documentFixture();
+  const project = openProject({ cwd });
+  const request = { kind: "update", reviewDocuments: true } as const;
+  const draft = await project.plan(request);
+  if (draft.status !== "needs_decision" || !draft.documents) throw new Error(JSON.stringify(draft));
+  expect(draft.questions).toEqual([]);
+  expect(await project.reviewConflicts(request)).toMatchObject({ draft });
+  expect(JSON.stringify(draft)).not.toContain("hidden");
+  const [css, json] = draft.documents;
+  const first = await project.resolve(draft, [{ id: css.id, choice: "local" }]);
+  if (first.status !== "needs_decision") throw new Error(JSON.stringify(first));
+  expect(first.documents).toEqual([json]);
+  const answer = { id: json.id, choice: "registry" } as const;
+  const ready = await project.resolve(first, [answer]);
+  if (ready.status !== "ready") throw new Error(JSON.stringify(ready));
+  const original = await read("tokens.json");
+  await write("tokens.json", original + "\n");
+  expect(await project.resolve(first, [answer])).toEqual({ status: "stale" });
+  const apply = () => openWriter({ cwd }).apply(ready.ref, { project: true, packages: "deny" });
+  expect(await apply()).toEqual({ status: "stale" });
+  await write("tokens.json", original);
+  expect(await apply()).toMatchObject({ status: "applied" });
+  expect(await read("theme.css")).toContain("9px !important");
+  expect(await read("tokens.json")).toBe(original.replace("9", "12"));
+}, 15000);
+
+it("rechecks the active document owners after a skip and rejects forged choices", async () => {
+  await documentFixture();
+  const project = openProject({ cwd });
+  const draft = await project.plan({ kind: "update", reviewDocuments: true });
+  if (draft.status !== "needs_decision" || !draft.documents) throw new Error(JSON.stringify(draft));
+  const [css, json] = draft.documents;
+  const skipped = await project.resolve(draft, [
+    { id: css.id, choice: "registry" },
+    { id: json.owners[0].id, choice: "skip-component" },
+  ]);
+  if (skipped.status !== "needs_decision" || !skipped.documents)
+    throw new Error(JSON.stringify(skipped));
+  expect(skipped.documents[0].allowRegistry).toBe(false);
+  const old = skipped.documents[0];
+  const forged = { ...skipped, documents: [{ ...old, allowRegistry: true }] } as const;
+  expect(await project.resolve(forged, [{ id: old.id, choice: "registry" }])).toMatchObject({
+    status: "error",
+  });
+  expect(
+    await project.resolve(skipped, [{ id: old.owners[0].id, choice: "skip-component" }]),
+  ).toMatchObject({ status: "unchanged" });
+  expect(await read("theme.css")).toContain("9px !important");
 });

@@ -105,8 +105,9 @@ export async function benchmarkWorkspace(root, size, measure, pnpm) {
     transform: ({content}) => content.replaceAll("UNUSED_TOKEN", "replacement")
   })) };`,
   );
-  await measure("merge + 10 transforms", app, args, "updates_available", { verify });
+  await measure("merge + 10 transforms", app, args, "updates_available", { verify, host: true });
   await measure("merge + transforms + TS", app, [...args, "--typecheck"], "updates_available", {
+    host: true,
     verify(output) {
       verify(output);
       assert.equal(output.typecheck.status, "passed");

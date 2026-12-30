@@ -7,3 +7,4 @@ coverage
 *.log
 regpick-*.tgz
 regpick-*.tgz.sha256
+/target/

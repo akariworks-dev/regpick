@@ -136,11 +136,8 @@ if (values.collect && (values.export || values.doctor))
   throw new Error("Use --collect separately from --doctor and --export.");
 const projects = values.collect ? await aggregate(values.collect) : await fromCli();
 const report = api
-  ? api.evaluateReadiness(projects, expected)
-  : reviewTable(projects, expected, {
-      requireDoctor: true,
-      requireExternalRevisions: values["candidate-id"] !== undefined,
-    });
+  ? api.evaluateReadiness(projects, { candidate: expected })
+  : reviewTable(projects, expected === undefined ? {} : { candidate: expected });
 if (values.export) process.stdout.write(JSON.stringify(projects[0].summary) + "\n");
 else if (values.json) process.stdout.write(JSON.stringify(report) + "\n");
 else process.stdout.write(api ? api.renderReadinessMarkdown(report, { maxRows }) : report.markdown);

@@ -7,8 +7,8 @@ import {
   type RegpickConfigInput,
   type RegpickFailure,
   type RegpickResult,
-  type UpdatePlan,
-  type UpdateReference,
+  type ProjectPlan,
+  type ProjectReference,
 } from "regpick";
 import { openWriter, type ProjectReceipt, type WriteConsent } from "regpick/write";
 import { defineResource, defineSource, defineTransform } from "regpick/plugin";
@@ -16,9 +16,10 @@ import { summarizeUpdate, type ReviewSummary } from "regpick/review";
 import { parseRegpickResult, type ParsedRegpickResult } from "regpick/result";
 
 export type {
-  AddPlan,
   AddRequest,
-  FileAnswer,
+  ProjectDecision,
+  ProjectSelection,
+  MergeIssue,
   FileQuestion,
   PackageExecution,
   PlanOptions,
@@ -34,16 +35,13 @@ export type {
   RegpickPlugin,
   RegpickResponse,
   RemovalPlanOptions,
-  RemovePlan,
   RemoveRequest,
-  TrackPlan,
   TrackRequest,
   TrackingPlanOptions,
-  UpdateDraft,
   UpdatePlanOptions,
   UpdateRequest,
 } from "regpick";
-export type { UpdateReceipt, Writer } from "regpick/write";
+export type { ProjectReceipt, Writer } from "regpick/write";
 export type {
   FileTransform,
   ResourceClaim,
@@ -90,12 +88,12 @@ const config: RegpickConfigInput = defineConfig({
 assert.equal(config.plugins?.length, 3);
 
 // Check write types without granting a real write in this consumer.
-async function apply(ref: UpdateReference): Promise<ProjectReceipt> {
+async function apply(ref: ProjectReference<"update">): Promise<ProjectReceipt> {
   const consent: WriteConsent = { project: true, packages: "deny" };
   return openWriter({ offline: true }).apply(ref, consent);
 }
 const reader = openProject({ offline: true });
-const plan: UpdatePlan = await reader.plan({ kind: "update" }, { diff: true });
+const plan: ProjectPlan<"update"> = await reader.plan({ kind: "update" }, { diff: true });
 assert.equal(plan.status, "ready");
 const acceptsRef: Parameters<typeof apply>[0] = plan.ref;
 assert.equal(acceptsRef.planId, plan.view.planId);

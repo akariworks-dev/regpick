@@ -6,9 +6,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createRegistryJsonSchema } from "@/registry/jsonSchema.js";
+import registrySchema from "../../../regpick.registry.schema.json" with { type: "json" };
 
-const validate = new Ajv2020({ strict: true }).compile(createRegistryJsonSchema());
+const validate = new Ajv2020({ strict: true }).compile(registrySchema);
 
 describe("portable registry manifests", () => {
   const cli = path.resolve("bin/regpick.js");

@@ -16,86 +16,202 @@ jobs:
   cli:
     name: CLI (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         node: [24, 26]
     env:
       HUSKY: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUSTUP_TOOLCHAIN: "1.100.1"
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      - name: Provide both shells for the completion tests
+        run: |
+          if ! test -x /bin/zsh; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends zsh
+          fi
+          test -x /bin/bash && test -x /bin/zsh
       - run: npm ci
+      - run: rustup toolchain install 1.100.1 --profile minimal
       - name: Type check, lint and build
         run: npm run build
-      - name: Check bounded safety and preview models
-        if: matrix.node == 24
-        timeout-minutes: 5
-        run: npm run verify:formal
-      - name: Run unit and end-to-end tests against the build
-        run: npm test
+      - name: Test adapters without a previous Regpick release
+        run: |
+          npm test -- --exclude 'src/__tests__/e2e/**'
+          test ! -e verification/legacy/node_modules
+        env:
+          SKIP_BUILD: "1"
+      - name: Run end-to-end tests including interrupted upgrades
+        run: npm run test:integration
         env:
           SKIP_BUILD: "1"
       - name: Verify the multi-project candidate report
         run: node examples/ci/demo.mjs
       - name: Type-check proposed TypeScript files in memory
         run: node scripts/test-preview-types.mjs
-      - name: Compare native previews with TypeScript 7 across aliases and project boundaries
-        if: matrix.node == 24
-        run: |
-          npm install --prefix "$RUNNER_TEMP/native-compiler" --ignore-scripts --no-audit --no-fund typescript@7.0.2
-          REGPICK_TEST_TYPESCRIPT_7="$RUNNER_TEMP/native-compiler/node_modules/typescript" npm run verify:formal -- overlay program-coverage
       - name: Verify the pilot calculator on synthetic data
         run: node examples/pilot/check.mjs
 
-  package:
-    name: Packed CLI (${{ matrix.os }}, Node ${{ matrix.node }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        node: [24]
-        include:
-          - os: ubuntu-latest
-            node: "24.0.0"
+  bindings:
+    name: Universal npm archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     env:
       HUSKY: "0"
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run build
-      # Test the packed CLI on the exact minimum supported runtime.
-      - uses: actions/setup-node@v6
-        if: matrix.node != 24
+      - run: npm run build:js
+      - run: node native/pack.mjs --only root --out dist-preview
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          node-version: ${{ matrix.node }}
+          name: regpick-part-root
+          path: dist-preview/*
+          if-no-files-found: error
+          retention-days: 2
+
+  package:
+    needs: bindings
+    name: Packed CLI (${{ matrix.os }}, Node 24)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-26 is the standard Apple Silicon pool. Keep an explicit
+        # Intel image so both distinct native packages must be installed.
+        os: [ubuntu-22.04, ubuntu-22.04-arm, windows-latest, macos-26, macos-15-intel]
+    env:
+      HUSKY: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUSTUP_TOOLCHAIN: "1.100.1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - run: npm ci
+      - run: npm run test:reference
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: regpick-part-root
+          path: dist-preview
+      - name: Build this runner's engine and use the shared JS host for Rust tests
+        shell: bash
+        run: |
+          node native/pack.mjs --only platform --out dist-preview
+          tar -xzf dist-preview/regpick-*.tgz --strip-components=1 package/dist
+      - name: Check the Linux ABI of the distributed binary
+        if: runner.os == 'Linux'
+        run: |
+          required=$(readelf --version-info --wide target/release/regpick | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
+          echo "Highest required version is $required"
+          test -n "$required"
+          test "$(printf '%s\n' "$required" GLIBC_2.35 | sort -V | tail -1)" = GLIBC_2.35
       - name: Install additional package managers outside the checkout
-        if: runner.os == 'Linux' && matrix.node == 24
+        if: matrix.os == 'ubuntu-22.04'
         run: |
           npm install --prefix "$RUNNER_TEMP/package-managers" pnpm@10.34.10 yarn@1.22.22 bun@1.4.5
           echo "$RUNNER_TEMP/package-managers/node_modules/.bin" >> "$GITHUB_PATH"
-          echo "EXTRA_PACKAGE_TESTS=pnpm yarn bun --examples --compatibility" >> "$GITHUB_ENV"
-      - name: Pack, install and test the public CLI and TypeScript API
-        run: npm run test:package -- npm --native-types ${{ env.EXTRA_PACKAGE_TESTS }}
-      - name: Track and update an actual shadcn installation
-        if: runner.os == 'Linux' && matrix.node == 24
-        run: |
           npm install --prefix "$RUNNER_TEMP/reference" --ignore-scripts --no-audit --no-fund shadcn@4.24.1
-          node scripts/test-shadcn.mjs "$RUNNER_TEMP/reference/node_modules/shadcn"
+      - name: Install and test the public package and matching native dependency
+        shell: bash
+        run: |
+          extra=()
+          if [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 && -d "$RUNNER_TEMP/reference" ]]; then
+            extra=(pnpm yarn bun --examples --compatibility --shadcn "$RUNNER_TEMP/reference/node_modules/shadcn")
+          fi
+          npm run test:package -- npm --native-types --archive dist-preview/regpick-*.tgz "${extra[@]}"
+      - name: Replay the published walkthroughs with the candidate CLI and SDK
+        if: matrix.os == 'ubuntu-22.04'
+        env:
+          ASTRO_TELEMETRY_DISABLED: "1"
+        run: |
+          npm ci --prefix website
+          npm run docs:build
+          npm run test:demo --prefix website -- --archive "$PWD"/dist-preview/regpick-*.tgz "$RUNNER_TEMP/reference/node_modules/shadcn"
+      - name: Exercise platform filesystem and lock behavior
+        if: runner.os != 'Linux' || runner.arch == 'ARM64'
+        env:
+          REGPICK_TEST_NPM_RECOVERY: "1"
+        run: cargo test --workspace --locked --release
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: regpick-part-${{ matrix.os }}
+          path: dist-preview/*-regpick-*.tgz*
+          if-no-files-found: error
+          retention-days: 2
+
+  artifacts:
+    name: Verify the complete npm distribution
+    needs: [package, cli]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: regpick-part-*
+          merge-multiple: true
+          path: dist-preview
+      - run: node .github/release/artifacts.mjs dist-preview | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: regpick-npm
+          path: dist-preview/*
+          if-no-files-found: error
+          retention-days: 14
+
+  minimum:
+    name: Install the combined artifact on Ubuntu 24.04 with Node 24.0.0
+    needs: artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HUSKY: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: regpick-npm
+          path: dist-preview
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.0.0"
+      - run: npm run test:package -- npm --native-types --archive dist-preview/regpick-*.tgz
 
   docs:
     name: Documentation
@@ -104,10 +220,10 @@ jobs:
     env:
       ASTRO_TELEMETRY_DISABLED: "1"
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm

@@ -119,7 +119,7 @@ try {
     await consumer("Invoices", "Finance", "current", "2"),
     { project: "Mobile", owner: "Apps" },
   ];
-  const result = evaluateReadiness(rows, expected);
+  const result = evaluateReadiness(rows, { candidate: expected });
   // Mix local previews with CI summaries for the same candidate.
   writeFileSync(join(root, "release.json"), candidate);
   const projects = rows.map(({ project, owner, summary }, index) => {
@@ -153,7 +153,7 @@ try {
   assert.deepEqual(result.rows[5].blockers, ["drift"]);
   assert.deepEqual(result.rows[6].blockers, ["drift"]);
   assert.equal(result.ok, false);
-  assert.equal(evaluateReadiness(rows.slice(0, 2), expected).ok, true);
+  assert.equal(evaluateReadiness(rows.slice(0, 2), { candidate: expected }).ok, true);
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

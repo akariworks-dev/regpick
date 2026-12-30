@@ -1,7 +1,6 @@
+import { computeHash, LOCKFILE_NAME, type ProjectState } from "./state.js";
 import assert from "node:assert/strict";
-import { computeHash } from "../../src/core/hash.js";
-import { mergeText } from "../../src/domain/merge.js";
-import { LOCKFILE_NAME, type ProjectState } from "../../src/domain/models/state.js";
+import { observe } from "./core.js";
 import type { Step } from "../check.js";
 import { withProject } from "./project.js";
 
@@ -28,8 +27,12 @@ function files(key: Revision, side: Side, target: Target) {
 }
 
 // Report a position only if every other line also matches the revised text.
-function position({ base, local, incoming, revised }: ReturnType<typeof files>) {
-  const answer = mergeText(base, local, incoming);
+async function position({ base, local, incoming, revised }: ReturnType<typeof files>) {
+  const answer = await observe<{ content: string } | { issue: string }>("merge", {
+    base,
+    local,
+    incoming,
+  });
   if ("issue" in answer) return answer.issue;
   for (const [place, index] of Object.entries({
     header: 0,
@@ -47,7 +50,8 @@ for (const key of Object.keys(revisions) as Revision[]) {
   merge[key] = {};
   for (const side of sides) {
     merge[key][side] = {};
-    for (const target of targets) merge[key][side][target] = position(files(key, side, target));
+    for (const target of targets)
+      merge[key][side][target] = await position(files(key, side, target));
   }
 }
 

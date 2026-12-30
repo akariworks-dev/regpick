@@ -1,0 +1,9 @@
+{
+  "name": "regpick-migration-reference",
+  "private": true,
+  "description": "Test-only reference for cross-version project, recovery and SDK checks",
+  "type": "module",
+  "dependencies": {
+    "regpick": "0.99.1"
+  }
+}

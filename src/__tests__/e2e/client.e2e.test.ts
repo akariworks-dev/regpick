@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { createRegpick, type RegpickClient } from "@/config.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 
 const bin = path.resolve("bin/regpick.js");
 const workspace = useProject("sdk project");
@@ -113,6 +113,28 @@ it("shares merge bases and absolute registry selection across project aliases", 
     await client.planRemoval({ registry: "ui", components: ["button"] }),
   );
 });
+
+it.skipIf(process.platform === "win32")(
+  "resolves parent steps after symlinks and preserves failed directory lookups",
+  async () => {
+    const alias = path.join(workspace.root, "alias");
+    const nested = workspace.file("nested");
+    await mkdir(nested);
+    await symlink(nested, alias);
+    const relative = path.relative(process.cwd(), alias);
+    const physical = createRegpick({ cwd: `${relative}/..` });
+    expect(await physical.validate("registry.json")).toEqual(
+      await client.validate("registry.json"),
+    );
+    for (const root of [relative, alias]) {
+      const missing = createRegpick({ cwd: `${root}/missing/..` });
+      expect(await missing.status()).toMatchObject({
+        status: "error",
+        error: { code: "FileSystemError" },
+      });
+    }
+  },
+);
 
 it("uses the CLI's snapshots, filters, saved bases and removal safeguards", async () => {
   await workspace.command("add", "ui", "toolbar", "--yes", "--save-base");

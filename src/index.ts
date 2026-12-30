@@ -1,100 +1,53 @@
-import { Effect, Exit, Layer } from "effect";
-import { Console } from "node:console";
-import { createRequire } from "node:module";
-import { styleText } from "node:util";
+import { spawn } from "node:child_process";
+import { constants } from "node:os";
+import { engine } from "./platform.js";
 
-import { ProjectLive } from "@/adapters/projectLayer.js";
-import { nonInteractive } from "@/interfaces/prompt/nonInteractive.js";
-import { PromptPort } from "@/interfaces/prompt/port.js";
-import { reportError } from "@/interfaces/cli/errors.js";
-import { runCommand } from "@/bootstrap.js";
-import { operationError } from "@/core/errors.js";
-import { cliUsage } from "@/interfaces/cli/help.js";
-import { parseCliArgs } from "@/interfaces/cli/parser.js";
-import { writeJson, writeJsonError } from "@/interfaces/cli/output.js";
-import { schemaVersion } from "@/domain/models/resultFields.js";
-import { start, needsMenu } from "@/interfaces/cli/start.js";
-import { hasInteractiveTerminal, terminalText } from "@/interfaces/terminal.js";
+// Preserve the terminal and exit contract. In particular a JS parent must
+// stay alive while a cancelled writer finishes a pending transaction.
+async function launch(argv: string[]) {
+  const { file, args } = engine();
+  return await new Promise<number>((resolve, reject) => {
+    const child = spawn(file, [...args, ...argv], { stdio: "inherit", windowsHide: true });
+    const forward = (signal: NodeJS.Signals) => {
+      // A Windows console sends Ctrl+C to both processes. child.kill
+      // would call TerminateProcess and bypass the writer's cleanup.
+      if (process.platform === "win32" && signal === "SIGINT") return;
+      if (child.exitCode === null && child.signalCode === null) child.kill(signal);
+    };
+    const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+    for (const signal of signals) process.on(signal, forward);
+    child.once("error", () =>
+      reject(
+        new Error("Cannot start the Regpick engine. Check the installation and system libraries."),
+      ),
+    );
+    child.once("close", (code, signal) => {
+      for (const signal of signals) process.off(signal, forward);
+      resolve(code ?? (signal ? 128 + constants.signals[signal] : 1));
+    });
+  });
+}
 
-const args = process.argv.slice(2);
-const separator = args.indexOf("--");
-// Recognize JSON even when argument validation fails. Keep ordinary config and
-// plugin console messages off the machine-readable output stream.
-const json = args.slice(0, separator < 0 ? args.length : separator).includes("--json");
-if (json) globalThis.console = new Console(process.stderr);
+const argv = process.argv.slice(2);
 
-const run = Effect.fnUntraced(function* () {
-  // Read the installed manifest, including after a release-time version bump.
-  // This must not depend on the caller's cwd or evaluate project configuration.
-  const options = args.filter((arg) => arg !== "--json");
-  if (options.length === 1 && (options[0] === "--version" || options[0] === "-v")) {
-    const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
-    if (json) writeJson({ schemaVersion, status: "version", version });
-    else console.log(version);
-    return;
-  }
-  const interactive = hasInteractiveTerminal();
-  const guided = needsMenu(args, interactive, process.env.CI);
-  const selected = guided
-    ? yield* start(args[0] === "add" || args[0] === "track" ? args[0] : undefined)
-    : args;
-  if (selected.length === 1 && selected[0] === "demo") {
-    const { demo } = yield* Effect.promise(() => import("@/interfaces/cli/demo.js"));
-    return yield* demo();
-  }
-  if (
-    guided &&
-    (selected[0] === "track" || (selected[0] === "preview" && selected[1] === "track"))
-  ) {
-    const { guideTracking } = yield* Effect.promise(() => import("@/interfaces/cli/trackGuide.js"));
-    const track = yield* guideTracking(selected);
-    if (track) process.exitCode = (yield* runCommand(track)).code;
-    return;
-  }
-  const intent = parseCliArgs(selected, interactive);
-  if (!intent) {
-    const usage = cliUsage(selected);
-    if (json) writeJson({ schemaVersion, status: "help", usage });
-    else console.log(usage);
-    return;
-  }
-  if (intent.command === "review") globalThis.console = new Console(process.stderr);
-  else if (!json && intent.command !== "completion") console.log(styleText("cyan", "regpick"));
-  process.exitCode = (yield* runCommand(intent)).code;
-});
+function fail(code: "ValidationError" | "RuntimeError", message: string) {
+  if (argv.slice(0, argv.indexOf("--") < 0 ? argv.length : argv.indexOf("--")).includes("--json")) {
+    console.log(JSON.stringify({ schemaVersion: 1, status: "error", error: { code, message } }));
+  } else console.error(message);
+  process.exitCode = 1;
+}
 
-const controller = new AbortController();
-const interrupt = () => controller.abort();
-const fatal = (reason: unknown) => {
-  const message = reason instanceof Error ? reason.message : String(reason);
-  console.error(styleText("red", `\n[Fatal Error] ${terminalText(message)}`));
-  process.exit(1);
-};
-
-// A signal interrupts the root fiber. Give its finalizers time to finish
-// the active mutation, release the lock and close any prompt before returning.
-process.on("SIGINT", interrupt);
-process.on("SIGTERM", interrupt);
-process.on("uncaughtException", fatal);
-process.on("unhandledRejection", fatal);
-try {
-  const prompts = json
-    ? Layer.succeed(PromptPort, nonInteractive)
-    : (await import("@/interfaces/prompt/clack.js")).createClackPromptLive();
-  const { signal } = controller;
-  const exit = await Effect.runPromiseExit(
-    run().pipe(Effect.provide(Layer.merge(ProjectLive, prompts))),
-    { signal },
-  );
-  if (Exit.isFailure(exit)) {
-    const error = operationError(exit.cause, signal);
-    if (json) writeJsonError(error);
-    else reportError(error);
-    process.exitCode = 1;
+// Node decodes argv before this module runs. A replacement character
+// cannot be distinguished from malformed input by the launcher.
+if (argv.some((arg) => !arg.isWellFormed() || arg.includes("\ufffd"))) {
+  fail("ValidationError", "Expected UTF-8 arguments. Use the native CLI for a literal U+FFFD.");
+} else {
+  try {
+    process.exitCode = await launch(argv);
+  } catch (error) {
+    fail(
+      "RuntimeError",
+      error instanceof Error ? error.message : "Cannot start the Regpick engine.",
+    );
   }
-} finally {
-  process.off("SIGINT", interrupt);
-  process.off("SIGTERM", interrupt);
-  process.off("uncaughtException", fatal);
-  process.off("unhandledRejection", fatal);
 }

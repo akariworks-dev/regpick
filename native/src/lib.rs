@@ -1,0 +1,127 @@
+//! Regpick's synchronous project engine. It has no terminal, signal handler,
+//! JS runtime or transport. An embedding application supplies capabilities.
+//!
+//! Use [`Project`] to read, plan and explicitly apply a reviewed change.
+//! A [`ProjectDraft`] asks for file or shared member decisions. Resume it
+//! with [`ProjectDraft::resume`] and plan again. A [`ProjectReference`]
+//! contains the complete request and answers, with no authority to write.
+//!
+//! # Plan an offline installation
+//!
+//! This example uses a temporary project and a local registry. It obtains
+//! a reference without modifying the project. Real callers should present
+//! the view and package execution details for approval before calling
+//! [`Project::apply`]. The engine rechecks both under the project lock.
+//!
+//! ```
+//! use regpick_core::{Add, Execution, Network, Project, ProjectPlan};
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let dir = tempfile::tempdir()?;
+//! std::fs::write(dir.path().join("ui.json"), r#"[{
+//!     "name": "button", "files": [{"target": "button.ts", "content": "export {};"}]
+//! }]"#)?;
+//! let project = Project::open(dir.path(), Network::Offline)?;
+//! let plan = project.plan(Add::new("ui.json", ["button"]))?;
+//! let ProjectPlan::Ready { reference, execution, view } = plan else {
+//!     return Err("expected a ready installation".into());
+//! };
+//! assert!(matches!(execution, Execution::None));
+//! assert_eq!(view["command"], "add");
+//! assert_eq!(reference.version, 1);
+//! assert!(!dir.path().join("button.ts").exists());
+//! assert!(!dir.path().join(regpick_core::LOCKFILE).exists());
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! The API blocks the calling thread. Async hosts can use a blocking
+//! worker and [`runtime::Cancellation::scope`]. Load executable project
+//! code only after establishing trust and providing [`extensions::Extensions`].
+#![forbid(unsafe_code)]
+#![deny(unnameable_types, private_interfaces, private_bounds)]
+mod atomic;
+mod bases;
+mod cache;
+pub mod commands;
+mod config;
+mod create;
+mod documents;
+pub mod error;
+pub mod extensions;
+mod graph;
+mod hash;
+mod history;
+mod http;
+mod imports;
+mod inputs;
+mod inspect;
+pub mod interaction;
+mod invocation;
+mod json;
+mod layout;
+mod lock;
+mod merge;
+mod pack;
+mod packages;
+mod paths;
+mod plan;
+mod plugins;
+mod prefix;
+#[cfg(test)]
+mod probes;
+pub mod questions;
+mod registry;
+pub mod review;
+pub mod runtime;
+mod selection;
+mod state;
+mod transaction;
+
+pub use hash::hash;
+pub use http::Http;
+pub use invocation::project::{Network, Project, Query, Typecheck, UpdatePreview, UpdateSource};
+pub use packages::Execution;
+pub use paths::{LOCKFILE, canonical, project_root};
+pub use plan::conflicts::Answer;
+pub use plan::project::{
+    Add, ConflictRequest, Decision, Operation, PackageOutcome, Plan, ProjectDraft, ProjectPlan,
+    ProjectReceipt, ProjectReference, Remove, Replay, Selection, Track, Update, WriteConsent,
+};
+pub use plan::report::ConflictReview;
+pub use plugins::fixtures as plugin_fixtures;
+pub use transaction::PackageCommand;
+
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub mod testing;
+
+// The workspace, npm package and starter templates share one release.
+// Only the private packer supplies a different build-time preview version.
+#[derive(serde::Deserialize)]
+struct Package<'a> {
+    #[serde(borrow)]
+    engines: Engines<'a>,
+}
+#[derive(serde::Deserialize)]
+struct Engines<'a> {
+    node: &'a str,
+}
+
+fn package() -> Package<'static> {
+    serde_json::from_str(include_str!("../../package.json")).expect("project package metadata")
+}
+
+pub const fn version() -> &'static str {
+    match option_env!("REGPICK_PREVIEW_VERSION") {
+        Some(version) => version,
+        None => env!("CARGO_PKG_VERSION"),
+    }
+}
+
+#[test]
+fn workspace_version_matches_the_public_api() {
+    let source: serde_json::Value =
+        serde_json::from_str(include_str!("../../package.json")).unwrap();
+    assert_eq!(source["version"], env!("CARGO_PKG_VERSION"));
+}

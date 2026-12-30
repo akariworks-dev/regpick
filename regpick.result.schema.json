@@ -31,6 +31,7 @@
                 "missing_base",
                 "unsupported",
                 "too_large",
+                "too_complex",
                 "overlap"
               ]
             }
@@ -867,6 +868,7 @@
             "missing_base",
             "unsupported",
             "too_large",
+            "too_complex",
             "overlap"
           ]
         },
@@ -2545,6 +2547,21 @@
             },
             "details": {
               "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "no_components"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                },
                 {
                   "type": "object",
                   "properties": {

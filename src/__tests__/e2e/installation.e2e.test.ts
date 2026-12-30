@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { beforeEach, describe, expect, it } from "vitest";
-import { computeHash } from "@/core/hash.js";
+import { computeHash } from "@/__tests__/helpers/state.js";
 import { useProject } from "../helpers/project.js";
 
 describe("installation and update", () => {

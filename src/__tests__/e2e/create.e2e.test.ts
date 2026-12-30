@@ -1,17 +1,9 @@
+import { interruptAfter, runInterrupted } from "../helpers/interrupt.js";
 import { useProject } from "../helpers/project.js";
-import { Cause, Effect, Exit } from "effect";
 import { execa } from "execa";
 import { mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { commandProgram } from "@/bootstrap.js";
-import { FileSystemError } from "@/core/errors.js";
-import { ProjectLive } from "@/adapters/projectLayer.js";
-import { mutations } from "@/adapters/fs/writer.js";
-import { prepareStarter } from "@/adapters/starter.js";
-import { parseCliArgs } from "@/interfaces/cli/parser.js";
-import { PromptPort } from "@/interfaces/prompt/port.js";
-import { createMockPrompt } from "../helpers/integration.js";
+import { beforeEach, expect, it } from "vitest";
 
 const bin = path.resolve("dist/index.mjs");
 const workspace = useProject();
@@ -87,39 +79,6 @@ it.each(["..", "../escape", "a/b", "a\\b", "con", "regpick", "x;bad", "white spa
   },
 );
 
-it("cancels the wizard before creating a directory", async () => {
-  const prompt = createMockPrompt();
-  prompt.select
-    .mockReturnValueOnce(Effect.succeed("plugin"))
-    .mockReturnValueOnce(Effect.succeed("resource"));
-  prompt.text.mockReturnValueOnce(Effect.succeed("my-tokens"));
-  prompt.confirm.mockReturnValueOnce(Effect.succeed(false));
-  const intent = parseCliArgs(["create", "--cwd", cwd], true, "false")!;
-  await expect(
-    Effect.runPromise(
-      commandProgram(intent).pipe(
-        Effect.provideService(PromptPort, prompt),
-        Effect.provide(ProjectLive),
-      ),
-    ),
-  ).rejects.toThrow(/cancelled/);
-  expect(prompt.confirm).toHaveBeenCalledWith(expect.objectContaining({ initialValue: false }));
-  expect(prompt.log).toHaveBeenCalledWith(expect.stringContaining("tokens.json"));
-  expect(await workspace.files()).toEqual([]);
-});
-
-it("fails closed if a new destination appears during approval", async () => {
-  const layer = ProjectLive;
-  const plan = await Effect.runPromise(
-    prepareStarter(cwd, "fresh", { "package.json": "{}" }).pipe(Effect.provide(layer)),
-  );
-  await mkdir(plan.directory);
-  await expect(Effect.runPromise(plan.write.pipe(Effect.provide(layer)))).rejects.toThrow(
-    /Cannot create/,
-  );
-  expect(await readdir(plan.directory)).toEqual([]);
-});
-
 it("rejects symlinks to an existing project", async () => {
   const other = workspace.file("other");
   await mkdir(other);
@@ -128,60 +87,22 @@ it("rejects symlinks to an existing project", async () => {
   expect(await readdir(other)).toEqual([]);
 });
 
-afterEach(() => vi.restoreAllMocks());
-it.each([true, false])(
-  "rolls back a failed write and preserves concurrent edits (%s)",
-  async (edited) => {
-    const write = mutations.writeFile;
-    vi.spyOn(mutations, "writeFile").mockImplementation((...args) =>
-      Effect.gen(function* () {
-        if (!args[0].endsWith("second")) return yield* write(...args);
-        if (edited)
-          yield* Effect.promise(() => writeFile(workspace.file("fresh", "first"), "mine"));
-        return yield* new FileSystemError({ message: "interrupted" });
-      }),
-    );
-    const program = prepareStarter(cwd, "fresh", { first: "ours", second: "ours" }).pipe(
-      Effect.flatMap((plan) => plan.write),
-      Effect.provide(ProjectLive),
-    );
-    await expect(Effect.runPromise(program)).rejects.toThrow(/interrupted/);
-    if (edited) expect(await readFile(workspace.file("fresh", "first"), "utf8")).toBe("mine");
-    else expect(await workspace.files()).toEqual([]);
-  },
-);
-
-it("tracks a starter file published during interruption before rolling back", async () => {
-  const write = mutations.writeFile;
-  const published = Promise.withResolvers<void>();
-  const finish = Promise.withResolvers<void>();
-  const controller = new AbortController();
-  const writes: string[] = [];
-  vi.spyOn(mutations, "writeFile").mockImplementation((...args) =>
-    Effect.gen(function* () {
-      writes.push(path.basename(args[0]));
-      yield* write(...args);
-      published.resolve();
-      yield* Effect.promise(() => finish.promise);
-    }),
-  );
-  const program = prepareStarter(cwd, "fresh", { first: "ours", second: "ours" }).pipe(
-    Effect.flatMap((plan) => plan.write),
-    Effect.provide(ProjectLive),
-  );
-  const result = Effect.runPromiseExit(program, { signal: controller.signal });
-  await published.promise;
-  controller.abort();
-  finish.resolve();
-  const exit = await result;
-  expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
-  expect(writes).toEqual(["first"]);
-  expect(await workspace.files()).toEqual([]);
-});
-
 it("rejects a missing parent directory even for a preview", async () => {
   await expect(
     create("registry", "catalog", "--dry-run", "--cwd", workspace.file("missing")),
   ).rejects.toThrow(/existing parent directory/);
   expect(await workspace.files()).toEqual([]);
 });
+
+it.each(["storageFull", "denyPublication", "directoryFull"] as const)(
+  "rolls back a starter when a file fails at %s",
+  async (fault) => {
+    const child = await runInterrupted(
+      interruptAfter("regpick.config.json", fault),
+      ["create", "registry", "fresh", "--yes"],
+      { cwd },
+    );
+    expect(child.exitCode, child.stderr).toBe(1);
+    expect(await workspace.files()).toEqual([]);
+  },
+);

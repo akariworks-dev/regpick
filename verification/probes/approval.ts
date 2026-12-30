@@ -1,7 +1,11 @@
+import {
+  LOCKFILE_VERSION,
+  computeHash,
+  JOURNAL_NAME,
+  LOCKFILE_NAME,
+  type ProjectState,
+} from "./state.js";
 import assert from "node:assert/strict";
-import { LOCKFILE_VERSION } from "../../src/adapters/lockfile/schema.js";
-import { computeHash } from "../../src/core/hash.js";
-import { JOURNAL_NAME, LOCKFILE_NAME, type ProjectState } from "../../src/domain/models/state.js";
 import type { State, Step } from "../check.js";
 import { withProject, type Fixture } from "./project.js";
 

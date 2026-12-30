@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, rmdir, symlink } from "node:fs/promises";
 import { join } from "node:path";
-import { LOCKFILE_NAME } from "../../src/domain/models/state.js";
+import { LOCKFILE_NAME } from "./state.js";
 import { withProject } from "./project.js";
 
 const registry = "registry.json";

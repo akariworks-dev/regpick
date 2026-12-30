@@ -854,7 +854,7 @@ Check whether updating the [demo button](/getting-started/) would conflict with 
 ```ts
 import { createRegpick } from "regpick";
 
-const regpick = createRegpick({ cwd: process.cwd() });
+const regpick = createRegpick();
 const result = await regpick.planUpdate({ components: ["button"] });
 if (result.status === "error") throw new Error(result.error.message);
 for (const component of result.components) {
@@ -1075,7 +1075,7 @@ diffs can expose private code. Keep both patches and package arguments local.
 ```ts
 import { openProject, type FileAnswer, type FileQuestion } from "regpick";
 
-const project = openProject({ cwd: process.cwd() });
+const project = openProject();
 
 export async function review(choose: (file: FileQuestion) => Promise<FileAnswer["choice"]>) {
   let plan = await project.plan(
@@ -1109,7 +1109,7 @@ import type { ProjectReference } from "regpick";
 import { openWriter } from "regpick/write";
 
 export function applyApproved(ref: ProjectReference) {
-  return openWriter({ cwd: process.cwd() }).apply(ref, {
+  return openWriter().apply(ref, {
     project: true,
     packages: "deny",
   });

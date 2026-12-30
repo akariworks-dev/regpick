@@ -58,7 +58,10 @@ Use `npm outdated` and `npm audit` to review dependencies. Check Starlight’s A
 
 Edit guides in `src/content/docs/` and sidebar entries in `astro.config.mjs`. The demo reads `src/data/demo.json`. The sample registry comes from `../examples/simple-utils-registry/`.
 
-Publish the CLI through npm. Pin the verified release in `src/data/release.ts` and update the guides. Use `npm pack regpick@VERSION --ignore-scripts` for local copies. Keep generated archives out of Git. The changelog reads `../CHANGELOG.md`.
+After a [verified release](../.github/release/README.md), pin the published
+version in `src/data/release.ts` and update the guides. To test a native
+candidate before publication, use [both local packages](DEVELOPMENT.md#test-a-local-archive).
+Keep generated archives out of Git. The changelog reads `../CHANGELOG.md`.
 
 ## Deployment
 

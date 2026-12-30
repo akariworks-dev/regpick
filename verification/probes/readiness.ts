@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { evaluateReadiness, summarizeReadiness } from "../../src/review.js";
+import { evaluateReadiness, summarizeReadiness } from "./sdk.js";
 
 const source = "private-registry.json";
 const candidateId = "a".repeat(64);
@@ -138,7 +138,9 @@ for (const [kind, preview] of Object.entries(plans)) {
   readiness[kind] = decisions;
   for (const [observation, health] of Object.entries(observations)) {
     const summary = summarizeReadiness(preview, health);
-    const report = evaluateReadiness([{ project: "one", owner: "Team", summary }], candidateId);
+    const report = evaluateReadiness([{ project: "one", owner: "Team", summary }], {
+      candidate: candidateId,
+    });
     assert.doesNotMatch(JSON.stringify([summary, report]), /private-|card|another\.ts/);
     decisions[observation] = report.rows[0].decision;
   }

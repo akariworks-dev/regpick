@@ -1,17 +1,11 @@
 import { useProject } from "../helpers/project.js";
-import { Effect } from "effect";
-import { guideTracking, discoverUI } from "@/interfaces/cli/trackGuide.js";
-import { installationCandidates } from "@/adapters/history.js";
-import { ProjectLive } from "@/adapters/projectLayer.js";
-import { PromptPort } from "@/interfaces/prompt/port.js";
-import { createMockPrompt } from "../helpers/integration.js";
 import { execa } from "execa";
 import { mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
-import { createRegpick } from "@/interfaces/project/client.js";
-import { computeHash } from "@/core/hash.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { createRegpick } from "@/config.js";
+import { computeHash } from "@/__tests__/helpers/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 import { readResult } from "../helpers/jsonResult.js";
 
 const button = "src/components/ui/button.tsx";
@@ -599,84 +593,6 @@ it("never marks an empty, skipped or unverifiable set of originals as ready", as
   });
   expect(legacy.components[0].mergeBases.files[0].status).toBe("unknown_hash");
 }, 15000);
-
-it("discovers only direct TypeScript candidates under the configured UI alias", async () => {
-  await write("components.json", {
-    ...components,
-    aliases: { ...components.aliases, ui: "~/design" },
-  });
-  await write("tsconfig.base.json", await read("tsconfig.json"));
-  await write("tsconfig.json", { extends: "./tsconfig.base.json" });
-  await mkdir(workspace.file("src/design/nested"), { recursive: true });
-  for (const name of [
-    "button.tsx",
-    "button.ts",
-    "card.tsx",
-    "types.d.ts",
-    "button.css",
-    "nested/icon.ts",
-    "-bad.ts",
-  ])
-    await write("src/design/" + name, "");
-  expect(await Effect.runPromise(discoverUI(cwd).pipe(Effect.provide(ProjectLive)))).toEqual({
-    directory: "src/design",
-    names: ["button", "card"],
-    scopes: ["@shadcn", "@team"],
-  });
-});
-
-const guide = (prompt: ReturnType<typeof createMockPrompt>) =>
-  Effect.runPromise(
-    guideTracking(["preview", "track", "--cwd", cwd, "--", "@team/button"]).pipe(
-      Effect.provideService(PromptPort, prompt),
-      Effect.provide(ProjectLive),
-    ),
-  );
-
-it("offers the adding commit before later edits and verifies it without writing", async () => {
-  const sha = await saveCommit();
-  await write(button, local);
-  await git("add", "--", button);
-  await git("commit", "-qm", "local edit");
-  const latest = await git("rev-parse", "HEAD");
-  expect((await installationCandidates(cwd, [button])).map((row) => row.value)).toEqual([
-    sha,
-    latest,
-  ]);
-  const prompt = createMockPrompt();
-  prompt.select
-    .mockImplementationOnce(({ options }) => {
-      expect(options.map((o) => o.value)).toContain(sha);
-      return Effect.succeed(latest);
-    })
-    .mockReturnValueOnce(Effect.succeed(sha))
-    .mockReturnValueOnce(Effect.succeed("portable"));
-  expect(await guide(prompt)).toMatchObject({
-    command: "track",
-    flags: { portable: true, from: sha, dryRun: false },
-  });
-  expect(await read(button)).toBe(local);
-  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
-  expect(await workspace.files()).not.toContain(".regpick");
-});
-
-it("leaves a verified preview untouched when the user stops", async () => {
-  const prompt = createMockPrompt();
-  prompt.select.mockReturnValueOnce(Effect.succeed("stop"));
-  expect(await guide(prompt)).toBeUndefined();
-  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
-});
-
-it("does not assume a local edit is an original when Git is unavailable", async () => {
-  await write(button, local);
-  const prompt = createMockPrompt();
-  prompt.select.mockImplementationOnce(({ options }) => {
-    expect(options.map((o) => o.value)).toEqual(["stop", "manual"]);
-    return Effect.succeed("stop");
-  });
-  expect(await guide(prompt)).toBeUndefined();
-  expect(await workspace.files()).not.toContain(LOCKFILE_NAME);
-});
 
 it("requires explicit track arguments for automation", async () => {
   await expect(cli("track")).rejects.toThrow(/Expected track/);

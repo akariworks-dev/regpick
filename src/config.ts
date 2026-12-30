@@ -2,6 +2,7 @@ import type { PluginConfig, RegpickPlugin } from "./sdk/index.js";
 export type { RegpickPlugin, PluginConfig, PackageManagerPlugin } from "./sdk/index.js";
 export type { RegpickResult } from "./sdk/results.generated.js";
 export type {
+  CandidatePreview,
   DoctorOptions,
   ValidationOptions,
   PlanOptions,
@@ -20,9 +21,10 @@ export type {
   ResourceConflict,
   DocumentConflict,
   DocumentQuestion,
-  FileAnswerGroup,
-  FileAnswer,
+  ProjectDecision,
+  ProjectSelection,
   FileQuestion,
+  MergeIssue,
   Project,
   ProjectRequest,
   ProjectDisplayOptions,
@@ -31,17 +33,11 @@ export type {
   ProjectDraft,
   PackageExecution,
   AddRequest,
-  AddPlan,
   TrackRequest,
-  TrackPlan,
   RemoveRequest,
-  RemovePlan,
   UpdateRequest,
-  UpdateDraft,
-  UpdateReference,
-  UpdatePlan,
 } from "./sdk/project.js";
-export { createRegpick, openProject } from "@/interfaces/project/client.js";
+export { createRegpick, openProject } from "./bridge/client.js";
 
 export type RegpickConfig = Omit<PluginConfig, "plugins"> & {
   readonly plugins: (string | RegpickPlugin)[];

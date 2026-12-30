@@ -33,9 +33,10 @@ jobs:
           persist-credentials: false
       - run: python3 .github/test_sizes.py
       - name: Measure published packages
+        if: github.event_name != 'pull_request'
         run: python3 .github/package_sizes.py "${{ matrix.channel }}" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         with:
           name: npm-sizes-${{ matrix.channel }}
           path: |

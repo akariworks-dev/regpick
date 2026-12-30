@@ -1,6 +1,3 @@
-import type { InputSnapshot } from "@/domain/models/plan.js";
-import type { ProjectInputs } from "@/adapters/fs/snapshot.js";
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -18,9 +15,16 @@ async function projectLoader(cwd: string) {
   return { loader, resolve: (name: string) => fileURLToPath(loader.esmResolve(name)) };
 }
 
+export async function resolveProjectModule(cwd: string, name: string) {
+  return (await projectLoader(cwd)).resolve(name);
+}
+
 // Resolution can follow a symlink or package entry before the reader sees
 // the filename. A changed mapping can leave the old file perfectly intact.
-export async function modulePathsMatch(cwd: string, entries: InputSnapshot["modules"]) {
+export async function modulePathsMatch(
+  cwd: string,
+  entries: readonly { specifier: string; file: string }[],
+) {
   const { resolve } = await projectLoader(cwd);
   return entries.every(({ specifier, file }) => resolve(specifier) === file);
 }
@@ -30,17 +34,12 @@ export async function modulePathsMatch(cwd: string, entries: InputSnapshot["modu
 // Evaluate the current bytes without touching the application's module cache.
 export async function readProjectModule(
   cwd: string,
-  specifier: string,
+  filename: string,
+  source: string,
   signal: AbortSignal,
-  inputs?: typeof ProjectInputs.Service,
 ) {
   signal.throwIfAborted();
-  const { loader, resolve } = await projectLoader(cwd);
-  const absolute = path.isAbsolute(specifier);
-  const filename = absolute ? specifier : resolve(specifier);
-  const source = inputs
-    ? (await inputs.readModule(filename, signal, absolute ? undefined : specifier)).toString("utf8")
-    : await readFile(filename, { encoding: "utf8", signal });
+  const { loader } = await projectLoader(cwd);
   signal.throwIfAborted();
   const module = await loader.evalModule(source, {
     filename,

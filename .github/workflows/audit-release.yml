@@ -17,6 +17,9 @@ on:
       - '.github/workflows/audit-release.yml'
       - '.github/workflows/release.yml'
       - 'scripts/test-package.mjs'
+      - 'native/*.mjs'
+      - 'src/platform.ts'
+      - '.release-it.json'
 
 permissions:
   contents: read
@@ -27,13 +30,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: node --test .github/release/check-archive.mjs
+      - run: node --test .github/release/check-*.mjs
       - name: Verify published assets against npm
         if: github.event_name != 'pull_request'
         env:

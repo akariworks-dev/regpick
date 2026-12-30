@@ -6,26 +6,52 @@ Run these commands from the repository root unless a step specifies another dire
 
 See the [architecture guide](src/content/docs/architecture.md) for the command flow, code layout, and recovery limits.
 
-Read the [0.90 foundations review](FOUNDATIONS-0.90.md) for the current
-compatibility recommendations. Run `npm run --silent audit:exports` to
-identify internal exports for manual review. See the [sequential release
-instructions](../.github/release/README.md#sequential-minor-releases) before
-merging a stack of release PRs.
+The [0.90 foundations review](FOUNDATIONS-0.90.md) and [0.79 foundations
+audit](FOUNDATIONS.md) describe earlier TypeScript releases. Use the
+[native workspace guide](../native/README.md) for the current engine and the
+[release procedure](../.github/release/README.md) for artifact promotion.
+The offline `audit:foundations` script inventories the JS and TypeScript
+adapters. `audit:exports` also follows direct imports from the native
+package and release scripts. Its two lists describe imports, so a type
+used by an exported interface in the same file can appear under `noImporter`.
 
-Read the [0.79 foundations audit](FOUNDATIONS.md) for the module decisions,
-lockfile experiments and extension boundaries. Run
-`npm run --silent audit:foundations` to print the current source inventory as
-JSON. The command operates offline and needs no previous build.
-
-Use Node.js 24 and npm. With nvm, run `nvm install` from the repository root
-to select the latest patch of the version in `.nvmrc`. Pull requests and pushes
-to `main` run the CLI suite on Node.js 24 and 26.
+Use Node.js 24+ with npm and Rust 1.100.1 with rustfmt and Clippy. On Linux
+install `pkg-config` and OpenSSL headers. CI also runs Node 26 and tests
+the package on the minimum Node 24.0.0. Developers need Cargo to build
+from source. Consumers install precompiled platform packages.
 
 ```bash
 npm ci
-npm test
+npm run check
 npm run list -- ./examples/simple-utils-registry/registry.json
 ```
+
+`npm run check` checks formatting, Clippy, dependency direction, builds
+the JS and Rust entry points, runs library, protocol and adapter tests and
+exercises the native demo. For quick feedback in a single crate, use
+`cargo test --locked -p regpick-core`. Run `npm test` to include the full
+Vitest end-to-end suite. Only the journal and removal suites need the
+old writer to reproduce interruptions between linking and unlinking a
+file. Vitest prepares the pinned comparison release in `verification/legacy`
+when those suites are selected. The daily check needs no previous release.
+
+For the full local suite on Linux, first install the
+[pinned Verus toolchain](../native/README.md), Python 3, Git, pnpm 10,
+Yarn 1 and Bun 1.4 and make the executables available on `PATH`.
+The completion tests also use `/bin/bash` and `/bin/zsh`. If a shell is
+absent its interactive check is skipped locally. Both Node jobs in CI
+provide both shells.
+
+```bash
+npm ci --prefix website
+npm run check:release
+```
+
+The release suite includes real interruption and recovery, CLI and SDK
+comparisons, pseudo-terminal tests, bounded models, Verus, independent
+TypeScript 7 checks, package installs and the guide examples with shadcn
+4.24.1. It needs npm registry access. It only checks the local target.
+Check all five target hosts in GitHub Actions before release.
 
 After building from source, run `node bin/regpick.js update --explain --cwd /path/to/project`
 to see which components are current or pending, which plugins ran and which
@@ -33,22 +59,21 @@ targets they handled. This is a preview, even with `--yes`. Add `--diff` to see
 patches. Use `update --explain --json` to include local plugin metadata in
 JSON. Default previews keep the previous result shape.
 The [two-project example](../examples/pilot/plugin-review.mjs) demonstrates
-how plugin versions affect approvals. Both features are experimental in 0.45.0.
+how plugin versions affect approvals.
 
-For a local count of repeated HTTP reads, run one command from the checkout
-with the optional diagnostics script.
+For repeated HTTP reads, run the loopback tests after building the CLI
+and installing the reference with `npm run test:reference`.
 
 ```bash
-node --import ./scripts/count-http.mjs bin/regpick.js update --check --json --cwd /path/to/project
+node --test --test-name-pattern="overlapping plugin GETs|HTTP bodies and concurrent" native/tests/parity/registry.mjs
 ```
 
-The script writes three counts to stderr when the process exits. `requests` counts
-GETs through Node's Undici client, including redirects and plugin requests.
-`unique` counts distinct targets including query strings. `overlapping` counts
-requests started while another GET for the same target was still pending.
-The script keeps target hashes in memory and prints only counts. Ordinary CLI
-results and errors can still contain private details. Matching targets alone
-do not establish that responses can be shared.
+The fixture server observes requests from the Rust client, including
+plugin calls through `ctx.getText`. It waits for concurrent arrivals before
+responding, checks distinct query strings and verifies a subsequent read
+gets the new response. A separate case checks the limit of eight in-flight
+requests. Node's Undici diagnostics cannot observe this Rust traffic.
+Use controlled test data. Real CLI output can contain private details.
 
 After installing the website dependencies, run `npm run test:guides` from the repository root to build the manual and exercise its examples against the documented npm release. Pass `-- --archive /absolute/path/to/regpick-VERSION.tgz` to check a local candidate.
 
@@ -71,10 +96,15 @@ The test setup runs type checking, linting and the build before the unit and end
 Use `npm run test:integration` to run the end-to-end CLI tests on their own.
 After `npm run build`, use `npm run test:package` to pack the CLI, install it in
 a temporary consumer project, check its public types and run it with npm.
+The upgrade checks prepare the pinned writer on demand. They can run
+independently of Vitest.
 The test checks the entire npm installation, including transitive dependencies.
 Keep the bundle allowlist in `tsdown.config.ts` in sync with the libraries
-shipped in `dist`. The build copies their licenses and generates both shadcn
-validators from the vendored schemas in `src/integrations/shadcn/schema`.
+shipped in `dist`. The build copies their licenses. The Rust validator
+uses both vendored schemas in `native/assets/shadcn`. The platform package
+carries notices collected from the locked Cargo sources. In CI a single
+universal archive is tested on all five target hosts. The Linux x64 build
+is also installed from the aggregated artifact on the minimum Node runtime.
 For each JavaScript entry point, the test compares runtime exports against the
 values declared by TypeScript. Missing and unexpected names both fail the test.
 Run `npm run --silent audit:api` after building to check names, export kinds and schema hashes against the [alpha snapshot](../scripts/public-api.json).
@@ -83,17 +113,19 @@ The package suite compiles the [consumer](../scripts/consumer.mts), [plugins](..
 Run `npm run test:package -- --compatibility` to compare the packed build with
 [0.96.12](https://github.com/akariworks-dev/regpick/releases/tag/v0.96.12),
 [0.97.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.97.0),
-[0.98.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.98.0) and
-[0.99.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.99.0).
+[0.98.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.98.0),
+[0.99.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.99.0) and
+[0.99.1](https://github.com/akariworks-dev/regpick/releases/tag/v0.99.1).
 The second release adds the `regpick/result` reader and both of its public types.
 The third and fourth cover the CLI before and after the conflict locations
 appeared in the terminal.
 The test uses npm and tar, checks each archive's SHA-256 before extraction
-and reads its declarations and three JSON schemas. It compares
-public types, including each operation accepted by `Project.plan`. TypeScript
-cannot directly compare that generic method across two separate installations
-of the same release. The test instantiates it for each operation and the full
-union. New entry points and exports can coexist with the old ones.
+and compares the registry and configuration schemas. It compiles a
+[migration consumer](../scripts/test-compatibility.mjs) that uses earlier
+configuration, plugins, project requests, references, consent, v1 results
+and review inputs with the new SDK. Current exports and schema hashes are
+checked independently. See the [0.100 migration guide](../MIGRATION.md#upgrade-from-0991)
+for the intentional breaks and the order for upgrading JSON readers.
 
 Add `--native-types` to the package test to install TypeScript 7.0.2 in
 a temporary consumer. The check compares the packed CLI and SDK with
@@ -121,7 +153,9 @@ CI tests the packed CLI on Linux, Windows and macOS, including a separate
 Linux check on the minimum supported runtime, Node.js 24.0.0.
 
 The [first install test](../verification/first-install.mjs) interrupts an
-offline `add` at seven points. The child exits immediately after publishing
+offline `add` by the isolated 0.99.1 reference at seven points. The packed
+native CLI handles recovery. Cargo tests repeat the interruptions with
+the Rust writer and check both recovery implementations. The child exits immediately after publishing
 the initial journal, a button, either shared document, the files marker,
 the new lockfile or its commit marker. Each case starts in a fresh directory
 with local CSS and JSON values and no lockfile. Before the final marker,
@@ -159,12 +193,16 @@ moves one installed package aside. `doctor` still passes while Node fails
 to load it. After checking both imports, each test uses a fresh cache and
 the portable original to merge a new height while retaining the local label.
 
-To run just the installation tests from the repository root, install the
-CLI in a temporary directory. The fixture loads the [example plugin](../examples/resource-plugin/radius.mjs).
+To run just the installation tests from the repository root, use a
+clean commit and install both preview archives into an empty tools
+directory. This keeps the interrupted writer on the pinned npm release
+and tests recovery with the native candidate. The fixture loads the
+[example plugin](../examples/resource-plugin/radius.mjs).
 
 ```bash
 tools=$(mktemp -d)
-npm install --prefix "$tools" --ignore-scripts --no-fund --no-audit regpick@0.99.1
+npm run pack:preview -- "$tools/candidate"
+npm install --prefix "$tools" --ignore-scripts --no-fund --no-audit "$tools/candidate"/*.tgz
 node verification/first-install.mjs "$tools"
 ```
 
@@ -181,17 +219,17 @@ CSS and JSON files and previous lockfile byte for byte. Both verified originals
 stay available. A newly reviewed plan must preserve local edits and the shared
 values until the last owner leaves. Only the installed candidate executes.
 
-The release command also runs `npm run test:package` with npm after setting
-the new version and before publishing. A failed installation, type check
-or CLI test stops the release.
+A failed installation, type check or CLI test blocks promotion. Local version
+preparation never publishes. See [release verification](#verify-a-release).
 
 ## Check the write protocols
 
-After `npm ci`, run the bounded [TLA-ts](https://github.com/aidenybai/tla-ts)
-checks from the repository root. They run offline without a build, Java or a
-solver. The Node 24 CLI job runs them on pull requests and pushes to `main`.
-Changes confined to `verification/` still run the checks and skip npm
-publication. A change to the CLI or SDK in the same push triggers release.
+After `npm ci`, `npm run test:reference` and `npm run build`, run the bounded
+[TLA-ts](https://github.com/aidenybai/tla-ts) checks from the repository root.
+The runner locates the Rust binary, command driver and core probes through
+Cargo. No Java installation or external model solver is required. Rust and
+Verus CI runs the models for engine changes and pushes to `main`.
+A push never publishes packages.
 
 ```bash
 npm run verify:formal
@@ -211,8 +249,9 @@ npm run verify:formal -- schema-evolution
 The models in `verification/models` explore separate finite state graphs.
 
 - **Transaction.** One installation replaces two files, creates two more and can
-  request dependencies. The model imports `src/domain/transaction.ts` and
-  separates each write from its journal marker. Crashes can interrupt commit
+  request dependencies. The Rust transaction probe supplies the phase and
+  recovery tables from the executable policies. The model separates each
+  write from its journal marker. Crashes can interrupt commit
   or recovery. From every interrupted state, following recovery alone must
   reach cleanup. The runner recreates each state in temporary projects with
   and without a previous lockfile, runs real recovery twice and compares the
@@ -418,6 +457,12 @@ include the probes, coverage checks, disk replay and controls.
 
 ## Verify a release
 
+Use the [manual promotion workflow](../.github/release/README.md) with
+the **Project checks** run ID for a successful main push. It requires the
+corresponding **Rust and Verus** result. The read-only dry run is the
+default. A separate authorized run promotes all verified native archives
+before the universal package.
+
 After publication a separate read-only job checks out the released commit,
 waits for the public npm dist-tag and runs `npm run test:package -- --published`.
 This mode installs `regpick@latest` into a fresh consumer with a new npm cache
@@ -426,6 +471,11 @@ with the checkout before executing any Regpick commands. A mismatch fails
 the job. It cannot undo a publication.
 
 ### Compare the published archive with the tag
+
+The following single-package rebuild is historical. Native builds use the
+six reviewed tarballs and `SHA256SUMS`. Audit those directly against npm
+with `node .github/release/archive.mjs audit VERSION`. A rebuild from an
+arbitrary local system can have different native dependencies and bytes.
 
 Run `node .github/release/archive.mjs audit 0.99.1` to check the release
 archive against its SHA-256 file, npm integrity and the public npm download.
@@ -462,7 +512,8 @@ The optional [browser test](../verification/browser-buttons.mjs) renders
 three public components with their own `cn` helpers. It uses a temporary
 React app, a small Tailwind utility set and a local registry for each pair.
 Install the tools in a separate directory and use a local Chromium executable.
-To test a reviewed package instead, substitute its tarball for `regpick@0.99.1`.
+To test this branch, replace `regpick@0.99.1` with both checked local tarball
+paths, the universal package and the matching platform package.
 
 ```bash
 tools=$(mktemp -d)
@@ -531,8 +582,8 @@ merged result and the file after the next rejected update.
 ### Verify an npm candidate separately
 
 Before a candidate publication, record the exact stable version from
-`npm view regpick dist-tags.latest`. Retain the reviewed pre-release tarball
-and its `.tgz.sha256` file from the build. The checksum file contains the
+`npm view regpick dist-tags.latest`. Retain the reviewed prerelease tarballs for
+the CLI and this host together with their `.tgz.sha256` files. The checksum file contains the
 SHA-256 digest, two spaces and the archive basename. Use the same registry
 for publication and verification.
 
@@ -546,7 +597,7 @@ npm run test:package -- --archive /path/to/regpick-1.0.0-rc.1.tgz --verify-next 
 
 This mode checks `next` and `latest` before the install. It installs
 `regpick@next` into a fresh consumer with lifecycle scripts disabled and
-compares the installed version and npm integrity with the reviewed archive
+compares both installed versions and their npm integrity with the reviewed archives
 before executing the CLI. A successful run rechecks both tags at the end.
 It makes no registry writes. Investigate any mismatch before promotion.
 The checks cover the sampled tag values and cannot verify publisher
@@ -558,8 +609,12 @@ The normal release workflow continues to verify `latest`. Keep private
 ## Test a local archive
 
 To share a test build, run `npm run pack:preview` on a clean commit. The
-script rebuilds the CLI and writes a private, versioned tarball and a SHA-256
-checksum under `dist-preview/`. Supply a different output directory with
+script rebuilds the launcher and native executable and writes two private
+versioned tarballs with SHA-256 checksums under `dist-preview/`. The private
+version includes the OS, CPU and commit. The adapter requests only the
+matching platform package. Install both local tarballs together in a fresh
+consumer with `npm install --ignore-scripts` and keep them at the same
+paths for `npm ci`. Use a separate output directory per build with
 `npm run pack:preview -- ./artifacts`. It leaves the checkout version and Git
 tags unchanged. On POSIX, the script normalizes permissions in the temporary
 copy so the installation umask for bundled licenses does not change the digest.
@@ -567,6 +622,13 @@ It refuses to replace a different archive for the same commit in the output
 directory. Check the actual archive with
 `npm run test:package -- --archive ./dist-preview/regpick-VERSION.tgz`,
 using the generated filename.
+
+The public build declares all five native targets. Testing just the public
+JS archive or a single public pair before publication can produce a lock
+with missing targets. npm 11.19 can accept the install and then refuse
+`npm ci`. The combined CI test serves all six archives through a local
+registry. It checks each locked version and integrity field and reinstalls
+with optional dependencies disabled and enabled using the same lockfile.
 
 To run the website walkthroughs with the same private archive, build the
 website and pass an absolute path to the archive. This tests the getting
@@ -580,25 +642,19 @@ npm run test:demo --prefix website -- --archive /absolute/path/to/regpick-VERSIO
 
 ## Publish to npm
 
-The release workflow on `main` uses [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/).
-In the npm settings for `regpick`, authorize the GitHub Actions publisher
-`akariworks-dev/regpick`, workflow `release.yml`, with no environment.
-Select **Allow npm publish** for direct releases. Publishing sets the `latest`
-tag without a separate `npm dist-tag` command, so leave **Allow npm dist-tag**
-unchecked.
-
-The npm CLI exchanges the runner identity when it publishes. An expired
-`NPM_TOKEN` is ignored in this mode. To use a working token instead, set
-the Actions repository variable `NPM_AUTH_MODE` to `token` and configure
-the `NPM_TOKEN` secret. Use the Release workflow's dry run to check the
-release plan without publishing. It cannot verify the npm trust relationship.
+Follow the [release checklist](../.github/release/README.md). Configure
+[npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for
+every package. A local checkout and private previews are unsuitable for
+publication. Verifying prepared bytes cannot confirm access to a scope.
 
 ## Schemas and documentation
 
-Run `npm run schema:generate` after changing the [configuration](../src/domain/configModel.ts),
-[registry](../src/domain/registryModel.ts) or [result](../src/domain/models/results.ts)
-models. Tests check the published schemas against the models, examples, packed
-manifests and actual CLI responses.
+Edit the [configuration](../regpick.config.schema.json) and
+[registry](../regpick.registry.schema.json) schemas directly. Their tests
+compare example inputs with the Rust loader and validator. After changing
+the [result contract](../src/contract/results.ts), run `npm run schema:generate`
+to update the public JSON schema and SDK result declarations. Tests check
+them against packed manifests and actual CLI responses.
 
 The documentation site uses Astro 7 and has a separate lockfile. Use Node.js 24 for this workflow.
 Run `npm ci --prefix website` and `npm run docs:dev` from the repository root.

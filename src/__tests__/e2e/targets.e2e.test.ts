@@ -10,11 +10,10 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
-import { execa } from "execa";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { useProject } from "../helpers/project.js";
-import { retarget } from "../helpers/retarget.js";
+import { pauseCli } from "../helpers/interrupt.js";
 
 describe("installation targets", () => {
   const project = useProject();
@@ -175,21 +174,16 @@ describe("installation targets", () => {
           content: "proposal",
         })),
       });
-      await project.write("redirect.mjs", retarget(project.cwd, point));
-      const result = await execa(
-        process.execPath,
-        [
-          "--import",
-          "./redirect.mjs",
-          path.resolve("bin/regpick.js"),
-          "add",
-          "registry.json",
-          "button",
-          "--yes",
-          "--overwrite",
-          "--offline",
-        ],
-        { cwd: project.cwd, reject: false },
+      const result = await pauseCli(
+        project.cwd,
+        ["add", "registry.json", "button", "--yes", "--overwrite", "--offline"],
+        point === "first" ? "first.ts" : "target.ts",
+        async () => {
+          await rm(file("linked"));
+          await symlink(file("other"), file("linked"), "junction");
+        },
+        false,
+        point === "sync",
       );
       expect(result.exitCode, result.stderr).toBe(1);
       expect(await project.read("linked/target.ts")).toBe("other contents");

@@ -1,44 +1,62 @@
-# Regpick release archives
+# Regpick npm distribution
 
-The package test retains its local tarball only after the clean consumer passes.
-Release keeps it as an Actions artifact for 14 days. After the npm latest test
-passes, the archive job compares this file with the exact version on npm
-(metadata, SHA-512 and downloaded bytes). It attaches regpick-VERSION.tgz and
-SHA256SUMS to the corresponding public GitHub release. Existing assets must
-match. A retry can complete a partial upload.
+Each native release consists of the `regpick` package and five exact-version
+optional dependencies. The main package carries the launcher, JS adapters,
+schemas and types. Each platform package contains an executable, its SHA-256
+in `package.json`, the project license and third-party notices. The naming
+table is in [src/platform.ts](../../src/platform.ts).
 
-For a failed upload, rerun only the failed jobs while the artifact is available.
-Inspect any mismatch before retrying. Do not rerun publication to fix assets.
+## Prepare and verify
 
-The independent read-only audit runs after attachment. To repeat it, run
-**Audit Regpick release** on main with the exact version without a v prefix.
-Locally use Node 24 and run `node .github/release/archive.mjs audit 0.72.0`
-from the repository root for a release with assets. This checks both downloads
-without installing dependencies or relying on the current latest tag.
+1. Confirm publishing rights to **all six names**. The proposed scope is
+   `@artur-wojtowicz`. Configure npm trusted publishing for this repository
+   and `release.yml` for each name. A new name may require an owner to register
+   it first. An absent package, a successful dry run or write access to this
+   repository cannot establish npm permissions. The existing token mode uses
+   `NPM_AUTH_MODE=token` and `NPM_TOKEN` only for the explicit publishing step.
+2. On a clean preparation branch, `npm run release -- <stable-version>` edits
+   the local changelog and npm files. The bump hook synchronizes the Cargo
+   workspace and lock file. Inspect those changes, run `npm run check:release`
+   and submit them for review. The checkout is private. Local preparation
+   leaves committing, pushing and tagging disabled.
+3. After the approved version is on main, wait for **Project checks** and
+   **Rust and Verus** to succeed on that exact push. The checks test one
+   shared JS archive with each runner's own native package. The aggregation
+   job validates names, optional dependencies, versions, protocols, platform
+   metadata, binaries, file modes, licenses and SHA-256 files. It keeps
+   `regpick-npm` for 14 days. To check a downloaded artifact locally,
+   use `node .github/release/artifacts.mjs <directory>` on Linux with Node 24.
+4. Use **Release** manually on main, supplying the exact stable version
+   without `v` and the numeric **Project checks** run ID. Leave `dry_run`
+   enabled to check the source, tag, artifact set and registry in a read-only
+   job. An existing version with different bytes stops the run. The old
+   TypeScript version 0.99.1 cannot be replaced with this build.
 
-## Sequential minor releases
+## Promotion and recovery
 
-Run once from the repository root with an authenticated gh CLI. This command
-writes to GitHub. Each merge to main starts publication. For a stack of
-consecutive PRs targeting consecutive 0.x.0 minors, pass the minor currently
-being published, the next PR number, the full merge SHA awaiting publication
-and one reviewed head SHA per remaining PR, in order.
+Only a separate, explicitly authorized run with `dry_run` disabled may
+publish. No PR or push event starts this workflow. The publisher rechecks
+the source, refuses a downgrade and checks **all** six archives for registry
+conflicts before its first write. It publishes the tested tarballs with
+scripts disabled and provenance enabled. Each platform package must be
+visible at its exact version and match the npm SHA-512 and downloaded bytes
+before the universal package is sent.
 
-```sh
-node .github/release/queue.mjs 80 28 "$MERGE_27" "$HEAD_28" "$HEAD_29"
-```
+If a platform upload fails, fix the cause and reuse the **same artifact**
+while its commit is still current. Matching published packages are skipped.
+A checksum mismatch, lost artifact or diverged history requires investigation.
+Never substitute a local rebuild for reviewed bytes. A partially published
+set may require a new version. npm has no cross-package atomic transaction.
 
-This example waits for 0.80.0, merges #28, verifies 0.81.0, merges #29 and
-verifies 0.82.0. Omit all head arguments for read-only verification of the
-last release. GitHub must have retargeted the next PR to main. The PR may
-show the preceding merge as its base only when the live branch points to
-the verified, tagged release directly on top of it. Review the head list
-before running. Keep main exclusive to the sequence. GitHub's merge API
-guards the head only, so the script checks main immediately before merging
-and validates both parents afterwards.
+The clean consumer checks `regpick@latest`. After it passes, the workflow
+creates or verifies the release tag, attaches the six archives and a combined
+`SHA256SUMS` and independently compares the public downloads with npm.
+An upload retry can add missing assets. It refuses to overwrite a different
+asset. Rerun just the failed jobs for an attachment failure.
 
-Waits for publication are limited to 30 minutes per version. Any unexpected
-history, validation error or failed request stops the process. Never set up
-automatic restarts. On interruption, check the last PR's merged state and
-both parents on GitHub before resuming with the last successful merge SHA.
-A timeout or dropped connection does not establish that a merge failed.
+For older single-archive releases, use **Audit Regpick release** on main or
+`node .github/release/archive.mjs audit 0.72.0`. The audit detects native
+packages through their registry metadata.
+
+Run `node --test .github/release/check-*.mjs` for offline regression tests.
+They inject a fake registry and GitHub release. They never publish.

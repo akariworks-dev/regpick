@@ -1,0 +1,11 @@
+[package]
+name = "regpick-merge"
+version = "0.1.0"
+description = "Bounded three-way source merges and unified diff generation"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+regpick-policy = { path = "../policy" }

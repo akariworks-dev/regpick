@@ -4,8 +4,8 @@ import { useProject } from "../helpers/project.js";
 import { command } from "../helpers/command.js";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
-import { computeHash } from "@/core/hash.js";
-import { LOCKFILE_NAME } from "@/domain/models/state.js";
+import { computeHash } from "@/__tests__/helpers/state.js";
+import { LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 
 const bin = path.resolve("bin/regpick.js");
 const project = useProject();
@@ -94,6 +94,8 @@ it.each([
   [[app, app], /Duplicate project at row 2/],
   [[{ ...app, artifact: "job.json" }], /Invalid project at row 1/],
   [[{ ...missing, typo: true }], /Invalid project at row 1/],
+  [[{ ...missing, project: "\ufeffOther" }], /Invalid project at row 1/],
+  [[{ ...missing, profile: "main\ufeff" }], /Invalid project at row 1/],
 ])("rejects an invalid roster %j", async (rows, reason) => {
   await roster(rows);
   await expect(project.command(...args)).rejects.toMatchObject({

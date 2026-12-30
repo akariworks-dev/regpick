@@ -1,3 +1,4 @@
+import { interruptAfter, runInterrupted, pauseCli } from "../helpers/interrupt.js";
 import { openProject } from "@/config.js";
 import { openWriter } from "@/write.js";
 import { execa } from "execa";
@@ -5,7 +6,7 @@ import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
-import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "@/domain/models/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME, PROJECT_LOCK } from "@/__tests__/helpers/state.js";
 
 const entry = path.resolve("dist/index.mjs");
 let cwd: string;
@@ -119,41 +120,14 @@ it.each(["create", "replace", "lockfile"])(
       await write(target, "original");
     }
     const outsideLock = JSON.stringify({ lockfileVersion: 5, components: {}, extension: "manual" });
-    // Inject an editor save after fsync but before rename, race exclusive
-    // creation at link time, or edit the lockfile after publishing the file.
-    await write(
-      "editor.mjs",
-      `
-      import fs from "node:fs/promises";
-      import path from "node:path";
-      import { syncBuiltinESMExports } from "node:module";
-      const scenario = ${JSON.stringify(scenario)};
-      const target = path.resolve("${target}");
-      const { open, link } = fs;
-      fs.open = async (file,...args) => {
-        const handle = await open(file,...args);
-        if (scenario === "replace" && path.dirname(file) === path.dirname(target) && file.endsWith(".tmp")) {
-          const sync = handle.sync.bind(handle);
-          handle.sync = async () => {
-            await sync();
-            await fs.writeFile(target,"manual");
-          };
-        }
-        return handle;
-      };
-      fs.link = async (from,to) => {
-        if (to === target && scenario === "create") await fs.writeFile(target,"manual");
-        await link(from,to);
-        if (to === target && scenario === "lockfile")
-          await fs.writeFile("${LOCKFILE_NAME}", ${JSON.stringify(outsideLock)});
-      };
-      syncBuiltinESMExports();
-    `,
-    );
-    const child = await execa(
-      process.execPath,
-      ["--import", "./editor.mjs", entry, "add", "registry.json", "card", "--yes", "--overwrite"],
-      { cwd, reject: false },
+    // Pause the real worker after file sync, or immediately after publication.
+    const child = await pauseCli(
+      cwd,
+      ["add", "registry.json", "card", "--yes", "--overwrite"],
+      "card.ts",
+      () => (scenario === "lockfile" ? write(LOCKFILE_NAME, outsideLock) : write(target, "manual")),
+      false,
+      scenario !== "lockfile",
     );
     expect(child.exitCode, child.stderr).toBe(1);
     expect(await read(JOURNAL_NAME)).toContain("write_journal");
@@ -191,49 +165,20 @@ it.each(["create", "replace", "recover"])(
     const manual = JSON.stringify({ lockfileVersion: 5, components: {}, edit: "manual" });
     const original = JSON.stringify({ lockfileVersion: 5, components: {}, edit: "original" });
     if (operation !== "create") await write(LOCKFILE_NAME, original);
-    await write(
-      "late.mjs",
-      `
-      import fs from "node:fs/promises";
-      import { syncBuiltinESMExports } from "node:module";
-      const open = fs.open;
-      fs.open = async (file,...args) => {
-        const handle = await open(file,...args);
-        if (!file.endsWith(".tmp")) return handle;
-        const sync = handle.sync.bind(handle);
-        handle.sync = async () => {
-          await sync();
-          const contents = await fs.readFile(file, "utf8");
-          if (!contents.startsWith("{") || !JSON.parse(contents).lockfileVersion) return;
-          if (process.env.STOP_BEFORE_JOURNAL_UPDATE) return;
-          await fs.writeFile("${LOCKFILE_NAME}", ${JSON.stringify(manual)});
-        };
-        return handle;
-      };
-      const rename = fs.rename;
-      fs.rename = async (from,to) => {
-        await rename(from,to);
-        if (to.endsWith("${LOCKFILE_NAME}") && process.env.STOP_BEFORE_JOURNAL_UPDATE) process.exit(86);
-      };
-      syncBuiltinESMExports();
-    `,
-    );
-    const args = ["--import", "./late.mjs", entry];
     const add = ["add", "registry.json", "beta", "--yes"];
     let restore = original;
     if (operation === "recover") {
-      const crashed = await execa(process.execPath, [...args, ...add], {
-        cwd,
-        reject: false,
-        env: { STOP_BEFORE_JOURNAL_UPDATE: "1" },
-      });
+      const crashed = await runInterrupted(interruptAfter(LOCKFILE_NAME), add, { cwd });
       expect(crashed.exitCode, crashed.stderr).toBe(86);
       restore = await read(LOCKFILE_NAME);
     }
-    const result = await execa(
-      process.execPath,
-      [...args, ...(operation === "recover" ? ["init", "--yes"] : add)],
-      { cwd, reject: false },
+    const result = await pauseCli(
+      cwd,
+      operation === "recover" ? ["init", "--yes"] : add,
+      LOCKFILE_NAME,
+      () => write(LOCKFILE_NAME, manual),
+      false,
+      true,
     );
     expect(await read(LOCKFILE_NAME)).toBe(manual);
     expect(result.exitCode, result.stderr).toBe(1);

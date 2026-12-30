@@ -103,7 +103,7 @@ read the same result in Node.js.
 ```ts frame=none wrap
 import { createRegpick } from "regpick"
 
-const client = createRegpick({ cwd: process.cwd() })
+const client = createRegpick()
 const result = await client.validate("public/r", {
   format: "shadcn",
   registry: "@acme",

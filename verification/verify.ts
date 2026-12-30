@@ -1,18 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { verify, type Model } from "./check.js";
 import { replayRecovery } from "./probes/recovery.js";
 
-function transaction(): Model {
-  const original = readFileSync(new URL("../src/domain/transaction.ts", import.meta.url), "utf8");
-  function change(from: string, to: string) {
-    assert.equal(original.split(from).length, 2, `Expected one occurrence of ${from}`);
-    return original.replace(from, to);
-  }
+async function transaction(): Promise<Model> {
+  const { phases } = await import("./probes/transaction.js");
+  const transitions = probe("phases", phases);
   return {
     name: "transaction",
-    dependency: "/src/domain/transaction.ts",
-    original,
+    dependency: "/verification/probes/transaction.ts",
+    original: transitions(),
     actions: ["begin(TRUE)", "begin(FALSE)", "advance", "crash", "recover"],
     minStates: 119,
     replay: replayRecovery,
@@ -34,16 +30,24 @@ function transaction(): Model {
       { phase: "done", lastCompletedStep: "commit_files", published: false },
     ],
     controls: {
-      consistentRecovery: change('"rollback_full"', '"rollback_files"'),
-      committedBytesSurvive: change('"warn_deps_incomplete"', '"rollback_full"'),
-      dependenciesAfterCommit: change('next: "commit_lockfile"', 'next: "reconcile_deps"'),
-      incompleteInstallReported: change('"warn_deps_incomplete"', '"cleanup_journal"'),
+      consistentRecovery: transitions((t) => {
+        t.project.commit_files.after = "rollback_files";
+      }),
+      committedBytesSurvive: transitions((t) => {
+        t.packages.commit_lockfile.after = "rollback_full";
+      }),
+      dependenciesAfterCommit: transitions((t) => {
+        t.packages.commit_files.next = "reconcile_deps";
+      }),
+      incompleteInstallReported: transitions((t) => {
+        t.packages.commit_lockfile.after = "cleanup_journal";
+      }),
     },
   };
 }
 
 // Pass only the finite outcomes of production calls to the in-memory compiler.
-// No Effect runtime, host file paths or Node services enter the state graph.
+// No host file paths, runtime effects or Node services enter the state graph.
 function probe<T>(name: string, data: T) {
   return (mutate?: (copy: T) => void) => {
     const copy = structuredClone(data);

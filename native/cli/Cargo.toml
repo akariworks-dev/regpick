@@ -1,0 +1,32 @@
+[package]
+name = "regpick-cli"
+version.workspace = true
+description = "Install source files from registries, track local edits and review upstream updates"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "regpick"
+path = "src/main.rs"
+
+[dependencies]
+regpick-core = { path = ".." }
+cliclack = "0.5.8"
+ctrlc = { version = "3", features = ["termination"] }
+futures-util.workspace = true
+hex.workspace = true
+indexmap.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+url.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["termios", "process"] }
+
+[dev-dependencies]
+regpick-core = { path = "..", features = ["test-support"] }

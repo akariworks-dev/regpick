@@ -18,10 +18,14 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { execa } from "execa";
+import { checked as checkedArchive, withRegistry } from "./platform-registry.mjs";
+import { target, filename, dependencies } from "../native/distribution.mjs";
+import { sha256 } from "../src/platform.ts";
 import { nextCandidate } from "./next.mjs";
 import { testExports } from "./test-exports.mjs";
 import { testConsumers } from "./test-consumers.mjs";
 import { testCompatibility } from "./test-compatibility.mjs";
+import { testEngine, testStandalone, testSignal } from "./test-engine.mjs";
 import { testNativeTypes } from "./test-native-types.mjs";
 import { testUpgrade } from "./test-upgrade.mjs";
 
@@ -35,6 +39,7 @@ const { values, positionals: managers } = parseArgs({
   allowPositionals: true,
   options: {
     examples: { type: "boolean" },
+    shadcn: { type: "string" },
     archive: { type: "string" },
     published: { type: "boolean" },
     "verify-next": { type: "string" },
@@ -77,7 +82,6 @@ async function checkNextTags(candidate, stage) {
   console.log(`Verified regpick@next=${version} and latest=${latest} ${stage} the package checks.`);
 }
 
-let packedArchive;
 async function installPackage() {
   await mkdir(consumer);
   const expected = await readJson("package.json");
@@ -90,22 +94,18 @@ async function installPackage() {
     const archive = path.resolve(values.archive);
     const name = path.basename(archive);
     assert.ok(name.startsWith("regpick-") && name.endsWith(".tgz"));
-    const bytes = await readFile(archive);
-    const hash = createHash("sha256").update(bytes).digest("hex");
-    assert.equal((await readFile(archive + ".sha256", "utf8")).trim(), hash + "  " + name);
+    const bytes = await checkedArchive(archive);
     expected.version = name.slice("regpick-".length, -4);
     source = archive;
     if (latest !== undefined) {
-      npmCandidate = nextCandidate(expected.version, latest, bytes);
+      const platform = path.join(path.dirname(archive), filename(target.name, expected.version));
+      npmCandidate = nextCandidate(expected.version, latest, bytes, await checkedArchive(platform));
       await checkNextTags(npmCandidate, "before");
       source = expected.name + "@next";
     }
   } else {
-    await execa("npm", ["pack", "--ignore-scripts", "--pack-destination", temp]);
-    const archives = (await readdir(temp)).filter((name) => name.endsWith(".tgz"));
-    assert.equal(archives.length, 1);
-    source = path.join(temp, archives[0]);
-    packedArchive = source;
+    await execa(process.execPath, ["native/pack.mjs", "--out", temp], { stdio: "inherit" });
+    source = path.join(temp, filename(expected.name, expected.version));
   }
   await writeJson(path.join(consumer, "package.json"), {
     name: "consumer",
@@ -116,17 +116,30 @@ async function installPackage() {
     values.published || npmCandidate
       ? ["--prefer-online", "--cache", path.join(temp, "npm-cache")]
       : [];
-  await execa(
-    "npm",
-    ["install", "--package-lock", "--no-audit", "--no-fund", "--ignore-scripts", ...fresh, source],
-    {
-      cwd: consumer,
-    },
-  );
+  const install = (env = {}) =>
+    execa(
+      "npm",
+      [
+        "install",
+        "--package-lock",
+        "--no-audit",
+        "--no-fund",
+        "--ignore-scripts",
+        ...fresh,
+        values.published || npmCandidate ? source : "regpick",
+      ],
+      { cwd: consumer, env },
+    );
+  if (values.published || npmCandidate) await install();
+  else await withRegistry(temp, source, expected.version, install);
   const installed = path.join(consumer, "node_modules", "regpick");
   const pkg = await readJson(path.join(installed, "package.json"));
   const lock = await readJson(path.join(consumer, "package-lock.json"));
-  npmCandidate?.checkInstall(lock.packages["node_modules/regpick"]);
+  npmCandidate?.checkInstall(
+    lock.packages["node_modules/regpick"],
+    lock.packages["node_modules/regpick/node_modules/" + target.name] ??
+      lock.packages["node_modules/" + target.name],
+  );
   assert.equal(pkg.name, expected.name);
   // Never run an older CLI, even to request --version or a dry run.
   assert.equal(
@@ -135,8 +148,7 @@ async function installPackage() {
     "Expected " + expected.version + ", installed " + pkg.version + " from " + source,
   );
   assert.equal((await execa(bin, ["--version"], { cwd: consumer })).stdout, expected.version);
-  // The offline demo imports its own bundle lazily and checks the actual
-  // merge, conflict and removal in a temporary project.
+  // The native demo checks a real merge, conflict and removal in a temporary project.
   const demo = await execa(bin, ["demo"], { cwd: consumer });
   assert.match(demo.stdout, /overlapping edits/);
   assert.match(demo.stdout, /Overlap +local line 4 \| registry line 4/);
@@ -159,17 +171,56 @@ async function installPackage() {
     status: "version",
     version: expected.version,
   });
-  // Count the whole install. A new transitive dependency also costs a download.
-  assert.deepEqual(Object.keys(lock.packages).sort(), [
+  assert.equal(pkg.regpickNative, 1);
+  const preview = /-preview\.[a-z0-9-]+\.g[a-f0-9]{12}$/.test(expected.version);
+  if (preview) {
+    assert.equal(pkg.private, true);
+    assert.ok(
+      expected.version.endsWith(`-preview.${target.os}-${target.cpu}.g${pkg.gitHead.slice(0, 12)}`),
+    );
+    assert.deepEqual(pkg.optionalDependencies, { [target.name]: expected.version });
+  } else {
+    assert.notEqual(pkg.private, true);
+    assert.deepEqual(pkg.optionalDependencies, dependencies(expected.version));
+  }
+  assert.equal(pkg.scripts, undefined);
+  const engine = path.join(consumer, "node_modules", target.name);
+  const native = await readJson(path.join(engine, "package.json"));
+  const file = path.join(engine, "bin", target.bin);
+  assert.equal(native.name, target.name);
+  assert.equal(native.version, expected.version);
+  assert.equal(native.private, pkg.private);
+  if (preview) assert.equal(native.gitHead, pkg.gitHead);
+  assert.equal(native.sha256, sha256(file, target));
+  const notices = await readFile(path.join(engine, "THIRD_PARTY_NOTICES.txt"), "utf8");
+  assert.match(notices, /^reqwest \S+ \(/m);
+  assert.match(
+    notices,
+    /^cssparser (\S+) \(MPL-2\.0\)\nhttps:\/\/static\.crates\.io\/crates\/cssparser\/cssparser-\1\.crate$/m,
+  );
+  assert.match(await readFile(path.join(engine, "LICENSE"), "utf8"), /MIT License/);
+  await testStandalone(temp, file);
+  await testSignal(temp, bin);
+  // npm may record uninstalled platforms in its lock. Only the matching
+  // binary should be on disk. Catch every unexpected transitive dependency.
+  const optional = new Set(
+    Object.keys(pkg.optionalDependencies).flatMap((name) => [
+      "node_modules/" + name,
+      "node_modules/regpick/node_modules/" + name,
+    ]),
+  );
+  const all = Object.keys(lock.packages);
+  assert.deepEqual(all.filter((k) => !optional.has(k)).sort(), [
     "",
     "node_modules/jiti",
     "node_modules/regpick",
     "node_modules/semver",
   ]);
-  assert.match(
-    await readFile(path.join(installed, "dist/licenses/babel-parser/LICENSE"), "utf8"),
-    /Copyright/,
-  );
+  assert.ok(all.includes("node_modules/" + target.name));
+  for (const name of optional) {
+    if (name === "node_modules/" + target.name) continue;
+    await assert.rejects(readFile(path.join(consumer, name, "package.json")), { code: "ENOENT" });
+  }
   assert.match(
     await readFile(path.join(installed, "dist/licenses/shadcn/LICENSE.md"), "utf8"),
     /Copyright .*shadcn/,
@@ -254,7 +305,9 @@ async function installPackage() {
     const original = snapshot();
     const cwd = process.cwd();
     const exit = process.exitCode;
-    const { defineConfig, createRegpick, openProject } = await import("regpick");
+    const api = await import("regpick");
+    const { defineConfig, createRegpick, openProject } = api;
+    assert.equal("getMergeLimit" in api, false);
     const project = openProject({cwd});
     assert.equal((await project.plan({kind:"update"})).status,"unchanged");
     assert.equal("apply" in project, false);
@@ -303,23 +356,23 @@ async function installPackage() {
     for(const partial of [summarizeUpdate(result),summarizeProject(result,health)]) {
       const row={project:"app",owner:"UI",summary:partial};
       assert.equal(evaluateRelease([row]).ok,false);
-      assert.equal(reviewTable([row],result.candidateId).assessed,0);
+      assert.equal(reviewTable([row],{candidate:result.candidateId}).assessed,0);
     }
     assert.equal(summary.version,3);
     assert.doesNotMatch(JSON.stringify(summary),/@shared|1\\.2\\.0|mark/);
-    const report=reviewTable([{project:"app",owner:"UI",summary}],result.candidateId,{requireExternalRevisions:true});
+    const report=reviewTable([{project:"app",owner:"UI",summary}],{candidate:result.candidateId});
     assert.equal(report.ok,true);
     assert.equal(report.external.different,0);
     const plan = await client.planUpdate({registry:"@demo",candidate:"release.json",explain:true,typecheck:true});
     const details = summarizeReadiness(plan,await client.doctor({bases:true}));
     assert.equal(details.version,4);
     assert.equal(details.typecheck,"no_changes");
-    const readiness = evaluateReadiness([{project:"app",owner:"UI",summary:details}],result.candidateId);
+    const readiness = evaluateReadiness([{project:"app",owner:"UI",summary:details}],{candidate:result.candidateId});
     assert.match(renderReadinessMarkdown(readiness),/app/);
     assert.equal(readiness.ok,false);
     assert.deepEqual(readiness.rows[0].blockers,["bases"]);
     const roster = [{project:"app",owner:"UI",summary}];
-    assert.equal(renderMarkdown(evaluateRelease(roster,result.candidateId)),report.markdown);
+    assert.equal(renderMarkdown(evaluateRelease(roster,{candidate:result.candidateId})),report.markdown);
   `,
   );
   await writeJson(path.join(consumer, "projects.json"), [
@@ -353,7 +406,14 @@ async function installPackage() {
     path.join(consumer, "config.ts"),
     `
     import {createRegpick, defineConfig, type RegpickPlugin, type RegpickConfigInput, type RegpickResult, type RegpickResponse} from "regpick";
-    import {openProject} from "regpick";
+    import {openProject, type FileQuestion, type MergeIssue} from "regpick";
+    declare const question: FileQuestion;
+    const issue: MergeIssue | undefined = question.issue;
+    const cap: MergeIssue = "too_complex";
+    // @ts-expect-error Merge issues are a closed set of codes.
+    const typo: MergeIssue = "complexity";
+    // @ts-expect-error A distinct issue replaces the second limit field.
+    question.limit;
     import {openWriter} from "regpick/write";
     import {testResources, testResource, testSource, testTransform, defineSource, defineTransform, defineResource, type ResourceDefinition, type ResourceClaim, type ResourceInput} from "regpick/plugin";
     const resource:ResourceDefinition = defineResource({
@@ -406,11 +466,11 @@ async function installPackage() {
       if (review.draft) {
         const ids = review.draft.questions.map((q) => q.id);
         if (ids.length) {
-          const plan: import("regpick").UpdatePlan = await reader.resolve(review.draft, [{ids,choice:"local"}]);
+          const plan: import("regpick").ProjectPlan<"update"> = await reader.resolve(review.draft, [{ids,choice:"local"}]);
         }
         const question: import("regpick").DocumentQuestion | undefined = review.draft.documents?.[0];
         if (question?.allowLocal) {
-          const plan: import("regpick").UpdatePlan = await reader.resolve(review.draft, [{id:question.id,choice:"local"}]);
+          const plan: import("regpick").ProjectPlan<"update"> = await reader.resolve(review.draft, [{id:question.id,choice:"local"}]);
           // @ts-expect-error Raw document values are private.
           question.local;
         }
@@ -421,6 +481,17 @@ async function installPackage() {
     // @ts-expect-error Only additions and updates produce file questions.
     reader.reviewConflicts({kind:"remove",components:["button"]});
     const update = await reader.plan({kind:"update",components:["button"]});
+    if (update.status === "ready") {
+      const digest: string = update.view.planId;
+      const status: "updates_available" = update.view.status;
+      // @ts-expect-error Candidate-only evidence belongs to a preview.
+      update.view.candidateId;
+    }
+    const group: import("regpick").ProjectSelection = {ids:["q1","q2"],choice:"local"};
+    // @ts-expect-error A selection cannot specify both one id and a group.
+    const ambiguous: import("regpick").ProjectSelection = {id:"q1",ids:["q2"],choice:"registry"};
+    // @ts-expect-error A stored decision always has one id.
+    const recorded: import("regpick").ProjectDecision = group;
     if (update.status === "ready") {
       for (const property of update.view.jsonProperties ?? []) {
         const pointer: string = property.pointer;
@@ -435,23 +506,26 @@ async function installPackage() {
       writer.apply(update.ref);
     }
     const input={registry:"ui",components:["button"]} as const;
-    const addition:import("regpick").AddPlan=await reader.plan({kind:"add",...input});
-    if(addition.status==="needs_decision"){
-      const resolved:import("regpick").AddPlan=await reader.resolve(addition,[{id:addition.questions[0].id,choice:"local"}]);
+    const addition:import("regpick").ProjectPlan<"add">=await reader.plan({kind:"add",...input});
+    if(addition.status==="needs_decision" && !addition.documents){
+      const resolved:import("regpick").ProjectPlan<"add">=await reader.resolve(addition,[{id:addition.questions[0].id,choice:"local"}]);
       if(resolved.status==="ready") {
         const name:"add"=resolved.view.command;
         const ref:import("regpick").ProjectReference=resolved.ref;
         const receipt:import("regpick/write").ProjectReceipt=await writer.apply(ref,{project:true,packages:"deny"});
       }
     }
-    const tracked:import("regpick").TrackPlan=await reader.plan({kind:"track",...input,from:"HEAD"});
+    const tracked:import("regpick").ProjectPlan<"track">=await reader.plan({kind:"track",...input,from:"HEAD"});
     if(tracked.status==="blocked"){
+      const status: "unverified" = tracked.view.status;
       const commit:string|null=tracked.view.commit;
       // @ts-expect-error Unverified tracking cannot be applied.
       writer.apply(tracked.ref,{project:true,packages:"deny"});
     }
-    const removal:import("regpick").RemovePlan=await reader.plan({kind:"remove",...input});
+    const removal:import("regpick").ProjectPlan<"remove">=await reader.plan({kind:"remove",...input});
+    const outcome: "ready" | "error" = removal.status;
     if(removal.status==="ready"){
+      const manager: "none" = removal.execution.kind;
       const action:string=removal.view.components[0].files[0].action;
       await writer.apply(removal.ref,{project:true,packages:"deny"});
     }
@@ -460,11 +534,21 @@ async function installPackage() {
     // @ts-expect-error Tracking never permits overwriting working files.
     reader.plan({kind:"track",...input,overwrite:true});
     const candidate = await reader.previewCandidate({candidate:"r.json", registry:"@demo"});
+    if(candidate.status!=="error"){
+      const evidence:import("regpick").CandidatePreview=candidate;
+      const digest:string=evidence.candidateId;
+      const checked:number=evidence.scope.components;
+      const external:number=evidence.externalDependencies.length;
+      // @ts-expect-error Even a successful candidate preview carries no approval ID.
+      candidate.planId;
+    }
     // @ts-expect-error A candidate preview is never a writable reference.
     writer.apply(candidate,{project:true,packages:"allow"});
     // @ts-expect-error Candidates have a separate preview method.
     reader.plan({kind:"update",candidate:"r.json"});
     const client = createRegpick({ cwd: process.cwd(), signal: new AbortController().signal });
+    // @ts-expect-error A candidate must select a registry.
+    client.planUpdate({candidate:"r.json"});
     const plan: RegpickResponse<"add"> = await client.plan({ registry: "ui", components: ["button"] as const });
     if (plan.status === "error") {
       const code: string = plan.error.code;
@@ -479,6 +563,11 @@ async function installPackage() {
     }
     const {reviewTable,summarizeUpdate,summarizeProject,summarizeCandidate} = await import("regpick/review");
     const preview=await client.planUpdate({registry:"@demo",candidate:"release.json"});
+    if(preview.status!=="error"){
+      const assessed:import("regpick").CandidatePreview=preview;
+      // @ts-expect-error The same candidate contract applies to both readers.
+      preview.planId;
+    }
     const {reviewProvenance, summarizeProvenance, comparePluginVersions, pluginId} = await import("regpick/review");
     for (const component of reviewProvenance(preview) ?? [])
       for (const plugin of component.plugins) pluginId(plugin.name);
@@ -487,13 +576,13 @@ async function installPackage() {
     const {summarizeReadiness} = await import("regpick/review");
     const detail:import("regpick/review").ReadinessSummary = summarizeReadiness(preview, inspection);
     const {evaluateReadiness,renderReadinessMarkdown} = await import("regpick/review");
-    const evaluation:import("regpick/review").ReadinessEvaluation=evaluateReadiness([{project:"web",owner:"Web",summary:detail}],"a".repeat(64));
+    const evaluation:import("regpick/review").ReadinessEvaluation=evaluateReadiness([{project:"web",owner:"Web",summary:detail}],{candidate:"a".repeat(64)});
     const entry: import("regpick/review").ReadinessRow = evaluation.rows[0];
     const decision: import("regpick/review").ReadinessDecision = entry.decision;
     const blockers: readonly import("regpick/review").ReadinessBlocker[] = evaluation.rows[0].blockers;
     const markdown: string = renderReadinessMarkdown(evaluation,{maxRows:10});
     const safe:import("regpick/review").CandidateSummary=summarizeCandidate(preview,await client.doctor());
-    const comparison=reviewTable([{project:"web",owner:"Team",summary:safe}],undefined,{requireExternalRevisions:true});
+    const comparison=reviewTable([{project:"web",owner:"Team",summary:safe}],{requireExternalRevisions:true});
     const count: number|undefined = comparison.external?.different;
     const differences: readonly string[]|undefined = comparison.differentExternalIds;
     if (preview.status !== "error") for (const dep of preview.externalDependencies ?? []) {
@@ -509,7 +598,14 @@ async function installPackage() {
       ref.name;
     }
     const summary: import("regpick/review").ProjectSummary = summarizeProject(await client.planUpdate(), await client.doctor());
-    reviewTable([{project:"app",owner:"UI",summary}], undefined, {requireDoctor:true});
+    const roster = [{project:"app",owner:"UI",summary}];
+    const table: import("regpick/review").ReviewTable = reviewTable(roster);
+    // @ts-expect-error Doctor evidence is mandatory, with no switch.
+    reviewTable(roster, {requireDoctor:false});
+    // @ts-expect-error Approval requirements must travel with the candidate.
+    reviewTable(roster, undefined, {requireExternalRevisions:true});
+    // @ts-expect-error Readiness cannot infer its target.
+    evaluateReadiness(roster, {});
     reviewTable([{project:"app",owner:"UI",summary:summarizeUpdate(await client.planUpdate({registry:"@acme",candidate:"candidate.json"}))}]);
     const validation=await client.validate("card.json",{format:"shadcn"});
     if (validation.status !== "error") console.log(validation.schema);
@@ -971,7 +1067,7 @@ async function testPortableRegistry() {
   assert.equal(report.components[0].mergeBases.files.length, 2);
 }
 
-// Both operations load the optional parser chunk from the installed tarball.
+// Both operations exercise the native parser from the installed platform tarball.
 async function testPackedImports() {
   const cwd = path.join(temp, "imports");
   const cli = (...args) => execa(bin, args, { cwd, timeout: 30000 });
@@ -1067,6 +1163,7 @@ async function testExamples(label, sources) {
 
 try {
   const npmCandidate = await installPackage();
+  await testEngine(consumer, bin);
   if (values.compatibility) await testCompatibility(consumer);
   if (values["native-types"]) await testNativeTypes(consumer);
   await testConsumers(consumer, bin);
@@ -1082,6 +1179,17 @@ try {
   await testPortableRegistry();
   await testPackedImports();
   for (const manager of managers) await testManager(manager);
+  if (values.shadcn) {
+    await execa(
+      process.execPath,
+      [
+        "scripts/test-shadcn.mjs",
+        path.resolve(values.shadcn),
+        path.join(consumer, "node_modules/regpick"),
+      ],
+      { stdout: "inherit" },
+    );
+  }
   if (values.examples) {
     const installedCli = path.join(consumer, "node_modules", "regpick", "bin", "regpick.js");
     for (const script of ["scripts/test-dx.mjs", "examples/pilot/undo.mjs"])
@@ -1093,14 +1201,6 @@ try {
     await testExamples("website demo", ["website/src/data/demo.json"]);
   }
   if (npmCandidate) await checkNextTags(npmCandidate, "after");
-  if (packedArchive && process.env.REGPICK_RELEASE_DIR) {
-    const dir = process.env.REGPICK_RELEASE_DIR;
-    await mkdir(dir, { recursive: true });
-    await cp(packedArchive, path.join(dir, path.basename(packedArchive)), {
-      force: false,
-      errorOnExist: true,
-    });
-  }
 } finally {
   await rm(temp, { recursive: true, force: true, maxRetries: 3 });
 }

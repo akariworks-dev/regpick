@@ -1,8 +1,7 @@
+import { computeHash, BASE_DIRECTORY, LOCKFILE_NAME, type ProjectState } from "./state.js";
 import assert from "node:assert/strict";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { computeHash } from "../../src/core/hash.js";
-import { BASE_DIRECTORY, LOCKFILE_NAME, type ProjectState } from "../../src/domain/models/state.js";
 import type { Step } from "../check.js";
 import { type Fixture, withProject } from "./project.js";
 

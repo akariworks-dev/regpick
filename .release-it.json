@@ -1,35 +1,61 @@
 {
   "git": {
-    "commitMessage": "chore: release v${version}",
-    "tagName": "v${version}",
-    "requireCleanWorkingDir": true
+    "commit": false,
+    "push": false,
+    "tag": false,
+    "requireCleanWorkingDir": true,
+    "requireUpstream": false
   },
   "plugins": {
     "@release-it/conventional-changelog": {
       "preset": {
         "name": "conventionalcommits",
         "types": [
-          { "type": "feat", "section": "Features" },
-          { "type": "fix", "section": "Bug Fixes" },
-          { "type": "docs", "section": "Documentation" },
-          { "type": "chore", "section": "Chores" },
-          { "type": "style", "section": "Styles" },
-          { "type": "refactor", "section": "Code Refactoring" },
-          { "type": "perf", "section": "Performance Improvements" },
-          { "type": "test", "section": "Tests" }
+          {
+            "type": "feat",
+            "section": "Features"
+          },
+          {
+            "type": "fix",
+            "section": "Bug Fixes"
+          },
+          {
+            "type": "docs",
+            "section": "Documentation"
+          },
+          {
+            "type": "chore",
+            "section": "Chores"
+          },
+          {
+            "type": "style",
+            "section": "Styles"
+          },
+          {
+            "type": "refactor",
+            "section": "Code Refactoring"
+          },
+          {
+            "type": "perf",
+            "section": "Performance Improvements"
+          },
+          {
+            "type": "test",
+            "section": "Tests"
+          }
         ]
       },
       "infile": "CHANGELOG.md"
     }
   },
   "github": {
-    "release": true
+    "release": false
   },
   "npm": {
-    "publish": true
+    "publish": false,
+    "skipChecks": true
   },
   "hooks": {
-    "before:init": ["npm run test", "npm run build"],
-    "after:bump": "npm run test:package -- --compatibility --native-types"
+    "after:bump": "node native/sync-version.mjs"
   }
 }

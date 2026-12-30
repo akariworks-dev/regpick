@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { openProject } from "../../src/config.js";
+import { openProject } from "./sdk.js";
 import { withProject } from "./project.js";
 
 const markers = {
@@ -46,7 +46,7 @@ for (const mode of ["auto", "existing", "explicit", "offline", "satisfied"]) {
         const draft = await project.plan({ kind: "add", registry, components: ["app", "tool"] });
         const finish = async () => {
           if (placement !== "skipped") return draft;
-          assert(draft.status === "needs_decision", JSON.stringify(draft));
+          assert(draft.status === "needs_decision" && !draft.documents, JSON.stringify(draft));
           return project.resolve(draft, [{ id: draft.questions[0].id, choice: "skip-component" }]);
         };
         const plan = await finish();

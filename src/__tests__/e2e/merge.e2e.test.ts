@@ -1,11 +1,12 @@
+import { interruptAfter, runInterrupted } from "../helpers/interrupt.js";
 import { useProject } from "../helpers/project.js";
 import { execa } from "execa";
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { readResult } from "../helpers/jsonResult.js";
-import { computeHash } from "@/core/hash.js";
-import { JOURNAL_NAME, LOCKFILE_NAME } from "@/domain/models/state.js";
+import { computeHash } from "@/__tests__/helpers/state.js";
+import { JOURNAL_NAME, LOCKFILE_NAME } from "@/__tests__/helpers/state.js";
 
 const bin = path.resolve("bin/regpick.js");
 const base = "start\nunchanged\nend\n";
@@ -389,26 +390,13 @@ it("recovers the customized file when a process exits between merge and lockfile
   await write("card.ts", local);
   await registry(incoming);
   const old = await read(LOCKFILE_NAME);
-  await write(
-    "stop.mjs",
-    [
-      'import fs from "node:fs/promises";',
-      'import {syncBuiltinESMExports} from "node:module";',
-      "const rename = fs.rename;",
-      'fs.rename = async (from,to) => { await rename(from,to); if (to.endsWith("card.ts")) process.exit(83) };',
-      "syncBuiltinESMExports();",
-    ].join("\n"),
-  );
-  const stopped = await execa(
-    process.execPath,
-    ["--import", "./stop.mjs", bin, "update", "--merge", "--yes"],
-    {
-      cwd,
+  const stopAt = interruptAfter("card.ts");
+  const stopped = await runInterrupted(stopAt, ["update", "--merge", "--yes"], {
+    cwd,
 
-      reject: false,
-    },
-  );
-  expect(stopped.exitCode, stopped.stderr).toBe(83);
+    reject: false,
+  });
+  expect(stopped.exitCode, stopped.stderr).toBe(86);
   expect(await read("card.ts")).toBe(merged);
   expect(JSON.parse(await read(JOURNAL_NAME)).backups[0].after).toBe(computeHash(merged));
   await command("init", "--yes");
