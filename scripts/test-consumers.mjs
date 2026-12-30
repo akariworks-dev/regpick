@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { execa } from "execa";
 
@@ -8,6 +8,28 @@ export async function testConsumers(consumer, bin) {
   await compile(consumer, ["consumer.mts", "plugins.mts", "plugin-tests.mts"]);
   await testConsumer(consumer, bin);
   await testPlugins(consumer, bin);
+}
+
+// Compile each example as a separate consumer module. Never run guide code.
+async function guideExamples(dir) {
+  const files = [];
+  for (const page of [
+    "CLI.md",
+    "src/content/docs/COMMANDS_STORIES.md",
+    "src/content/docs/CONFIGURATION_REFERENCE.md",
+    "src/content/docs/REGISTRY_FORMAT.md",
+  ]) {
+    const source = await readFile(join("website", page), "utf8");
+    const snippets = source.matchAll(/^```ts\b[^\n]*\n([\s\S]*?)^```[ \t]*\r?$/gm);
+    let count = 0;
+    for (const [, code] of snippets) {
+      const file = basename(page, ".md") + "-" + ++count + ".mts";
+      await writeFile(join(dir, file), code);
+      files.push(file);
+    }
+    assert.ok(count, "No TypeScript examples found in " + page);
+  }
+  return files;
 }
 
 async function compile(dir, files) {
@@ -26,6 +48,7 @@ async function compile(dir, files) {
       "--typeRoots",
       resolve("node_modules/@types"),
       ...files,
+      ...(await guideExamples(dir)),
     ],
     { cwd: dir },
   );

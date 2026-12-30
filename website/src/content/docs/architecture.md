@@ -3,8 +3,7 @@ title: Architecture
 description: How the native CLI and JavaScript SDK share planning, approvals and recovery in Rust.
 ---
 
-This page describes the Rust migration candidate. The published 0.99.1
-walkthroughs use the [earlier TypeScript architecture](https://github.com/akariworks-dev/regpick/blob/eac575e459ee54d2b7532c31f32c245ad11b314c/website/src/content/docs/architecture.md). A project
+This page describes Regpick 0.100.0. See the 0.99.1 notes for the [earlier TypeScript architecture](https://github.com/akariworks-dev/regpick/blob/eac575e459ee54d2b7532c31f32c245ad11b314c/website/src/content/docs/architecture.md). A project
 can cross that boundary without converting a compatible v5 lockfile. Finish
 pending operations with the version that started them before upgrading.
 
@@ -42,7 +41,7 @@ digest. The package manager handles distribution and tarball integrity.
 A missing or incompatible binary stops the operation. The launcher never
 looks for an alternative `regpick` on `PATH`.
 
-The candidate targets Linux x64 and arm64 with glibc and OpenSSL 3, macOS
+Regpick targets Linux x64 and arm64 with glibc and OpenSSL 3, macOS
 x64 and arm64, and Windows x64. Direct native use supports JSON settings,
 local and remote registries, shadcn, previews and writes. Use the npm
 entry point with Node.js 24+ for executable configuration, JS plugins and
@@ -275,7 +274,7 @@ A JSON null is a value. Removing a property is a separate action. The
 public review exposes locations, actions, owners and optional patches.
 The writer receives the checked replacement for the entire document.
 
-Lockfile version 5 records both JSON and CSS claims. Regpick 0.99.1
+Lockfile version 5 records both JSON and CSS claims. Regpick 0.100.0
 keeps version 5 when the last owner leaves. See `src/__tests__/e2e/jsonProperties.e2e.test.ts` for combined
 updates, interrupted writes and recovery.
 
@@ -456,7 +455,7 @@ changes without an unchanged separator may require review. The proposed
 file contains merged bytes. The new installed hash and saved original
 describe the incoming registry content, so later local edits stay visible.
 
-The Rust candidate allows 1 MiB and 20,000 lines per text and 2,048
+The Rust engine allows 1 MiB and 20,000 lines per text and 2,048
 insertions and deletions per side. These limits produce a completed
 conflict. The v1 result and SDK question use `too_large` for byte or line
 limits and `too_complex` for the edit limit. A different diagnosis changes
@@ -477,10 +476,12 @@ checks freshness, revalidation, redirects and offline use. Explicit
 
 ## Measuring larger registries
 
-Use the [complexity analysis and measurement plan](https://github.com/akariworks-dev/regpick/blob/main/native/PERFORMANCE.md)
-after migration checks. Keep release builds, the npm launcher, SDK workers
-and the 0.99.1 reference separate. Validate output and plan stability
-before comparing times or memory. Historical measurements below predate
+See the [complexity analysis](https://github.com/akariworks-dev/regpick/blob/v0.100.0/native/PERFORMANCE.md)
+and [Linux x64 measurements](https://github.com/akariworks-dev/regpick/blob/v0.100.0/native/MEASUREMENTS.md).
+The pre-release builds checked 1,000-component updates faster than the
+0.99.1 reference. Synchronous in-memory review through the SDK still took
+longer. The npm launcher, standalone binary and SDK have different startup
+costs. Compare the path you use. The historical measurements below predate
 the shared engine.
 
 ### Large project measurements for the 0.77 candidate
@@ -499,7 +500,7 @@ records the TypeScript design and its failure boundaries.
 ## Foundations review before 1.0
 
 The [foundations review](https://github.com/akariworks-dev/regpick/blob/eac575e459ee54d2b7532c31f32c245ad11b314c/website/src/content/docs/architecture.md#foundations-review-before-10) documents the
-earlier release criteria. The current candidate adds compiled Rust policy,
+earlier release criteria. Regpick 0.100.0 adds compiled Rust policy,
 a versioned SDK protocol and a five-target distribution gate.
 
 ## Architecture and API audit for 0.75.0

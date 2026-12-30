@@ -1,13 +1,12 @@
 # Regpick product direction before 1.0
 
-29 December 2026 · Rust migration candidate and historical
-[Regpick 0.99.1](https://github.com/akariworks-dev/regpick/releases/tag/v0.99.1) verification
+[Regpick 0.100.0](https://github.com/akariworks-dev/regpick/releases/tag/v0.100.0) · [Upgrade guide](../MIGRATION.md#upgrade-from-0991)
 
 **Use one Rust engine for the terminal, CI and SDK before 1.0.** The product
 focus remains the next update after a team customizes a component. Show
 which changes came from the author, which edits belong to the developer
-and which conflicts need a decision. The published 0.99.1 examples below
-remain a compatibility baseline.
+and which conflicts need a decision. The 0.100.0 examples below
+exercise the same engine as the installed SDK.
 
 ## What to demonstrate
 
@@ -34,7 +33,7 @@ plan check.
 
 ### Which changes would a decision discard?
 
-Run `npx regpick@0.99.1 demo` with Node.js 24 or later. Look at the second
+Run `npx regpick@0.100.0 demo` with Node.js 24 or later. Look at the second
 update. Both sides changed the padding on line 4, and the registry raised
 the minimum height on line 6. Keeping the current file would skip that height
 change. [Try combining the changes](src/content/docs/getting-started.mdx#combine-both-versions-by-hand)
@@ -137,8 +136,8 @@ integration tests. Use focused crate tests for Rust changes and Vitest for
 the JS boundary. The [command helper](../src/__tests__/helpers/command.ts)
 invokes the Rust handler in a test process. Use `npm run check` during
 development and `npm run check:release` plus the CI matrix for a candidate.
-Follow the [measurement plan](../native/PERFORMANCE.md) after the migration
-passes the correctness and distribution checks.
+Compare the [migration measurements](../native/MEASUREMENTS.md) before
+changing the boundary between the SDK and the worker.
 
 ## Evidence still needed for 1.0
 

@@ -108,7 +108,7 @@ is also installed from the aggregated artifact on the minimum Node runtime.
 For each JavaScript entry point, the test compares runtime exports against the
 values declared by TypeScript. Missing and unexpected names both fail the test.
 Run `npm run --silent audit:api` after building to check names, export kinds and schema hashes against the [alpha snapshot](../scripts/public-api.json).
-The package suite compiles the [consumer](../scripts/consumer.mts), [plugins](../scripts/plugins.mts) and [plugin tests](../scripts/plugin-tests.mts) against the installed candidate. See the [contract review instructions](src/content/docs/roadmap.md#check-the-current-alpha-contracts).
+The package suite compiles the [consumer](../scripts/consumer.mts), [plugins](../scripts/plugins.mts) and [plugin tests](../scripts/plugin-tests.mts) against the installed candidate. It also type-checks each `ts` example in the CLI, command, configuration and registry guides as a separate module without running it. See the [contract review instructions](src/content/docs/roadmap.md#check-the-current-alpha-contracts).
 
 Run `npm run test:package -- --compatibility` to compare the packed build with
 [0.96.12](https://github.com/akariworks-dev/regpick/releases/tag/v0.96.12),
@@ -474,7 +474,7 @@ the job. It cannot undo a publication.
 
 The following single-package rebuild is historical. Native builds use the
 six reviewed tarballs and `SHA256SUMS`. Audit those directly against npm
-with `node .github/release/archive.mjs audit VERSION`. A rebuild from an
+with `node .github/release/archive.mjs audit 0.100.0`. A rebuild from an
 arbitrary local system can have different native dependencies and bytes.
 
 Run `node .github/release/archive.mjs audit 0.99.1` to check the release
@@ -512,13 +512,13 @@ The optional [browser test](../verification/browser-buttons.mjs) renders
 three public components with their own `cn` helpers. It uses a temporary
 React app, a small Tailwind utility set and a local registry for each pair.
 Install the tools in a separate directory and use a local Chromium executable.
-To test this branch, replace `regpick@0.99.1` with both checked local tarball
+To test a source build, replace `regpick@0.100.0` with both checked local tarball
 paths, the universal package and the matching platform package.
 
 ```bash
 tools=$(mktemp -d)
 npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund --save-exact \
-  regpick@0.99.1 esbuild@0.28.2 playwright-core@1.66.1 typescript@6.0.3 \
+  regpick@0.100.0 esbuild@0.28.2 playwright-core@1.66.1 typescript@6.0.3 \
   react@19.3.1 react-dom@19.3.1 @types/react@19.3.4 @types/react-dom@19.3.0 \
   @base-ui/react@1.9.0 @radix-ui/react-slot@1.2.4 radix-ui@1.4.3 \
   class-variance-authority@0.7.1 clsx@2.1.1 @ngard/tiny-isequal@1.1.0 \
@@ -552,7 +552,7 @@ full application's own tests before rollout and keep these trials out of
 
 ### Replay historical button changes
 
-Use the same tools directory as above with Regpick 0.99.1. Add `--history`
+Use the same tools directory as above with Regpick 0.100.0. Add `--history`
 to start with each button's previous revision. The script checks the
 earlier SHA-256 and uses that file only
 as merge input. It never imports the earlier component.
@@ -592,7 +592,7 @@ version and the **exact** candidate archive. Substitute your own values for
 these illustrative versions.
 
 ```bash
-npm run test:package -- --archive /path/to/regpick-1.0.0-rc.1.tgz --verify-next 0.99.1
+npm run test:package -- --archive /path/to/regpick-1.0.0-rc.1.tgz --verify-next 0.100.0
 ```
 
 This mode checks `next` and `latest` before the install. It installs

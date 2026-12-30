@@ -1,25 +1,25 @@
 ---
 title: Track an existing shadcn component
-description: Use Regpick 0.99.1 to verify a shadcn installation against Git, check a proposed release and apply the update you reviewed.
+description: Use Regpick 0.100.0 to verify a shadcn installation against Git, check a proposed release and apply the update you reviewed.
 ---
 
 import RevisionDemo from "../../components/RevisionDemo.astro";
 
 Regpick can start tracking a component after you’ve customized it. Give it the Git commit that contains the original installation. It compares the transformed registry files with that commit and leaves your working files alone.
 
-## Install Regpick 0.99.1
+## Install Regpick 0.100.0
 
-Install [Regpick from npm](https://www.npmjs.com/package/regpick/v/0.99.1). See [getting started](/getting-started/) for a new project.
+Install [Regpick from npm](https://www.npmjs.com/package/regpick/v/0.100.0). See [getting started](/getting-started/) for a new project.
 
 Use Node.js 24 or newer for both CLIs. Work on a test branch in a TypeScript project with Git, React, shadcn and a `components.json` file.
 
 ```bash frame=none wrap
-npm install --save-dev --save-exact regpick@0.99.1
+npm install --save-dev --save-exact regpick@0.100.0
 npm ls regpick --depth=0
 npx regpick --version
 ```
 
-Check for `0.99.1` before using preview commands. Version 0.22.0 can write files during a preview. With the default policy, `add --yes` in 0.99.1 stops before conflicting writes. Review `add --diff` first. Only use `--overwrite` or a configured overwrite policy when you intend to replace those files.
+Check for `0.100.0` before using preview commands. Version 0.22.0 can write files during a preview. With the default policy, `add --yes` in 0.100.0 stops before conflicting writes. Review `add --diff` first. Only use `--overwrite` or a configured overwrite policy when you intend to replace those files.
 
 ## Start with a shadcn install
 
@@ -168,7 +168,7 @@ Review the **plain-text registry originals** and their licenses. Commit `.regpic
 
 Use the optional [TypeScript check](/commands_stories/#check-proposed-typescript-changes) to catch missing imports and changes that break existing callers. It checks the proposed files in memory. Keep diagnostics local.
 
-The [GitHub Actions examples](https://github.com/akariworks-dev/regpick/tree/v0.99.1/examples/ci) check `doctor` and `update --merge --check` separately. For live registries, version 2 summaries from `regpick/review` show upstream coverage and local issue counts. A missing file, broken portable original or incompatible package declaration fails the review even when the registry is current. Keep raw CLI results and source diffs in the consumer repository. A project with no tracked components has no coverage.
+The [GitHub Actions examples](https://github.com/akariworks-dev/regpick/tree/v0.100.0/examples/ci) check `doctor` and `update --merge --check` separately. For live registries, version 2 summaries from `regpick/review` show upstream coverage and local issue counts. A missing file, broken portable original or incompatible package declaration fails the review even when the registry is current. Keep raw CLI results and source diffs in the consumer repository. A project with no tracked components has no coverage.
 
 ### Compare candidate readiness
 
@@ -181,7 +181,7 @@ Create a trusted `projects.json` listing every application you expect to check.
 ]
 ```
 
-Use the registry identifier installed in each application. Pass one self-contained candidate with inline file contents.
+Use the registry identifier installed in each application. Pass one self-contained candidate with inline file contents. A project with no tracked components returns `ValidationError` with `error.details.reason` set to `no_components`. Keep it on the roster. A successful candidate preview supplies evidence for the comparison and cannot authorize a write.
 
 ```bash
 npx regpick review projects.json --candidate release.json
@@ -222,14 +222,14 @@ tests before applying any update.
 
 **Using the TypeScript API**
 
-Regpick 0.49.0 and later provide a separate readiness check for teams preparing an update. Run both commands in the same trusted application checkout. See the [CI example](https://github.com/akariworks-dev/regpick/tree/v0.99.1/examples/ci#compare-candidate-readiness).
+Regpick 0.49.0 and later provide a separate readiness check for teams preparing an update. Run both commands in the same trusted application checkout. See the [CI example](https://github.com/akariworks-dev/regpick/tree/v0.100.0/examples/ci#compare-candidate-readiness).
 
 ```bash frame=none wrap
 npx regpick update --registry @demo --candidate ./next.json --merge --explain --typecheck --json
 npx regpick doctor --bases --json
 ```
 
-Pass the parsed results to `summarizeReadiness(preview, doctor)`. Share only this version 4 summary within your organization. The collector calls `evaluateReadiness(roster, expectedCandidate)` with every expected application and the SHA-256 from the release producer. Pass the evaluation to `renderReadinessMarkdown` to produce the table. Missing reports stay on the roster.
+Pass the parsed results to `summarizeReadiness(preview, doctor)`. Share only this version 4 summary within your organization. The collector calls `evaluateReadiness(roster, { candidate: expectedCandidate })` with every expected application and the SHA-256 from the release producer. Pass the evaluation to `renderReadinessMarkdown` to produce the table. Missing reports stay on the roster.
 
 Before redaction, Regpick compares component names, registry sources,
 versions and tracked paths that appear in both results. The installed
@@ -256,14 +256,14 @@ In Regpick 0.50.0 and later, compute the decision once and render only the first
 import { evaluateReadiness, renderReadinessMarkdown } from "regpick/review";
 
 export function checkConsumers(roster, expectedCandidate) {
-  const report = evaluateReadiness(roster, expectedCandidate);
+  const report = evaluateReadiness(roster, { candidate: expectedCandidate });
   console.log(renderReadinessMarkdown(report, { maxRows: 20 }));
   if (!report.ok) process.exitCode = 1;
   return report;
 }
 ```
 
-When the table is shortened, blocked and incomplete applications come first in roster order. Keep the full JSON report for your team. The [collector example](https://github.com/akariworks-dev/regpick/tree/v0.99.1/examples/ci#limit-the-ci-table) supports both formats. The display limit never changes the decision.
+When the table is shortened, blocked and incomplete applications come first in roster order. Keep the full JSON report for your team. The [collector example](https://github.com/akariworks-dev/regpick/tree/v0.100.0/examples/ci#limit-the-ci-table) supports both formats. The display limit never changes the decision.
 
 ## Compare external revisions
 
@@ -289,7 +289,7 @@ dependencies, before project aliases or local edits. Regpick checks
 transitive items too. The hashes describe the responses used for this
 preview, including any cached responses.
 
-The [collector](https://github.com/akariworks-dev/regpick/tree/v0.99.1/examples/ci#compare-external-revisions)
+The [collector](https://github.com/akariworks-dev/regpick/tree/v0.100.0/examples/ci#compare-external-revisions)
 compares items shared by at least two apps. Apps may install different
 subsets. If revisions differ, check the endpoints and cached data and run
 the same candidate again. An installed dependency skipped with

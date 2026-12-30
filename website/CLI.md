@@ -13,16 +13,16 @@
 
 ## Quick start
 
-The examples for the published 0.99.1 release also serve as migration
-checks. To test the native candidate from source, see the
-[installation guide](../native/README.md#install-or-test-a-build). The
-candidate CLI and SDK share a Rust engine. Install the matching optional
+Regpick 0.100.0 shares a Rust engine between the CLI and SDK.
+See the [upgrade guide](../MIGRATION.md#upgrade-from-0991) for changes
+since 0.99.1 and the [installation guide](../native/README.md#install-or-test-a-build)
+for local builds. Install the matching optional
 dependency with the universal package. If it is missing, verify your OS,
 CPU, Linux libc and npm configuration before reinstalling with
 `--include=optional`. An installed consumer needs no local Rust compiler.
 The standalone executable handles JSON projects directly. Use Node.js
 for executable JS or TS configuration, plugins and compiler checks.
-Use UTF-8 arguments. The candidate npm launcher refuses U+FFFD in an
+Use UTF-8 arguments. The npm launcher refuses U+FFFD in an
 argument because Node also uses this character for undecodable bytes.
 Pass literal U+FFFD names through the native CLI or SDK.
 
@@ -54,7 +54,7 @@ before upgrading.
 Outside an interactive terminal or with `CI=true`, use `npx regpick help start`
 and explicit commands. Review option changes before upgrading scripts.
 
-**Regpick 0.99.1 requires lockfile v5.** It also checks lockfile
+**Regpick 0.100.0 requires lockfile v5.** It also checks lockfile
 backups in recovery journals. For other formats, preserve the project and
 use a matching CLI. Finish pending writes with the CLI that started them.
 Never change the version number by hand or delete the lockfile.
@@ -429,15 +429,15 @@ Read stdout on exit 1 too. A failed or incomplete typecheck exits 1.
 When no components are installed from the requested registry, a candidate
 preview exits 1 with `ValidationError`. When the project tracks nothing,
 `error.details.reason` is `no_components` and the review outcome stays
-`untracked`. The [0.99.1 exit code table](src/content/docs/COMMANDS_STORIES.md#read-json-in-scripts)
-documents the earlier `no_components` result.
+`untracked`. The [exit code table](src/content/docs/COMMANDS_STORIES.md#read-json-in-scripts)
+explains how to interpret the result.
 Run `update` in a terminal to compare conflicting files and choose which edits
 to keep. Unattended updates stop on conflicts unless you pass `--overwrite`.
 See the [command guide](src/content/docs/COMMANDS_STORIES.md).
 
 ### Read CLI JSON
 
-Regpick 0.99.1 provides `parseRegpickResult` in `regpick/result`.
+Regpick 0.100.0 provides `parseRegpickResult` in `regpick/result`.
 Use the same Regpick build for the CLI and the reader. Feed it a string or
 UTF-8 bytes directly from stdout. Calling `JSON.parse` first would discard
 duplicate keys. The reader accepts a leading UTF-8 BOM.
@@ -545,8 +545,8 @@ The [CI examples](../examples/ci/README.md) include a read-only GitHub Actions
 job, a candidate check across projects and an eleven-project demo.
 For a candidate, use `summarizeCandidate(updateResult, doctorResult)` from
 `regpick/review` and collect the version 3 summaries with
-`reviewTable(rows, { candidate: candidateId })` in the Rust SDK. On npm
-0.99.1 the same call is `reviewTable(rows, candidateId, { requireExternalRevisions: true })`.
+`reviewTable(rows, { candidate: candidateId })` in 0.100.0. In
+0.99.1 the same call was `reviewTable(rows, candidateId, { requireExternalRevisions: true })`.
 See the [SDK migration guide](../MIGRATION.md#upgrade-from-0991).
 Keep raw CLI output local. Update all exporters and the collector together.
 For live updates, `summarizeProject` returns version 2 with separate upstream
@@ -649,7 +649,7 @@ packages or applies the plan, even with `--yes`. Use a single application
 config without project references. Check the [limitations and exit codes](../examples/ci/README.md#check-proposed-typescript-in-memory)
 before using this as a CI gate.
 
-Regpick 0.99.1 uses the JavaScript compiler API in TypeScript 5 and 6.
+Regpick 0.100.0 uses the JavaScript compiler API in TypeScript 5 and 6.
 It also supports native TypeScript 7.0.x through
 `typescript/unstable/async` (tested with 7.0.2). This starts a helper and
 the trusted project's native compiler service. The helper has a two-minute
@@ -659,7 +659,7 @@ check times out, the preview returns `incomplete` and exits 1. Review the
 diff and run the project's own type check on a separate copy with the
 reviewed changes before rolling them out.
 
-In 0.99.1 the compiler's root files and reachable imports or
+In 0.100.0 the compiler's root files and reachable imports or
 references determine coverage on every supported version. For example,
 an unreferenced `types/card.d.ts` outside `include` cannot supply a
 global type to `src/card.ts`. That update is `incomplete` and has no
@@ -707,7 +707,7 @@ for existing installs and cleanup.
 
 ### Read a merge preview
 
-Regpick 0.99.1 shows where each side edited the verified original.
+Regpick 0.100.0 shows where each side edited the verified original.
 For example, the offline button demo prints this before the height patch.
 
 ```text
@@ -996,7 +996,7 @@ when the reviewed dependency commands were separately approved. After
 a lost process or response, inspect the project before repeating a call.
 Cancellation cannot reverse an already committed write.
 
-In the native candidate, `question.issue` distinguishes `too_large` for
+In 0.100.0, `question.issue` distinguishes `too_large` for
 byte or line limits from `too_complex` for the edit limit. The v1 preview
 uses `mergeIssue`, and a file conflict uses `reason`. Upgrade strict JSON
 readers with the CLI. A changed diagnosis requires fresh approval.

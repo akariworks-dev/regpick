@@ -3,7 +3,7 @@ title: Commands
 description: Find the Regpick command you need, preview changes and check what each flag does.
 ---
 
-:::caution[Use Regpick 0.99.1 for previews]
+:::caution[Use Regpick 0.100.0 for previews]
 [Use a pinned version with npx or install it locally](/getting-started/). Version 0.22.0 can ignore `--dry-run` and `--diff` and still write files.
 :::
 
@@ -191,7 +191,7 @@ Missing or invalid CI summaries produce a diagnostic on stderr with the row numb
 
 `update --check` returns 1 for a pending update, including a clean merge. Read the file actions to distinguish a proposal from a conflict. With `--json`, `scope.components` and `scope.registries` count the components and registries compared, including selected dependencies. Each shadcn namespace counts separately. An empty selection gives no coverage.
 
-Run `npx regpick doctor` to check the local project even when the registry has no changes. Add [`--bases`](/preview/#check-merge-bases-in-another-checkout) to see which originals are available in this checkout and in Git HEAD. The [CI examples](https://github.com/akariworks-dev/regpick/tree/v0.99.1/examples/ci) require both checks. For an unpublished candidate, [compare external revisions](/preview/#compare-external-revisions) even when every project is current.
+Run `npx regpick doctor` to check the local project even when the registry has no changes. Add [`--bases`](/preview/#check-merge-bases-in-another-checkout) to see which originals are available in this checkout and in Git HEAD. The [CI examples](https://github.com/akariworks-dev/regpick/tree/v0.100.0/examples/ci) require both checks. For an unpublished candidate, [compare external revisions](/preview/#compare-external-revisions) even when every project is current.
 
 If a package manager stopped after a merge, `up_to_date` can appear
 alongside a `missing_package` finding from `doctor`. Check the
@@ -321,7 +321,7 @@ If a repeated line changes position, several equally short edits can explain the
 
 Overlapping edits, ambiguous repeated lines, missing or corrupt originals, deleted or untracked files, binary data and oversized changes stay in conflict. Regpick writes no conflict markers. Resolve the file interactively or stop and edit it yourself. A conflict blocks unattended updates. `--merge` and `--overwrite` are mutually exclusive.
 
-In JSON, `action: "merge"` counts as modified. A conflict can include `mergeIssue` with `overlap`, `missing_base`, `deleted`, `untracked`, `unsupported` or `too_large`. Only `--diff` includes patch text.
+In JSON, `action: "merge"` counts as modified. A conflict can include `mergeIssue` with `overlap`, `missing_base`, `deleted`, `untracked`, `unsupported`, `too_large` or `too_complex`. A text over 1 MiB or 20,000 lines gives `too_large`. More than 2,048 insertions and deletions combined on either side gives `too_complex`. An interrupted search yields no plan. Only `--diff` includes patch text.
 
 For an overlapping edit to a JSX opening tag, the preview can include a review-only `suggestion`. Inspect the proposed attributes, including string values in single or double quotes. Regpick leaves the file in conflict. A suggestion or a `planId` alone cannot authorize an unresolved update.
 
@@ -343,7 +343,7 @@ Updates include required components, even through unchanged ones. Repeat `--excl
 
 ### Verify a dependency kept by an exclusion
 
-In Regpick 0.99.1, a changed component can use an installed dependency only if Regpick can follow its recorded requirements. An explicit `registryDependencies: []` confirms that the component needs no other registry items. An omitted list leaves that question open, even in a v5 lockfile.
+In Regpick 0.100.0, a changed component can use an installed dependency only if Regpick can follow its recorded requirements. An explicit `registryDependencies: []` confirms that the component needs no other registry items. An omitted list leaves that question open, even in a v5 lockfile.
 
 Suppose `button` needs `label`, and the installed `label` needs `text`. You want to keep your current `label`. If the lockfile has no dependency list for `text`, the first preview below stops before writing anything.
 
@@ -358,7 +358,7 @@ In JSON previews, inspect `error.details.unverifiedComponents`. A named source i
 
 ### Older lockfiles and duplicate names
 
-Regpick 0.99.1 [requires a v5 lockfile](/roadmap/#check-the-lockfile-before-upgrading) for existing projects. Components with the same name from different registries need separate target files. The first entry keeps its key. Later ones may use a suffix like `button#2`.
+Regpick 0.100.0 [requires a v5 lockfile](/roadmap/#check-the-lockfile-before-upgrading) for existing projects. Components with the same name from different registries need separate target files. The first entry keeps its key. Later ones may use a suffix like `button#2`.
 
 Two entries for the same component in the same registry stop planning. For example, `button` and `button#2` conflict if both name `button` and point to `ui.json` and `./ui.json`. Regpick resolves local paths from the project directory. A directory, its `registry.json` and a file URL for that manifest identify the same registry. The shadcn adapter expands shorthand and supported GitHub links before comparison. Other HTTP URLs and plugin locators keep their original spelling.
 
@@ -370,7 +370,7 @@ The first update may record missing dependency information even when files haven
 
 ### Check proposed TypeScript changes
 
-Regpick 0.47.0 and later can check changes directly. For earlier releases, use the [standalone CI script](https://github.com/akariworks-dev/regpick/tree/v0.99.1/examples/ci#check-proposed-typescript-in-memory).
+Regpick 0.47.0 and later can check changes directly. For earlier releases, use the [standalone CI script](https://github.com/akariworks-dev/regpick/tree/v0.100.0/examples/ci#check-proposed-typescript-in-memory).
 
 ```bash frame=none wrap
 npx regpick add ./catalog button --typecheck
@@ -379,13 +379,13 @@ npx regpick update --merge --typecheck --tsconfig tsconfig.app.json --json
 
 Use this option only in trusted projects. It loads the project's installed TypeScript and checks existing callers against the planned files in memory, including merged edits. It always previews, even with `--yes`. The default is `tsconfig.json`. Choose one project-relative config without project references.
 
-Regpick 0.99.1 uses the JavaScript compiler API in TypeScript 5 and 6. It also supports stable TypeScript 7.0.x via `typescript/unstable/async` (tested with 7.0.2). For TypeScript 7 it runs a helper and the trusted project's native compiler service. A missing service, a file outside the selected program or a two-minute helper timeout yields `incomplete`. Review the diff, apply the reviewed changes in a disposable copy and run the project's own type check there before approving a rollout.
+Regpick 0.100.0 uses the JavaScript compiler API in TypeScript 5 and 6. It also supports stable TypeScript 7.0.x via `typescript/unstable/async` (tested with 7.0.2). For TypeScript 7 it runs a helper and the trusted project's native compiler service. A missing service, a file outside the selected program or a two-minute helper timeout yields `incomplete`. Review the diff, apply the reviewed changes in a disposable copy and run the project's own type check there before approving a rollout.
 
 Every proposed TypeScript file must belong to the selected program. Check membership with `tsc --noEmit --listFiles` on a disposable copy of the changes. An import or file reference can bring an excluded file into the program. An unreferenced declaration outside the configured roots cannot supply a global type. If any proposed file is missing, the check returns `incomplete` and withholds the plan ID.
 
 The check follows directory links within the project. If an app imports through a link, its caller sees the proposed contents. For new files, the compiler uses the path selected by the tsconfig when resolving relative imports. A proposed TypeScript write outside the project makes the check incomplete even if you have enabled external installs.
 
-Read `typecheck.status` in JSON. Both `failed` (compiler diagnostics) and `incomplete` (for example, conflicts or pending package installs) exit 1. A failed or incomplete update check returns no `planId` for approval. A clean check reports `passed`. When tracked components are already current, `no_changes` means compilation was skipped. Use the result schema shipped with 0.99.1 for these previews. Existing errors count. CSS is ignored. Run the application build and tests separately.
+Read `typecheck.status` in JSON. Both `failed` (compiler diagnostics) and `incomplete` (for example, conflicts or pending package installs) exit 1. A failed or incomplete update check returns no `planId` for approval. A clean check reports `passed`. When tracked components are already current, `no_changes` means compilation was skipped. Use the result schema shipped with 0.100.0 for these previews. Existing errors count. CSS is ignored. Run the application build and tests separately.
 
 ## Shared CSS variables
 
@@ -673,9 +673,9 @@ to bypass detection.
 Use `--no-install` on `add` or `update` to download components without running a package manager in the project. You can use a registry URL or a local file like <a href="/demo.json" download>demo.json</a>.
 
 ```bash frame=none wrap
-npx --yes regpick@0.99.1 preview add ./demo.json button --no-install --diff
-npx --yes regpick@0.99.1 add ./demo.json button --no-install --save-base --yes
-npx --yes regpick@0.99.1 doctor
+npx --yes regpick@0.100.0 preview add ./demo.json button --no-install --diff
+npx --yes regpick@0.100.0 add ./demo.json button --no-install --save-base --yes
+npx --yes regpick@0.100.0 doctor
 ```
 
 The first `--yes` lets npm fetch the CLI. The last `--yes` approves the Regpick operation. Put `--no-install` after `add` or `update`. If a preview used `--no-install`, repeat it when applying the update with `--expect-plan`.
@@ -724,7 +724,7 @@ Use `--json` for the commands in this table. [Conflict reports](#review-resource
 
 Read one JSON object from stdout even on exit code 1. Keep stderr separate. Check `status` first. An `error` result has `error.code` and no `command` field. For a successful request, check `command` before using its fields. JSON mode skips prompts. Specify a registry for `list` unless configured. Select names or `--all` for `add`. The write commands `add`, `track`, `update` and `remove` require a preview flag in JSON mode.
 
-Regpick 0.99.1 includes a reader for raw CLI output. Use the same version for the CLI and the reader. Pass the original string or UTF-8 bytes directly to `parseRegpickResult` so duplicate keys remain detectable. This Node.js module reads an update report from stdin. Capture the CLI exit code separately.
+Regpick 0.100.0 includes a reader for raw CLI output. Use the same version for the CLI and the reader. Pass the original string or UTF-8 bytes directly to `parseRegpickResult` so duplicate keys remain detectable. This Node.js module reads an update report from stdin. Capture the CLI exit code separately.
 
 ```js
 import { readFileSync } from "node:fs";
@@ -761,10 +761,10 @@ Update CI validators and exhaustive TypeScript handlers along with the CLI. For 
 | `update --check` | `up_to_date` or `updates_available` | 0 or 1 respectively |
 | Failed request in the commands above | `error` | 1 |
 
-Two checks can override the preview codes in the table.
+Check the following conditions when interpreting a preview.
 
 - When `--typecheck` reports `failed` or `incomplete`, an add or update preview exits 1 even without `--check`. Inspect `typecheck.status` before treating the preview as ready.
-- An update preview with `--candidate` exits 1 when `reason` is `no_components`. The result can still say `up_to_date`. An empty project provides no evidence about the candidate. The same check without a candidate exits 0.
+- An update preview with `--candidate` requires an installed registry. If the project tracks nothing, the CLI exits 1 with `status: "error"`, `error.code: "ValidationError"` and `error.details.reason: "no_components"`. Keep the `untracked` outcome in the collector. Without a candidate, a check of that empty project exits 0.
 
 In Node.js, `client.planUpdate()` returns the preview data. Choose your own policy for `updates_available`. The CLI prints the same JSON for `update --dry-run` and `update --check` with equivalent inputs, but only the latter exits 1 for pending updates.
 
@@ -807,7 +807,9 @@ each file's path and status, an `issues` array with diagnostic codes and a
 path and action under `components[].files`. An add or update preview includes
 `currentVersion`, `availableVersion`, counts under `files`, the action for each
 path in `files.details`, and the proposed `packages`. Only `--diff` requests patch
-text. A `null` patch means the comparison exceeded its time limit.
+text. A `null` patch means the display comparison was unavailable, for example
+because a file exceeded 4 MiB or 100,000 lines. Check the file action and
+merge issue separately.
 
 When registry dependencies change or are recorded for the first time,
 `components[].registryDependencies` contains `current` and `planned`.
@@ -902,8 +904,8 @@ options throw a `TypeError` on construction. Invalid queries return `ValidationE
 The client never prompts, installs packages, applies a plan, writes cache
 entries or recovers a journal. It leaves the host process's working directory,
 exit code and signal handlers alone. Only use it with trusted projects.
-Configuration scripts and plugins run in the calling process and can perform
-their own I/O, including network requests.
+Configuration scripts and plugins run in a separate Node.js process with
+the user's permissions. They can perform their own I/O, including network requests.
 
 ## Plan a project operation
 
@@ -1073,17 +1075,18 @@ reader in a trusted project and pass display options separately. Requesting
 diffs can expose private code. Keep both patches and package arguments local.
 
 ```ts
-import { openProject, type FileAnswer, type FileQuestion } from "regpick";
+import { openProject, type FileQuestion, type ProjectSelection } from "regpick";
 
 const project = openProject();
 
-export async function review(choose: (file: FileQuestion) => Promise<FileAnswer["choice"]>) {
+export async function review(choose: (file: FileQuestion) => Promise<ProjectSelection["choice"]>) {
   let plan = await project.plan(
     { kind: "update", components: ["button"], merge: true },
     { diff: true },
   );
   while (plan.status === "needs_decision") {
     const file = plan.questions[0];
+    if (!file) return plan; // Send shared document questions to their own review.
     const choice = await choose(file);
     plan = await project.resolve(plan, [{ id: file.id, choice }], { diff: true });
   }
@@ -1091,6 +1094,8 @@ export async function review(choose: (file: FileQuestion) => Promise<FileAnswer[
 }
 ```
 
+If the returned plan still needs a decision, handle the
+[document questions](#resolve-css-and-json-conflicts-in-nodejs) before proceeding.
 Ask the reviewer to choose `local` to preserve the file, `registry` to use
 the incoming content or `skip-component` to drop the component and recalculate
 its dependents. Always show the questions from the latest draft. A skipped
@@ -1134,18 +1139,20 @@ before retrying a write. A pending journal produces `recovery_required`.
 The SDK leaves that journal intact.
 
 Use `project.previewCandidate({ registry: "@acme", candidate: "release.json" })`
-for proposed releases. It returns a read-only update result without an applicable reference.
+for proposed releases. This requires an installed registry. The read-only
+`CandidatePreview` carries evidence about the proposed release without an
+approval ID or a write reference.
 
 ## Choose a review summary
 
-In Regpick 0.99.1, choose the exporter by the decision your CI job needs to make. Summary versions are independent of CLI JSON `schemaVersion`.
+In Regpick 0.100.0, choose the exporter by the decision your CI job needs to make. Summary versions are independent of CLI JSON `schemaVersion`.
 
 | Goal | Export from each project | Collect in CI |
 | --- | --- | --- |
 | Display upstream changes | `summarizeUpdate(update)` · v1 | Read the outcome and counts for display only |
 | Confirm all projects are current against a live registry | `summarizeProject(update, doctor)` · v2 | `evaluateRelease(rows)` |
-| Confirm all projects are current against one candidate | `summarizeCandidate(update, doctor)` · v3 | `evaluateRelease(rows, candidateId)` |
-| Decide whether candidate changes are ready for review | `summarizeReadiness(update, doctor)` · v4 | `evaluateReadiness(rows, candidateId)` |
+| Confirm all projects are current against one candidate | `summarizeCandidate(update, doctor)` · v3 | `evaluateRelease(rows, { candidate: candidateId })` |
+| Decide whether candidate changes are ready for review | `summarizeReadiness(update, doctor)` · v4 | `evaluateReadiness(rows, { candidate: candidateId })` |
 
 For v4, collect the [required checks](/preview/#review-a-candidate) including types, plugin information and portable originals. A ready application may still need changes. Release evaluation requires every application to be current and pass doctor.
 
@@ -1153,7 +1160,7 @@ If a preview's `created`, `modified` or `conflicts` count disagrees with its fil
 
 To migrate a collector, rerun the update and doctor checks against the same checkout and export fresh summaries. Keep the roster and expected candidate digest in trusted CI inputs. Include each expected project even if its job failed. A matching digest in a v1 or v2 report cannot establish which external revisions were checked. Use v3 even when the candidate has no external dependencies.
 
-`reviewTable` uses the same rules as `evaluateRelease`. Incomplete older comparisons return `ok: false` and do not count as assessed. The Markdown table names the exporter version to use. Existing callers can still pass `requireDoctor` and `requireExternalRevisions`. Setting either to false cannot lower the minimum. Set `requireExternalRevisions: true` to require candidate evidence even when the roster has no candidate identifier.
+`reviewTable` uses the same rules as `evaluateRelease`. Incomplete older comparisons return `ok: false` and do not count as assessed. The Markdown table names the exporter version to use. A passing doctor check is mandatory. Remove `requireDoctor` and pass only one policy object after the roster. Omit unused properties. Explicit `null` and `undefined` fields are invalid. Recompute saved reports from the original summaries. Set `requireExternalRevisions: true` to require candidate evidence even when the roster has no candidate identifier.
 
 ## Check approved external revisions
 
@@ -1168,10 +1175,9 @@ import { evaluateRelease, renderMarkdown, type RevisionApproval } from "regpick/
 export function checkStore(summary: unknown, candidateId: string, approval: RevisionApproval) {
   const report = evaluateRelease(
     [{ project: "store", owner: "Design", profile: "default/stable", summary }],
-    candidateId,
-    { approval },
+    { candidate: candidateId, approval },
   );
-  return { passed: report.ok, findings: report.rows[0].approval, markdown: renderMarkdown(report) };
+  return { passed: report.ok, findings: report.rows[0]?.approval, markdown: renderMarkdown(report) };
 }
 ```
 
