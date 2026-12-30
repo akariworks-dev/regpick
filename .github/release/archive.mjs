@@ -33,8 +33,12 @@ export async function download(url) {
   return Buffer.from(await response.arrayBuffer());
 }
 
+export function packageIndex(name) {
+  return registry + "/" + name.replace("/", "%2f");
+}
+
 export function metadata(name, version) {
-  return registry + "/" + name.replace("/", "%2f") + "/" + version;
+  return packageIndex(name) + "/" + version;
 }
 
 export async function verifyNpm(name, version, data, get = download) {

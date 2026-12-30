@@ -14,6 +14,7 @@ const [first, second] = items;
 const bytes = (item) => Buffer.from(item.file);
 const hash = (data, name, encoding) => createHash(name).update(data).digest(encoding);
 const latest = registry + "/regpick/latest";
+const firstIndex = registry + "/@artur-wojtowicz%2fregpick-linux-x64-gnu";
 
 function fake() {
   const values = new Map([[latest, JSON.stringify({ version: "0.99.1" })]]);
@@ -30,6 +31,10 @@ function fake() {
       ...(name === "regpick" ? { optionalDependencies: dependencies(version) } : {}),
     };
     values.set(metadata(name, version), JSON.stringify(pkg));
+    values.set(
+      registry + "/" + name.replace("/", "%2f"),
+      JSON.stringify({ versions: { [version]: pkg } }),
+    );
     if (name === "regpick") values.set(latest, JSON.stringify(pkg));
     return tarball;
   }
@@ -91,6 +96,16 @@ test("refuse conflicts, partial sets and a backwards latest before any write", a
     (state) => state.record(main, Buffer.from("other archive")),
     (state) => state.record(second, Buffer.from("other binary")),
     (state) => state.values.delete(state.record(second)),
+    (state) => {
+      state.record(first);
+      state.values.set(firstIndex, JSON.stringify({ versions: {} }));
+    },
+    (state) => {
+      state.record(first);
+      const index = JSON.parse(state.values.get(firstIndex));
+      index.versions[version].dist.integrity = "unexpected";
+      state.values.set(firstIndex, JSON.stringify(index));
+    },
     (state) => state.values.set(latest, JSON.stringify({ version: "0.100.1" })),
     (state) => state.values.set(latest, JSON.stringify({ version })),
     (state) => {
@@ -140,6 +155,33 @@ test("wait for a delayed tarball only after the upload", async () => {
     state.record(first);
   };
   await promote(items, state);
+  assert.deepEqual(state.writes, items);
+});
+
+test("wait for npm install to see the version without downloading the archive again", async () => {
+  const state = fake();
+  const { get, publish } = state;
+  let index;
+  let tarball;
+  let reads = 0;
+  let polls = 0;
+  state.get = async (url) => {
+    if (url === tarball) reads++;
+    return get(url);
+  };
+  state.publish = (item) => {
+    if (item !== first) return publish(item);
+    tarball = publish(item);
+    index = state.values.get(firstIndex);
+    state.values.delete(firstIndex);
+  };
+  state.wait = () => {
+    assert.deepEqual(state.writes, [first]);
+    state.values.set(firstIndex, ++polls === 1 ? JSON.stringify({ versions: {} }) : index);
+  };
+  await promote(items, state);
+  assert.equal(polls, 2);
+  assert.equal(reads, 1);
   assert.deepEqual(state.writes, items);
 });
 

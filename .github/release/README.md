@@ -64,8 +64,9 @@ visible at its exact version and match the npm SHA-512 and downloaded bytes
 before the universal package is sent.
 
 npm can accept a new package and keep it in processing for several minutes.
-After each upload the publisher retries reads of the exact version and tarball
-with up to ten minutes of backoff. It stops on a checksum mismatch or an
+After each upload the publisher retries reads with up to ten minutes of
+backoff. For each native package it checks both the exact download and the
+entry used by `npm install`. It stops on a checksum mismatch or an
 unexpected registry error. If confirmation times out, wait for the exact
 version to become downloadable before retrying. A temporary `0.0.0-stage`
 entry does not confirm the requested version.

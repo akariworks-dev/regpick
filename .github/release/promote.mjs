@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { download, filename, metadata, registry, verifyNpm } from "./archive.mjs";
+import { download, filename, metadata, packageIndex, registry, verifyNpm } from "./archive.mjs";
 import { expectedFiles, verifyArtifacts } from "./artifacts.mjs";
 
 export function checkSource(run, sha, repository) {
@@ -24,16 +24,29 @@ function stable(version) {
   return version.split(".").map(BigInt);
 }
 
-async function current(item, data, get) {
+async function published(item, data, get) {
   const url = metadata(item.name, item.version);
   let pkg;
   try {
     pkg = await get(url);
   } catch (error) {
-    if (error.status === 404) return false;
+    if (error.status === 404) return;
     throw error;
   }
-  await verifyNpm(item.name, item.version, data, (other) => (other === url ? pkg : get(other)));
+  return verifyNpm(item.name, item.version, data, (other) => (other === url ? pkg : get(other)));
+}
+
+// npm install resolves optional dependencies from the package index. It
+// can lag behind both the exact-version endpoint and the tarball.
+async function listed(pkg, get) {
+  if (pkg.name === "regpick") return true; // Verified by the clean consumer.
+  const index = JSON.parse(await get(packageIndex(pkg.name)));
+  const entry = index.versions[pkg.version];
+  if (!entry) return false;
+  assert.equal(entry.name, pkg.name);
+  assert.equal(entry.version, pkg.version);
+  assert.equal(entry.dist.integrity, pkg.dist.integrity);
+  assert.equal(entry.dist.tarball, pkg.dist.tarball);
   return true;
 }
 
@@ -52,7 +65,9 @@ async function pendingPackages(items, { get, read }) {
   // release may be resumed only with the identical six tested archives.
   const pending = [];
   for (const item of items) {
-    if (!(await current(item, await read(item), get))) pending.push(item);
+    const pkg = await published(item, await read(item), get);
+    if (!pkg) pending.push(item);
+    else assert.ok(await listed(pkg, get), "Missing npm index entry for " + pkg.name);
   }
   assert.ok(
     changed >= 0 || !pending.some((item) => item.name === "regpick"),
@@ -66,12 +81,14 @@ async function pendingPackages(items, { get, read }) {
 async function confirmPublication(item, data, get, wait) {
   let remaining = 10 * 60_000;
   let delay = 5_000;
+  let pkg;
   while (true) {
     try {
-      if (await current(item, data, get)) return;
+      pkg ??= await published(item, data, get);
+      if (pkg && (await listed(pkg, get))) return;
     } catch (error) {
-      // A published manifest can precede its tarball. During preflight
-      // the same 404 must block publication of any other package.
+      // A missing tarball or index is transient only after our upload.
+      // During preflight the same 404 blocks publication.
       if (error.status !== 404) throw error;
     }
     if (remaining === 0) throw new Error("Missing registry confirmation for " + item.name);
