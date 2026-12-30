@@ -1,25 +1,25 @@
 # One engine before 1.0
 
-This log records the migration on `codex/rust-verus`. The
-[final report](MIGRATION_REPORT.md) lists the evidence, trust boundaries
-and remaining release blockers. No merge, registry publication or 1.0
-release is part of this PR.
+This log records the migration to the shared Rust engine in `0.100.0`.
+The [final report](MIGRATION_REPORT.md) lists the evidence, trust
+boundaries and release requirements. The API remains pre-1.0.
 
 ## Upgrade from 0.99.1
 
-The Rust line starts at 0.100. This checkout is the unpublished `0.100.0-alpha.0`.
-Keep the CLI, platform package, SDK and CI
-collector on the same build. The [examples](examples/ci/README.md) in this
-branch use the new calls. The [0.99.1 examples](https://github.com/akariworks-dev/regpick/tree/v0.99.1/examples/ci)
-remain available for the published TypeScript release.
+Keep the CLI, platform package, SDK and CI collector on the same build.
+The [examples](examples/ci/README.md) use the new calls. The
+[0.99.1 examples](https://github.com/akariworks-dev/regpick/tree/v0.99.1/examples/ci)
+remain available for the previous TypeScript release.
 
 1. Complete any interrupted write with the original version. Test on a
    copy and keep `regpick.lock.json` v5, `.regpick` and the saved originals.
 2. Update strict [v1 readers](#handle-merge-conflicts) and
    [review scripts](#review-a-release) before switching the producers.
    Recompute reports from the saved summaries.
-3. [Install the matching archives](native/README.md#install-or-test-a-build)
-   together. Check `npx --offline regpick --version` and run
+3. Run `npm install --save-dev --save-exact --include=optional regpick@0.100.0`
+   on Node 24 or newer. For a local preview,
+   [install both matching archives](native/README.md#install-or-test-a-build).
+   Check `npx --offline regpick --version` and run
    `npx --offline regpick doctor --bases`.
 4. Review `npx --offline regpick update --merge --check --json`. Pending
    updates also exit 1, so inspect the result. A changed `package.json`

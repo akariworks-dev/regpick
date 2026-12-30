@@ -40,14 +40,13 @@ and backups before retrying.
 
 ### Native builds
 
-The CLI and JS SDK in this checkout (`0.100.0-alpha.0`) share one Rust
-engine. Before switching CI or project scripts, review the
-[SDK changes since 0.99.1](https://github.com/akariworks-dev/regpick/blob/1e3668947ce16cba3cd9908cfa020987818edda9/MIGRATION.md#upgrade-from-0991)
-and [install both native archives](https://github.com/akariworks-dev/regpick/blob/1e3668947ce16cba3cd9908cfa020987818edda9/native/README.md#install-or-test-a-build)
-in a test project. Run `npx --offline regpick --version` to check the
-installed version. The `npx regpick@latest` examples below use the
-published TypeScript release (0.99.1). To try them with the local build,
-replace `npx regpick@latest` with `npx --offline regpick`.
+Starting with `0.100.0`, the CLI and JS SDK share one Rust engine.
+Before upgrading, finish any interrupted write with the original CLI,
+keep your v5 lockfile and saved originals, and review the
+[SDK and JSON changes since 0.99.1](https://github.com/akariworks-dev/regpick/blob/main/MIGRATION.md#upgrade-from-0991).
+Test the upgrade on a copy of your project. After installing, run
+`npx --offline regpick --version` and `npx --offline regpick doctor --bases`.
+For local builds, see the [archive instructions](https://github.com/akariworks-dev/regpick/blob/main/native/README.md#install-or-test-a-build).
 
 The native npm distribution uses a matching optional package for Linux
 x64 or arm64 (glibc and OpenSSL 3), macOS x64 or arm64, or Windows x64.

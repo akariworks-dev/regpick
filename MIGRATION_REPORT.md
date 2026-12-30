@@ -1,9 +1,10 @@
 # Regpick migration report
 
-The native CLI and JavaScript SDK use one Rust engine. This branch is a
-pre-1.0 candidate. The published npm `0.99.1` is still the TypeScript
-release. This work has not published packages, tagged a release or merged
-into main.
+In `0.100.0` the native CLI and JavaScript SDK use one Rust engine.
+The previous npm release `0.99.1` supplies the TypeScript reference
+for compatibility tests. The measurements below record the indicated
+pre-release revisions. The [upgrade guide](MIGRATION.md#upgrade-from-0991)
+covers changes for existing users.
 
 [Migration log](MIGRATION.md) · [Rust guide](native/README.md) ·
 [Development checks](website/DEVELOPMENT.md) · [Release procedure](.github/release/README.md)
@@ -197,7 +198,7 @@ before switching producers. Doctor evidence remains mandatory.
 share a closed set of merge issues. The 0.99.1 reader rejects both the new
 `too_complex` code and the new error detail. Upgrade readers before producers.
 
-The unpublished Rust API has intentional pre-1.0 changes. In the
+The Rust API has intentional pre-1.0 changes. In the
 [embedding guide](native/README.md#embedding-the-engine), `Network` replaces
 the offline boolean. `Project::plan` takes any of the four declarative
 operations directly. `UpdatePreview` keeps candidate and compiler options
@@ -534,21 +535,19 @@ across six npm names. A retry must reuse matching artifacts. These paths
 were tested offline with simulated npm and GitHub responses. No live
 publisher credentials were exercised.
 
-## Open issues and release blockers
+## Release requirements and limits
 
-- The npm owner must confirm the proposed `@artur-wojtowicz` scope or
-  choose an owned alternative, reserve the five platform names and
-  configure publishing permissions for all six packages. Repository
-  write access does not establish npm publishing rights.
-- The checkout uses `0.100.0-alpha.0` in Cargo and npm. No registry
-  publication is part of the migration. Before promotion, prepare and
-  review a stable version for the 0.100 line, including the changelog,
-  license notices and the public documentation pins. The promotion
-  workflow rejects prerelease versions.
-- The release workflow needs a successful **main** build of that new
-  version and a clean preflight. This PR cannot supply a main-branch
-  artifact or verify npm permissions. Validate the installed public
-  packages in an alpha release before making a 1.0 stability commitment.
+- Version `0.100.0` is prepared in Cargo and npm. The npm publisher
+  needs permission to publish `regpick` and the five platform packages
+  under `@artur-wojtowicz`. Repository write access and preflight checks
+  cannot establish those rights.
+- [Promotion](.github/release/README.md) requires successful builds on
+  the current main commit and a clean preflight. Publish the exact
+  tested archives, verify the installed packages and audit the release
+  downloads. Keep the public guides pinned to the previous version
+  until the new packages are available from npm.
+- The API remains pre-1.0. Validate upgrades on real projects before
+  making a 1.0 stability commitment.
 
 Linux musl, Windows ARM64 and other architectures are outside the five
 requested targets. Each would need its own ABI, package, resolver entry

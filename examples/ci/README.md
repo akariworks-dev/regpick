@@ -1,6 +1,6 @@
 # Review a registry update in CI
 
-These scripts target the Rust SDK in this checkout. For npm 0.99.1 use the
+These scripts target the Rust SDK in 0.100.0. For npm 0.99.1 use the
 [matching examples](https://github.com/akariworks-dev/regpick/tree/v0.99.1/examples/ci)
 or [migrate your collector](../../MIGRATION.md#upgrade-from-0991).
 Pin the same version in every project and the collector. Commit the package manager's lockfile.

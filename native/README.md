@@ -4,9 +4,9 @@ Regpick has one Rust project engine. It serves the native terminal, the
 npm launcher, CI and the public JavaScript SDK. The comparison suite
 installs the former TypeScript engine (0.99.1) only under `verification/legacy`.
 It checks v5 lockfiles, v1 CLI results, v4 review artifacts, approvals and
-interrupted operations in both directions. This branch is a release candidate
-for review. The npm registry still serves the TypeScript release. Use the
-private snapshot below to test the Rust engine before publication.
+interrupted operations in both directions. For the npm distribution, see
+the [upgrade guide](../MIGRATION.md#upgrade-from-0991). Use a private
+snapshot to test a specific Git revision.
 
 ## Run from the checkout
 
